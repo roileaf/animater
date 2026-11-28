@@ -2916,7 +2916,7 @@ const tickFlyovers = (seconds) => {
       if (run.gust !== null) { gusts.end(run.gust); run.gust = null; }
       flyoverSound(thudFile(weight + 1, 0, `flyover:${id}:land`), spot, { rate: weight >= 5 ? 0.55 : 0.7, volume: 0.9, lowpass: 900 });
       // And the boom over the thud: a slowed blast, and the ground giving under it (flyover.mjs landingBoom).
-      for (const layer of landingBoom({ weight: weight + 1, seed: id })) setTimeout(() => flyoverSound(layer.file, spot, layer), layer.delay);
+      for (const layer of landingBoom({ weight: weight + 1, seed: id, underground: undergroundScene() })) setTimeout(() => flyoverSound(layer.file, spot, layer), layer.delay);
       try { cameraShake.tremor({ at: spot, weight: weight + 1, sceneId: canvas.scene?.id, level: canvas.level?.id, seed: `flyover:${id}`, scale: 1 }); } catch { /* shake is optional */ }
       try { if (run.dust && ceilingDustOn() && underCeiling(spot)) ceilingDust.fall({ at: spot, weight: weight + 1, grid, seed: `flyover:${id}:dust` }, canvas.app.renderer); } catch { /* the canvas mid-change */ }
       if (giantsScareOn()) noiseScares({ ...spot, radius: call.squares * grid * 3 });

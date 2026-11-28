@@ -190,5 +190,20 @@ test('a landing booms: a slowed blast at once, a cave-in\'s roar under it, lower
     assert.ok(existsSync(new URL(`../../../${layer.file.replace('modules/animater/', '')}`, import.meta.url)), `${layer.file} is shipped`);
   }
   assert.notEqual(landingBoom({ seed: 0 })[1].file, landingBoom({ seed: 1 })[1].file, 'not the same roar every time');
-  assert.match(main, /for \(const layer of landingBoom\(\{ weight: weight \+ 1, seed: id \}\)\) setTimeout\(\(\) => flyoverSound\(layer\.file, spot, layer\), layer\.delay\);/);
+  assert.match(main, /for \(const layer of landingBoom\(\{ weight: weight \+ 1, seed: id, underground: undergroundScene\(\) \}\)\) setTimeout\(\(\) => flyoverSound\(layer\.file, spot, layer\), layer\.delay\);/);
+});
+// Live run 3: a dragon landing on an open field rumbled with a cave-in, rocks falling from nowhere. The cave-in's roar is
+// for underground; under the sky the ground gives with a slowed heavy impact.
+test('a landing in the open has no cave-in in it: a slowed heavy impact under the boom instead', async () => {
+  const { landingBoom, LANDING_BOOMS } = await import('../../../scripts/engines/motion/flyover.mjs');
+  const { existsSync } = await import('node:fs');
+  for (const seed of [0, 1, 2, 3, 7]) for (const weight of [5, 6]) {
+    const open = landingBoom({ weight, seed, underground: false }), under = landingBoom({ weight, seed, underground: true });
+    assert.ok(open.every((l) => !/cave-in/.test(l.file)), 'no cave-in under the sky');
+    assert.ok(LANDING_BOOMS.includes(open[0].file), 'the boom stays');
+    assert.match(open[1].file, /surfaces\/kenney\/impactSoft_heavy_00\d\.ogg$/);
+    assert.ok(open[1].rate <= 0.6, 'slowed, low');
+    assert.ok(existsSync(new URL(`../../../${open[1].file.replace('modules/animater/', '')}`, import.meta.url)), `${open[1].file} is shipped`);
+    assert.match(under[1].file, /cave-in/, 'underground keeps it');
+  }
 });

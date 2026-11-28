@@ -14,14 +14,16 @@ export const LANDING_BOOMS = Object.freeze([`${PROPS}/explosion/tannerite-forest
 /**
  * The sounds of a landing over its thud (pure): [{ file, delay ms, rate, volume, lowpass }]. The boom at once, slow
  * and dark; the ground giving under it a moment later. `weight`: the landing's (a step heavier than the creature: 5 a
- * Huge one, 6 a Gargantuan), which makes it lower, longer and louder. `seed`: which recordings.
+ * Huge one, 6 a Gargantuan), which makes it lower, longer and louder. `seed`: which recordings. `underground`: the
+ * cave-in's roar is for a scene under rock; under the sky it read as rocks falling from nowhere (live run 3), so there
+ * the ground gives with a heavy impact slowed low.
  */
-export function landingBoom({ weight = 5, seed = 0 } = {}) {
+const OPEN_GIVES = [0, 1, 2, 3, 4].map((i) => `modules/animater/assets/sounds/surfaces/kenney/impactSoft_heavy_00${i}.ogg`);
+export function landingBoom({ weight = 5, seed = 0, underground = true } = {}) {
   const big = weight >= 6, n = Math.abs(Math.trunc(Number(seed) || 0)), roar = UNDERGROUND_SOUNDS.caveIn;
-  return [
-    { file: LANDING_BOOMS[n % LANDING_BOOMS.length], delay: 0, rate: big ? 0.5 : 0.62, volume: 1, lowpass: 650 },
-    { file: roar[n % roar.length], delay: 70, rate: big ? 0.7 : 0.82, volume: big ? 0.6 : 0.45, lowpass: 1500 },
-  ];
+  const gives = underground ? { file: roar[n % roar.length], delay: 70, rate: big ? 0.7 : 0.82, volume: big ? 0.6 : 0.45, lowpass: 1500 }
+    : { file: OPEN_GIVES[n % OPEN_GIVES.length], delay: 70, rate: big ? 0.45 : 0.55, volume: big ? 0.6 : 0.45, lowpass: 900 };
+  return [{ file: LANDING_BOOMS[n % LANDING_BOOMS.length], delay: 0, rate: big ? 0.5 : 0.62, volume: 1, lowpass: 650 }, gives];
 }
 export const FLYOVER_SHAPES = ['dragon', 'bird', 'bat', 'insect', 'wingless'];
 // Aloft its shadow is drawn bigger than the creature, the more the higher, and comes down to its true size as it lands
