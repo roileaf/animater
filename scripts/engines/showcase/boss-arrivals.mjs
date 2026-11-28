@@ -44,7 +44,7 @@ const MODES = {
     return { reveal: p.arrive, unhide: p.start, dur: p.arrive + 2.6, ev, frame: (t) => {
       const b = at(t), phase = (t - p.start) / p.gap, walking = t > p.start && t < p.arrive, out = sm(seg(t, p.start, p.start + 0.7));
       return { alpha: out, dx: b.x - x, dy: b.y - y, scale: walking ? 1 + 0.035 * Math.abs(Math.sin(Math.PI * phase)) : 1, rotation: walking ? Math.sin(Math.PI * phase) * 0.03 : 0,
-        bright: lerp(0.35, 1, sm(seg(t, p.start, p.arrive))), sat: lerp(0.4, 1, sm(seg(t, p.start, p.arrive))) };
+        bright: lerp(0.6, 1, sm(seg(t, p.start, p.arrive))), sat: lerp(0.4, 1, sm(seg(t, p.start, p.arrive))) };
     } };
   },
   // The flyover engine draws its shadow, its gust and its wings; this adds the dust it drags low and the downdraft as it lands.

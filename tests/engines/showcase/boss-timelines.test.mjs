@@ -212,6 +212,13 @@ test('a small walker\'s footfalls show: stronger dust and a faint footprint each
   for (const [, [, , size, alpha]] of prints) { assert.equal(size, 50 * 0.3); assert.equal(alpha, 0.25); }
 });
 
+// Live run 3: from brightness 0.35 its first square was a dim smudge. It ramps up from 0.6.
+test('a walker steps out of the dark at brightness 0.6, full on its square', () => {
+  const p = walkPlan(2), run = rig({ weight: 2 }), tl = arrivalTimeline('walk', run.ctx);
+  const bright = (t) => { run.log.length = 0; tl.tick(t, 0); return run.log.filter((e) => e[0] === 'look').at(-1)[1][0].bright; };
+  assert.equal(bright(p.start), 0.6);assert.equal(bright(p.arrive), 1);
+});
+
 test('heavy walk kicks per footfall', () => {
   const heavy = rig({ weight: 4 }); play(arrivalTimeline('walk', heavy.ctx), heavy.clock);
   assert.ok(heavy.log.filter((e) => e[0] === 'kick').length >= 4, 'three steps and the arrival');
