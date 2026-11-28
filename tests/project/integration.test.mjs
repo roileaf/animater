@@ -807,12 +807,12 @@ test("PF2e: a use finisher plays on a successful attack with its item, not on a 
 
 // A killing blow on an NPC: a damage roll from "Ignition" aimed at the target token, then the
 // actor's HP drops to 0 through preUpdateActor/updateActor as Foundry fires them.
-async function killTarget(f, { finishers = [], defaultFinisher = "", crit = false, damage = {} } = {}) {
+async function killTarget(f, { finishers = [], defaultFinisher = "", crit = false, damage = {}, automatic = true } = {}) {
   foundry.utils.hasProperty ??= (object, path) => path.split(".").reduce((o, k) => (o && k in o ? o[k] : undefined), object) !== undefined;
   const npc = { id: "npc", type: "npc", system: { attributes: { hp: { value: 5 } } }, getActiveTokens: () => [f.target] };
   Object.assign(f.target, { name: "Orc", actor: npc, w: 100, h: 100 });
   Object.assign(f.target.document, { parent: { id: "s" }, hidden: false, width: 1, height: 1, rotation: 0, texture: {} });
-  f.settings.set("automatic", true);
+  f.settings.set("automatic", automatic);
   f.settings.set("defaultFinisher", defaultFinisher);
   f.settings.set("recipes", { schema: 1, recipes: finishers });
   await f.fire("createChatMessage", { id: "dmg", author: { id: "u" }, item: f.item, actor: f.actor, isRoll: true, rolls: [{ instances: [{ type: "fire", total: 9 }] }],
@@ -909,6 +909,27 @@ test("hidden boss: its death is not shown on every screen; the old hidden-safe p
   assert.deepEqual(entries.map((e) => e.detail), plainEntries.map((e) => e.detail), "the same finisher outcome as a hidden non-boss");
   assert.equal(f.target.mesh.rotation, plain.target.mesh.rotation, "the same body treatment as a hidden non-boss");
   await f.api.stop(); await plain.api.stop();
+});
+// The boss defeat answers to its own setting, not to "Play my own recipes automatically" (off by default without JB2A).
+test("boss kill with automatic off: the defeat still sends one boss packet", async () => {
+  const f = await boot("pf2e");
+  f.target.document.flags = { animater: { boss: true } };
+  const entries = await killTarget(f, { finishers: [killFin("burn", "Burn up", "Ignition")], automatic: false });
+  const sent = bossPackets(f);
+  assert.equal(sent.length, 1, JSON.stringify(sent));
+  assert.equal(sent[0].kind, "defeat");
+  assert.equal(sent[0].killKind, "fire", "the killing blow's damage type is still known");
+  assert.equal(entries.length, 0, JSON.stringify(f.api.activity()));
+  await f.api.stop();
+});
+test("non-boss kill with automatic off: as before, no boss packet, no finisher, no collapse", async () => {
+  const f = await boot("pf2e");
+  const entries = await killTarget(f, { finishers: [killFin("burn", "Burn up", "Ignition")], automatic: false });
+  assert.equal(bossPackets(f).length, 0);
+  assert.equal(entries.length, 0, JSON.stringify(f.api.activity()));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(f.target.mesh.rotation, 0, "no collapse with automatic off");
+  await f.api.stop();
 });
 test("boss setting off: a boss token gets the finisher, no boss packet", async () => {
   const f = await boot("pf2e");

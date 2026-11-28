@@ -18242,13 +18242,16 @@ Hooks.once("ready", () => {
   };
   Hooks.on("updateActor", (actor, changes, options, userId) => {
     const change = hpChange(options.animaterHpBefore, hpOf(actor));
-    if (userId !== game.user.id || !acceptsEvents() || !change) return;
+    if (userId !== game.user.id || !change) return;
+    // A boss's defeat answers to its own setting, not to "Play my own recipes automatically": with that off, only it runs.
+    const events = acceptsEvents();
+    if (!events && !(change.dropped && hotSetting("bossPresence"))) return;
     const dropped = change.dropped;
     const tokens = (actor.getActiveTokens?.() ?? []).filter((token) => token.document?.parent?.id === canvas.scene?.id);
-    if (options.animaterBlood) for (const token of tokens) splatBlood(actor, token, options.animaterHpBefore);
+    if (events && options.animaterBlood) for (const token of tokens) splatBlood(actor, token, options.animaterHpBefore);
     if (!dropped && !hotSetting(DAMAGE_REACTIONS)) return;
     // An NPC's killing blow: the slow-motion kill-cam here and on every screen that sees it, finisher or not.
-    const camMs = dropped ? killCamWait(actor) : 0;
+    const camMs = dropped && events ? killCamWait(actor) : 0;
     for (const token of tokens) {
       if (camMs && !token.document?.hidden) {
         const cam = { type: "kill-cam", sender: clientId, userId: game.user.id, sceneId: token.document.parent?.id, tokenId: token.id, ms: camMs };
@@ -18271,6 +18274,7 @@ Hooks.once("ready", () => {
         void run.then(() => { if (killsPlaying.get(actor.uuid) === run) killsPlaying.delete(actor.uuid); });
         continue;
       }
+      if (!events) continue;
       const kill = dropped ? killFinisherFor(actor, token) : null;
       if (kill) {
         // Kept while it plays: the drop's flash screen (Last One Standing) waits for it.
