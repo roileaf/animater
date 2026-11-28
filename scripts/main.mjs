@@ -5709,9 +5709,10 @@ const bossCry = (cue, at, { volume = 1, rate = 1 } = {}, tokenId) => {
     // (PF2e sets emitsSound = !isDead: a death cry comes from the dying, so only the roar asks it.)
     if (cue !== "death" && actor.system?.attributes?.emitsSound === false) return false;
     const flags = { voice: d.flags?.[ID]?.voice, speaker: d.flags?.[ID]?.voiceSpeaker };
-    // Left to PF2e Creature Sounds: that module's own cry for this actor, in place of ours (a token's own Animater voice
-    // still wins: voiceDeferred is false for it).
-    if (voiceDeferred({ ...pf2eSoundsState(), ...flags })) { void bossModuleCry(cue, at, { volume, rate }, token); return; }
+    // Left to PF2e Creature Sounds: that module's own attack cry for this actor as the roar, in place of ours (a token's own
+    // Animater voice still wins: voiceDeferred is false for it). Its death cry is the module's to play: it cries itself when
+    // HP reaches 0, so ours would be a second one.
+    if (voiceDeferred({ ...pf2eSoundsState(), ...flags })) { if (cue !== "death") void bossModuleCry(cue, at, { volume, rate }, token); return; }
     const own = tokenVoice(actor, flags), event = cue === "death" ? "death" : "attack";
     if (!own.creature) return false;
     // Never a comic take (a goofy bat, a cartoon zombie) for a boss.

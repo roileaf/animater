@@ -205,7 +205,8 @@ test('a boss with no cry: a construct grinds stone at the roar, nothing for the 
 // place). Now that module's own set for the actor plays: its attack take for the roar, its death take for the death.
 test('a boss left to PF2e Creature Sounds roars and dies in that module\'s own voice', () => {
   const cry = slice('const bossCry = (', '\r\n};\r\n');
-  assert.ok(cry.includes('if (voiceDeferred({ ...pf2eSoundsState(), ...flags })) { void bossModuleCry(cue, at, { volume, rate }, token); return; }'));
+  // The roar is the module's attack cry; its death cry is left to the module, which cries itself at 0 HP (no second one).
+  assert.ok(cry.includes('if (voiceDeferred({ ...pf2eSoundsState(), ...flags })) { if (cue !== "death") void bossModuleCry(cue, at, { volume, rate }, token); return; }'));
   // A token's own Animater voice still wins: voiceDeferred is false for it, as before.
   const mod = slice('const bossModuleCry = async (', '\r\n};\r\n');
   for (const s of ['await creatureSoundSets()', 'custom_sound_sets', 'actor.flags?.babele?.originalName ?? actor.name', 'actor.flags?.["pf2e-creature-sounds"]?.soundset ?? null',
