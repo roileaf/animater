@@ -117,6 +117,18 @@ test('breath vapor skips a token a boss moment plays on or holds', () => {
   assert.ok(hold.includes('breathVapor.clearFrom(token.id)'), 'and when its death pose is put back');
 });
 
+// On dnd5e, Draw Steel and Daggerheart emitsSound is undefined, so the generic death cry on the HP drop played and then
+// the boss defeat's own 'death' cue: two death cries. A token that gets a boss defeat cries once, from the defeat.
+test('a boss kill plays one death cry: the generic one skips a token that gets a boss defeat', () => {
+  const from = slice('const voiceFrom = (actor, tokens, event, seed) => {', '\r\n  };\r\n');
+  const skip = 'if (event === "death" && hotSetting("bossPresence") && d?.flags?.[ID]?.boss === true && !d.hidden) continue;';
+  assert.ok(from.includes(skip), 'the same gates as the kill path\'s boss defeat');
+  assert.ok(from.indexOf(skip) < from.indexOf('voiceFile('), 'before a take is picked');
+  // The kill path's gates, so the two agree on which tokens get a boss defeat.
+  const kill = slice('Hooks.on("updateActor", (actor, changes, options, userId) => {', 'else playDamageMoment(actor, token, dropped);');
+  assert.ok(kill.includes('hotSetting("bossPresence") && token.document?.flags?.animater?.boss === true && !token.document?.hidden'));
+});
+
 test('the boss host plays its sounds from Animater\'s own library, only while sounds are on', () => {
   const host = slice('const bossPresence = createBossPresence({', '\r\n});\r\n');
   assert.ok(host.includes('sound: (cue, at,'), 'a sound member');

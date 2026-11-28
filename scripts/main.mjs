@@ -18591,6 +18591,8 @@ Hooks.once("ready", () => {
     for (const token of tokens) {
       const d = token.document;
       if (d?.parent?.id !== canvas.scene?.id || !movementPerception(token, d, level).audible) continue;
+      // A boss that dies its own way (the kill path's boss defeat, by the same gates) cries out from that, once.
+      if (event === "death" && hotSetting("bossPresence") && d?.flags?.[ID]?.boss === true && !d.hidden) continue;
       // The token's own voice (Token configuration, Animater creature voice), else its creature's; on PF2e, PF2e
       // Creature Sounds voices the tokens not given one.
       const flags = { voice: d.flags?.[ID]?.voice, speaker: d.flags?.[ID]?.voiceSpeaker };
