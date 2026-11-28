@@ -5720,6 +5720,24 @@ const bossCry = (cue, at, { volume = 1, rate = 1 } = {}, tokenId) => {
       .then((sound) => { const node = sound?.sourceNode?.playbackRate; if (node && node.value !== speed) node.value = speed; }).catch(() => {});
   } catch { /* its voice is optional */ }
 };
+// The GM's reveal of a hidden boss, on a timer of its own set when the GM starts the arrival: it comes at the arrival's
+// reveal whether or not this screen draws the moment (quality Off, a run cut short). The drawn timeline only brings it to
+// the frame it shows; a stopped arrival or a deleted token cancels it, and the boss stays hidden.
+const bossReveals = new Map();
+const bossRevealCancel = (tokenId) => { const r = bossReveals.get(tokenId); if (!r) return; clearTimeout(r.timer); bossReveals.delete(tokenId); };
+const bossReveal = (tokenId) => {
+  const r = bossReveals.get(tokenId); if (!r) return;
+  bossRevealCancel(tokenId);
+  const doc = game.scenes?.get(r.sceneId)?.tokens?.get(tokenId);
+  if (game.user.isGM && doc?.hidden) void Promise.resolve(doc.update({ hidden: false })).catch((e) => console.warn("Animater boss reveal:", e?.message ?? e));
+};
+const bossRevealLater = (call) => {
+  let at = null;
+  bossAsked = call;
+  try { at = bossPresence.revealAt(call); } catch { /* the reveal below still comes */ } finally { bossAsked = null; }
+  bossRevealCancel(call.tokenId);
+  bossReveals.set(call.tokenId, { sceneId: call.sceneId, timer: setTimeout(() => bossReveal(call.tokenId), Math.max(0, at ?? 3) * 1000) });
+};
 const bossPresence = createBossPresence({
   get PIXI() { return globalThis.PIXI; },
   fx: bossFx, lights: bossLights,
@@ -5734,8 +5752,8 @@ const bossPresence = createBossPresence({
   flyover: (ask) => { const art = canvas.tokens?.get(bossNow()?.tokenId)?.document?.texture?.src, call = flyoverCall({ ...ask, ...(art ? { art } : {}) }); return call ? flyoverShow(call, { place: false, dust: false }) : null; },
   kick: (amp) => bossKick(amp),
   flinchNear: (at, power) => bossFlinch(at, power),
-  // Only the GM's screen that started the arrival writes the reveal.
-  unhide: (tokenId) => { const run = bossNow(), doc = canvas.tokens?.get(tokenId)?.document; if (run?.tokenId === tokenId && run.userId === game.user.id && game.user.isGM && doc?.hidden) void Promise.resolve(doc.update({ hidden: false })).catch((e) => console.warn("Animater boss reveal:", e?.message ?? e)); },
+  // Only the GM's screen that started the arrival writes the reveal (it alone has one pending): at the drawn frame, once.
+  unhide: (tokenId) => bossReveal(tokenId),
   mapPoints: bossMapPoints,
   // Its sounds, heard where it stands on every screen (each plays its own moment): its cries in its voice, the rest from
   // Animater's own library.
@@ -5771,6 +5789,7 @@ const bossArrive = (tokenId, { mode = "auto", energy = "auto" } = {}) => {
   const call = bossCall({ kind: "arrival", id: uuid(), sceneId: canvas.scene?.id, tokenId, mode, energy, weight: bossTokenInfo(tokenId)?.weight, userId: game.user.id, sender: clientId });
   if (!call) return null;
   try { game.socket?.emit(`module.${ID}`, { type: BOSS_MESSAGE, ...call }); } catch { /* shown here at least */ }
+  if (doc.hidden) bossRevealLater(call);
   bossPlay(call);
   return call;
 };
@@ -5793,6 +5812,7 @@ Hooks.on("updateActor", (actor) => {
 // A fallen boss drawn again (a redraw, a reload, a scene switch back) while still down: its death pose at once, nothing replayed.
 Hooks.on("refreshToken", (token) => { const fallen = token.document?.flags?.[ID]?.bossFallen; if (!fallen || bossPresence.owns(token.id)) return; try { if (hpState(token.actor, game.system.id)?.down === true && bossPresence.holdNow(token.id, fallen)) { bossDowned.add(token.id); breathVapor.clearFrom(token.id); } } catch { /* never break a refresh */ } });
 Hooks.on("deleteToken", (doc) => { bossDowned.delete(doc.id); bossPresence.release(doc.id); });
+Hooks.on("deleteToken", (doc) => { bossRevealCancel(doc.id); });
 // A light the GM edits mid-moment keeps the edit: its snapshot is dropped, so the restore never puts the old values back.
 for (const hook of ["createAmbientLight", "updateAmbientLight", "deleteAmbientLight"]) Hooks.on(hook, (doc) => { const source = doc?.object?.lightSource; if (source) bossLights.forget(source); });
 // Windows that open and close (engines/motion/window-state.mjs): a control on the wall, seen and used as a door's. Whether it stands open is the wall's flag; light, sight and sound follow by its edge, Foundry's working copy, and the wall's own settings are left as the GM set them.
@@ -18279,8 +18299,9 @@ Hooks.once("ready", () => {
         killCam.play(cam);
       }
       // A boss dies its own way on every screen, by the killing blow's kind, in place of the finisher and the death; after the kill-cam.
-      // A hidden one takes the old path: its death shown everywhere would tell the players where it was.
-      if (dropped && hotSetting("bossPresence") && token.document?.flags?.animater?.boss === true && !token.document?.hidden && qualityRank(localQuality()) > 0) {
+      // A hidden one takes the old path: its death shown everywhere would tell the players where it was. Each screen plays
+      // it at its own quality, so this one's Off still tells the others (and draws nothing here).
+      if (dropped && hotSetting("bossPresence") && token.document?.flags?.animater?.boss === true && !token.document?.hidden) {
         const defeat = bossCall({ kind: "defeat", id: uuid(), sceneId: token.document.parent?.id, tokenId: token.id, killKind: killKind(recallDamage(damageLog, { actorId: actor.id, tokenId: token.id })?.type), weight: bossTokenInfo(token.id)?.weight, userId: game.user.id, sender: clientId });
         const run = new Promise((resolve) => {
           if (!defeat) return resolve();

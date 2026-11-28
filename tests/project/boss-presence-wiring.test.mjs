@@ -53,7 +53,8 @@ test('a held defeat is let go when the boss is healed or its token deleted, on e
 
 test('the kill path plays a boss defeat in place of the finisher, only where it may', () => {
   const kill = slice('Hooks.on("updateActor", (actor, changes, options, userId) => {', 'else playDamageMoment(actor, token, dropped);');
-  assert.match(kill, /if \(dropped && hotSetting\("bossPresence"\) && token\.document\?\.flags\?\.animater\?\.boss === true && !token\.document\?\.hidden && qualityRank\(localQuality\(\)\) > 0\) \{/);
+  // No quality gate: each receiving screen's play() applies its own, so the killing client's Off never strands the others.
+  assert.match(kill, /if \(dropped && hotSetting\("bossPresence"\) && token\.document\?\.flags\?\.animater\?\.boss === true && !token\.document\?\.hidden\) \{/);
   assert.match(kill, /const start = \(\) => \{ if \(hpState\(actor, game\.system\.id\)\?\.down !== true\) return;/, 'still down after the kill-cam');
   assert.ok(kill.includes('killKind(recallDamage(damageLog, { actorId: actor.id, tokenId: token.id })?.type)'));
   assert.ok(kill.indexOf('bossPresence') < kill.indexOf('const kill = dropped ? killFinisherFor('), 'before the finisher is looked for');
@@ -69,9 +70,15 @@ test('the GM arrival: one entry point, the API calls it, and only the GM who sta
   assert.ok(arrive.includes('creatureEnergy(actor, game.system.id)'));
   assert.ok(arrive.includes('userId: game.user.id'));
   assert.ok(main.includes('bossArrival: (tokenId, options) => bossArrive(tokenId, options),'));
-  const unhide = slice('unhide: (tokenId) =>', '\r\n');
-  assert.ok(unhide.includes('game.user.id'), 'the client that started it');
-  assert.ok(unhide.includes('update({ hidden: false })'));
+  // The reveal is the GM's own timer, set as the arrival starts for a hidden token, so it comes whether or not this screen
+  // draws; the drawn timeline's unhide only brings that pending reveal to its frame.
+  assert.ok(slice('unhide: (tokenId) =>', '\r\n').includes('bossReveal(tokenId)'));
+  assert.ok(arrive.indexOf('if (doc.hidden) bossRevealLater(call);') > 0 && arrive.indexOf('if (doc.hidden) bossRevealLater(call);') < arrive.indexOf('bossPlay(call);'), 'scheduled before it plays');
+  const reveal = slice('const bossReveal = (tokenId) => {', '\r\n};\r\n');
+  assert.ok(reveal.includes('game.user.isGM && doc?.hidden'));
+  assert.ok(reveal.includes('update({ hidden: false })'));
+  assert.ok(slice('const bossRevealLater = (call) => {', '\r\n};\r\n').includes('bossPresence.revealAt(call)'));
+  assert.ok(main.includes('Hooks.on("deleteToken", (doc) => { bossRevealCancel(doc.id); });'), 'a deleted token is never unhidden');
 });
 
 // A fallen boss stays down across a redraw or reload: the active GM keeps flags.animater.bossFallen = its killKind on the

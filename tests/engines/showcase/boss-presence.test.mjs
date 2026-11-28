@@ -352,3 +352,17 @@ test('holdNow: a slumped kind keeps the token shown, turned; unknown token or a 
   bp.play(arrival());
   assert.equal(bp.holdNow('boss', 'fire'), false, 'a moment playing on it wins');
 });
+
+// The GM's reveal of a hidden boss runs on a timer of its own (quality Off draws nothing, a run can end early), so the
+// shell asks the runtime when the arrival's reveal falls without playing it.
+test('revealAt(call): the arrival\'s reveal time, drawn or not, with nothing drawn, heard or lit', () => {
+  const { host, log } = rig({ quality: () => 0 }), bp = createBossPresence(host);
+  assert.equal(bp.revealAt(arrival({ mode: 'climb' })), 2.95);
+  assert.equal(bp.revealAt(arrival({ mode: 'swim' })), 3.0);
+  const fly = bp.revealAt(arrival({ mode: 'fly' }));
+  assert.ok(fly > 1 && Number.isFinite(fly), String(fly));
+  assert.equal(bp.revealAt(arrival({ tokenId: 'nobody' })), null);
+  assert.equal(bp.revealAt(defeat()), null, 'a defeat reveals nothing');
+  assert.deepEqual(log, [], JSON.stringify(log));
+  assert.equal(bp.playing(), false);
+});

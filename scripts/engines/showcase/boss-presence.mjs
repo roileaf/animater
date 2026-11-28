@@ -171,9 +171,22 @@ export function createBossPresence(host) {
     return true;
   }
 
+  // When an arrival's reveal falls, seconds in, without playing it: the GM's unhide runs on its own timer from this, so a
+  // hidden boss still appears where this screen draws nothing (quality Off) or its run ends early.
+  function revealAt(call) {
+    if (call?.kind !== 'arrival') return null;
+    const info = host.tokenInfo(call.tokenId); if (!info) return null;
+    const map = host.mapPoints() ?? {};
+    const ctx = { fx: INERT, at: { x: info.x, y: info.y }, R: info.R, weight: call.weight ?? info.weight, energy: call.energy, texture: info.texture,
+      grid: host.grid?.(), water: map.water, wall: map.wall, edges: map.edges, reach: map.reach, random: Math.random };
+    for (const k of ['look', 'kick', 'flinch', 'lightsFor', 'blast', 'react', 'flyover', 'unhide']) ctx[k] = () => null;
+    const at = arrivalTimeline(call.mode, ctx).reveal;
+    return Number.isFinite(at) ? at : null;
+  }
+
   // While a moment plays on a token or holds its death pose, the creature is not where or how its token says (still in
   // the pond, unseen, burned away): the shell keeps its own per-token touches, such as breath vapor, off it.
   const owns = (tokenId) => run?.tokenId === tokenId || held.has(tokenId);
 
-  return { play, stop, tick, clear, release, refreshed, owns, holdNow, playing: () => !!run };
+  return { play, stop, tick, clear, release, refreshed, owns, holdNow, revealAt, playing: () => !!run };
 }

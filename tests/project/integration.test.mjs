@@ -884,13 +884,45 @@ test("non-boss kill unchanged: no boss packet, the finisher plays", async () => 
   assert.equal(entries.length, 1, JSON.stringify(f.api.activity()));
   await f.api.stop();
 });
-test("low quality keeps finisher: a boss on a screen at quality rank 0 gets the finisher, no boss packet", async () => {
+// Every screen plays the defeat at its own quality: the killing client's Off is no reason to keep it from the others.
+test("low quality still broadcasts the defeat: a boss killed on a screen at quality rank 0 sends one boss packet and draws nothing there", async () => {
   const f = await boot("pf2e");
   f.target.document.flags = { animater: { boss: true } };
   f.settings.set("quality", "off");
   const entries = await killTarget(f, { finishers: [killFin("burn", "Burn up", "Ignition")] });
-  assert.equal(bossPackets(f).length, 0);
-  assert.equal(entries.length, 1, JSON.stringify(f.api.activity()));
+  const sent = bossPackets(f);
+  assert.equal(sent.length, 1, JSON.stringify(sent));
+  assert.equal(sent[0].kind, "defeat");
+  assert.equal(entries.length, 0, "no finisher in its place");
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(f.target.mesh.rotation, 0, "no collapse either");
+  await f.api.stop();
+});
+// A GM on quality Off draws no arrival, yet the hidden boss must still appear for everyone: the unhide runs on its own
+// timer at the arrival's reveal, not from this screen's drawn timeline.
+const hiddenBoss = (f) => {
+  const updates = [], doc = f.target.document;
+  let hidden = true;
+  Object.defineProperty(doc, "hidden", { get: () => hidden, set: (v) => { hidden = v; }, configurable: true });
+  Object.assign(doc, { parent: { id: "s" }, flags: {}, update: async (data) => { updates.push(data); if ("hidden" in data) hidden = data.hidden; return doc; } });
+  Object.assign(f.target, { name: "Orc", w: 100, h: 100 });
+  game.scenes = new Map([["s", { id: "s", tokens: new Map([["target", doc]]) }]]);
+  // (With scenes to read, the lead GM's ground writer may save a scene flag: let it.)
+  globalThis.Scene ??= { updateDocuments: async () => [] };
+  return updates;
+};
+test("GM on quality Off: a hidden boss's arrival still unhides it at the reveal", async () => {
+  const f = await boot("pf2e");
+  f.settings.set("quality", "off");
+  const updates = hiddenBoss(f);
+  const call = f.api.bossArrival("target", { mode: "walk", energy: "none" });
+  assert.equal(call?.kind, "arrival");
+  assert.equal(bossPackets(f).length, 1, "every screen is told");
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  assert.equal(updates.filter((u) => "hidden" in u).length, 0, "not before the reveal (1.8 s for a light walker)");
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  assert.deepEqual(updates.filter((u) => "hidden" in u), [{ hidden: false }], "unhidden once, at the reveal");
+  assert.equal(f.target.document.hidden, false);
   await f.api.stop();
 });
 test("hidden boss: its death is not shown on every screen; the old hidden-safe path runs", async () => {
