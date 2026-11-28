@@ -5703,19 +5703,22 @@ const tickBossFlinches = (seconds) => {
 };
 // The boss's roar ('roar', its attack cry) and death cry in its own creature voice, gated as every creature voice is (the
 // voice settings, PF2e Creature Sounds voicing it instead). Every screen plays it from the same call, so the same take.
+// False when the boss has no cry of its own (no creature voice, or not emitting sound while alive): the host may stand
+// something in for it.
 const bossCry = (cue, at, { volume = 1, rate = 1 } = {}, tokenId) => {
   try {
     if (game.audio?.locked || !canvas?.ready || !movementFeelSettingOn("creatureVoices") || !movementFeelSettingOn("creatureVoicesLocal")) return;
     const token = canvas.tokens?.get(tokenId), d = token?.document, actor = token?.actor;
+    if (!actor) return;
     // (PF2e sets emitsSound = !isDead: a death cry comes from the dying, so only the roar asks it.)
-    if (!actor || (cue !== "death" && actor.system?.attributes?.emitsSound === false)) return;
+    if (cue !== "death" && actor.system?.attributes?.emitsSound === false) return false;
     const flags = { voice: d.flags?.[ID]?.voice, speaker: d.flags?.[ID]?.voiceSpeaker };
     if (voiceDeferred({ ...pf2eSoundsState(), ...flags })) return;
     const own = tokenVoice(actor, flags), event = cue === "death" ? "death" : "attack";
-    if (!own.creature) return;
+    if (!own.creature) return false;
     // Never a comic take (a goofy bat, a cartoon zombie) for a boss.
     const bank = seriousVoices(voiceBank()), seed = `boss:${bossNow()?.id ?? tokenId}:${cue}`, file = voiceFile(own.creature, event, { seed, voiceSeed: actor.uuid, voiceId: own.voiceId, bank });
-    if (!file) return;
+    if (!file) return false;
     const borrowed = voiceBorrows(voiceOf(own.creature, { voiceSeed: actor.uuid, voiceId: own.voiceId, bank }), event);
     const shape = voiceShape(sizeOf(actor, token), actor.id, { hitSeed: seed, event, borrowed }), speed = Math.max(0.25, Math.min(2, shape.rate * rate));
     const where = { x: at.x, y: at.y, elevation: d.elevation ?? 0 };
@@ -5724,8 +5727,11 @@ const bossCry = (cue, at, { volume = 1, rate = 1 } = {}, tokenId) => {
     Hooks.callAll("animater.shapeSound", { file, rate: speed, ...room });
     void Promise.resolve(canvas.sounds?.playAtPosition?.(file, where, 20 * (canvas.dimensions?.distance ?? 5), { volume: Math.min(1, shape.volume * voiceGain(file) * volume), walls: false, gmAlways: true }))
       .then((sound) => { const node = sound?.sourceNode?.playbackRate; if (node && node.value !== speed) node.value = speed; }).catch(() => {});
+    return true;
   } catch { /* its voice is optional */ }
 };
+// A construct (a statue, a golem) has no throat: its roar is stone grinding as it moves.
+const bossConstruct = (tokenId) => { try { const a = canvas.tokens?.get(tokenId)?.actor; return (a?.system?.traits?.value ?? []).includes("construct") || a?.system?.details?.type?.value === "construct"; } catch { return false; } };
 // The GM's reveal of a hidden boss, on a timer of its own set when the GM starts the arrival: it comes at the arrival's
 // reveal whether or not this screen draws the moment (quality Off, a run cut short). The drawn timeline only brings it to
 // the frame it shows; a stopped arrival or a deleted token cancels it, and the boss stays hidden.
@@ -5765,7 +5771,8 @@ const bossPresence = createBossPresence({
   // Animater's own library.
   sound: (cue, at, { volume = 1, rate = 1, len } = {}, tokenId) => {
     if (!soundsOn()) return;
-    if (cue === "roar" || cue === "death") return bossCry(cue, at, { volume, rate }, tokenId);
+    // A boss with no cry of its own: a construct grinds stone at its roar; any other creature stays silent.
+    if (cue === "roar" || cue === "death") { if (bossCry(cue, at, { volume, rate }, tokenId) === false && cue === "roar" && bossConstruct(tokenId)) playUnder("stoneCrumble", at, { file: BOSS_SOUND_FILES.stoneCrumble, volume: Math.min(1, volume * 0.85), rate: 0.6, reach: 20, gmAlways: true }); return; }
     if (!BOSS_SOUND_FILES[cue]) return;
     const playing = playUnder(cue, at, { file: BOSS_SOUND_FILES[cue], volume, rate, reach: 20, gmAlways: true });
     // A long file heard only for its beat: faded out and stopped after `len` seconds.

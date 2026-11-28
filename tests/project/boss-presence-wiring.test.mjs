@@ -174,12 +174,26 @@ test('the boss host plays its sounds from Animater\'s own library, only while so
   const cry = slice('const bossCry = (', '\r\n};\r\n');
   for (const s of ['voiceDeferred(', 'tokenVoice(', 'voiceFile(', 'voiceShape(', 'voiceGain(', 'creatureVoicesLocal', 'soundsOn()']) assert.ok(cry.includes(s), s);
   // PF2e sets emitsSound = !isDead, so a boss at 0 HP is never "emitting": the death cry skips that gate, the roar keeps it.
-  assert.ok(cry.includes('if (!actor || (cue !== "death" && actor.system?.attributes?.emitsSound === false)) return;'), 'emitsSound gates the roar only');
+  assert.ok(cry.includes('if (cue !== "death" && actor.system?.attributes?.emitsSound === false) return false;'), 'emitsSound gates the roar only');
   // Never a comic take for a boss (live run 3: a goofy bat's roar): its cries pick from the serious bank, take and borrow alike.
   assert.ok(cry.includes('const bank = seriousVoices(voiceBank())'));
   assert.equal((cry.match(/bank: voiceBank\(\)/g) ?? []).length, 0, 'never the full bank');
   assert.equal((cry.match(/voiceId: own\.voiceId, bank \}/g) ?? []).length, 2);
   assert.match(main, /import \{ BOSS_SOUND_FILES \} from "\.\/engines\/showcase\/boss-sounds\.mjs";/);
+});
+
+// Live run 3: a mindless construct (the Animated Statue) arrived with no roar at all. bossCry answers false when the boss
+// has no cry of its own (no creature voice, or not emitting sound while alive); then a construct grinds instead, and any
+// other creature stays silent.
+test('a boss with no cry: a construct grinds stone at the roar, nothing for the rest', () => {
+  const cry = slice('const bossCry = (', '\r\n};\r\n');
+  assert.ok(cry.includes('if (cue !== "death" && actor.system?.attributes?.emitsSound === false) return false;'));
+  assert.ok(cry.includes('if (!own.creature) return false;'));
+  assert.ok(cry.includes('if (!file) return false;'));
+  const host = slice('sound: (cue, at, { volume = 1, rate = 1, len } = {}, tokenId) => {', '\n  },');
+  assert.ok(host.includes('if (bossCry(cue, at, { volume, rate }, tokenId) === false && cue === "roar" && bossConstruct(tokenId)) playUnder("stoneCrumble", at, { file: BOSS_SOUND_FILES.stoneCrumble, volume: Math.min(1, volume * 0.85), rate: 0.6, reach: 20, gmAlways: true });'));
+  const construct = slice('const bossConstruct = (tokenId) =>', '\r\n');
+  assert.ok(construct.includes('traits?.value') && construct.includes('"construct"'));
 });
 
 // The panel says Playing for the real length: its host answers with what the showcase played (arrival, then card).
