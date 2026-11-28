@@ -198,3 +198,53 @@ test('the ctx hands calls to the host unchanged', () => {
   assert.ok(log.some((e) => e[0] === 'react' && e[1] === 'burn' && e[2] === 'boss' && e[3] === 4));
   assert.ok(log.some((e) => e[0] === 'kick'));
 });
+
+// What Foundry's refresh does to a mesh: writes its own base values over ours.
+const foundryRefresh = (m, { alpha = 0.8, x = 300, y = 200, s = 1.2 } = {}) => { m.alpha = alpha; m.position.set(x, y); m.scale.set(s, s); m.rotation = 0.3; };
+
+test('refresh keeps the held pose', () => {
+  const { host, meshes } = rig(), bp = createBossPresence(host);
+  bp.play(defeat({ killKind: 'bludgeoning' })); run(bp, 8);
+  const pose = { alpha: meshes.boss.alpha, rotation: meshes.boss.rotation, sx: meshes.boss.scale.x };
+  bp.release('boss');
+  bp.play(defeat({ killKind: 'fire' })); run(bp, 8);
+  foundryRefresh(meshes.boss, { alpha: 1 });
+  bp.refreshed('boss');
+  assert.equal(meshes.boss.alpha, 0, 'burned away again');
+  assert.equal(meshes.boss.scale.x, 1.2); assert.equal(meshes.boss.filters.length, 2);
+  bp.release('boss');
+  bp.play(defeat({ killKind: 'bludgeoning' })); run(bp, 8);
+  foundryRefresh(meshes.boss);
+  bp.refreshed('boss');
+  assert.equal(meshes.boss.rotation, pose.rotation, 'the slump comes back'); assert.equal(meshes.boss.scale.x, pose.sx); assert.equal(meshes.boss.alpha, pose.alpha);
+});
+
+test('unhide during arrival survives restore', () => {
+  const { host, meshes } = rig(), bp = createBossPresence(host);
+  bp.play(arrival()); run(bp, 4);
+  foundryRefresh(meshes.boss, { alpha: 1 });
+  bp.refreshed('boss');
+  assert.equal(bp.playing(), true);
+  run(bp, 10);
+  assert.equal(bp.playing(), false);
+  assert.equal(meshes.boss.alpha, 1, 'the unhidden alpha, not the hidden one from play time');
+  assert.deepEqual(meshes.boss.filters, ['a']);
+});
+
+test('move while held is kept on release', () => {
+  const { host, meshes } = rig(), bp = createBossPresence(host);
+  bp.play(defeat({ killKind: 'force' })); run(bp, 8);
+  foundryRefresh(meshes.boss, { x: 700, y: 650 });
+  bp.refreshed('boss');
+  assert.notEqual(meshes.boss.position.x, 700, 'the thrown-back pose rides on the new spot');
+  bp.release('boss');
+  assert.equal(meshes.boss.position.x, 700); assert.equal(meshes.boss.position.y, 650);
+  assert.deepEqual(meshes.boss.filters, ['a']);
+});
+
+test('refreshed is a no-op for tokens we are not running or holding', () => {
+  const { host, meshes } = rig(), bp = createBossPresence(host);
+  meshes.boss.alpha = 0.5;
+  assert.doesNotThrow(() => bp.refreshed('boss'));
+  assert.equal(meshes.boss.alpha, 0.5); assert.deepEqual(meshes.boss.filters, ['a']);
+});

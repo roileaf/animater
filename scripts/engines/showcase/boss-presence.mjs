@@ -10,12 +10,13 @@ export function createBossPresence(host) {
   const seen = new Set(), held = new Map();
   let run = null;
 
-  // What we change on the mesh, as it was before, so it all goes back exactly.
+  // The mesh's own fields, as Foundry last left them: what the look rides on and what a restore writes back.
+  const base = (mesh, snap = {}) => Object.assign(snap, { tint: mesh.tint, alpha: mesh.alpha, sx: mesh.scale.x, sy: mesh.scale.y, x: mesh.position.x, y: mesh.position.y, rotation: mesh.rotation });
   function grab(mesh) {
     const Filter = host.PIXI.ColorMatrixFilter ?? host.PIXI.filters?.ColorMatrixFilter, filter = new Filter();
-    const snap = { filters: mesh.filters, tint: mesh.tint, alpha: mesh.alpha, sx: mesh.scale.x, sy: mesh.scale.y, x: mesh.position.x, y: mesh.position.y, rotation: mesh.rotation };
+    const snap = base(mesh, { filters: mesh.filters });
     mesh.filters = [...(mesh.filters ?? []), filter];
-    return { mesh, snap, filter };
+    return { mesh, snap, filter, state: null };
   }
   // Removes only our filter (others may have added theirs meanwhile) and writes every field back.
   function putBack({ mesh, snap, filter }) {
@@ -27,7 +28,9 @@ export function createBossPresence(host) {
     mesh.scale.set(snap.sx, snap.sy); mesh.position.set(snap.x, snap.y);
   }
   // The mock's bossLook on our filter; the body fields on the mesh, relative to where it stood.
-  function look({ mesh, snap, filter }, s) {
+  function look(grip, s) {
+    const { mesh, snap, filter } = grip;
+    grip.state = s;
     if (gone(mesh)) return;
     filter.reset(); filter.saturate(s.sat - 1, true); filter.brightness(s.bright, true);
     if (s.tint && s.amount > 0) {
@@ -39,6 +42,15 @@ export function createBossPresence(host) {
     mesh.rotation = snap.rotation + s.rotation;
     mesh.position.set(snap.x + s.dx, snap.y + s.dy);
     mesh.scale.set(snap.sx * s.scale * s.scaleX, snap.sy * s.scale * s.scaleY);
+  }
+
+  // Foundry's token refresh rewrote the mesh (an unhide, a move, a resize, a hover): take that as the new base and put the
+  // current look (or the held death pose) straight back on top, so it neither pops back nor restores stale values later.
+  function refreshed(tokenId) {
+    const grip = run?.tokenId === tokenId ? run.grip : held.get(tokenId);
+    if (!grip || gone(grip.mesh)) return;
+    base(grip.mesh, grip.snap);
+    if (grip.state) look(grip, grip.state);
   }
 
   function release(tokenId) {
@@ -128,5 +140,5 @@ export function createBossPresence(host) {
     host.lights.restore(); host.fx.clear();
   }
 
-  return { play, stop, tick, clear, release, playing: () => !!run };
+  return { play, stop, tick, clear, release, refreshed, playing: () => !!run };
 }
