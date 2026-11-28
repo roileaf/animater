@@ -158,6 +158,9 @@ test('a walker\'s start is a map point: on the scene, its walk clear of movement
   const points = slice('const bossMapPoints = () => {', '\r\n};\r\n');
   assert.ok(points.includes('walkFrom({ at, R: (token.w || grid) / 2, grid, rect: canvas.dimensions?.sceneRect ?? null, blocked: bossWalkBlocked })'));
   assert.ok(points.includes('walkFrom: walk'));
+  // Live run 3: the ghost came out of the scene's edge. Its wall is a real one within 12 squares, else none.
+  assert.ok(points.includes('const wall = ghostWall({ at, walls: (canvas.walls?.placeables ?? []).map((w) => w.document?.c).filter(Boolean), rect, grid, within: 12 });'));
+  assert.ok(!points.includes('if (!wall) wall ='), 'no scene-edge stand-in');
   const blocked = slice('const bossWalkBlocked = (from, to) =>', '\r\n');
   assert.ok(blocked.includes('CONFIG.Canvas.polygonBackends?.move?.testCollision?.(from, to, { type: "move", mode: "any" })'));
   assert.ok(blocked.includes('try {') && blocked.includes('catch { return false; }'), 'guarded');

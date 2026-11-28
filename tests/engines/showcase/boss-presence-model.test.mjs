@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {BOSS_MESSAGE,MOVES,PRIORITY,ENERGIES,KILL_KINDS,killKind,arrivalMode,arrivalLabel,bossCall,receiveBoss,arrivalLight,defeatLight,walkFrom} from '../../../scripts/engines/showcase/boss-presence-model.mjs';
+import {BOSS_MESSAGE,MOVES,PRIORITY,ENERGIES,KILL_KINDS,killKind,arrivalMode,arrivalLabel,bossCall,receiveBoss,arrivalLight,defeatLight,walkFrom,ghostWall} from '../../../scripts/engines/showcase/boss-presence-model.mjs';
 
 const good=(o={})=>({type:BOSS_MESSAGE,kind:'arrival',id:'a_1-x',sceneId:'s1',tokenId:'t1',mode:'fly',energy:'fire',weight:4,userId:'gm',sender:'Roi',...o});
 
@@ -82,6 +82,19 @@ test('defeatLight electricity puts lights out',()=>{
 test('defeatLight void goes dark by distance',()=>{
  const near=defeatLight('void',.9,0,0),far=defeatLight('void',.9,0,600);
  assert.ok(near.mul<far.mul);
+});
+
+// Live run 3: the ghost seeped out of the scene's top edge, not a wall the players can see. Its wall is the nearest real
+// wall segment within about 12 squares, never one lying on the scene's edge; none, and it has no wall.
+test('ghostWall: the nearest real wall within 12 squares, never the scene edge',()=>{
+ const rect={x:0,y:0,width:3000,height:2000},at={x:1000,y:1000};
+ const edge=[0,0,3000,0],near=[1300,600,1300,1400],far=[200,100,200,300];
+ assert.deepEqual(ghostWall({at,walls:[edge,near,far],rect,grid:100}),{x:1300,y:1000},'the nearest point on the nearest wall');
+ assert.equal(ghostWall({at,walls:[edge],rect,grid:100}),null,'the scene edge is no wall');
+ assert.equal(ghostWall({at,walls:[[2400,0,2400,2000]],rect,grid:100}),null,'14 squares off: too far');
+ assert.deepEqual(ghostWall({at,walls:[[2100,900,2100,1100]],rect,grid:100}),{x:2100,y:1000},'11 squares: near enough');
+ assert.equal(ghostWall({at,walls:[],rect,grid:100}),null);
+ assert.deepEqual(ghostWall({at,walls:[[0,500,3000,500],[0,2000,3000,2000]],rect,grid:100}),{x:1000,y:500},'a wall along the map is fine; only the edge itself is not');
 });
 
 // Live run 3: a Huge walker started 900 px off along a fixed line, outside the scene and through a walled room. Its start

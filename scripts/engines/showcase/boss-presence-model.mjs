@@ -41,6 +41,21 @@ export function walkFrom({at,R=50,grid=100,rect=null,blocked=()=>false}={}){
  return {x:at.x,y:at.y};
 }
 
+// The wall a ghost seeps out of (pure): the nearest point on the nearest real wall segment ([x0, y0, x1, y1]) within
+// `within` squares of the token, never a segment lying on the scene's own edge (`rect`), which players cannot see as a
+// wall. Null for none.
+export function ghostWall({at,walls=[],rect=null,grid=100,within=12}={}){
+ const g=Number(grid)>0?grid:100,far=p=>Math.hypot(p.x-at.x,p.y-at.y),on=(a,b,v)=>Math.abs(a-v)<=2&&Math.abs(b-v)<=2;
+ const edge=c=>!!rect&&(on(c[0],c[2],rect.x)||on(c[0],c[2],rect.x+rect.width)||on(c[1],c[3],rect.y)||on(c[1],c[3],rect.y+rect.height));
+ let best=null;
+ for(const c of walls){
+  if(!Array.isArray(c)||c.length<4||edge(c))continue;
+  const dx=c[2]-c[0],dy=c[3]-c[1],k=Math.max(0,Math.min(1,((at.x-c[0])*dx+(at.y-c[1])*dy)/(dx*dx+dy*dy||1)));
+  const p={x:c[0]+dx*k,y:c[1]+dy*k};if(far(p)<=within*g&&(!best||far(p)<far(best)))best=p;
+ }
+ return best;
+}
+
 export function arrivalMode({modes=[],water=false,ceiling=false,sky=true}={}){
  const skipped=[],has=Array.isArray(modes)?modes:[];
  for(const m of PRIORITY){

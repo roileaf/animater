@@ -257,6 +257,21 @@ test('swarm streams read: denser, larger, darker puffs at alpha 0.6', () => {
   for (const p of streams) { assert.equal(p.alpha, 0.6); assert.equal(p.size, 50); assert.equal(p.tint, 0x3e362e); }
 });
 
+// A ghost seeps out of its wall (ctx.wall), the lights failing outward from it; with no wall near, it drifts in from about
+// four squares off, and the lights fail around the token instead.
+test('a ghost comes out of its wall; with none it drifts in and the lights fail around it', () => {
+  const lightsAt = (run, t) => run.log.filter((e) => e[0] === 'lightsFor' && Math.abs(e[2] - t) < 0.02).at(-1)[1][0].map((l) => l.mul);
+  const walled = rig({ wall: { x: 100, y: 100 } }); play(arrivalTimeline('incorporeal', walled.ctx), walled.clock);
+  const a = lightsAt(walled, 0.9); assert.ok(a[0] < a[1], 'the light by the wall fails first');
+  const look0 = (run) => run.log.filter((e) => e[0] === 'look' && e[2] >= 1.05).at(0)[1][0];
+  const w = look0(walled); assert.ok(Math.hypot(w.dx + 400, w.dy + 300) < 40, `from the wall: ${w.dx},${w.dy}`);
+  const open = rig({ wall: null }); play(arrivalTimeline('incorporeal', open.ctx), open.clock);
+  const o = look0(open), d = Math.hypot(o.dx, o.dy);
+  assert.ok(d > 300 && d < 450, `drifts in from about four squares: ${d}`);
+  // Lights: [0] at (100,100) 500 px off, [2] at (520,480) 85 px off the token (500,400): the near one fails first.
+  const b = lightsAt(open, 0.6); assert.ok(b[2] < b[0], `around the token: ${b}`);
+});
+
 test('heavy walk kicks per footfall', () => {
   const heavy = rig({ weight: 4 }); play(arrivalTimeline('walk', heavy.ctx), heavy.clock);
   assert.ok(heavy.log.filter((e) => e[0] === 'kick').length >= 4, 'three steps and the arrival');

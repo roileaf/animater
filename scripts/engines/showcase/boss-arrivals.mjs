@@ -108,11 +108,13 @@ const MODES = {
   },
   // Seeps through a wall: the lights fail outward from the wall, it glides in pale and translucent, then turns solid.
   incorporeal(ctx) {
-    const { fx, R } = ctx, { x, y } = ctx.at, r = rnd(ctx), g = unit(ctx), W = ctx.wall ?? { x: x - 370 * g, y: y - 38 * g };
+    // Its wall (ctx.wall: the nearest real wall near it); with none it drifts in from about four squares off, and the
+    // lights fail around it instead of outward from a wall.
+    const { fx, R } = ctx, { x, y } = ctx.at, r = rnd(ctx), g = unit(ctx), W = ctx.wall ?? { x: x - 370 * g, y: y - 38 * g }, from = ctx.wall ?? ctx.at;
     const run = Math.hypot(x - W.x, y - W.y) || 1, drift = { x: ((x - W.x) / run) * 30 * g, y: ((y - W.y) / run) * 30 * g };
     let nextMist = 0.3, glow = null, glowMade = false;
     return { reveal: 3.4, unhide: 1.0, dur: 6, ev: [],
-      light(t, i, p) { const at = 0.3 + (Math.hypot(p.x - W.x, p.y - W.y) / (700 * g)) * 1.6, out = sm(seg(t, at, at + 0.5)) * (1 - sm(seg(t, 3.6, 5.4))); return { mul: 1 - 0.88 * out, color: mix(WARM, [170, 190, 220], out), out: false }; },
+      light(t, i, p) { const at = 0.3 + (Math.hypot(p.x - from.x, p.y - from.y) / (700 * g)) * 1.6, out = sm(seg(t, at, at + 0.5)) * (1 - sm(seg(t, 3.6, 5.4))); return { mul: 1 - 0.88 * out, color: mix(WARM, [170, 190, 220], out), out: false }; },
       frame(t) {
         if (t >= nextMist && t < 3.6) { nextMist = t + 0.12; const k = seg(t, 0.3, 3.4), mx = lerp(W.x, x, k * 0.9), my = lerp(W.y, y, k * 0.9); fx.puff({ x: mx + (r() * 2 - 1) * R * 0.4, y: my + (r() * 2 - 1) * R * 0.4, vx: drift.x, vy: drift.y, size: R * 0.7, grow: 2, life: 2.4, alpha: 0.22, tint: 0x4a5a6c, drag: 0.6 }); }
         const gl = sm(seg(t, 1.0, 3.4)), solid = sm(seg(t, 3.4, 4.4)), dx = lerp(W.x - x, 0, gl), dy = lerp(W.y - y, 0, gl);

@@ -9,7 +9,7 @@ import * as dndNpcAbilities from './catalogs/dnd5e/dnd5e-npc-actions.mjs';
 import {createCreatureShowcaseTools} from './integrations/creature-showcase.mjs';
 import {createBossPanel} from './ui/boss-entrance-panel.mjs';
 import {isShowcaseCreature} from './engines/showcase/creature-showcase.mjs';
-import { BOSS_MESSAGE, bossCall, receiveBoss, killKind, arrivalMode, walkFrom } from "./engines/showcase/boss-presence-model.mjs";
+import { BOSS_MESSAGE, bossCall, receiveBoss, killKind, arrivalMode, walkFrom, ghostWall } from "./engines/showcase/boss-presence-model.mjs";
 import { createBossFx } from "./engines/showcase/boss-fx.mjs";
 import { createLightOverride } from "./engines/showcase/boss-lights.mjs";
 import { createBossPresence } from "./engines/showcase/boss-presence.mjs";
@@ -5649,7 +5649,7 @@ const bossTokenInfo = (id) => {
   try { const own = tokenBlood(t); if (typeof own?.color === "number") blood = own.color; } catch { /* the default red */ }
   return { x: t.center.x, y: t.center.y, R: wide / 2, weight, blood, texture: mesh.texture };
 };
-// Where the boss's entrances come from: the nearest water, the nearest wall (else the scene's nearest edge), the corners,
+// Where the boss's entrances come from: the nearest water, the nearest real wall near it (or none), the corners,
 // and where a walker steps out from (walkFrom: on the map, its straight walk crossing no wall that blocks movement).
 const bossWalkBlocked = (from, to) => { try { return !!CONFIG.Canvas.polygonBackends?.move?.testCollision?.(from, to, { type: "move", mode: "any" }); } catch { return false; } };
 const bossMapPoints = () => {
@@ -5659,14 +5659,10 @@ const bossMapPoints = () => {
   const far = (p) => Math.hypot(p.x - at.x, p.y - at.y);
   let water = null;
   try { for (const w of waterBodies()) if (!water || far(w) < far(water)) water = { x: w.x, y: w.y }; } catch { /* no water */ }
-  let wall = null;
-  for (const w of canvas.walls?.placeables ?? []) {
-    const c = w.document?.c; if (!c) continue;
-    const dx = c[2] - c[0], dy = c[3] - c[1], k = Math.max(0, Math.min(1, ((at.x - c[0]) * dx + (at.y - c[1]) * dy) / (dx * dx + dy * dy || 1)));
-    const p = { x: c[0] + dx * k, y: c[1] + dy * k }; if (!wall || far(p) < far(wall)) wall = p;
-  }
+  // A ghost's wall: the nearest real wall within 12 squares, never the scene's edge (players cannot see that as a wall);
+  // none, and it drifts in with no wall.
+  const wall = ghostWall({ at, walls: (canvas.walls?.placeables ?? []).map((w) => w.document?.c).filter(Boolean), rect, grid, within: 12 });
   const x0 = rect.x, y0 = rect.y, x1 = rect.x + rect.width, y1 = rect.y + rect.height;
-  if (!wall) wall = [{ x: x0, y: at.y }, { x: x1, y: at.y }, { x: at.x, y: y0 }, { x: at.x, y: y1 }].reduce((a, b) => (far(b) < far(a) ? b : a));
   return { water, wall, edges: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], reach: flyoverReach(rect, grid), walkFrom: walk };
 };
 // The boss's jolts: a footfall's tremor for a light one (amp ~3), a blast's shake for a slam (amp ~10). This screen only.
