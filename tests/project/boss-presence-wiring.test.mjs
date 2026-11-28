@@ -74,6 +74,13 @@ test('the GM arrival: one entry point, the API calls it, and only the GM who sta
   assert.ok(unhide.includes('update({ hidden: false })'));
 });
 
+// The live test's white cloud: underground scenes count as cold, so the room's breath vapor puffed from the boss's token
+// spot while the arrival kept it unseen (or still in the pond). A token a boss moment owns breathes no vapor.
+test('breath vapor skips a token a boss moment plays on or holds', () => {
+  const vapor = slice('const breathVapor = createBreathVapor({', '\r\n});\r\n');
+  assert.ok(vapor.includes('if (bossPresence.owns(d.id)) continue;'));
+});
+
 test('the boss host plays its sounds from Animater\'s own library, only while sounds are on', () => {
   const host = slice('const bossPresence = createBossPresence({', '\r\n});\r\n');
   assert.ok(host.includes('sound: (cue, at,'), 'a sound member');

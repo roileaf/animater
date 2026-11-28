@@ -212,3 +212,19 @@ test('electricity lights pop out with sparks', () => {
   assert.ok(mid[1][0].every((l) => l.out), 'all four out by 2.6 s');
   assert.ok(log.filter((e) => e[0] === 'fx.glints').length >= 4, 'a spark burst per light');
 });
+
+// The live test saw a bright white cloud at the boss's spot. Not ours: every puff and plume the timelines make, in every
+// mode, energy and kind, carries its own tint and stays on the lit smoke layer (the kit's additive glow layer is never
+// asked for); the cloud was the room's breath vapor over the hidden boss (see boss-presence.test.mjs, owns()).
+test('no untinted or additive puff in any boss moment', () => {
+  const check = (log, what) => {
+    for (const [name, args] of log) {
+      if (name === 'fx.puff') { assert.equal(typeof args[0].tint, 'number', `${what} puff tint`); assert.notEqual(args[0].layer, 'glow', `${what} puff layer`); }
+      if (name === 'fx.plume') assert.equal(typeof args[3]?.tint, 'number', `${what} plume tint`);
+    }
+  };
+  for (const mode of Object.keys(MOVES)) for (const energy of ['none', 'fire', 'cold', 'electricity', 'void', 'acid', 'poison', 'radiant', 'force', 'sonic', 'psychic']) {
+    const { ctx, log, clock } = rig({ energy }); play(arrivalTimeline(mode, ctx), clock); check(log, `${mode}/${energy}`);
+  }
+  for (const kind of KILL_KINDS) for (const weight of [3, 5.75]) { const { ctx, log, clock } = rig({ weight }); play(defeatTimeline(kind, ctx), clock); check(log, kind); }
+});

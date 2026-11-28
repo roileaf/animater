@@ -10137,6 +10137,8 @@ const breathVapor = createBreathVapor({
     for (const { t, cold } of vaporList) {
       if (!t || t.destroyed || !t.document) continue;
       const d = t.document, size = heldSizeOf(t), c = { x: d.x + size.cx, y: d.y + size.cy };
+      // A boss moment's creature is not where or how its token says (unseen, still in the pond, burned away): no breath there.
+      if (bossPresence.owns(d.id)) continue;
       // Fallen over, its mouth lies lower down.
       out.push({ id: d.id, x: c.x, y: c.y + (movementFeelBlood(d).prone === true ? (size.w ?? 100) * 0.12 : 0), width: size.w ?? 100, rotation: d.rotation ?? 0, visible: t.visible === true && !d.hidden, breathes: true, cold,
         // Portrait or top-down art decides where the mouth is.

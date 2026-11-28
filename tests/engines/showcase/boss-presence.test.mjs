@@ -303,3 +303,19 @@ test('an arrival schedules its cues too', () => {
   assert.equal(calls.filter((c) => /^thud/.test(c.cue)).length, 3);
   assert.equal(calls.filter((c) => c.cue === 'roar').length, 1);
 });
+
+// The room's breath vapor (and any other per-token decoration) asks this: while a moment plays on a token, or holds its
+// death pose, the creature is not where or how its token says, so nothing should breathe from that spot.
+test('owns(tokenId): true while a moment plays or holds the token, false once it lets go', () => {
+  const { host } = rig(), bp = createBossPresence(host);
+  assert.equal(bp.owns('boss'), false);
+  bp.play(arrival({ mode: 'swim' }));
+  assert.equal(bp.owns('boss'), true); assert.equal(bp.owns('other'), false);
+  run(bp, 12);
+  assert.equal(bp.owns('boss'), false, 'an arrival lets go when it ends');
+  bp.play(defeat());
+  run(bp, 8);
+  assert.equal(bp.owns('boss'), true, 'a held defeat still owns it');
+  bp.release('boss');
+  assert.equal(bp.owns('boss'), false);
+});

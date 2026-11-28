@@ -30,7 +30,7 @@ const MODES = {
       const k = (i + 1) / (steps + 1), px = lerp(from[0], x, k), py = lerp(from[1], y, k);
       ev.push([first + i * gap, () => { fx.dustRing(px, py, R * 0.9, w >= 5 ? 1.2 : 0.9); ctx.kick(w >= 5 ? 6 : 3.5, 0.35); ctx.flinch(w >= 5 ? 7 : 4); dips.all(0.18); }]);
     }
-    ev.push([reveal, () => { fx.plume(x, y, R, { alpha: 0.42, n: 26, life: 2.8, spread: 0.7 }); if (walks) { fx.dustRing(x, y, R * 1.1, w >= 5 ? 1.5 : 1.1); ctx.kick(w >= 5 ? 9 : 5, 0.45); ctx.flinch(w >= 5 ? 10 : 6); } }]);
+    ev.push([reveal, () => { fx.plume(x, y, R, { tint: 0x7d756a, alpha: 0.42, n: 26, life: 2.8, spread: 0.7 }); if (walks) { fx.dustRing(x, y, R * 1.1, w >= 5 ? 1.5 : 1.1); ctx.kick(w >= 5 ? 9 : 5, 0.45); ctx.flinch(w >= 5 ? 10 : 6); } }]);
     return { reveal, ev, frame: (t) => { const rv = sm(seg(t, reveal - 0.1, reveal + 0.9)); return { alpha: rv, bright: lerp(0.3, 1, rv), sat: lerp(0.3, 1, rv) }; } };
   },
   // The flyover engine draws its shadow, its gust and its wings; this adds the dust it drags low and the downdraft as it lands.

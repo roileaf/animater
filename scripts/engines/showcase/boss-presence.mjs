@@ -155,5 +155,9 @@ export function createBossPresence(host) {
     host.lights.restore(); host.fx.clear();
   }
 
-  return { play, stop, tick, clear, release, refreshed, playing: () => !!run };
+  // While a moment plays on a token or holds its death pose, the creature is not where or how its token says (still in
+  // the pond, unseen, burned away): the shell keeps its own per-token touches, such as breath vapor, off it.
+  const owns = (tokenId) => run?.tokenId === tokenId || held.has(tokenId);
+
+  return { play, stop, tick, clear, release, refreshed, owns, playing: () => !!run };
 }
