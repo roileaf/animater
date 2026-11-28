@@ -17872,7 +17872,6 @@ Hooks.once("ready", () => {
     document:globalThis.document,floated:(el)=>floated(el,"panel"),
     creature:(tokenId)=>{ if(!game.user?.isGM||!canvas?.ready)return null; const s=showcaseTools.snapshot(tokenId); if(!s.creature)return null; return {...s.creature,img:s.tokens.find((t)=>t.id===s.selectedId)?.img}; },
     facts:()=>bossMapFacts(),
-    setBoss:(tokenId,on)=>showcaseTools.setBoss(tokenId,on),
     play:(tokenId,options)=>showcaseTools.playBoss(tokenId,options),
     stop:()=>showcaseTools.stopBoss({everyone:true}),
     warn:(error)=>ui.notifications?.warn(`Animater: ${error?.message??error}`),

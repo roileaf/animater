@@ -47,7 +47,8 @@ export function bossPanelReadout({options=bossPanelDefaults(),auto={move:'walk',
  const how=`<b>${safe(BOSS_MOVE_NAMES[move]??move).toLowerCase()}</b> in${options.move==='auto'?' (auto)':''}`;
  const light=energy==='none'?'no energy':`<b>${safe(BOSS_ENERGY_CHIPS[energy]?.[0]??energy).toLowerCase()}</b> light`;
  const card=creature.hidden?'hidden until it arrives':options.card?'then its card':'no card';
- return `${how} · ${light} · ${card}`;
+ // Played for everyone it becomes a boss, so its own defeat plays at 0 HP (no box to tick for it).
+ return `${how} · ${light} · ${card} · its defeat at 0 HP`;
 }
 
 /** The panel, as HTML (pure). */
@@ -57,7 +58,7 @@ export function bossPanelHtml({creature=null,auto=bossAuto(null),options=bossPan
  const chip=k=>`<button type="button" class="an-chip${k===options.energy?' is-on':''}${k===auto.energy?' is-auto':''}" data-bp-energy="${k}" style="--c:${BOSS_ENERGY_CHIPS[k][1]}" title="${safe(k==='auto'?`Auto: ${ENERGIES[auto.energy]} (from its strikes)`:ENERGIES[k])}"${none?' disabled':''}><i></i>${safe(BOSS_ENERGY_CHIPS[k][0])}</button>`;
  const check=(field,label)=>`<label class="an-check"><input type="checkbox" data-bp="${field}"${options[field]?' checked':''}> ${label}</label>`;
  return `<header><span>Boss entrance</span><button type="button" data-bp-close title="Close">×</button></header>
-  <div class="an-boss-who">${/\.(webm|mp4)(?:\?|$)/i.test(img)?'<i></i>':`<img src="${safe(img)}" alt="">`}<b title="${safe(name)}">${safe(name)}</b>${creature?`<label class="an-check" title="Its own defeat plays when it drops to 0 HP"><input type="checkbox" data-bp="boss"${creature.boss?' checked':''}> Boss</label>`:''}</div>
+  <div class="an-boss-who">${/\.(webm|mp4)(?:\?|$)/i.test(img)?'<i></i>':`<img src="${safe(img)}" alt="">`}<b title="${safe(name)}">${safe(name)}</b></div>
   <div class="an-readout" data-bp-readout>${bossPanelReadout({options,auto,creature})}</div>
   <section class="an-group"><h2>Arrives</h2><div class="an-tiles">${['auto',...Object.keys(MOVES)].map(tile).join('')}</div></section>
   <section class="an-group"><h2>Energy</h2><div class="an-boss-chips">${['auto',...Object.keys(ENERGIES)].map(chip).join('')}</div></section>
@@ -67,13 +68,13 @@ export function bossPanelHtml({creature=null,auto=bossAuto(null),options=bossPan
    <div class="an-field"><span>Show</span>${check('card','Card')}${check('camera','Camera')}${check('sound','Sound')}</div>
    <div class="an-field"><span>Volume</span><input type="range" data-bp="volume" min="0" max="1" step="0.05" value="${options.volume}"><b class="an-val" data-bp-volume>${Math.round(options.volume*100)}%</b></div>
   </div></details>
-  <div class="an-feet"><button type="button" data-bp-preview title="The whole entrance on your screen only: it arrives, then its card. Nothing is sent or marked"${none?' disabled':''}>▶ Preview</button><button type="button" class="an-go" data-bp-play title="Every screen: it arrives the way it moves, then its title card"${none?' disabled':''}>Play for everyone</button></div>
+  <div class="an-feet"><button type="button" data-bp-preview title="The whole entrance on your screen only: it arrives, then its card. Nothing is sent or marked"${none?' disabled':''}>▶ Preview</button><button type="button" class="an-go" data-bp-play title="Every screen: it arrives the way it moves, then its title card. It becomes a boss: its own defeat plays when it drops to 0 HP"${none?' disabled':''}>Play for everyone</button></div>
   <button type="button" class="an-stop" data-bp-stop disabled>Stop entrance</button>`;
 }
 
 /**
  * The panel on the page. host: { document, floated(el), creature(tokenId) -> creature | null (its own snapshot, with
- * img; undefined asks for the selected token), facts() -> { water, ceiling }, setBoss(id, on), play(id, options) ->
+ * img; undefined asks for the selected token), facts() -> { water, ceiling }, play(id, options) ->
  * Promise<boolean>, stop(), playFor? (ms the Stop stays live after Play), schedule?, cancel? }.
  */
 export function createBossPanel(host){
@@ -97,9 +98,7 @@ export function createBossPanel(host){
  const play=async everyone=>{
   if(!creature)return;
   cancel(timer);playing=everyone?'everyone':'here';readout();timer=schedule(done,host.playFor??15000);
-  try{const ok=await host.play(tokenId,{...options,everyone});if(!ok)done();
-   // Played for everyone, it is a boss now (the arrival marks it): the box says so.
-   else if(everyone&&creature&&!creature.boss){creature.boss=true;const box=q('[data-bp="boss"]');if(box)box.checked=true;}}
+  try{const ok=await host.play(tokenId,{...options,everyone});if(!ok)done();}
   catch(error){done();throw error;}
  };
  const onClick=event=>{
@@ -114,8 +113,7 @@ export function createBossPanel(host){
  const onChange=event=>{
   const el=event.target,field=el?.dataset?.bp;if(!field)return;
   // A box fires both input and change: one is enough.
-  if(el.type==='checkbox'&&event.type==='input')return;
-  if(field==='boss'){if(creature){creature.boss=el.checked===true;void Promise.resolve(host.setBoss(tokenId,creature.boss)).catch(e=>host.warn?.(e));}return;}
+  if((el.type==='checkbox'&&event.type==='input')||!Object.hasOwn(options,field))return;
   if(field==='volume'){options.volume=Number(el.value);const v=q('[data-bp-volume]');if(v)v.textContent=`${Math.round(options.volume*100)}%`;return;}
   options[field]=el.type==='checkbox'?el.checked===true:String(el.value??'');
   readout();

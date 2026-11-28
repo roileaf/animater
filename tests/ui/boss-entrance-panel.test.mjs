@@ -36,8 +36,8 @@ test('Surfaces needs water and Drops a ceiling; without, the tile is greyed and 
 
 test('the readout says what will play, the card, and a hidden creature',()=>{
  const c=centipede(),auto={move:'walk',energy:'none'};
- assert.equal(bossPanelReadout({options:bossPanelDefaults(),auto,creature:c}),'<b>walks</b> in (auto) · no energy · then its card');
- assert.equal(bossPanelReadout({options:{...bossPanelDefaults(),move:'teleport',energy:'fire',card:false},auto,creature:c}),'<b>blinks</b> in · <b>fire</b> light · no card');
+ assert.equal(bossPanelReadout({options:bossPanelDefaults(),auto,creature:c}),'<b>walks</b> in (auto) · no energy · then its card · its defeat at 0 HP');
+ assert.equal(bossPanelReadout({options:{...bossPanelDefaults(),move:'teleport',energy:'fire',card:false},auto,creature:c}),'<b>blinks</b> in · <b>fire</b> light · no card · its defeat at 0 HP');
  assert.match(bossPanelReadout({options:bossPanelDefaults(),auto,creature:{...c,hidden:true}}),/hidden until it arrives/);
  assert.match(bossPanelReadout({options:bossPanelDefaults(),auto,creature:c,playing:true}),/Playing/);
  assert.equal(bossPanelReadout({creature:null}),'Select a creature on the map.');
@@ -77,9 +77,9 @@ test('the panel opens on a creature, plays what is chosen for everyone, stops, f
  fire('click',{bpStop:''});assert.equal(stops,1);assert.equal(panel.playing,false);
  fire('click',{bpPreview:''});await Promise.resolve();assert.equal(plays[1][1].everyone,false);assert.equal(plays[1][1].card,false,'card off still previews');
  assert.equal(panel.playing,'here');fire('click',{bpStop:''});assert.equal(stops,2);assert.equal(panel.playing,false);
- // The Boss box writes once, though a box fires both input and change.
- fire('input',{bp:'boss'},{type:'checkbox',checked:false});fire('change',{bp:'boss'},{type:'checkbox',checked:false});
- assert.deepEqual(flags,[['c1',false]]);
+ // No Boss box (Roi: Play for everyone marks it): nothing in the panel writes the flag, and no stray field is kept.
+ assert.doesNotMatch(box.innerHTML,/data-bp="boss"/);
+ fire('change',{bp:'boss'},{type:'checkbox',checked:false});assert.deepEqual(flags,[]);assert.equal('boss' in panel.options,false);
  // Selecting another creature moves the panel to it, starting from Auto again; a token that is no creature leaves it.
  assert.equal(panel.follow('c2'),true);assert.equal(panel.tokenId,'c2');assert.equal(panel.options.move,'auto');assert.equal(panel.options.title,'');
  assert.equal(panel.follow('wall'),false);assert.equal(panel.tokenId,'c2');

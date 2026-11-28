@@ -4696,7 +4696,6 @@ body.animater-aiming #board {
 .animater-boss-panel .an-boss-who{display:flex;align-items:center;gap:7px;padding:4px 5px;border:1px solid var(--an-m-line);border-radius:5px;background:var(--an-m-sunk)}
 .animater-boss-panel .an-boss-who img,.animater-boss-panel .an-boss-who i{width:26px;height:26px;flex:0 0 auto;border:0;border-radius:50%;object-fit:cover;background:var(--an-m-raised)}
 .animater-boss-panel .an-boss-who b{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
-.animater-boss-panel .an-boss-who .an-check{font-size:11px}
 .animater-boss-panel .an-tile.is-auto:not(.is-on),.animater-boss-panel .an-chip.is-auto:not(.is-on){border-style:dashed;border-color:#4a5670}
 .animater-boss-panel .an-tile[disabled],.animater-boss-panel .an-chip[disabled]{opacity:.4;cursor:default}
 .animater-boss-panel .an-boss-chips{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
