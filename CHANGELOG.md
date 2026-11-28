@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.15.1
+
+- **The Boss entrance panel keeps each boss's picks.** Choosing how a boss arrives, its energy, title or line, then selecting another boss and coming back, reset the first one to Auto. Each creature now keeps its own picks while you switch between them (until the page reloads); one you haven't set up yet still starts from Auto.
+- **Choose which kinds a region scatters.** A region's Decorations section has a Kinds row: one chip per kind that fits the place, lit while it is scattered. Click Glowing mushrooms or Cave pools to leave them out of an underground region, and click again to bring them back.
+- **Paint or rub out a region's decorations.** A new Paint or rub out here button in the same section opens the decorations brush on that region only: drag to paint one of its kinds, Shift-drag to remove single decorations, scattered ones included. Ctrl+Z takes a stroke back.
+
 ## 4.15.0
 
 - **Boss arrivals.** A boss now arrives the way it moves, on every screen. Each way has its own look and its own sounds:
