@@ -40,7 +40,7 @@ export function bossAuto(creature,facts={}){
 /** The line at the top, saying what will play (pure). */
 export function bossPanelReadout({options=bossPanelDefaults(),auto={move:'walk',energy:'none'},creature=null,playing=false}={}){
  if(!creature)return 'Select a creature on the map.';
- if(playing)return '<b>Playing</b> on every screen'+(options.card&&!creature.hidden?' · card once it has arrived':'');
+ if(playing)return `<b>Playing</b> ${playing==='here'?'on your screen only':'on every screen'}`+(options.card&&!(creature.hidden&&playing!=='here')?' · card once it has arrived':'');
  const move=options.move==='auto'?auto.move:options.move,energy=options.energy==='auto'?auto.energy:options.energy;
  const how=`<b>${safe(BOSS_MOVE_NAMES[move]??move).toLowerCase()}</b> in${options.move==='auto'?' (auto)':''}`;
  const light=energy==='none'?'no energy':`<b>${safe(BOSS_ENERGY_CHIPS[energy]?.[0]??energy).toLowerCase()}</b> light`;
@@ -65,7 +65,7 @@ export function bossPanelHtml({creature=null,auto=bossAuto(null),options=bossPan
    <div class="an-field"><span>Show</span>${check('card','Card')}${check('camera','Camera')}${check('sound','Sound')}</div>
    <div class="an-field"><span>Volume</span><input type="range" data-bp="volume" min="0" max="1" step="0.05" value="${options.volume}"><b class="an-val" data-bp-volume>${Math.round(options.volume*100)}%</b></div>
   </div></details>
-  <div class="an-feet"><button type="button" data-bp-preview title="The title card on your screen only; nothing arrives and nothing is marked"${none||!options.card?' disabled':''}>▶ Preview</button><button type="button" class="an-go" data-bp-play title="Every screen: it arrives the way it moves, then its title card"${none?' disabled':''}>Play for everyone</button></div>
+  <div class="an-feet"><button type="button" data-bp-preview title="The whole entrance on your screen only: it arrives, then its card. Nothing is sent or marked"${none?' disabled':''}>▶ Preview</button><button type="button" class="an-go" data-bp-play title="Every screen: it arrives the way it moves, then its title card"${none?' disabled':''}>Play for everyone</button></div>
   <button type="button" class="an-stop" data-bp-stop disabled>Stop entrance</button>`;
 }
 
@@ -93,9 +93,9 @@ export function createBossPanel(host){
  const done=()=>{cancel(timer);timer=null;playing=false;readout();};
  const play=async everyone=>{
   if(!creature)return;
-  if(everyone){cancel(timer);playing=true;readout();timer=schedule(done,host.playFor??15000);}
-  try{const ok=await host.play(tokenId,{...options,everyone});if(!ok&&everyone)done();}
-  catch(error){if(everyone)done();throw error;}
+  cancel(timer);playing=everyone?'everyone':'here';readout();timer=schedule(done,host.playFor??15000);
+  try{const ok=await host.play(tokenId,{...options,everyone});if(!ok)done();}
+  catch(error){done();throw error;}
  };
  const onClick=event=>{
   const hit=s=>event.target?.closest?.(s);
@@ -113,7 +113,6 @@ export function createBossPanel(host){
   if(field==='boss'){if(creature){creature.boss=el.checked===true;void Promise.resolve(host.setBoss(tokenId,creature.boss)).catch(e=>host.warn?.(e));}return;}
   if(field==='volume'){options.volume=Number(el.value);const v=q('[data-bp-volume]');if(v)v.textContent=`${Math.round(options.volume*100)}%`;return;}
   options[field]=el.type==='checkbox'?el.checked===true:String(el.value??'');
-  if(field==='card'){const p=q('[data-bp-preview]');if(p)p.disabled=!creature||!options.card;}
   readout();
  };
  const onDrag=event=>{

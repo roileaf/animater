@@ -73,7 +73,33 @@ test('stopBoss for everyone stops the arrival it started, once; a local stop lea
  tools.stopBoss({everyone:true});assert.deepEqual(stops,['boss'],'nothing left to stop');
  doc.hidden=true;tools.playBoss('boss',{everyone:true,sound:false,camera:false});
  tools.stopBoss({everyone:true});assert.deepEqual(stops,['boss','boss'],'a hidden boss\'s arrival is stopped too');
- tools.playBoss('boss',{sound:false,camera:false});tools.stopBoss({everyone:true});assert.deepEqual(stops,['boss','boss'],'a GM preview has no arrival');
+ tools.playBoss('boss',{sound:false,camera:false});tools.stopBoss({everyone:true});assert.deepEqual(stops,['boss','boss'],'a GM preview sends no stop');
+});
+
+// Preview is the whole entrance on the GM's screen only: its own arrival (nothing sent, nothing marked), then the card
+// once it is over; with the card off, the arrival alone. Stop ends that arrival here.
+test('a GM preview arrives on this screen only, then its card; Stop ends it here',async t=>{
+ const names=['game','canvas','CONFIG','document'],before=Object.fromEntries(names.map(k=>[k,globalThis[k]]));
+ t.after(()=>{for(const k of names)if(before[k]===undefined)delete globalThis[k];else globalThis[k]=before[k];});
+ t.mock.timers.enable({apis:['setTimeout']});
+ const sent=[],shown=[],previews=[],stopped=[],arrivals=[];
+ const doc={hidden:false,texture:{src:'dragon.webp'},flags:{}};
+ const token={id:'boss',name:'Dragon',visible:true,controlled:true,w:300,h:300,center:{x:500,y:400},actor:{type:'npc',name:'Young Red Dragon',items:[],system:{attributes:{}}},document:doc};
+ globalThis.game={user:{id:'gm',isGM:true},users:new Map([['gm',{isGM:true}]]),system:{id:'pf2e'},modules:new Map([['animater',{socket:true}]]),socket:{emit:(channel,data)=>sent.push(data)}};
+ globalThis.canvas={ready:true,scene:{id:'scene',grid:{distance:5}},grid:{size:100},tokens:{get:id=>id==='boss'?token:null,placeables:[token],controlled:[token]},stage:{pivot:{x:0,y:0},scale:{x:1}},animatePan:()=>Promise.resolve()};
+ globalThis.CONFIG={Canvas:{maxZoom:3}};
+ globalThis.document={getElementById:()=>null,createElement:()=>({append(){},setAttribute(){},addEventListener(){},remove(){}}),body:{append:n=>shown.push(n)}};
+ const tools=createCreatureShowcaseTools({resolve:()=>null,sounds:()=>null,catalog:()=>[],movement:()=>()=>{},trace:()=>{},quality:()=>'full',canFocus:()=>false,clientId:'client',
+  arrive:(id,o)=>{arrivals.push([id,o]);return {kind:'arrival'};},stopArrival:()=>true,arrivalLength:()=>4,
+  previewArrive:(id,o)=>{previews.push([id,o]);return {kind:'arrival'};},stopPreviewArrival:id=>stopped.push(id)});
+ t.after(()=>tools.clear());
+ assert.equal(tools.playBoss('boss',{move:'teleport',energy:'psychic',sound:false,camera:false}),true);
+ assert.deepEqual(previews,[['boss',{mode:'teleport',energy:'psychic'}]]);assert.equal(arrivals.length,0);assert.equal(sent.length,0,'nothing sent');
+ assert.equal(shown.length,0);t.mock.timers.tick(4000);assert.equal(shown.length,1,'its card after the arrival');
+ tools.stopBoss();assert.deepEqual(stopped,['boss']);
+ assert.equal(tools.playBoss('boss',{card:false,sound:false,camera:false}),true,'card off: the arrival alone');
+ assert.equal(previews.length,2);t.mock.timers.tick(5000);assert.equal(shown.length,1,'and no card');
+ tools.stopBoss();assert.deepEqual(stopped,['boss','boss']);assert.equal(sent.length,0);
 });
 
 // The title card covered the boss as it came in: for everyone it now waits for the whole arrival, on every screen

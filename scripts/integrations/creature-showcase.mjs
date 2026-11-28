@@ -17,8 +17,9 @@ const art=token=>{
 // arrive(tokenId,{mode,energy}) is the host's boss arrival (it marks the token a boss and plays on every screen);
 // stopArrival(tokenId) stops it on every screen (a hidden boss not yet revealed stays hidden);
 // arrivalLength(call) is how long that arrival lasts, in seconds (the title card waits for it).
-export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quality,canFocus,clientId,arrive,stopArrival,arrivalLength}){
- let lastShared=null,lastArrival=null;
+// previewArrive(tokenId,{mode,energy}) plays that arrival on this screen only; stopPreviewArrival(tokenId) stops it.
+export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quality,canFocus,clientId,arrive,stopArrival,arrivalLength,previewArrive,stopPreviewArrival}){
+ let lastShared=null,lastArrival=null,lastPreview=null;
  const gm=()=>{if(!game.user.isGM)throw Error('Only a GM can use Creature showcase.');};
  const target=(id,sceneId,{preview=false}={})=>{
   const token=canvas?.ready&&canvas.scene?.id===sceneId?canvas.tokens?.get(id):null;
@@ -89,9 +90,12 @@ export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quali
   // A hidden creature has no title card (players' screens would drop it): it only arrives, and the arrival unhides it at the reveal.
   // With the card turned off it only arrives too.
   if(raw.everyone&&(token.document?.hidden||raw.card===false))return !!arrival();
-  // For everyone the creature arrives first (and becomes a boss) and its title card follows once the arrival is over, on
-  // every screen, so the card never covers it coming in; a GM preview is the title card alone, at once.
-  const call=raw.everyone?arrival():null;
+  // The creature arrives first and its title card follows once the arrival is over, so the card never covers it coming in.
+  // For everyone it plays on every screen (and the creature becomes a boss); a GM preview plays both on this screen only,
+  // sending and marking nothing. With the card off a preview is the arrival alone.
+  const preview=()=>{const c=previewArrive?.(token.id,{mode:options.move,energy:options.energy});if(c)lastPreview=token.id;return c;};
+  const call=raw.everyone?arrival():preview();
+  if(!raw.everyone&&raw.card===false)return !!call;
   let delay=0;if(call)try{delay=Math.max(0,Number(arrivalLength?.(call))||0)*1000;}catch{delay=0;}
   const data={type:'boss-entrance',action:'play',id:uuid(),tokenId:token.id,sceneId:canvas.scene.id,userId:game.user.id,sender:clientId,options,...(delay?{delay}:{})};
   if(raw.everyone){lastShared=data.id;game.socket.emit(`module.${ID}`,data);}
@@ -106,6 +110,8 @@ export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quali
   gm();if(everyone&&lastShared){game.socket.emit(`module.${ID}`,{type:'boss-entrance',action:'stop',id:lastShared,userId:game.user.id,sender:clientId});lastShared=null;}
   // The arrival under the title card stops with it, on every screen.
   if(everyone&&lastArrival){stopArrival?.(lastArrival);lastArrival=null;}
+  // A preview's arrival is this screen's alone.
+  if(lastPreview){stopPreviewArrival?.(lastPreview);lastPreview=null;}
   return entrance.stop();
  }
  return {snapshot,playBoss,stopBoss,setBoss,

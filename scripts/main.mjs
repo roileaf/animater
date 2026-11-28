@@ -5801,6 +5801,18 @@ const bossArrive = (tokenId, { mode = "auto", energy = "auto" } = {}) => {
   bossPlay(call);
   return call;
 };
+// The GM's preview of an arrival: on this screen only. Nothing is sent, the token is not marked a boss, a hidden one stays
+// hidden (the GM sees it anyway).
+const bossPreviewArrive = (tokenId, { mode = "auto", energy = "auto" } = {}) => {
+  if (!game.user?.isGM || !canvas?.ready || hotSetting("bossPresence") === false) return null;
+  const token = canvas.tokens?.get(tokenId), actor = token?.actor; if (!token?.document) return null;
+  if (mode === "auto") mode = arrivalMode({ modes: creatureModes(actor, game.system.id), ...bossMapFacts() }).mode;
+  if (energy === "auto") energy = creatureEnergy(actor, game.system.id);
+  const call = bossCall({ kind: "arrival", id: uuid(), sceneId: canvas.scene?.id, tokenId, mode, energy, weight: bossTokenInfo(tokenId)?.weight, userId: game.user.id, sender: clientId });
+  if (!call) return null;
+  bossPlay(call);
+  return call;
+};
 // The GM's Stop on an arrival, here or heard: its reveal is cancelled (a hidden boss stays hidden) and its moment ends.
 const bossStopHere = (call) => {
   bossRevealCancel(call.tokenId);
@@ -6537,6 +6549,9 @@ Hooks.on("getSceneControlButtons", (controls) => {
       onChange: () => aimBreach() });
     add({ name: "animaterMoments", title: "Moments: call a shudder, a pulse, a grey world — on every screen, changing nothing", icon: "fa-solid fa-wand-sparkles", order: order + 1.8, button: true, visible: toolShown("toolMoments"),
       onChange: () => openMomentsPanel() });
+    // A boss's entrance: the panel for the selected creature (or the next one selected), pressed again to close.
+    add({ name: "animaterBossEntrance", title: "Boss entrance: a creature arrives the way it moves, then its title card, on every screen", icon: "fa-solid fa-crown", order: order + 1.85, button: true, visible: !!game.user?.isGM && toolShown("toolBossEntrance"),
+      onChange: () => { if (bossPanel?.isOpen) bossPanel.close(); else bossPanel?.open(); } });
     add({ name: PALETTES.blood.name, title: PALETTES.blood.title, icon: PALETTES.blood.icon, order: order + 2, button: true, visible: paletteShown(PALETTES.blood),
       onChange: () => void openPalette(PALETTES.blood) });
     add({ name: "animaterAnimals", title: "Animals: how much life this scene has, and put animals down by hand", icon: "fa-solid fa-paw", order: order + 3.6, button: true, visible: toolShown("toolAnimals"),
@@ -15123,6 +15138,7 @@ Hooks.once("init", () => {
     ['toolRepairProps','Show the Repair broken props button','In the Animater controls, under Tidy up, for the GM: unhides every broken prop in the scene and puts its walls, doors, windows and decorations back, as the scene configuration\'s Repair button does.'],
     ['toolBreachWall','Show the Breach wall button','In the Animater controls, for the GM: click on a wall marked Breakable wall: Yes to breach it there at once.'],
     ['toolMoments','Show the Moments button','In the Animater controls, for the GM: a panel that calls a shudder, a colour over everything, a grey world or a view that will not settle, on every screen at once. It changes nothing in the world and it all stops.'],
+    ['toolBossEntrance','Show the Boss entrance button','In the Animater controls, for the GM: a small panel where the selected creature arrives the way it moves, then its title card, on every screen.'],
     ['toolClearBlood','Show the Clear blood button','In the Animater controls, under Blood. Blood still fades by itself.'],
     ['toolSplatBlood','Show the Splat blood button','In the Animater controls, under Blood, for the GM: old blood on the ground around the selected tokens, kept with the scene until Clear blood.'],
     ['toolBakeBlood','Show the Bake blood button','In the Animater controls, under Blood, for the GM: the blood on the floor becomes one tile the scene keeps, saved in the world\'s files.'],
@@ -17841,6 +17857,8 @@ Hooks.once("ready", () => {
     arrive:(tokenId,options)=>bossArrive(tokenId,options),
     stopArrival:(tokenId)=>bossStopArrival(tokenId),
     arrivalLength:(call)=>bossArrivalLength(call),
+    previewArrive:(tokenId,options)=>bossPreviewArrive(tokenId,options),
+    stopPreviewArrival:(tokenId)=>bossStopHere({tokenId}),
   });
   // The Boss entrance panel over the map (Creature showcase's button, the token HUD, or the API): the GM's only.
   bossPanel=createBossPanel({

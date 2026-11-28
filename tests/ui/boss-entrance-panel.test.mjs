@@ -33,11 +33,13 @@ test('the readout says what will play, the card, and a hidden creature',()=>{
  assert.equal(bossPanelReadout({creature:null}),'Select a creature on the map.');
 });
 
-test('no creature: nothing to press; card off: no preview',()=>{
+// Preview is the whole entrance on the GM's screen, so it still has something to show with the card off.
+test('no creature: nothing to press; card off: Preview still plays the arrival',()=>{
  const empty=bossPanelHtml({creature:null});
- assert.match(empty,/data-bp-play="?[^>]*disabled|data-bp-play title="[^"]*" disabled/);assert.match(empty,/No creature selected/);
+ assert.match(empty,/data-bp-play title="[^"]*" disabled/);assert.match(empty,/data-bp-preview title="[^"]*" disabled/);assert.match(empty,/No creature selected/);
  const off=bossPanelHtml({creature:centipede(),options:{...bossPanelDefaults(),card:false}});
- assert.match(off,/data-bp-preview title="[^"]*" disabled/);assert.doesNotMatch(off,/data-bp-play title="[^"]*" disabled/);
+ assert.doesNotMatch(off,/data-bp-preview title="[^"]*" disabled/);assert.doesNotMatch(off,/data-bp-play title="[^"]*" disabled/);
+ assert.match(bossPanelReadout({options:bossPanelDefaults(),auto:{move:'walk',energy:'none'},creature:centipede(),playing:'here'}),/on your screen only/);
 });
 
 // A small stand-in page: the box keeps its HTML; events carry a target whose closest() answers by data attribute.
@@ -61,9 +63,10 @@ test('the panel opens on a creature, plays what is chosen for everyone, stops, f
  fire('change',{bp:'card'},{type:'checkbox',checked:false});fire('input',{bp:'title'},{type:'text',value:'The Hunger'});
  fire('click',{bpPlay:''});await Promise.resolve();
  assert.deepEqual(plays[0][0],'c1');assert.equal(plays[0][1].everyone,true);assert.equal(plays[0][1].move,'swarm');assert.equal(plays[0][1].energy,'void');
- assert.equal(plays[0][1].card,false);assert.equal(plays[0][1].title,'The Hunger');assert.equal(panel.playing,true);
+ assert.equal(plays[0][1].card,false);assert.equal(plays[0][1].title,'The Hunger');assert.equal(panel.playing,'everyone');
  fire('click',{bpStop:''});assert.equal(stops,1);assert.equal(panel.playing,false);
- fire('click',{bpPreview:''});await Promise.resolve();assert.equal(plays[1][1].everyone,false);
+ fire('click',{bpPreview:''});await Promise.resolve();assert.equal(plays[1][1].everyone,false);assert.equal(plays[1][1].card,false,'card off still previews');
+ assert.equal(panel.playing,'here');fire('click',{bpStop:''});assert.equal(stops,2);assert.equal(panel.playing,false);
  // The Boss box writes once, though a box fires both input and change.
  fire('input',{bp:'boss'},{type:'checkbox',checked:false});fire('change',{bp:'boss'},{type:'checkbox',checked:false});
  assert.deepEqual(flags,[['c1',false]]);

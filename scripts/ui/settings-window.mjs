@@ -215,6 +215,7 @@ export const SETTINGS_TABS = Object.freeze([
     { local: "toolClearRubble" },
     { local: "toolRepairProps", gmOnly: true },
     { local: "toolMoments", gmOnly: true },
+    { local: "toolBossEntrance", gmOnly: true },
     { local: "toolClearBlood" },
     { local: "toolSplatBlood", gmOnly: true },
     { local: "toolBakeBlood", gmOnly: true },
