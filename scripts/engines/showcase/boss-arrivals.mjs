@@ -101,7 +101,8 @@ const MODES = {
     return { reveal: 2.95, unhide: 2.6, ev, frame(t) {
       if (t >= nextSift && t < 2.7) { nextSift = t + 0.16; const a = r() * 6.283, d = R * 1.8 * Math.sqrt(r()); fx.puff({ x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, size: R * 0.5, grow: 1.7, life: 1.6, alpha: 0.28, tint: 0xb8aa92, drag: 1, layer: 'dust' }); }
       const k = sm(seg(t, 0.4, 2.6)), wan = 1 - k;
-      placeShadow(sh, { x: x + Math.sin(t * 1.7) * R * 0.9 * wan, y: y + Math.cos(t * 1.3) * R * 0.6 * wan, rotation: t * 0.4 * wan, size: R * 2 * lerp(1.9, 1.15, k) * (t > 2.6 ? lerp(1.15, 1, seg(t, 2.6, 2.95)) / 1.15 : 1), blur: lerp(18, 3, k), alpha: lerp(0.3, 0.78, k) * (1 - seg(t, 2.9, 3.1)) });
+      // Darker, larger at first and sharper than the mock's, so it reads on a dark, hushed map (live run 3).
+      placeShadow(sh, { x: x + Math.sin(t * 1.7) * R * 0.9 * wan, y: y + Math.cos(t * 1.3) * R * 0.6 * wan, rotation: t * 0.4 * wan, size: R * 2 * lerp(2.3, 1.15, k) * (t > 2.6 ? lerp(1.15, 1, seg(t, 2.6, 2.95)) / 1.15 : 1), blur: lerp(10, 2, k), alpha: lerp(0.5, 0.9, k) * sm(seg(t, 0, 0.4)) * (1 - seg(t, 2.9, 3.1)) });
       const f = seg(t, 2.6, 2.95); return { alpha: f > 0 ? 1 : 0, scale: lerp(1.35, 1, f * f) };
     } };
   },

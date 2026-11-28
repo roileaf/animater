@@ -230,6 +230,23 @@ test('a surfacer breaks the water without washing out white', () => {
   assert.ok(run.log.some((e) => e[0] === 'fx.ripple' && Math.abs(e[2] - 3.0) < 0.05 && e[1][3] === run.ctx.R * 2.4), 'the ripple stays');
 });
 
+// Live run 3: the Drops shadow barely showed on a dark, hushed map (peak alpha 0.78, blur 18 at the start). It is darker,
+// larger at the start and sharper, peaking at 0.9. (It stays on the boss ground layer under the token: a black shadow is
+// black under any lighting; the darkness only takes contrast from the floor around it, which no layer gives back.)
+test('the Drops shadow reads: darker, larger at first, sharper, peak alpha 0.9', () => {
+  const placed = [], sh = { ...{ alpha: 0, rotation: 0, texture: { width: 100, height: 100 }, position: { set() {} } }, blur: { blur: 0 } };
+  sh.scale = { set: (s) => placed.push({ size: s * 100, blur: sh.blur.blur }) };
+  const run = rig({ R: 50 }); run.ctx.fx.shadow = () => sh;
+  const tl = arrivalTimeline('climb', run.ctx), alphas = [];
+  for (let t = 0; t <= 3.2; t += 1 / 30) { tl.tick(t, 1 / 30); alphas.push(sh.alpha); }
+  const peak = Math.max(...alphas);
+  assert.ok(Math.abs(peak - 0.9) < 0.01, `peak ${peak}`);
+  assert.ok(alphas[Math.round(0.5 * 30)] >= 0.45, `already dark as it starts prowling: ${alphas[15]}`);
+  assert.ok(placed[0].size >= 100 * 2.3 - 1e-6, `large at first: ${placed[0].size}`);
+  assert.ok(placed[0].blur <= 10, `less blurred: ${placed[0].blur}`);
+  assert.equal(alphas.at(-1), 0, 'gone once it has landed');
+});
+
 test('heavy walk kicks per footfall', () => {
   const heavy = rig({ weight: 4 }); play(arrivalTimeline('walk', heavy.ctx), heavy.clock);
   assert.ok(heavy.log.filter((e) => e[0] === 'kick').length >= 4, 'three steps and the arrival');
