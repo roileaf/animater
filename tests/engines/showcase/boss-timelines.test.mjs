@@ -1,0 +1,161 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { MOVES, KILL_KINDS } from '../../../scripts/engines/showcase/boss-presence-model.mjs';
+import { arrivalTimeline } from '../../../scripts/engines/showcase/boss-arrivals.mjs';
+import { defeatTimeline } from '../../../scripts/engines/showcase/boss-defeats.mjs';
+
+const PHYSICAL = ['slashing', 'piercing', 'bludgeoning'];
+const BLOOD = 0x7a0a0a;
+
+// A seeded random so runs repeat.
+const seeded = (seed = 1) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+// A sprite the kit would hand back: enough surface for the timelines to move it about.
+const sprite = () => ({ alpha: 1, width: 1, height: 1, rotation: 0, texture: { width: 100, height: 100 }, blur: { blur: 0 }, position: { set() {} }, scale: { set() {} } });
+
+// A fake ctx where every call, fx calls too, is logged as [name, args, t].
+function rig(over = {}) {
+  const log = [], clock = { t: 0 };
+  const rec = (name, ret) => (...args) => { log.push([name, args, clock.t]); return typeof ret === 'function' ? ret(...args) : ret; };
+  const lights = [{ data: { x: 100, y: 100 } }, { x: 900, y: 300 }, { data: { x: 520, y: 480 } }, { data: { x: 300, y: 700 } }];
+  const fx = {};
+  for (const m of ['puff', 'dustRing', 'plume', 'ripple', 'fadeStains', 'glints', 'embers', 'tick', 'clear']) fx[m] = rec('fx.' + m);
+  fx.stain = rec('fx.stain', () => sprite());
+  fx.shadow = rec('fx.shadow', () => sprite());
+  const ctx = {
+    fx, at: { x: 500, y: 400 }, R: 150, weight: 4, energy: 'none', grid: 100, texture: { width: 100, height: 100 },
+    look: rec('look'), kick: rec('kick'), flinch: rec('flinch'), blast: rec('blast'), react: rec('react'), flyover: rec('flyover'), unhide: rec('unhide'),
+    lightsFor: (fn) => { const out = lights.map((s, i) => fn(i, s)); log.push(['lightsFor', [out], clock.t]); },
+    water: { x: 800, y: 150 }, wall: { x: 30, y: 400 }, edges: [{ x: -60, y: 100 }, { x: 1060, y: 90 }, { x: 1040, y: 840 }, { x: 120, y: 860 }],
+    blood: BLOOD, random: seeded(7), ...over,
+  };
+  return { ctx, log, clock };
+}
+
+// Steps a timeline at 1/30 s to its end, firing each event once when it is due, then ticking.
+function play(tl, clock) {
+  const due = tl.events.map((e) => [...e]);
+  let t = 0;
+  const fire = () => { while (due.length && due[0][0] <= t + 1e-9) due.shift()[1](); };
+  fire(); tl.tick(0, 0);
+  while (t < tl.dur) {
+    const dt = Math.min(1 / 30, tl.dur - t); t = Math.min(tl.dur, t + dt); clock.t = t;
+    fire(); tl.tick(t, dt);
+  }
+}
+const sorted = (events) => events.every((e, i) => i === 0 || events[i - 1][0] <= e[0]);
+
+test('every mode runs', () => {
+  for (const mode of Object.keys(MOVES)) {
+    for (const energy of ['none', 'fire', 'electricity', 'radiant', 'force', 'sonic', 'psychic', 'void']) {
+      const { ctx, log, clock } = rig({ energy });
+      const tl = arrivalTimeline(mode, ctx);
+      assert.ok(tl.dur > 0 && Number.isFinite(tl.reveal), mode);
+      assert.ok(sorted(tl.events), `${mode} events sorted`);
+      assert.doesNotThrow(() => play(tl, clock), mode);
+      const looks = log.filter((e) => e[0] === 'look');
+      assert.ok(looks.length > 10, mode);
+      const last = looks.at(-1)[1][0];
+      assert.equal(last.alpha, 1, `${mode}/${energy} ends shown`);
+      assert.equal(last.dx, 0, mode); assert.equal(last.dy, 0, mode); assert.equal(last.scale, 1, mode);
+      assert.ok(log.some((e) => e[0] === 'lightsFor'), mode);
+      for (const [n, [list]] of log.filter((e) => e[0] === 'lightsFor')) for (const l of list) assert.ok(Number.isFinite(l.mul) && l.mul >= 0, `${mode} light mul`);
+    }
+  }
+});
+
+test('every kind runs', () => {
+  for (const kind of KILL_KINDS) {
+    for (const weight of [3, 4.75, 5.75]) {
+      const { ctx, log, clock } = rig({ weight });
+      const tl = defeatTimeline(kind, ctx);
+      assert.ok(tl.dur > 0, kind);
+      assert.ok(sorted(tl.events), `${kind} events sorted`);
+      assert.doesNotThrow(() => play(tl, clock), kind);
+      const looks = log.filter((e) => e[0] === 'look');
+      assert.ok(looks.length > 10, kind);
+      assert.notEqual(looks.at(-1)[1][0].alpha, undefined, kind);
+    }
+  }
+});
+
+test('unhide at reveal', () => {
+  for (const mode of Object.keys(MOVES)) {
+    const { ctx, log, clock } = rig();
+    const tl = arrivalTimeline(mode, ctx);
+    play(tl, clock);
+    const un = log.filter((e) => e[0] === 'unhide');
+    assert.equal(un.length, 1, mode);
+    assert.ok(Math.abs(un[0][2] - tl.reveal) < 1 / 30 + 1e-9, `${mode} unhides at ${tl.reveal}, got ${un[0][2]}`);
+    assert.ok(tl.events.some(([at]) => at === tl.reveal), mode);
+  }
+});
+
+test('fly sends a landing flyover and lands with the downdraft', () => {
+  const { ctx, log, clock } = rig();
+  const tl = arrivalTimeline('fly', ctx);
+  play(tl, clock);
+  const fly = log.filter((e) => e[0] === 'flyover');
+  assert.equal(fly.length, 1);
+  assert.equal(fly[0][2], 0);
+  assert.equal(fly[0][1][0].pass, 'land');
+  assert.equal(fly[0][1][0].squares, 3);
+  assert.ok(tl.reveal > 3 && tl.reveal < 4, `reveal ${tl.reveal}`);
+  assert.ok(log.some((e) => e[0] === 'fx.dustRing' && Math.abs(e[2] - tl.reveal) < 0.05), 'downdraft at touchdown');
+  assert.ok(!log.some((e) => e[0] === 'fx.shadow'), 'the flyover draws the shadow');
+});
+
+test('heavy walk kicks per footfall', () => {
+  const heavy = rig({ weight: 4 }); play(arrivalTimeline('walk', heavy.ctx), heavy.clock);
+  assert.ok(heavy.log.filter((e) => e[0] === 'kick').length >= 4, 'three steps and the arrival');
+  const light = rig({ weight: 2 }); play(arrivalTimeline('walk', light.ctx), light.clock);
+  assert.equal(light.log.filter((e) => e[0] === 'kick').length, 0);
+});
+
+test('energy kinds blast', () => {
+  for (const kind of KILL_KINDS) {
+    const { ctx, log, clock } = rig();
+    play(defeatTimeline(kind, ctx), clock);
+    const b = log.filter((e) => e[0] === 'blast');
+    if (PHYSICAL.includes(kind)) { assert.equal(b.length, 0, kind); continue; }
+    assert.equal(b.length, 1, kind);
+    assert.deepEqual(b[0][1], [kind, ctx.R * 1.5]);
+    assert.equal(b[0][2], 0);
+  }
+});
+
+test('heavy collapses', () => {
+  const hit = (weight) => { const { ctx, log, clock } = rig({ weight }); play(defeatTimeline('fire', ctx), clock); return log.filter((e) => e[0] === 'kick' && e[1][0] >= 7 && Math.abs(e[2] - 1.25) < 0.05); };
+  assert.equal(hit(4.75).length, 1);
+  assert.equal(hit(3).length, 0);
+});
+
+test('blood only for cuts and thrusts', () => {
+  for (const kind of ['slashing', 'piercing']) {
+    const { ctx, log, clock } = rig(); play(defeatTimeline(kind, ctx), clock);
+    assert.ok(log.some((e) => e[0] === 'fx.stain' && e[1][4] === BLOOD), kind);
+  }
+  const { ctx, log, clock } = rig(); play(defeatTimeline('bludgeoning', ctx), clock);
+  assert.ok(!log.some((e) => e[0] === 'fx.stain' && e[1][4] === BLOOD));
+});
+
+test('glints stay capped', () => {
+  const calls = [];
+  for (const kind of KILL_KINDS) { const { ctx, log, clock } = rig(); play(defeatTimeline(kind, ctx), clock); calls.push(...log.filter((e) => e[0] === 'fx.glints')); }
+  for (const mode of Object.keys(MOVES)) { const { ctx, log, clock } = rig({ energy: 'radiant' }); play(arrivalTimeline(mode, ctx), clock); calls.push(...log.filter((e) => e[0] === 'fx.glints')); }
+  assert.ok(calls.length > 0);
+  for (const c of calls) assert.ok(c[1][0].length <= 30, `glints ${c[1][0].length}`);
+});
+
+test('fire embers end at zero', () => {
+  const { ctx, log, clock } = rig(); play(defeatTimeline('fire', ctx), clock);
+  const e = log.filter((x) => x[0] === 'fx.embers');
+  assert.ok(e.some((x) => x[1][0] > 0.5));
+  assert.equal(e.at(-1)[1][0], 0);
+});
+
+test('electricity lights pop out with sparks', () => {
+  const { ctx, log, clock } = rig(); play(defeatTimeline('electricity', ctx), clock);
+  const mid = log.filter((e) => e[0] === 'lightsFor' && e[2] > 2.6 - 0.04 && e[2] < 2.6).at(-1);
+  assert.ok(mid[1][0].every((l) => l.out), 'all four out by 2.6 s');
+  assert.ok(log.filter((e) => e[0] === 'fx.glints').length >= 4, 'a spark burst per light');
+});
