@@ -74,6 +74,28 @@ test('the GM arrival: one entry point, the API calls it, and only the GM who sta
   assert.ok(unhide.includes('update({ hidden: false })'));
 });
 
+// A fallen boss stays down across a redraw or reload: the active GM keeps flags.animater.bossFallen = its killKind on the
+// token while it is down, and every screen puts the death pose back on the freshly drawn token.
+test('a defeat marks the boss fallen, written by the active GM only', () => {
+  const play = slice('const bossPlay = (call) => {', '\r\n};\r\n');
+  assert.ok(play.includes('game.users.activeGM?.isSelf'), 'the active GM writes it');
+  assert.match(play, /if \(call\.kind === "defeat" && game\.users\.activeGM\?\.isSelf\) \{[^\n]*setFlag\(ID, "bossFallen", call\.killKind\)/);
+  assert.ok(play.indexOf('setFlag(') < play.indexOf('if (!played) return false;'), 'whether or not this screen could play it');
+});
+test('healing a fallen boss clears the mark (active GM), where its hold is let go', () => {
+  const heal = slice('// A held boss defeat', 'Hooks.on("deleteToken"');
+  assert.ok(heal.includes('bossPresence.release(t.id)'));
+  assert.match(heal, /flags\?\.\[ID\]\?\.bossFallen[^\n]*game\.users\.activeGM\?\.isSelf[^\n]*unsetFlag\(ID, "bossFallen"\)/);
+});
+test('a token drawn again still flagged fallen and still down is held at once, nothing replayed', () => {
+  const hold = slice('// A fallen boss drawn again', '\r\nHooks.on("deleteToken"');
+  assert.ok(hold.includes('Hooks.on("refreshToken"'));
+  assert.ok(hold.includes('flags?.[ID]?.bossFallen'));
+  assert.ok(hold.includes('hpState(token.actor, game.system.id)?.down === true'), 'only while still down');
+  assert.ok(hold.includes('bossPresence.holdNow(token.id, fallen)'));
+  assert.ok(hold.includes('bossDowned.add(token.id)'), 'so a heal lets it go');
+});
+
 // The live test's white cloud: underground scenes count as cold, so the room's breath vapor puffed from the boss's token
 // spot while the arrival kept it unseen (or still in the pond). A token a boss moment owns breathes no vapor.
 test('breath vapor skips a token a boss moment plays on or holds', () => {

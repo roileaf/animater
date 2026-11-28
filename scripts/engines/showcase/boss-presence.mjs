@@ -155,9 +155,25 @@ export function createBossPresence(host) {
     host.lights.restore(); host.fx.clear();
   }
 
+  // A boss already fallen (flags.animater.bossFallen, seen again after a redraw or reload): its death pose straight onto
+  // the fresh mesh, held as a finished defeat is. Nothing drawn, heard or lit; a moment playing on it is left alone.
+  const INERT = new Proxy({}, { get: () => () => null });
+  function holdNow(tokenId, kind) {
+    if (run?.tokenId === tokenId) return false;
+    if (held.has(tokenId)) return true;
+    const info = host.tokenInfo(tokenId), mesh = host.meshOf(tokenId);
+    if (!info || gone(mesh)) return false;
+    const ctx = { fx: INERT, at: { x: info.x, y: info.y }, R: info.R, weight: info.weight, blood: info.blood, grid: host.grid?.(), random: Math.random };
+    for (const k of ['look', 'kick', 'flinch', 'lightsFor', 'blast', 'react', 'flyover', 'unhide']) ctx[k] = () => null;
+    const grip = grab(mesh);
+    look(grip, defeatTimeline(kind, ctx).hold);
+    held.set(tokenId, grip);
+    return true;
+  }
+
   // While a moment plays on a token or holds its death pose, the creature is not where or how its token says (still in
   // the pond, unseen, burned away): the shell keeps its own per-token touches, such as breath vapor, off it.
   const owns = (tokenId) => run?.tokenId === tokenId || held.has(tokenId);
 
-  return { play, stop, tick, clear, release, refreshed, owns, playing: () => !!run };
+  return { play, stop, tick, clear, release, refreshed, owns, holdNow, playing: () => !!run };
 }

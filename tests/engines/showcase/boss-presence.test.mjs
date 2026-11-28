@@ -319,3 +319,36 @@ test('owns(tokenId): true while a moment plays or holds the token, false once it
   bp.release('boss');
   assert.equal(bp.owns('boss'), false);
 });
+
+// A fallen boss stays down across a redraw or reload (flags.animater.bossFallen): the shell puts the death pose straight
+// back on its fresh mesh, with nothing drawn, heard or lit.
+test('holdNow(tokenId, kind): the held pose at once, no fx, sound or lights; release() still restores', () => {
+  const log = [], { host, meshes } = rig({ sound: (...a) => log.push(['sound', ...a]) }), bp = createBossPresence(host);
+  assert.equal(bp.holdNow('boss', 'fire'), true);
+  assert.equal(meshes.boss.alpha, 0, 'burned away');
+  assert.equal(bp.playing(), false);
+  assert.equal(bp.owns('boss'), true);
+  assert.deepEqual(log, [], 'no sound');
+  run(bp, 2);
+  assert.equal(meshes.boss.alpha, 0, 'still down after ticking');
+  bp.release('boss');
+  original(meshes.boss);
+  assert.equal(bp.owns('boss'), false);
+});
+test('holdNow draws and lights nothing', () => {
+  const { host, log } = rig(), bp = createBossPresence(host);
+  bp.holdNow('boss', 'acid');
+  run(bp, 2);
+  assert.deepEqual(log.filter((e) => e[0] !== 'fx.tick'), [], JSON.stringify(log.filter((e) => e[0] !== 'fx.tick')));
+});
+test('holdNow: a slumped kind keeps the token shown, turned; unknown token or a playing one is left alone', () => {
+  const { host, meshes } = rig(), bp = createBossPresence(host);
+  assert.equal(bp.holdNow('nobody', 'fire'), false);
+  assert.equal(bp.holdNow('boss', 'slashing'), true);
+  assert.equal(meshes.boss.alpha, 0.8);
+  assert.ok(meshes.boss.rotation > 0.3, 'slumped');
+  assert.equal(bp.holdNow('boss', 'slashing'), true, 'already held: kept');
+  bp.release('boss'); original(meshes.boss);
+  bp.play(arrival());
+  assert.equal(bp.holdNow('boss', 'fire'), false, 'a moment playing on it wins');
+});

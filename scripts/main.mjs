@@ -5749,6 +5749,8 @@ const bossPlay = (call) => {
   let played = false;
   bossAsked = call;
   try { played = bossPresence.play(call); } catch (error) { console.warn("Animater | boss moment failed", error); } finally { bossAsked = null; }
+  // It stays down across a redraw or reload: the active GM marks the token fallen, whether or not this screen showed it.
+  if (call.kind === "defeat" && game.users.activeGM?.isSelf) { const doc = game.scenes?.get(call.sceneId)?.tokens?.get(call.tokenId); if (doc) void Promise.resolve(doc.setFlag(ID, "bossFallen", call.killKind)).catch((e) => console.warn("Animater boss fallen:", e?.message ?? e)); }
   if (!played) return false;
   bossRun = call;
   if (call.kind === "defeat") bossDowned.add(call.tokenId);
@@ -5773,7 +5775,20 @@ Hooks.on("canvasTearDown", () => { bossPresence.clear(); bossFx.clear(); bossLig
 Hooks.on("canvasTearDown", () => { bossAsked = bossRun = null; bossDowned.clear(); bossFlinches.clear(); });
 Hooks.on("refreshToken", (token) => { bossPresence.refreshed(token.id); });
 // A held boss defeat is let go when its creature is healed above 0 HP (on every screen: the hold is this screen's own).
-Hooks.on("updateActor", (actor) => { if (!bossDowned.size) return; try { if (hpState(actor, game.system.id)?.down !== false) return; for (const t of actor.getActiveTokens?.() ?? []) if (bossDowned.delete(t.id)) bossPresence.release(t.id); } catch { /* never break an actor update */ } });
+// The active GM takes the fallen mark off it there too.
+Hooks.on("updateActor", (actor) => {
+  try {
+    const tokens = actor.getActiveTokens?.() ?? [];
+    if (!bossDowned.size && !tokens.some((t) => t.document?.flags?.[ID]?.bossFallen)) return;
+    if (hpState(actor, game.system.id)?.down !== false) return;
+    for (const t of tokens) {
+      if (bossDowned.delete(t.id)) bossPresence.release(t.id);
+      if (t.document?.flags?.[ID]?.bossFallen && game.users.activeGM?.isSelf) void Promise.resolve(t.document.unsetFlag(ID, "bossFallen")).catch((e) => console.warn("Animater boss fallen:", e?.message ?? e));
+    }
+  } catch { /* never break an actor update */ }
+});
+// A fallen boss drawn again (a redraw, a reload, a scene switch back) while still down: its death pose at once, nothing replayed.
+Hooks.on("refreshToken", (token) => { const fallen = token.document?.flags?.[ID]?.bossFallen; if (!fallen || bossPresence.owns(token.id)) return; try { if (hpState(token.actor, game.system.id)?.down === true && bossPresence.holdNow(token.id, fallen)) bossDowned.add(token.id); } catch { /* never break a refresh */ } });
 Hooks.on("deleteToken", (doc) => { bossDowned.delete(doc.id); bossPresence.release(doc.id); });
 // A light the GM edits mid-moment keeps the edit: its snapshot is dropped, so the restore never puts the old values back.
 for (const hook of ["createAmbientLight", "updateAmbientLight", "deleteAmbientLight"]) Hooks.on(hook, (doc) => { const source = doc?.object?.lightSource; if (source) bossLights.forget(source); });
