@@ -5787,11 +5787,18 @@ const bossPlay = (call) => {
 };
 // What the map allows an arrival: water to surface from, a ceiling to drop from. The showcase's Auto label asks the same.
 const bossMapFacts = () => ({ water: waterBodies().length > 0, ceiling: undergroundScene() || indoorPolygons().length > 0 });
+// How it arrives on this map: Auto picks from the creature; a surface with no water or a drop with no ceiling (asked by a
+// macro, say) would look wrong, so it goes to what Auto picks instead.
+const bossModeHere = (mode, actor) => {
+  const facts = bossMapFacts();
+  if ((mode === "swim" && !facts.water) || (mode === "climb" && !facts.ceiling)) mode = "auto";
+  return mode === "auto" ? arrivalMode({ modes: creatureModes(actor, game.system.id), ...facts }).mode : mode;
+};
 // The GM's arrival: how it moves and its energy, unless asked; the token is marked a boss; every screen plays it.
 const bossArrive = (tokenId, { mode = "auto", energy = "auto" } = {}) => {
   if (!game.user?.isGM || !canvas?.ready || hotSetting("bossPresence") === false) return null;
   const token = canvas.tokens?.get(tokenId), actor = token?.actor, doc = token?.document; if (!token || !doc) return null;
-  if (mode === "auto") mode = arrivalMode({ modes: creatureModes(actor, game.system.id), ...bossMapFacts() }).mode;
+  mode = bossModeHere(mode, actor);
   if (energy === "auto") energy = creatureEnergy(actor, game.system.id);
   if (doc.flags?.[ID]?.boss !== true) void Promise.resolve(doc.update({ [`flags.${ID}.boss`]: true })).catch((e) => console.warn("Animater boss flag:", e?.message ?? e));
   const call = bossCall({ kind: "arrival", id: uuid(), sceneId: canvas.scene?.id, tokenId, mode, energy, weight: bossTokenInfo(tokenId)?.weight, userId: game.user.id, sender: clientId });
@@ -5806,7 +5813,7 @@ const bossArrive = (tokenId, { mode = "auto", energy = "auto" } = {}) => {
 const bossPreviewArrive = (tokenId, { mode = "auto", energy = "auto" } = {}) => {
   if (!game.user?.isGM || !canvas?.ready || hotSetting("bossPresence") === false) return null;
   const token = canvas.tokens?.get(tokenId), actor = token?.actor; if (!token?.document) return null;
-  if (mode === "auto") mode = arrivalMode({ modes: creatureModes(actor, game.system.id), ...bossMapFacts() }).mode;
+  mode = bossModeHere(mode, actor);
   if (energy === "auto") energy = creatureEnergy(actor, game.system.id);
   const call = bossCall({ kind: "arrival", id: uuid(), sceneId: canvas.scene?.id, tokenId, mode, energy, weight: bossTokenInfo(tokenId)?.weight, userId: game.user.id, sender: clientId });
   if (!call) return null;

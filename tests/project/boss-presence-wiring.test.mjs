@@ -77,7 +77,12 @@ test('the GM arrival: one entry point, the API calls it, and only the GM who sta
   const arrive = slice('const bossArrive = (tokenId', '\r\n};\r\n');
   assert.ok(arrive.includes('if (!game.user?.isGM'), 'GM only');
   // One map-facts reader for the real pick and the showcase's Auto label, so they never disagree.
-  assert.ok(arrive.includes('arrivalMode({ modes: creatureModes(actor, game.system.id), ...bossMapFacts() })'));
+  assert.ok(arrive.includes('mode = bossModeHere(mode, actor);'));
+  // A surface with no water or a drop with no ceiling goes to Auto's pick instead.
+  const here = slice('const bossModeHere', '\n};');
+  assert.match(here, /mode === "swim" && !facts\.water/);
+  assert.match(here, /mode === "climb" && !facts\.ceiling/);
+  assert.match(here, /arrivalMode\(\{ modes: creatureModes\(actor, game\.system\.id\), \.\.\.facts \}\)/);
   assert.ok(main.includes('const bossMapFacts = () => ({ water: waterBodies().length > 0, ceiling: undergroundScene() || indoorPolygons().length > 0 });'));
   assert.ok(main.includes('      bossMapFacts,\r\n'), 'the showcase host hands out the same reader');
   assert.ok(arrive.includes('creatureEnergy(actor, game.system.id)'));

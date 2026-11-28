@@ -24,6 +24,16 @@ test('Auto is marked on what it would pick, with the reason in its tooltip; the 
  assert.equal(bossAuto(c,{ceiling:true}).move,'climb');
 });
 
+// Surfacing on dry ground looked wrong (Roi): with no water Surfaces is greyed and says why, as Drops is with no ceiling.
+test('Surfaces needs water and Drops a ceiling; without, the tile is greyed and says why',()=>{
+ const c=centipede(),dry=bossAuto(c,{water:false,ceiling:false}),wet=bossAuto(c,{water:true,ceiling:true});
+ const html=bossPanelHtml({creature:c,auto:dry});
+ assert.match(html,/data-bp-move="swim" title="Needs water on this map to surface from" disabled/);
+ assert.match(html,/data-bp-move="climb" title="Needs a ceiling[^"]*" disabled/);
+ const ok=bossPanelHtml({creature:c,auto:wet});
+ assert.doesNotMatch(ok,/data-bp-move="(swim|climb)"[^>]* disabled/);
+});
+
 test('the readout says what will play, the card, and a hidden creature',()=>{
  const c=centipede(),auto={move:'walk',energy:'none'};
  assert.equal(bossPanelReadout({options:bossPanelDefaults(),auto,creature:c}),'<b>walks</b> in (auto) · no energy · then its card');

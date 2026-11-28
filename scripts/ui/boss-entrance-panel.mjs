@@ -34,8 +34,10 @@ const shown=c=>/^(unknown|unidentified(?: creature)?)$/i.test(c?.name??'')?c.act
 /** What Auto would pick for this creature on this map (pure): { move, why, energy }. */
 export function bossAuto(creature,facts={}){
  const picked=arrivalMode({modes:creature?.modes??['walk'],water:!!facts.water,ceiling:!!facts.ceiling});
- return {move:picked.mode,why:arrivalLabel(picked),energy:Object.hasOwn(ENERGIES,creature?.energy)?creature.energy:'none'};
+ return {move:picked.mode,why:arrivalLabel(picked),energy:Object.hasOwn(ENERGIES,creature?.energy)?creature.energy:'none',water:!!facts.water,ceiling:!!facts.ceiling};
 }
+// Surfacing needs water to come up out of, dropping a ceiling to drop from: on a map without, the tile says so instead.
+export const bossMoveBlocked=(move,auto={})=>move==='swim'&&!auto.water?'Needs water on this map to surface from':move==='climb'&&!auto.ceiling?'Needs a ceiling to drop from: an indoor area or an underground scene':'';
 
 /** The line at the top, saying what will play (pure). */
 export function bossPanelReadout({options=bossPanelDefaults(),auto={move:'walk',energy:'none'},creature=null,playing=false}={}){
@@ -51,7 +53,7 @@ export function bossPanelReadout({options=bossPanelDefaults(),auto={move:'walk',
 /** The panel, as HTML (pure). */
 export function bossPanelHtml({creature=null,auto=bossAuto(null),options=bossPanelDefaults()}={}){
  const none=!creature,img=creature?.img||'icons/svg/mystery-man.svg',name=shown(creature)??'No creature selected';
- const tile=k=>`<button type="button" class="an-tile${k===options.move?' is-on':''}${k===auto.move?' is-auto':''}" data-bp-move="${k}" title="${safe(k==='auto'?`Auto: ${auto.why}`:MOVES[k])}"${none?' disabled':''}><svg viewBox="0 0 24 24" aria-hidden="true">${BOSS_MOVE_GLYPHS[k]}</svg><span>${safe(BOSS_MOVE_NAMES[k])}</span></button>`;
+ const tile=k=>{const blocked=bossMoveBlocked(k,auto);return `<button type="button" class="an-tile${k===options.move?' is-on':''}${k===auto.move?' is-auto':''}" data-bp-move="${k}" title="${safe(k==='auto'?`Auto: ${auto.why}`:blocked||MOVES[k])}"${none||blocked?' disabled':''}><svg viewBox="0 0 24 24" aria-hidden="true">${BOSS_MOVE_GLYPHS[k]}</svg><span>${safe(BOSS_MOVE_NAMES[k])}</span></button>`;};
  const chip=k=>`<button type="button" class="an-chip${k===options.energy?' is-on':''}${k===auto.energy?' is-auto':''}" data-bp-energy="${k}" style="--c:${BOSS_ENERGY_CHIPS[k][1]}" title="${safe(k==='auto'?`Auto: ${ENERGIES[auto.energy]} (from its strikes)`:ENERGIES[k])}"${none?' disabled':''}><i></i>${safe(BOSS_ENERGY_CHIPS[k][0])}</button>`;
  const check=(field,label)=>`<label class="an-check"><input type="checkbox" data-bp="${field}"${options[field]?' checked':''}> ${label}</label>`;
  return `<header><span>Boss entrance</span><button type="button" data-bp-close title="Close">×</button></header>
@@ -89,18 +91,21 @@ export function createBossPanel(host){
   const next=host.creature(id)??null;
   if(next?.id!==creature?.id)options={...bossPanelDefaults(),volume:options.volume,camera:options.camera,sound:options.sound};
   creature=next;tokenId=next?.id??null;auto=bossAuto(creature,host.facts?.()??{});
+  if(bossMoveBlocked(options.move,auto))options.move='auto';
  };
  const done=()=>{cancel(timer);timer=null;playing=false;readout();};
  const play=async everyone=>{
   if(!creature)return;
   cancel(timer);playing=everyone?'everyone':'here';readout();timer=schedule(done,host.playFor??15000);
-  try{const ok=await host.play(tokenId,{...options,everyone});if(!ok)done();}
+  try{const ok=await host.play(tokenId,{...options,everyone});if(!ok)done();
+   // Played for everyone, it is a boss now (the arrival marks it): the box says so.
+   else if(everyone&&creature&&!creature.boss){creature.boss=true;const box=q('[data-bp="boss"]');if(box)box.checked=true;}}
   catch(error){done();throw error;}
  };
  const onClick=event=>{
   const hit=s=>event.target?.closest?.(s);
   if(hit('[data-bp-close]')){close();return;}
-  const move=hit('[data-bp-move]')?.dataset?.bpMove;if(move){options.move=move;draw();return;}
+  const move=hit('[data-bp-move]')?.dataset?.bpMove;if(move){if(!bossMoveBlocked(move,auto))options.move=move;draw();return;}
   const energy=hit('[data-bp-energy]')?.dataset?.bpEnergy;if(energy){options.energy=energy;draw();return;}
   if(hit('[data-bp-preview]')){void play(false).catch(e=>host.warn?.(e));return;}
   if(hit('[data-bp-play]')){void play(true).catch(e=>host.warn?.(e));return;}
