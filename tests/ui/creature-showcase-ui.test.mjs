@@ -11,9 +11,9 @@ function fixture(Preview){
   host:{environment:()=>({ready:true}),creatureShowcase:()=>snapshot,previewCreatureMovement:()=>{calls.push('move');return ()=>calls.push('move-stop');},playBossEntrance:async(id,o)=>{calls.push([id,o]);return false;},stopBossEntrance:()=>calls.push('boss-stop')}};
  const ui=new CreatureShowcaseUI(w,{Preview});ui.html();return {w,ui,calls,status,snapshot};
 }
-test('showcase renders escaped creature name, hidden broadcast guard and distinct preview/everyone controls',()=>{
+test('showcase renders escaped creature name, a hidden creature that can still arrive, and distinct preview/everyone controls',()=>{
  const f=fixture();let html=f.ui.html();assert.match(html,/&lt;Dragon&gt;/);assert.doesNotMatch(html,/<Dragon>/);assert.match(html,/data-action="boss-preview"/);assert.match(html,/data-action="boss-play"/);
- f.snapshot.creature.hidden=true;html=f.ui.html();assert.match(html,/data-action="boss-play" disabled/);assert.match(html,/Local preview is available/);
+ f.snapshot.creature.hidden=true;html=f.ui.html();assert.match(html,/data-action="boss-play" >/);assert.doesNotMatch(html,/data-action="boss-play" disabled/);assert.match(html,/It stays hidden until it arrives\./);assert.doesNotMatch(html,/make it visible/);
 });
 test('token cards show artwork and real GM creature names instead of an ambiguous dropdown',async()=>{
  const f=fixture();f.snapshot.tokens=[{id:'skink-1',name:'Unknown',actorName:'Magnetic Skink',img:'skink.webp'},{id:'spider-2',name:'Unknown',actorName:'Ogre Spider',img:'spider.webp',hidden:true}];

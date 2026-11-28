@@ -82,13 +82,15 @@ export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quali
   gm();if(!canvas?.ready)throw Error('Open a scene first.');
   const token=canvas.tokens.get(tokenId??canvas.tokens.controlled?.[0]?.id);
   if(!isShowcaseCreature(token?.actor))throw Error('Choose an NPC on this scene.');
-  if(raw.everyone&&token.document?.hidden)throw Error('Make the creature visible before playing its entrance for everyone.');
   if(raw.everyone&&game.modules.get(ID)?.socket!==true)throw Error('Restart the Foundry server to register Animater’s broadcast channel, then reload. Local preview is available.');
-  const options=bossEntranceOptions(raw),data={type:'boss-entrance',action:'play',id:uuid(),tokenId:token.id,sceneId:canvas.scene.id,userId:game.user.id,sender:clientId,options};
+  const options=bossEntranceOptions(raw),arrival=()=>arrive?.(token.id,{mode:options.move,energy:options.energy});
+  // A hidden creature has no title card (players' screens would drop it): it only arrives, and the arrival unhides it at the reveal.
+  if(raw.everyone&&token.document?.hidden)return !!arrival();
+  const data={type:'boss-entrance',action:'play',id:uuid(),tokenId:token.id,sceneId:canvas.scene.id,userId:game.user.id,sender:clientId,options};
   if(raw.everyone){lastShared=data.id;game.socket.emit(`module.${ID}`,data);}
   const played=entrance.play({...data,preview:!raw.everyone,onFinish:raw.onFinish});
   // For everyone the creature arrives too (and becomes a boss); a GM preview is the title card alone.
-  if(raw.everyone)arrive?.(token.id,{mode:options.move,energy:options.energy});
+  if(raw.everyone)arrival();
   return played;
  }
  // The Boss checkbox. Unmarking never lets go of a held defeat: healing does.

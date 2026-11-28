@@ -19,9 +19,13 @@ test('Foundry bridge plays no Sequencer effects, keeps documents unchanged, and 
  assert.equal(tools.snapshot().selectedId,'boss');assert.equal(tools.snapshot().steps[0].kind,'movement');
  assert.equal(tools.playBoss('boss',{sound:false,camera:false}),true);assert.equal(calls.some(c=>c[0]==='sequence'),false);assert.equal(calls.filter(c=>c[0]==='socket').length,0);assert.equal(arrivals.length,0);
  tools.stopBoss();assert.ok(nodes.every(n=>n.removed));assert.equal(JSON.stringify(token),raw);
- token.document.hidden=true;assert.throws(()=>tools.playBoss('boss',{everyone:true}),/visible/);assert.equal(tools.playBoss('boss',{sound:false,camera:false}),true);tools.clear();
+ token.document.hidden=true;assert.equal(tools.playBoss('boss',{sound:false,camera:false}),true);tools.clear();
  token.document.hidden=false;assert.equal(tools.playBoss('boss',{everyone:true,sound:false,camera:false}),true);assert.equal(calls.filter(c=>c[0]==='socket').length,1);tools.stopBoss({everyone:true});assert.equal(calls.filter(c=>c[0]==='socket').length,2);
  assert.deepEqual(arrivals,[['boss',{mode:'auto',energy:'auto'}]]);
+ // Hidden token arrives without entrance: no packet, no local title card, one arrival (which unhides it at the reveal).
+ token.document.hidden=true;const sockets=calls.filter(c=>c[0]==='socket').length;assert.equal(tools.playBoss('boss',{everyone:true,move:'fly',sound:false,camera:false}),true);
+ assert.equal(calls.filter(c=>c[0]==='socket').length,sockets);assert.equal(tools.playing,false);assert.deepEqual(arrivals.at(-1),['boss',{mode:'fly',energy:'auto'}]);assert.equal(arrivals.length,2);
+ tools.stopBoss({everyone:true});assert.equal(calls.filter(c=>c[0]==='socket').length,sockets);token.document.hidden=false;
  game.user.isGM=false;assert.throws(()=>tools.snapshot(),/Only a GM/);assert.throws(()=>tools.playBoss('boss'),/Only a GM/);
  const request={type:'boss-entrance',action:'play',id:'remote-1',userId:'gm',tokenId:'boss',sceneId:'scene',options:{camera:false,sound:false}};
  assert.equal(tools.receive(request,'player'),false);token.visible=false;assert.equal(tools.receive(request,'gm'),false);token.visible=true;assert.equal(tools.receive(request,'gm'),true);

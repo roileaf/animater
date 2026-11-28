@@ -62,7 +62,10 @@ test('the kill path plays a boss defeat in place of the finisher, only where it 
 test('the GM arrival: one entry point, the API calls it, and only the GM who started it unhides the boss', () => {
   const arrive = slice('const bossArrive = (tokenId', '\r\n};\r\n');
   assert.ok(arrive.includes('if (!game.user?.isGM'), 'GM only');
-  assert.ok(arrive.includes('arrivalMode({ modes: creatureModes(actor, game.system.id), water: waterBodies().length > 0, ceiling: undergroundScene() || indoorPolygons().length > 0 })'));
+  // One map-facts reader for the real pick and the showcase's Auto label, so they never disagree.
+  assert.ok(arrive.includes('arrivalMode({ modes: creatureModes(actor, game.system.id), ...bossMapFacts() })'));
+  assert.ok(main.includes('const bossMapFacts = () => ({ water: waterBodies().length > 0, ceiling: undergroundScene() || indoorPolygons().length > 0 });'));
+  assert.ok(main.includes('      bossMapFacts,\r\n'), 'the showcase host hands out the same reader');
   assert.ok(arrive.includes('creatureEnergy(actor, game.system.id)'));
   assert.ok(arrive.includes('userId: game.user.id'));
   assert.ok(main.includes('bossArrival: (tokenId, options) => bossArrive(tokenId, options),'));

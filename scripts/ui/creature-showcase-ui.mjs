@@ -29,8 +29,8 @@ ${this.arrivalHTML(creature)}
     <label class="an-showcase-check"><input type="checkbox" data-showcase="camera" ${this.options.camera?'checked':''}> Focus camera, then return</label>
     <label class="an-showcase-check"><input type="checkbox" data-showcase="sound" ${this.options.sound?'checked':''}> Play entrance sound</label>
     <label>Volume<input type="range" min="0" max="1" step=".05" data-showcase="volume" value="${this.options.volume}" aria-label="Boss entrance volume"></label>
-    <button data-action="boss-preview" ${bossDisabled?'disabled':''}>▶ Preview on my screen</button><button class="an-primary" data-action="boss-play" ${bossDisabled||creature.hidden?'disabled':''}>Play for everyone</button><button data-action="boss-stop">■ Stop entrance</button>
-    <p class="an-hint">${creature?.hidden?'This token is hidden. Local preview is available; make it visible in Foundry before playing for everyone.':'Only viewers on this scene who can see this creature receive its entrance.'} Camera focus respects reduced motion and animation quality. Taking control of the camera cancels its return.</p>
+    <button data-action="boss-preview" ${bossDisabled?'disabled':''}>▶ Preview on my screen</button><button class="an-primary" data-action="boss-play" ${bossDisabled?'disabled':''}>Play for everyone</button><button data-action="boss-stop">■ Stop entrance</button>
+    <p class="an-hint">${creature?.hidden?'It stays hidden until it arrives.':'Only viewers on this scene who can see this creature receive its entrance.'} Camera focus respects reduced motion and animation quality. Taking control of the camera cancels its return.</p>
    </aside></div></div>`;
  }
  // Moves by and Its energy: auto first, saying what it would pick and why, then every choice. Boss marks the token.

@@ -5723,11 +5723,13 @@ const bossPlay = (call) => {
   if (call.kind === "defeat") bossDowned.add(call.tokenId);
   return true;
 };
+// What the map allows an arrival: water to surface from, a ceiling to drop from. The showcase's Auto label asks the same.
+const bossMapFacts = () => ({ water: waterBodies().length > 0, ceiling: undergroundScene() || indoorPolygons().length > 0 });
 // The GM's arrival: how it moves and its energy, unless asked; the token is marked a boss; every screen plays it.
 const bossArrive = (tokenId, { mode = "auto", energy = "auto" } = {}) => {
   if (!game.user?.isGM || !canvas?.ready || hotSetting("bossPresence") === false) return null;
   const token = canvas.tokens?.get(tokenId), actor = token?.actor, doc = token?.document; if (!token || !doc) return null;
-  if (mode === "auto") mode = arrivalMode({ modes: creatureModes(actor, game.system.id), water: waterBodies().length > 0, ceiling: undergroundScene() || indoorPolygons().length > 0 }).mode;
+  if (mode === "auto") mode = arrivalMode({ modes: creatureModes(actor, game.system.id), ...bossMapFacts() }).mode;
   if (energy === "auto") energy = creatureEnergy(actor, game.system.id);
   if (doc.flags?.[ID]?.boss !== true) void Promise.resolve(doc.update({ [`flags.${ID}.boss`]: true })).catch((e) => console.warn("Animater boss flag:", e?.message ?? e));
   const call = bossCall({ kind: "arrival", id: uuid(), sceneId: canvas.scene?.id, tokenId, mode, energy, weight: bossTokenInfo(tokenId)?.weight, userId: game.user.id, sender: clientId });
@@ -14656,7 +14658,7 @@ function fullWorkspaceHost() {
       previewCreatureMovement: tokenId=>showcaseTools.movement(tokenId),
       openMovementSounds,
       playBossEntrance: (tokenId,options)=>showcaseTools.playBoss(tokenId,options),
-      bossMapFacts: () => ({ water: waterBodies().length > 0, ceiling: undergroundScene() || indoorPolygons().length > 0 }),
+      bossMapFacts,
       setBossFlag: (tokenId, on) => showcaseTools.setBoss(tokenId, on),
       stopBossEntrance: options=>{ app?.workspace?.creatureShowcase?.restoreBossWindow();return showcaseTools.stopBoss(options); },
       flashScreens: () => flash?.screens() ?? [],
