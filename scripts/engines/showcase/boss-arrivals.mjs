@@ -183,7 +183,11 @@ const MODES = {
         edges.forEach((s, i) => {
           const k = sm(seg(t, 0.3 + i * 0.15, 2.8 + i * 0.05)); if (k <= 0 || k >= 1) return;
           const u = 1 - k, px = u * u * s.x + 2 * u * k * ctrl[i].x + k * k * x, py = u * u * s.y + 2 * u * k * ctrl[i].y + k * k * y;
-          for (let j = 0; j < 2; j++) fx.puff({ x: px + (r() * 2 - 1) * R * 0.3, y: py + (r() * 2 - 1) * R * 0.3, vx: (x - px) * 0.3, vy: (y - py) * 0.3, size: R, grow: 1.6, life: 1.1, alpha: 0.6, tint: 0x3e362e, drag: 1.2 });
+          // A dark core that lives long enough to hold its strength (a puff fades from a third of its life), and a faint
+          // lighter dust fringe around it: dark smoke alone has no edge on a dark map (live run 4).
+          const jx = (r() * 2 - 1) * R * 0.3, jy = (r() * 2 - 1) * R * 0.3;
+          fx.puff({ x: px + jx, y: py + jy, vx: (x - px) * 0.3, vy: (y - py) * 0.3, size: R * 1.15, grow: 1.5, life: 1.7, alpha: 0.78, tint: 0x2e2822, drag: 1.2 });
+          fx.puff({ x: px - jx, y: py - jy, vx: (x - px) * 0.3, vy: (y - py) * 0.3, size: R * 1.5, grow: 1.7, life: 1.4, alpha: 0.22, tint: 0x9a8b76, drag: 1.2, layer: 'dust' });
           near.push({ x: px, y: py, r: R * 1.4 });
         });
       }

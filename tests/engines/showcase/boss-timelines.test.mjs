@@ -247,14 +247,16 @@ test('the Drops shadow reads: darker, larger at first, sharper, peak alpha 0.9',
   assert.equal(alphas.at(-1), 0, 'gone once it has landed');
 });
 
-// Live run 3: the swarm's dark streams barely showed on the darkened map. Denser, larger, darker and stronger (alpha 0.6);
-// the same layer as before, for the same reason as the Drops shadow.
-test('swarm streams read: denser, larger, darker puffs at alpha 0.6', () => {
+// Live runs 3 and 4: the swarm's dark streams barely showed on the darkened map. Each beat a dark core that lives long
+// enough to hold its strength (the kit fades a puff from a third of its life) and a faint lighter dust fringe, so the
+// stream has an edge against dark ground.
+test('swarm streams read: a strong long-lived dark core and a lighter fringe', () => {
   const run = rig({ R: 50 }); play(arrivalTimeline('swarm', run.ctx), run.clock);
   const streams = run.log.filter((e) => e[0] === 'fx.puff' && e[2] < 2.3).map((e) => e[1][0]);
-  // The mock's streams made about 105 puffs here at 30 fps (one a stream every 0.05 s); twice that now.
-  assert.ok(streams.length >= 200, `dense: ${streams.length}`);
-  for (const p of streams) { assert.equal(p.alpha, 0.6); assert.equal(p.size, 50); assert.equal(p.tint, 0x3e362e); }
+  const core = streams.filter((p) => p.tint === 0x2e2822), fringe = streams.filter((p) => p.layer === 'dust');
+  assert.ok(core.length >= 100, `dense: ${core.length}`);assert.equal(fringe.length, core.length, 'a fringe with every core puff');
+  for (const p of core) { assert.equal(p.alpha, 0.78); assert.ok(p.life >= 1.6); assert.ok(p.size > 50); }
+  for (const p of fringe) { assert.ok(p.alpha <= 0.25); assert.ok(p.tint > 0x808080, 'lighter than the floor'); }
 });
 
 // A ghost seeps out of its wall (ctx.wall), the lights failing outward from it; with no wall near, it drifts in from about
