@@ -81,6 +81,23 @@ test('createBreathVapor: at most VAPOR_CAP tokens breathe vapor at once; puffs f
   assert.equal(h.live.size, 0);
 });
 
+// A boss moment taking a token: a breath already out would otherwise hang where the unseen boss appears for ~2.6 s.
+test('createBreathVapor: clearFrom(tokenId) drops that token\'s puffs at once, and only its', () => {
+  const tokens = ['boss', 'elf'].map((id, i) => ({ id, x: i * 300, y: 0, width: 100, visible: true, breathes: true, cold: true }));
+  const h = harness(tokens);
+  run(h, 12000);
+  // Keep ticking until both have a puff in the air.
+  for (let i = 0; i < 400 && !(['boss', 'elf'].every((o) => [...h.live].some((p) => p.spec.owner === o))); i++) run(h, 50);
+  assert.ok([...h.live].some((p) => p.spec.owner === 'boss'));
+  h.vapor.clearFrom('boss');
+  assert.ok(![...h.live].some((p) => p.spec.owner === 'boss'), 'none of the boss\'s left');
+  assert.ok([...h.live].some((p) => p.spec.owner === 'elf'), 'the elf\'s breath stays');
+  const elf = [...h.live].length;
+  h.vapor.tick();
+  assert.ok(![...h.live].some((p) => p.spec.owner === 'boss'));
+  assert.ok(h.live.size <= elf + 5);
+});
+
 test('vaporPuff: on portrait art (the default) breath leaves the mouth, just above the centre, drifting out to the side and up', () => {
   const puffs = vaporPuff({ id: 'p', x: 500, y: 500, width: 100 }, { grid: 100, n: 1 });
   for (const p of puffs) {

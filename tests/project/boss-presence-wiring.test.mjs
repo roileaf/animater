@@ -101,6 +101,11 @@ test('a token drawn again still flagged fallen and still down is held at once, n
 test('breath vapor skips a token a boss moment plays on or holds', () => {
   const vapor = slice('const breathVapor = createBreathVapor({', '\r\n});\r\n');
   assert.ok(vapor.includes('if (bossPresence.owns(d.id)) continue;'));
+  // A breath let out just before the moment took the token would hang where the unseen boss appears: it goes at once.
+  const play = slice('const bossPlay = (call) => {', '\r\n};\r\n');
+  assert.ok(play.indexOf('breathVapor.clearFrom(call.tokenId)') > play.indexOf('if (!played) return false;'), 'when a moment starts on it');
+  const hold = slice('// A fallen boss drawn again', '\r\nHooks.on("deleteToken"');
+  assert.ok(hold.includes('breathVapor.clearFrom(token.id)'), 'and when its death pose is put back');
 });
 
 test('the boss host plays its sounds from Animater\'s own library, only while sounds are on', () => {

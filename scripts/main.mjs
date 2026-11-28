@@ -5753,6 +5753,8 @@ const bossPlay = (call) => {
   // It stays down across a redraw or reload: the active GM marks the token fallen, whether or not this screen showed it.
   if (call.kind === "defeat" && game.users.activeGM?.isSelf) { const doc = game.scenes?.get(call.sceneId)?.tokens?.get(call.tokenId); if (doc) void Promise.resolve(doc.setFlag(ID, "bossFallen", call.killKind)).catch((e) => console.warn("Animater boss fallen:", e?.message ?? e)); }
   if (!played) return false;
+  // A breath it let out just before would hang where the unseen boss appears: gone at once.
+  try { breathVapor.clearFrom(call.tokenId); } catch { /* no vapor here */ }
   bossRun = call;
   if (call.kind === "defeat") bossDowned.add(call.tokenId);
   return true;
@@ -5789,7 +5791,7 @@ Hooks.on("updateActor", (actor) => {
   } catch { /* never break an actor update */ }
 });
 // A fallen boss drawn again (a redraw, a reload, a scene switch back) while still down: its death pose at once, nothing replayed.
-Hooks.on("refreshToken", (token) => { const fallen = token.document?.flags?.[ID]?.bossFallen; if (!fallen || bossPresence.owns(token.id)) return; try { if (hpState(token.actor, game.system.id)?.down === true && bossPresence.holdNow(token.id, fallen)) bossDowned.add(token.id); } catch { /* never break a refresh */ } });
+Hooks.on("refreshToken", (token) => { const fallen = token.document?.flags?.[ID]?.bossFallen; if (!fallen || bossPresence.owns(token.id)) return; try { if (hpState(token.actor, game.system.id)?.down === true && bossPresence.holdNow(token.id, fallen)) { bossDowned.add(token.id); breathVapor.clearFrom(token.id); } } catch { /* never break a refresh */ } });
 Hooks.on("deleteToken", (doc) => { bossDowned.delete(doc.id); bossPresence.release(doc.id); });
 // A light the GM edits mid-moment keeps the edit: its snapshot is dropped, so the restore never puts the old values back.
 for (const hook of ["createAmbientLight", "updateAmbientLight", "deleteAmbientLight"]) Hooks.on(hook, (doc) => { const source = doc?.object?.lightSource; if (source) bossLights.forget(source); });

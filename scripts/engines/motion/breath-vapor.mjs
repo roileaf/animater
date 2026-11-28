@@ -115,5 +115,7 @@ export function createBreathVapor({ tokens, enabled, grid, now, layer, cap = VAP
       try { if (state) layer.updateParticle(p.handle, state); else drop(p); } catch { particles.delete(p); }
     }
   };
-  return { tick, clear, get size() { return particles.size; } };
+  // A token taken over by something else (a boss moment): the breath it already let out goes at once, not over seconds.
+  const clearFrom = (tokenId) => { for (const p of [...particles]) if (p.spec.owner === tokenId) drop(p); };
+  return { tick, clear, clearFrom, get size() { return particles.size; } };
 }
