@@ -113,5 +113,7 @@ test('the boss host plays its sounds from Animater\'s own library, only while so
   // The cries are the boss's own voice, gated as every creature voice is.
   const cry = slice('const bossCry = (', '\r\n};\r\n');
   for (const s of ['voiceDeferred(', 'tokenVoice(', 'voiceFile(', 'voiceShape(', 'voiceGain(', 'creatureVoicesLocal', 'soundsOn()']) assert.ok(cry.includes(s), s);
+  // PF2e sets emitsSound = !isDead, so a boss at 0 HP is never "emitting": the death cry skips that gate, the roar keeps it.
+  assert.ok(cry.includes('if (!actor || (cue !== "death" && actor.system?.attributes?.emitsSound === false)) return;'), 'emitsSound gates the roar only');
   assert.match(main, /import \{ BOSS_SOUND_FILES \} from "\.\/engines\/showcase\/boss-sounds\.mjs";/);
 });

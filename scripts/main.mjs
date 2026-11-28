@@ -5702,7 +5702,8 @@ const bossCry = (cue, at, { volume = 1, rate = 1 } = {}, tokenId) => {
   try {
     if (game.audio?.locked || !canvas?.ready || !movementFeelSettingOn("creatureVoices") || !movementFeelSettingOn("creatureVoicesLocal")) return;
     const token = canvas.tokens?.get(tokenId), d = token?.document, actor = token?.actor;
-    if (!actor || actor.system?.attributes?.emitsSound === false) return;
+    // (PF2e sets emitsSound = !isDead: a death cry comes from the dying, so only the roar asks it.)
+    if (!actor || (cue !== "death" && actor.system?.attributes?.emitsSound === false)) return;
     const flags = { voice: d.flags?.[ID]?.voice, speaker: d.flags?.[ID]?.voiceSpeaker };
     if (voiceDeferred({ ...pf2eSoundsState(), ...flags })) return;
     const own = tokenVoice(actor, flags), event = cue === "death" ? "death" : "attack";
