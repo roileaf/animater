@@ -146,15 +146,17 @@ const band = { left: [[0, 0], [10, 5], [20, 8]], right: [[0, 0], [10, -5], [20, 
 const graphicsIn = (layer) => layer.children.filter((c) => c.draws !== undefined);
 test('a ribbon draws into one reused set of Graphics on the layer under the token', () => {
   const r = rig(), h = r.fx.ribbon(), made = r.made.length;
-  assert.equal(graphicsIn(r.layers.smoke).length, 3, 'shadow, body, streaks');
-  const [shadow, body, streaks] = graphicsIn(r.layers.smoke);
+  // Live run 6: the edge is its own softly blurred line, so it reads dusty rather than as a hard wire.
+  assert.equal(graphicsIn(r.layers.smoke).length, 4, 'shadow, body, edge, streaks');
+  const [shadow, body, edge, streaks] = graphicsIn(r.layers.smoke);
   assert.equal(shadow.filters?.length, 1, 'the shadow is blurred');
+  assert.equal(edge.filters?.length, 1, 'the edge is softened');
   for (let i = 0; i < 30; i++) h.draw(band);
   assert.equal(r.made.length, made, 'no new Graphics per draw');
-  assert.ok(shadow.draws > 0 && body.draws > 0 && streaks.draws > 0, 'drawn');
+  assert.ok(shadow.draws > 0 && body.draws > 0 && edge.draws > 0 && streaks.draws > 0, 'drawn');
   assert.equal(r.fx.ribbonCount, 1);
   h.draw({ left: [], right: [], streaks: [], alpha: 0 });
-  assert.ok(shadow.draws === 0 && body.draws === 0 && streaks.draws === 0, 'an empty ribbon draws nothing');
+  assert.ok(shadow.draws === 0 && body.draws === 0 && edge.draws === 0 && streaks.draws === 0, 'an empty ribbon draws nothing');
 });
 
 test('a ribbon destroys itself, and clear and dropRibbons destroy them all', () => {

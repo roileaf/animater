@@ -194,10 +194,21 @@ export function createBossFx({ PIXI, ground, smoke, glow, makeCanvas = defaultCa
   // edge (what reads on dark ground), and light wing streaks. Three Graphics on the layer under the token, cleared and
   // redrawn each frame, never remade. The mock blurred the body 1.5 px too; left sharp, it saves a filter pass a ribbon.
   const NO_RIBBON = { draw() {}, destroy() {} };
+  // A closed outline rounded off (two passes of corner cutting), as flat x,y pairs: no straight facets along the edge.
+  const smoothRing = (pts) => {
+    let ring = pts;
+    for (let pass = 0; pass < 2 && ring.length > 2; pass++) {
+      const next = [];
+      for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length]; next.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]); }
+      ring = next;
+    }
+    return ring.flat();
+  };
   function ribbon() {
     const host = smoke(); if (!host) return NO_RIBBON;
-    const shade = new PIXI.Graphics(), body = new PIXI.Graphics(), wings = new PIXI.Graphics(), parts = [shade, body, wings];
-    shade.filters = [new PIXI.BlurFilter(6)];
+    const shade = new PIXI.Graphics(), body = new PIXI.Graphics(), edge = new PIXI.Graphics(), wings = new PIXI.Graphics(), parts = [shade, body, edge, wings];
+    // Live run 6: a hard faceted edge read as wire, so the edge is its own softly blurred line over a smoothed outline.
+    shade.filters = [new PIXI.BlurFilter(6)]; edge.filters = [new PIXI.BlurFilter(1.2)];
     for (const g of parts) host.addChild(g);
     const cap = PIXI.LINE_CAP?.ROUND ?? 'round';
     const handle = {
@@ -205,11 +216,12 @@ export function createBossFx({ PIXI, ground, smoke, glow, makeCanvas = defaultCa
         if (parts.some((g) => g.destroyed)) return;
         for (const g of parts) g.clear();
         if (!(alpha > 0) || !left?.length || left.length < 2) return;
-        const flat = [];
-        for (const p of left) flat.push(p[0], p[1]);
-        for (let i = right.length - 1; i >= 0; i--) flat.push(right[i][0], right[i][1]);
-        shade.beginFill(0x000000, alpha * 0.45); shade.drawPolygon(flat); shade.endFill();
-        body.lineStyle({ width: 1.6, color: 0xc9b494, alpha: alpha * 0.55 }); body.beginFill(0x070505, alpha * 0.95); body.drawPolygon(flat); body.endFill();
+        const flat = smoothRing([...left, ...[...right].reverse()]);
+        // Black, not see-through brown over a lit floor (live run 6); the edge fades faster than the body, so a fading
+        // coil does not linger as outlines.
+        shade.beginFill(0x000000, Math.min(1, alpha * 0.55)); shade.drawPolygon(flat); shade.endFill();
+        body.beginFill(0x050404, Math.min(1, alpha * 1.15)); body.drawPolygon(flat); body.endFill();
+        edge.lineStyle({ width: 2, color: 0xc9b494, alpha: alpha * alpha * 0.5 }); edge.drawPolygon(flat);
         for (const [x0, y0, x1, y1, a, w] of streaks) { wings.lineStyle({ width: w, color: 0xe6d6b8, alpha: alpha * a, cap }); wings.moveTo(x0, y0); wings.lineTo(x1, y1); }
       },
       destroy() { for (const g of parts) if (!g.destroyed) g.destroy(); ribbons = ribbons.filter((h) => h !== handle); },
