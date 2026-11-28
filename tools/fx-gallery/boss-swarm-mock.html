@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boss Swarm Mock</title>
+<style>
+  html,body{margin:0;height:100%;background:#0d0f12;color:#e8ecf3;font:13px/1.35 system-ui,"Segoe UI",sans-serif;overflow:hidden}
+  canvas{display:block;margin:0 auto}
+  .ui{position:fixed;left:12px;top:12px;width:250px;padding:9px 10px;border:1px solid #2b313b;border-radius:9px;background:rgba(18,21,26,.95);display:flex;flex-direction:column;gap:7px;box-shadow:0 10px 30px #0009}
+  .ui h1{margin:0;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:#8d96a4}
+  .ui p{margin:0;color:#8d96a4;font-size:11px}
+  .grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px}
+  button{height:34px;border:1px solid #2b313b;border-radius:4px;background:#222730;color:#e8ecf3;font:inherit;font-size:11px;cursor:pointer}
+  button.on{border-color:#6f86b8;background:#27304a}
+  .row{display:flex;gap:4px}.row button{flex:1;height:26px}
+  .what{color:#c9d4ff;font-size:11px;min-height:42px}
+  .t{color:#8d96a4;font-size:11px;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="ui">
+  <h1>Swarm arrival</h1>
+  <p>The swarm gathers into the boss where you are looking, about five squares out, on a dark room. No dots.</p>
+  <div class="grid" id="v"></div>
+  <div class="what" id="what"></div>
+  <div class="row"><button id="replay">▶ Play again</button><button id="dark">Dark room</button><button id="slow">Speed 1×</button></div>
+  <div class="t" id="t"></div>
+</div>
+<script>
+// Uses the local art in boss-looks-art/ (third-party, never committed) only to show the look on a real map.
+const ART = 'boss-looks-art/', cv = document.getElementById('c'), x = cv.getContext('2d');
+const W = 1280, H = 760; cv.width = W; cv.height = H;
+const map = new Image(); map.src = ART + 'map.jpg';
+const art = new Image(); art.src = ART + 'bat-vampire-bat-swarm.webp';
+const GRID = 70, BOSS = { x: 700, y: 400, R: 70 }, REVEAL = 3.1, DUR = 5.0;
+let variant = 'ribbons', t0 = performance.now(), dark = true, speed = 1;
+const V = [
+  ['ribbons', 'Ribbons', 'Four dark ribbons of the swarm sweep in from about five squares out, twisting as they fly, their edges flickering with wingbeats; they wrap round the boss in a tightening coil and become it.'],
+  ['mass', 'Mass', 'One shape-shifting dark mass, stretched by its own speed, sweeps in on a curve, splits round an obstacle and pulls back together, then spirals down into the boss.'],
+  ['vortex', 'Vortex', 'Dark spiral arms open around the boss five squares wide and wheel inward, faster and tighter, until they collapse into it with a burst.'],
+];
+document.getElementById('v').innerHTML = V.map(([k, l]) => `<button data-v="${k}">${l}</button>`).join('');
+const lerp = (a, b, k) => a + (b - a) * k, seg = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a))), sm = (k) => k * k * (3 - 2 * k);
+// Smooth noise for the shapes' wobble.
+const n1 = (v, s = 0) => Math.sin(v * 1.7 + s) * 0.5 + Math.sin(v * 2.9 + s * 1.3) * 0.3 + Math.sin(v * 5.3 + s * 2.1) * 0.2;
+
+function drawMap(t) {
+  x.fillStyle = '#16130f'; x.fillRect(0, 0, W, H);
+  if (map.complete && map.naturalWidth) { const k = Math.max(W / map.naturalWidth, H / map.naturalHeight); x.drawImage(map, (W - map.naturalWidth * k) / 2, (H - map.naturalHeight * k) / 2, map.naturalWidth * k, map.naturalHeight * k); }
+  // The room hushes as it comes (as the arrivals do), more in a dark room.
+  const hush = sm(seg(t, 0, 1.2)) * (1 - sm(seg(t, REVEAL + 0.4, REVEAL + 2.4)));
+  x.fillStyle = `rgba(6,5,4,${(dark ? 0.3 : 0.08) + hush * 0.18})`; x.fillRect(0, 0, W, H);
+  x.strokeStyle = 'rgba(255,255,255,.04)'; x.lineWidth = 1;
+  for (let gx = 0; gx < W; gx += GRID) { x.beginPath(); x.moveTo(gx, 0); x.lineTo(gx, H); x.stroke(); }
+  for (let gy = 0; gy < H; gy += GRID) { x.beginPath(); x.moveTo(0, gy); x.lineTo(W, gy); x.stroke(); }
+}
+function drawBoss(t) {
+  const rv = sm(seg(t, 2.9, 3.6)); if (rv <= 0) return;
+  x.save(); x.globalAlpha = rv; x.translate(BOSS.x, BOSS.y); x.rotate((1 - rv) * 1.2);
+  x.beginPath(); x.arc(0, 0, BOSS.R, 0, 6.283); x.closePath(); x.save(); x.clip();
+  if (art.complete && art.naturalWidth) x.drawImage(art, -BOSS.R, -BOSS.R, BOSS.R * 2, BOSS.R * 2); else { x.fillStyle = '#3a3030'; x.fill(); }
+  x.restore(); x.lineWidth = 3; x.strokeStyle = '#d9a04a'; x.stroke(); x.restore();
+}
+// A tapered, soft-edged band along a list of points, dark at the core with a faint lighter rim.
+function band(pts, wide, alpha, flick) {
+  if (pts.length < 2) return;
+  const L = [], Rr = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
+    // A ragged, churning edge: each side breathes on its own, so it reads as many bodies, not one smooth tentacle.
+    const k = i / (pts.length - 1), taper = Math.sin(Math.PI * Math.min(1, k * 1.15)) ** 0.8;
+    const wl = wide * taper * (1 + 0.35 * n1(i * 1.3 + flick * 0.15, 1) + 0.15 * Math.sin(flick + i * 2.1));
+    const wr = wide * taper * (1 + 0.35 * n1(i * 1.1 + flick * 0.15, 7) + 0.15 * Math.sin(flick * 1.3 + i * 1.7));
+    L.push([pts[i].x - dy / d * wl, pts[i].y + dx / d * wl]); Rr.push([pts[i].x + dy / d * wr, pts[i].y - dx / d * wr]);
+  }
+  const path = () => { x.beginPath(); x.moveTo(...L[0]); for (const p of L) x.lineTo(...p); for (const p of Rr.reverse()) x.lineTo(...p); Rr.reverse(); x.closePath(); };
+  x.save();
+  x.filter = 'blur(6px)'; x.globalAlpha = alpha * 0.45; x.fillStyle = '#000'; path(); x.fill();               // a shadow under it on the floor
+  x.filter = 'blur(1.5px)'; x.globalAlpha = alpha * 0.95; x.fillStyle = '#070505'; path(); x.fill();           // the black body
+  x.globalAlpha = alpha * 0.55; x.strokeStyle = '#c9b494'; x.lineWidth = 1.6; path(); x.stroke();             // a crisp dusty edge: what reads on dark ground
+  // Wings catching the light inside it: short bright streaks along the flow that flicker (streaks, never dots).
+  x.filter = 'none'; x.lineCap = 'round';
+  // Scattered across the band at odd offsets and lengths, each tilted a little off the flow (no lane-marking rows).
+  for (let i = 1; i < pts.length - 1; i++) for (let m = 0; m < 2; m++) {
+    const h = Math.sin(i * 12.9898 + m * 78.233) * 43758.5453, rr = h - Math.floor(h), on = Math.sin(flick * (2 + rr) + i * 2.7 + m * 3.1); if (on < 0.45) continue;
+    const p = pts[i], q = pts[i + 1], dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1, off = (rr * 2 - 1) * wide * 0.7, len = 0.35 + rr * 0.6, tilt = (rr - 0.5) * 0.9;
+    const ux = dx / d, uy = dy / d, vx = ux * Math.cos(tilt) - uy * Math.sin(tilt), vy = ux * Math.sin(tilt) + uy * Math.cos(tilt), sx = p.x - uy * off, sy = p.y + ux * off;
+    x.globalAlpha = alpha * 0.5 * on; x.strokeStyle = '#e6d6b8'; x.lineWidth = 1 + rr * 0.8;
+    x.beginPath(); x.moveTo(sx, sy); x.lineTo(sx + vx * d * len * 1.4, sy + vy * d * len * 1.4); x.stroke();
+  }
+  x.restore();
+}
+
+// Ribbons: four streams from about five squares out, twisting, coiling round the boss.
+function ribbons(t) {
+  const out = GRID * 5.2, starts = [-2.5, -1.0, 0.6, 2.1];
+  starts.forEach((a0, i) => {
+    const begin = 0.25 + i * 0.18, end = 2.95, k = seg(t, begin, end); if (k <= 0 || t > 3.5) return;
+    const fade = 1 - seg(t, 3.0, 3.5), head = sm(k), pts = [];
+    for (let j = 0; j < 26; j++) {
+      const u = Math.max(0, head - j * 0.035); if (u <= 0 && j > 0) break;
+      // In along a curve, twisting, then coiling round the boss as it closes.
+      const coil = sm(seg(u, 0.55, 1)), r = lerp(out, BOSS.R * 0.4, u) * (1 - coil * 0.3), ang = a0 + u * 2.2 + coil * 3.5 + n1(u * 4 + i, t) * 0.18;
+      const twist = Math.sin(u * 11 + t * 6 + i) * 18 * (1 - coil);
+      pts.push({ x: BOSS.x + Math.cos(ang) * r - Math.sin(ang) * twist, y: BOSS.y + Math.sin(ang) * r * 0.85 + Math.cos(ang) * twist });
+    }
+    band(pts, 26 * (1 - 0.4 * sm(seg(t, 2.4, 3.2))), 0.88 * fade, t * 34 + i);
+  });
+}
+// Mass: one blob, stretched by its speed, sweeping in on a curve, then spiralling down.
+function mass(t) {
+  const k = sm(seg(t, 0.3, 3.0)); if (t > 3.6) return;
+  const from = { x: BOSS.x - GRID * 5.5, y: BOSS.y - GRID * 2.2 }, ctrl = { x: BOSS.x + GRID * 1.5, y: BOSS.y - GRID * 4.2 };
+  const at = (k) => { const u = 1 - k; return { x: u * u * from.x + 2 * u * k * ctrl.x + k * k * BOSS.x, y: u * u * from.y + 2 * u * k * ctrl.y + k * k * BOSS.y }; };
+  const fade = 1 - seg(t, 3.0, 3.6);
+  // Its smear behind it.
+  for (let s = 6; s >= 0; s--) {
+    const kk = Math.max(0, k - s * 0.03), p = at(kk), q = at(Math.min(1, kk + 0.01)), ang = Math.atan2(q.y - p.y, q.x - p.x);
+    const spiral = sm(seg(t, 2.3, 3.0)), size = GRID * lerp(1.6, 0.9, spiral) * (1 - s * 0.09), stretch = 1 + 0.9 * (1 - spiral) * (s === 0 ? 1 : 0.6);
+    x.save(); x.translate(p.x + Math.cos(t * 7) * GRID * 0.6 * spiral, p.y + Math.sin(t * 7) * GRID * 0.6 * spiral); x.rotate(ang);
+    x.beginPath();
+    for (let a = 0; a <= 6.283; a += 0.2) { const r = size * (1 + 0.28 * n1(a * 2 + t * 3, s) + 0.12 * Math.sin(a * 5 + t * 30)); x.lineTo(Math.cos(a) * r * stretch, Math.sin(a) * r * 0.75); }
+    x.closePath();
+    x.filter = 'blur(8px)'; x.globalAlpha = 0.4 * fade * (1 - s / 7); x.fillStyle = '#000'; x.fill();
+    x.filter = 'blur(1.5px)'; x.globalAlpha = 0.92 * fade * (1 - s / 7.5); x.fillStyle = '#070505'; x.fill();
+    if (s === 0) {
+      x.globalAlpha = 0.55 * fade; x.strokeStyle = '#c9b494'; x.lineWidth = 1.6; x.stroke();
+      // Wings catching the light across it, swept back by its speed.
+      x.filter = 'none'; x.lineCap = 'round'; x.strokeStyle = '#e6d6b8'; x.lineWidth = 1.4;
+      for (let j = 0; j < 22; j++) { const on = Math.sin(t * 40 + j * 2.7); if (on < 0.3) continue; const a = j * 2.4, r = size * 0.75 * ((j * 0.37) % 1); x.globalAlpha = 0.5 * on * fade; x.beginPath(); x.moveTo(Math.cos(a) * r * stretch, Math.sin(a) * r * 0.7); x.lineTo(Math.cos(a) * r * stretch - size * 0.28, Math.sin(a) * r * 0.7); x.stroke(); }
+    }
+    x.restore();
+  }
+}
+// Vortex: spiral arms around the boss wheel inward and collapse into it.
+function vortex(t) {
+  const on = sm(seg(t, 0.3, 1.0)), close = sm(seg(t, 0.6, 3.0)), fade = 1 - seg(t, 3.0, 3.5); if (t > 3.5) return;
+  const spin = t * (2 + 4 * close);
+  for (let arm = 0; arm < 3; arm++) {
+    const pts = [];
+    for (let j = 0; j < 30; j++) {
+      const u = j / 29, r = lerp(GRID * 5, BOSS.R * 0.3, close) * (1 - u * 0.85) + BOSS.R * 0.3, ang = spin + arm * 2.094 + u * 3.2;
+      pts.push({ x: BOSS.x + Math.cos(ang) * r, y: BOSS.y + Math.sin(ang) * r * 0.9 });
+    }
+    band(pts, 22 * on * (1 - 0.5 * close), 0.85 * on * fade, t * 34 + arm);
+  }
+  if (t > 2.9 && t < 3.5) { const k = seg(t, 2.9, 3.5); x.save(); x.globalAlpha = 0.5 * (1 - k); x.filter = 'blur(6px)'; x.fillStyle = '#1a1410'; x.beginPath(); x.arc(BOSS.x, BOSS.y, BOSS.R * (1 + k * 1.6), 0, 6.283); x.fill(); x.restore(); }
+}
+
+function frame(now) {
+  const t = ((now - t0) / 1000) * speed;
+  if (t > DUR + 0.8) t0 = now;
+  drawMap(t);
+  ({ ribbons, mass, vortex })[variant](t);
+  drawBoss(t);
+  document.getElementById('t').textContent = `${Math.min(t, DUR).toFixed(1)} s · reveal at ${REVEAL} s (the sounds stay where they are)`;
+  requestAnimationFrame(frame);
+}
+function pick(v) { variant = v; t0 = performance.now(); document.querySelectorAll('[data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === v)); document.getElementById('what').textContent = V.find((d) => d[0] === v)[2]; }
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.v) pick(b.dataset.v);
+  if (b.id === 'replay') t0 = performance.now();
+  if (b.id === 'dark') { dark = !dark; b.textContent = dark ? 'Dark room' : 'Lit room'; }
+  if (b.id === 'slow') { speed = speed === 1 ? 0.5 : 1; b.textContent = `Speed ${speed === 1 ? '1×' : '½×'}`; t0 = performance.now(); }
+});
+// A screenshot tool can ask for a fixed moment: ?v=mass&at=1.6 (frozen).
+const q = new URLSearchParams(location.search);
+pick(q.get('v') || 'ribbons');
+if (q.has('at')) { const at = Number(q.get('at')); const draw = () => { drawMap(at); ({ ribbons, mass, vortex })[variant](at); drawBoss(at); }; Promise.all([map.decode().catch(() => {}), art.decode().catch(() => {})]).then(draw); }
+else requestAnimationFrame(frame);
+</script>
+</body>
+</html>
