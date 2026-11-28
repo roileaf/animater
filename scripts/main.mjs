@@ -17899,6 +17899,8 @@ Hooks.once("ready", () => {
     arrivalLength:(call)=>bossArrivalLength(call),
     previewArrive:(tokenId,options)=>bossPreviewArrive(tokenId,options),
     stopPreviewArrival:(tokenId)=>bossStopHere({tokenId}),
+    // Its title card keeps the boss owned (no breath vapor over the card) until the card ends; a breath already out goes.
+    ownToken:(tokenId)=>{ try { breathVapor.clearFrom(tokenId); } catch { /* no vapor here */ } return bossPresence.hold(tokenId); },
   });
   // The Boss entrance panel over the map (Creature showcase's button, the token HUD, or the API): the GM's only.
   bossPanel=createBossPanel({

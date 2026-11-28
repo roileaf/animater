@@ -57,6 +57,21 @@ test('a walker starts from the map point walkFrom', () => {
   assert.ok(Number.isFinite(bp.revealAt(arrival({ mode: 'walk' }))) && Number.isFinite(bp.doneAt(arrival({ mode: 'walk' }))));
 });
 
+// Live run 3: the boss's breath vapor drew over its title card. A card holds the boss as owned (no per-token touches)
+// until it ends, whether or not a moment plays on it; each hold is let go on its own.
+test('hold keeps a token owned until it is let go', () => {
+  const { host } = rig(), bp = createBossPresence(host);
+  assert.equal(bp.owns('boss'), false);
+  const a = bp.hold('boss'), b = bp.hold('boss');
+  assert.equal(bp.owns('boss'), true);
+  a(); a(); assert.equal(bp.owns('boss'), true, 'another hold still on it');
+  b(); assert.equal(bp.owns('boss'), false);
+  bp.play(arrival({ mode: 'teleport' })); const c = bp.hold('boss'); run(bp, 12);
+  assert.equal(bp.playing(), false); assert.equal(bp.owns('boss'), true, 'the arrival over, the card still on');
+  c(); assert.equal(bp.owns('boss'), false);
+  const d = bp.hold('boss'); bp.clear(); assert.equal(bp.owns('boss'), false, 'clear lets every hold go'); d();
+});
+
 test('ignores an unknown token', () => {
   const { host } = rig(), bp = createBossPresence(host);
   bp.play(arrival({ tokenId: 'nobody' }));

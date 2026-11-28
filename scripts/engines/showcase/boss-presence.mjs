@@ -197,7 +197,15 @@ export function createBossPresence(host) {
 
   // While a moment plays on a token or holds its death pose, the creature is not where or how its token says (still in
   // the pond, unseen, burned away): the shell keeps its own per-token touches, such as breath vapor, off it.
-  const owns = (tokenId) => run?.tokenId === tokenId || held.has(tokenId);
+  // A title card that follows holds its boss too, until the card ends (its breath drew over the card: live run 3).
+  // hold(tokenId) -> let go (once); clear() lets every hold go.
+  const holds = new Map();
+  function hold(tokenId) {
+    holds.set(tokenId, (holds.get(tokenId) ?? 0) + 1);
+    let on = true;
+    return () => { if (!on) return; on = false; const n = (holds.get(tokenId) ?? 0) - 1; if (n > 0) holds.set(tokenId, n); else holds.delete(tokenId); };
+  }
+  const owns = (tokenId) => run?.tokenId === tokenId || held.has(tokenId) || holds.has(tokenId);
 
-  return { play, stop, tick, clear, release, refreshed, owns, holdNow, revealAt, doneAt, playing: () => !!run };
+  return { play, stop, tick, clear: () => { holds.clear(); clear(); }, release, refreshed, owns, hold, holdNow, revealAt, doneAt, playing: () => !!run };
 }

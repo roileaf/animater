@@ -20,7 +20,8 @@ const art=token=>{
 // stopArrival(tokenId) stops it on every screen (a hidden boss not yet revealed stays hidden);
 // arrivalLength(call) is how long that arrival lasts, in seconds (the title card waits for it).
 // previewArrive(tokenId,{mode,energy}) plays that arrival on this screen only; stopPreviewArrival(tokenId) stops it.
-export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quality,canFocus,clientId,arrive,stopArrival,arrivalLength,previewArrive,stopPreviewArrival}){
+// ownToken(tokenId) -> let go: the boss is held as owned (no per-token touches such as breath vapor) while its card shows.
+export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quality,canFocus,clientId,arrive,stopArrival,arrivalLength,previewArrive,stopPreviewArrival,ownToken}){
  let lastShared=null,lastArrival=null,lastPreview=null,lastLength=null;
  const gm=()=>{if(!game.user.isGM)throw Error('Only a GM can use Creature showcase.');};
  const target=(id,sceneId,{preview=false}={})=>{
@@ -43,6 +44,8 @@ export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quali
   // on screen as the camera moves.
   overlay:options=>{
    const design=bossCardDesign(options.design),token=canvas?.tokens?.get(options.tokenId);
+   // Its boss stays owned until the card ends, not only until its arrival does (its breath drew over the card).
+   let letGo=null;try{letGo=ownToken?.(options.tokenId)??null;}catch{letGo=null;}
    let energy=options.energy;if(!Object.hasOwn(ENERGY_COLOURS,energy)){try{energy=creatureEnergy(token?.actor,game.system.id);}catch{energy='none';}}
    const root=document.createElement('div');root.className=`animater-boss-entrance is-${design}`;root.setAttribute('role','status');root.setAttribute('aria-live','polite');
    root.style?.setProperty('--boss-duration',`${options.duration}ms`);root.style?.setProperty('--boss-impact',`${options.impact}ms`);root.style?.setProperty('--boss-color',ENERGY_COLOURS[energy]??ENERGY_COLOURS.none);
@@ -62,7 +65,7 @@ export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quali
     };
     place();
    }
-   return ()=>{if(frame)cancelAnimationFrame(frame);globalThis.removeEventListener?.('keydown',onKey,true);root.querySelectorAll?.('video').forEach(v=>v.pause?.());root.remove();};
+   return ()=>{if(frame)cancelAnimationFrame(frame);globalThis.removeEventListener?.('keydown',onKey,true);root.querySelectorAll?.('video').forEach(v=>v.pause?.());root.remove();try{letGo?.();}catch{/* its holder is gone */}};
   },
   sound:async(token,options)=>{
    const recipe=npcAbilityPreview('fear',{motion:false,soundCatalog:sounds(),soundVolume:options.volume});

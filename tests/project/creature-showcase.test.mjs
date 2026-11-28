@@ -167,6 +167,29 @@ test('the title card always has a sting: a low boom from Animater\'s own library
  tools.stopBoss();
 });
 
+// Live run 3: the boss's breath vapor drew over its title card. The card holds the boss (ownToken) while it shows, on
+// every screen that shows it, and lets go when it ends.
+test('a title card holds its boss while it shows',async t=>{
+ const names=['game','canvas','CONFIG','document'],before=Object.fromEntries(names.map(k=>[k,globalThis[k]]));
+ t.after(()=>{for(const k of names)if(before[k]===undefined)delete globalThis[k];else globalThis[k]=before[k];});
+ t.mock.timers.enable({apis:['setTimeout']});
+ const holds=[];let let_go=0;
+ const doc={hidden:false,texture:{src:'dragon.webp'},flags:{}};
+ const token={id:'boss',name:'Dragon',visible:true,controlled:true,w:300,h:300,center:{x:500,y:400},actor:{type:'npc',name:'Young Red Dragon',items:[],system:{attributes:{}}},document:doc};
+ globalThis.game={user:{id:'gm',isGM:true},users:new Map([['gm',{isGM:true}]]),system:{id:'pf2e'},modules:new Map([['animater',{socket:true}]]),socket:{emit:()=>{}}};
+ globalThis.canvas={ready:true,scene:{id:'scene',grid:{distance:5}},grid:{size:100},tokens:{get:id=>id==='boss'?token:null,placeables:[token],controlled:[token]},stage:{pivot:{x:0,y:0},scale:{x:1}},animatePan:()=>Promise.resolve()};
+ globalThis.CONFIG={Canvas:{maxZoom:3}};
+ globalThis.document={getElementById:()=>null,createElement:()=>({append(){},setAttribute(){},addEventListener(){},remove(){}}),body:{append(){}}};
+ const tools=createCreatureShowcaseTools({resolve:()=>null,sounds:()=>null,catalog:()=>[],movement:()=>()=>{},trace:()=>{},quality:()=>'full',canFocus:()=>false,clientId:'client',
+  arrive:()=>({kind:'arrival'}),stopArrival:()=>true,arrivalLength:()=>4,ownToken:id=>{holds.push(id);return ()=>{let_go++;};}});
+ t.after(()=>tools.clear());
+ tools.playBoss('boss',{everyone:true,sound:false,camera:false});
+ assert.deepEqual(holds,[],'not before the card shows');
+ t.mock.timers.tick(4000);assert.deepEqual(holds,['boss'],'held as the card shows');assert.equal(let_go,0);
+ t.mock.timers.tick(6200);assert.equal(let_go,1,'let go when the card ends');
+ tools.playBoss('boss',{sound:false,camera:false});t.mock.timers.tick(4000);assert.equal(holds.length,2);tools.stopBoss();assert.equal(let_go,2,'and when it is stopped');
+});
+
 // Live run 3: the panel said "Playing" for a fixed 15 s. playBoss keeps how long what it started runs on this screen: the
 // arrival, plus the title card's own length when there is one.
 test('playBoss knows how long it plays: the arrival, then the card when there is one',async t=>{

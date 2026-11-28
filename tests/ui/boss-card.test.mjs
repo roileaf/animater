@@ -41,3 +41,11 @@ test('only the portrait darkens the room and draws bars; every look has its styl
  assert.match(css,/\.animater-boss-entrance\.is-portrait::before,\.animater-boss-entrance\.is-portrait::after\{content:''/);
  for(const cls of ['bc-banner','bc-plate','bc-ring','bc-brush','bc-stroke','bc-seal','bc-disc','bc-whisper'])assert.match(css,new RegExp(`\\.animater-boss-entrance \\.${cls}\\{`),cls);
 });
+
+// Live run 3: Whisper's top line was nearly unreadable, and Portrait's art much smaller than in the mock.
+test('the whisper kicker reads; the portrait art is big',()=>{
+ const kicker=css.match(/\.animater-boss-entrance \.bc-whisper \.bc-k\{[^}]*\}/)[0];
+ assert.match(kicker,/font-size:12px/);assert.match(kicker,/text-shadow:0 1px 6px #000/);assert.match(kicker,/color:color-mix\(in srgb,var\(--boss-color\) \d+%,#fff\)/,'brighter than the plain energy colour');
+ assert.match(css,/\.animater-boss-composition\{[^}]*grid-template-columns:minmax\(200px,42%\) minmax\(0,1fr\)/);
+ assert.match(css,/\.animater-boss-portrait img,\.animater-boss-portrait video\{[^}]*max-height:62vh/);
+});

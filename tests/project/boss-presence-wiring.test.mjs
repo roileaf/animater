@@ -138,6 +138,8 @@ test('breath vapor skips a token a boss moment plays on or holds', () => {
   assert.ok(play.indexOf('breathVapor.clearFrom(call.tokenId)') > play.indexOf('if (!played) return false;'), 'when a moment starts on it');
   const hold = slice('// A fallen boss drawn again', '\r\nHooks.on("deleteToken"');
   assert.ok(hold.includes('breathVapor.clearFrom(token.id)'), 'and when its death pose is put back');
+  // Live run 3: the breath drew over the title card. The card holds the boss owned until it ends.
+  assert.ok(main.includes('    ownToken:(tokenId)=>{ try { breathVapor.clearFrom(tokenId); } catch { /* no vapor here */ } return bossPresence.hold(tokenId); },\r\n'));
 });
 
 // On dnd5e, Draw Steel and Daggerheart emitsSound is undefined, so the generic death cry on the HP drop played and then
