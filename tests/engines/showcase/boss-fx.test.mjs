@@ -6,7 +6,7 @@ function rig({ nullGlow = false } = {}) {
   const made = [];
   class Container { constructor() { this.children = []; this.destroyed = false; } addChild(c) { if (c.parent) c.parent.removeChild(c); this.children.push(c); c.parent = this; return c; } removeChild(c) { this.children = this.children.filter((k) => k !== c); c.parent = null; } }
   class Sprite extends Container { constructor(texture) { super(); this.texture = texture; this.anchor = { set() {} }; this.position = { set: (x, y) => { this.x = x; this.y = y; } }; this.alpha = 1; this.tint = 0xffffff; this.rotation = 0; this.width = 0; this.height = 0; this.blendMode = 0; this.filters = null; made.push(this); } destroy() { this.destroyed = true; this.parent?.removeChild(this); } }
-  class Graphics extends Container { constructor() { super(); this.draws = 0; made.push(this); } clear() { this.draws = 0; return this; } lineStyle() { return this; } beginFill() { return this; } endFill() { return this; } drawCircle() { this.draws++; return this; } destroy() { this.destroyed = true; this.parent?.removeChild(this); } }
+  class Graphics extends Container { constructor() { super(); this.draws = 0; made.push(this); } clear() { this.draws = 0; return this; } lineStyle() { return this; } beginFill() { return this; } endFill() { return this; } drawCircle() { this.draws++; return this; } drawPolygon() { this.draws++; return this; } moveTo() { return this; } lineTo() { this.draws++; return this; } destroy() { this.destroyed = true; this.parent?.removeChild(this); } }
   class BlurFilter { constructor(s) { this.strength = s; } }
   const PIXI = { Container, Sprite, Graphics, BlurFilter, Texture: { from: (c) => ({ canvas: c }) }, BLEND_MODES: { ADD: 1, NORMAL: 0 } };
   let canvases = 0;
@@ -53,7 +53,7 @@ test('dust goes into the smoke layer; glow puffs are additive in the glow layer'
 test('clear destroys everything but keeps textures for reuse', () => {
   const r = rig();
   r.fx.puff({ x: 0, y: 0 }); r.fx.dustRing(0, 0, 50); r.fx.stain(0, 0, 50, 0.5); r.fx.ripple(0, 0, 5, 50);
-  r.fx.glints([{ x: 0, y: 0, life: 1 }]); r.fx.embers(1, { x: 0, y: 0, R: 100 }); r.fx.shadow({});
+  r.fx.glints([{ x: 0, y: 0, life: 1 }]); r.fx.embers(1, { x: 0, y: 0, R: 100 }); r.fx.shadow({}); r.fx.ribbon();
   r.fx.tick(0.1);
   const textures = r.canvases();
   r.fx.clear();
@@ -139,4 +139,41 @@ test('a pool stain has a hard edge and a rim stain is a thin ring; both fade as 
   const peak = rimStops.reduce((m, s) => (s[1] > m[1] ? s : m));
   assert.ok(peak[0] >= 0.8 && peak[0] <= 0.95 && peak[1] === 1, 'bright in a thin band near the edge');
   assert.equal(fx.stainCount, 4);fx.fadeStains(1);fx.tick(2);assert.equal(fx.stainCount, 0, 'they fade with the rest');
+});
+
+// The swarm's ribbons: a blurred shadow, the body with its edge, and the wing streaks, each one Graphics, redrawn in place.
+const band = { left: [[0, 0], [10, 5], [20, 8]], right: [[0, 0], [10, -5], [20, -8]], streaks: [[2, 0, 9, 1, 0.4, 1.3]], alpha: 0.8 };
+const graphicsIn = (layer) => layer.children.filter((c) => c.draws !== undefined);
+test('a ribbon draws into one reused set of Graphics on the layer under the token', () => {
+  const r = rig(), h = r.fx.ribbon(), made = r.made.length;
+  assert.equal(graphicsIn(r.layers.smoke).length, 3, 'shadow, body, streaks');
+  const [shadow, body, streaks] = graphicsIn(r.layers.smoke);
+  assert.equal(shadow.filters?.length, 1, 'the shadow is blurred');
+  for (let i = 0; i < 30; i++) h.draw(band);
+  assert.equal(r.made.length, made, 'no new Graphics per draw');
+  assert.ok(shadow.draws > 0 && body.draws > 0 && streaks.draws > 0, 'drawn');
+  assert.equal(r.fx.ribbonCount, 1);
+  h.draw({ left: [], right: [], streaks: [], alpha: 0 });
+  assert.ok(shadow.draws === 0 && body.draws === 0 && streaks.draws === 0, 'an empty ribbon draws nothing');
+});
+
+test('a ribbon destroys itself, and clear and dropRibbons destroy them all', () => {
+  const r = rig(), a = r.fx.ribbon();
+  a.destroy();
+  assert.equal(graphicsIn(r.layers.smoke).length, 0); assert.equal(r.fx.ribbonCount, 0);
+  assert.doesNotThrow(() => { a.draw(band); a.destroy(); });
+  r.fx.ribbon().draw(band); r.fx.ribbon(); const st = r.fx.stain(0, 0, 50, 0.3);
+  r.fx.dropRibbons();
+  assert.equal(graphicsIn(r.layers.smoke).length, 0); assert.equal(r.fx.ribbonCount, 0);
+  assert.equal(st.destroyed, false, 'only the ribbons go');
+  r.fx.ribbon(); r.fx.ribbon(); r.fx.clear();
+  assert.equal(graphicsIn(r.layers.smoke).length, 0); assert.equal(r.fx.ribbonCount, 0);
+  assert.ok(r.made.filter((m) => m.draws !== undefined).every((m) => m.destroyed));
+});
+
+test('with no smoke layer a ribbon is a harmless no-op', () => {
+  const fx = createBossFx({ PIXI: { Graphics: class {}, BlurFilter: class {} }, ground: () => null, smoke: () => null, glow: () => null });
+  const h = fx.ribbon();
+  assert.doesNotThrow(() => { h.draw(band); h.destroy(); fx.dropRibbons(); fx.clear(); });
+  assert.equal(fx.ribbonCount, 0);
 });

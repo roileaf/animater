@@ -21,7 +21,7 @@ const defaultCanvas = (w, h) => {
 
 export function createBossFx({ PIXI, ground, smoke, glow, makeCanvas = defaultCanvas }) {
   let puffTex = null, glowTex = null;
-  let puffs = [], rings = [], stains = [], glints = [], shadows = [], emberSprites = null;
+  let puffs = [], rings = [], stains = [], glints = [], shadows = [], ribbons = [], emberSprites = null;
   let ringG = null, glintG = null, emberLevel = 0, emberAt = null, clock = 0, fadeOver = 0;
   const emberNoise = valueNoise(5);
 
@@ -190,6 +190,39 @@ export function createBossFx({ PIXI, ground, smoke, glow, makeCanvas = defaultCa
     shadows = [];
   }
 
+  // A swarm ribbon (boss-ribbon.mjs gives its shape): a soft black shadow on the floor, the black body with a crisp dusty
+  // edge (what reads on dark ground), and light wing streaks. Three Graphics on the layer under the token, cleared and
+  // redrawn each frame, never remade. The mock blurred the body 1.5 px too; left sharp, it saves a filter pass a ribbon.
+  const NO_RIBBON = { draw() {}, destroy() {} };
+  function ribbon() {
+    const host = smoke(); if (!host) return NO_RIBBON;
+    const shade = new PIXI.Graphics(), body = new PIXI.Graphics(), wings = new PIXI.Graphics(), parts = [shade, body, wings];
+    shade.filters = [new PIXI.BlurFilter(6)];
+    for (const g of parts) host.addChild(g);
+    const cap = PIXI.LINE_CAP?.ROUND ?? 'round';
+    const handle = {
+      draw({ left, right, streaks = [], alpha = 1 }) {
+        if (parts.some((g) => g.destroyed)) return;
+        for (const g of parts) g.clear();
+        if (!(alpha > 0) || !left?.length || left.length < 2) return;
+        const flat = [];
+        for (const p of left) flat.push(p[0], p[1]);
+        for (let i = right.length - 1; i >= 0; i--) flat.push(right[i][0], right[i][1]);
+        shade.beginFill(0x000000, alpha * 0.45); shade.drawPolygon(flat); shade.endFill();
+        body.lineStyle({ width: 1.6, color: 0xc9b494, alpha: alpha * 0.55 }); body.beginFill(0x070505, alpha * 0.95); body.drawPolygon(flat); body.endFill();
+        for (const [x0, y0, x1, y1, a, w] of streaks) { wings.lineStyle({ width: w, color: 0xe6d6b8, alpha: alpha * a, cap }); wings.moveTo(x0, y0); wings.lineTo(x1, y1); }
+      },
+      destroy() { for (const g of parts) if (!g.destroyed) g.destroy(); ribbons = ribbons.filter((h) => h !== handle); },
+    };
+    ribbons.push(handle);
+    return handle;
+  }
+  // Ribbons belong to their arrival alone, as shadows do.
+  function dropRibbons() {
+    for (const h of [...ribbons]) h.destroy();
+    ribbons = [];
+  }
+
   function tick(seconds) {
     clock += seconds;
     tickPuffs(seconds); tickStains(seconds); drawRings(seconds); drawEmbers(seconds); drawGlints(seconds);
@@ -201,12 +234,13 @@ export function createBossFx({ PIXI, ground, smoke, glow, makeCanvas = defaultCa
     for (const s of stains) s.destroy();
     for (const s of shadows) s.destroy();
     for (const s of emberSprites ?? []) s.destroy();
+    dropRibbons();
     ringG?.destroy(); glintG?.destroy();
     puffs = []; rings = []; stains = []; glints = []; shadows = []; emberSprites = null; ringG = glintG = null; emberLevel = 0; emberAt = null;
   }
 
   return {
-    puff, dustRing, plume, ripple, stain, fadeStains, glints: glintList, embers, shadow, dropShadows, tick, clear,
-    get puffCount() { return puffs.length; }, get stainCount() { return stains.length; }, get glintCount() { return glints.length; },
+    puff, dustRing, plume, ripple, stain, fadeStains, glints: glintList, embers, shadow, dropShadows, ribbon, dropRibbons, tick, clear,
+    get puffCount() { return puffs.length; }, get ribbonCount() { return ribbons.length; }, get stainCount() { return stains.length; }, get glintCount() { return glints.length; },
   };
 }
