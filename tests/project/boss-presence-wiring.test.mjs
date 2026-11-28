@@ -175,6 +175,10 @@ test('the boss host plays its sounds from Animater\'s own library, only while so
   for (const s of ['voiceDeferred(', 'tokenVoice(', 'voiceFile(', 'voiceShape(', 'voiceGain(', 'creatureVoicesLocal', 'soundsOn()']) assert.ok(cry.includes(s), s);
   // PF2e sets emitsSound = !isDead, so a boss at 0 HP is never "emitting": the death cry skips that gate, the roar keeps it.
   assert.ok(cry.includes('if (!actor || (cue !== "death" && actor.system?.attributes?.emitsSound === false)) return;'), 'emitsSound gates the roar only');
+  // Never a comic take for a boss (live run 3: a goofy bat's roar): its cries pick from the serious bank, take and borrow alike.
+  assert.ok(cry.includes('const bank = seriousVoices(voiceBank())'));
+  assert.equal((cry.match(/bank: voiceBank\(\)/g) ?? []).length, 0, 'never the full bank');
+  assert.equal((cry.match(/voiceId: own\.voiceId, bank \}/g) ?? []).length, 2);
   assert.match(main, /import \{ BOSS_SOUND_FILES \} from "\.\/engines\/showcase\/boss-sounds\.mjs";/);
 });
 

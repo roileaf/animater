@@ -447,3 +447,30 @@ test("every bundled voice has its own attack, hurt and death cries", async () =>
   const { LIBRARY_VOICES } = await import("../../../data/library-voices.mjs");
   for (const v of [...CREATURE_VOICES, ...LIBRARY_VOICES]) for (const use of ["attack", "hurt", "death"]) assert.ok(v[use]?.length, `${v.label}: no ${use} cry`);
 });
+
+// Live run 3: a boss Cave Worm roared with voices/bat/bat-bat-goofy-attack-01. A worm cries as a monster (PF2e's animal
+// trait alone made it any beast: a horse, a pig, a bat); and a boss never picks a comic take.
+test("a worm cries as a monster, never as a horse, a pig or a bat", async () => {
+  const { CREATURE_VOICES } = await import("../../../data/creature-voices.mjs");
+  assert.equal(voiceKinds(pf(['animal'], 'Cave Worm', 'grg'))[0], 'monstrosity');
+  assert.deepEqual(voiceKinds(dnd('monstrosity', 'Purple Worm', { size: 'grg' })), ['monstrosity', 'monster']);
+  for (let i = 0; i < 40; i++) {
+    const v = voiceOf(creatureOf({ ...pf(['animal'], 'Cave Worm', 'grg'), id: `w${i}` }), { voiceSeed: `Actor.w${i}`, bank: CREATURE_VOICES });
+    assert.ok(v && !['bat', 'equine', 'swine', 'reptile'].includes(v.suits[0]), `${v?.id}`);
+  }
+});
+test("seriousVoices leaves every comic take out, and a voice with nothing left out of the pick", async () => {
+  const { CREATURE_VOICES } = await import("../../../data/creature-voices.mjs");
+  const { seriousVoices } = await import("../../../scripts/engines/sound/creature-voice.mjs");
+  const bank = seriousVoices(CREATURE_VOICES);
+  assert.equal(seriousVoices(CREATURE_VOICES), bank, 'the same bank out for the same bank in');
+  assert.equal(bank.length, CREATURE_VOICES.length);
+  for (const v of bank) for (const use of ['attack', 'hurt', 'death']) for (const f of v[use] ?? []) assert.doesNotMatch(f, /goofy|cartoon|silly/i);
+  assert.ok(CREATURE_VOICES.some((v) => v.attack?.some((f) => /goofy/.test(f))), 'the full bank still has them for everyday cries');
+  const bat = { id: 'b', suits: ['bat', 'beast'], attack: ['bat-goofy-attack.ogg'], hurt: ['bat-goofy-hurt.ogg'], death: ['bat-silly-death.ogg'] };
+  const grim = { id: 'g', suits: ['bat', 'beast'], attack: ['grim-attack.ogg'], hurt: ['grim-hurt.ogg'], death: ['grim-death.ogg', 'grim-cartoon-death.ogg'] };
+  for (let i = 0; i < 20; i++) {
+    for (const e of ['attack', 'death']) assert.match(voiceFile(['bat'], e, { seed: `s${i}`, voiceSeed: `v${i}`, bank: seriousVoices([bat, grim]) }), /^grim-(attack|death)\.ogg$/);
+  }
+  assert.equal(voiceFile(['bat'], 'attack', { voiceId: 'b', bank: seriousVoices([bat]) }), null, 'an all-comic voice has nothing serious to say');
+});

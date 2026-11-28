@@ -46,6 +46,8 @@ const NAMED = [
   [/\b(oozes?|puddings?|jell(y|ies)|gelatinous|slimes?|black pudding)\b/i, ['ooze']],
   [/\b(orcs?|half-orcs?|ogres?|trolls?|bugbears?)\b/i, ['brute', 'man']],
   [/\b(goblins?|kobolds?|hobgoblins?)\b/i, ['goblin', 'small-folk']],
+  // A great worm is a monster's roar, not any beast's (a cave worm, an animal on PF2e, drew a bat, a pig, a horse).
+  [/\b(worms?)\b/i, ['monstrosity', 'monster']],
 ];
 const FEMALE = /\b(woman|women|giantess|queen|priestess|witch|hag|lady|matron|mother|sister|maiden|wife|girl|duchess|princess|sorceress|empress|baroness|countess|mistress|abbess|huntress|enchantress|seductress|nun|succubus)\b/i;
 const MALE = /\b(man|men|king|priest|lord|father|brother|boy|prince|duke|baron|count|emperor|monk|wizard|sorcerer|abbot|master|incubus)\b/i;
@@ -369,6 +371,21 @@ export function voiceShape(size, seed = '', { hitSeed = '', event = 'hurt', borr
   const [from, span] = event === 'death' ? [200, 180] : event === 'attack' ? [0, 90] : [80, 120];
   const delay = Math.round(from + (hitSeed ? seeded(`${hitSeed}:delay`) : 0.5) * span);
   return { rate, volume, delay };
+}
+
+// A take whose file name marks it comic (a goofy bat, a cartoon zombie): fine for a tavern brawl, never for a boss.
+const COMIC = /goofy|cartoon|silly/i;
+const serious = new WeakMap();
+/**
+ * The bank with every comic take left out (a boss's roar and death cry pick from this). A voice left with no cry at
+ * all drops out of the pick, as any voice with none does. The same bank in gives the same bank out.
+ */
+export function seriousVoices(bank = CREATURE_VOICES) {
+  if (!Array.isArray(bank)) return [];
+  if (serious.has(bank)) return serious.get(bank);
+  const out = bank.map((v) => Object.fromEntries(Object.entries(v).map(([k, val]) => [k, FULL.includes(k) && Array.isArray(val) ? val.filter((f) => !COMIC.test(f)) : val])));
+  serious.set(bank, out);
+  return out;
 }
 
 /** A token given its own Animater voice (a family, 'auto', silence, or one voice by id) rather than the default. */

@@ -157,7 +157,7 @@ import { libraryBank, mergeBanks } from "./engines/sound/voice-library.mjs";
 import { CREATURE_VOICES } from "../data/creature-voices.mjs";
 import { LIBRARY_VOICES, LIBRARY_FOLDERS } from "../data/library-voices.mjs";
 import { voiceGain } from "./engines/sound/voice-levels.mjs";
-import { attackSpeaker, tokenVoice, creatureOf, voiceOf, voiceEvent, voiceFile, voiceShape, voiceDeferred, ownsVoice, voiceBorrows, voiceGroups, familyGroups, voiceLineage, VOICE_FAMILIES, VOICE_COOLDOWN_MS } from "./engines/sound/creature-voice.mjs";
+import { attackSpeaker, tokenVoice, creatureOf, voiceOf, voiceEvent, voiceFile, voiceShape, voiceDeferred, ownsVoice, voiceBorrows, voiceGroups, familyGroups, voiceLineage, VOICE_FAMILIES, VOICE_COOLDOWN_MS, seriousVoices } from "./engines/sound/creature-voice.mjs";
 import { voicesThisTurn, parseCreatureSoundDb, pickSoundSet, idleSoundFile, idleShape, IDLE_FROM_WEIGHT } from "./engines/sound/creature-idle.mjs";
 import { createRoomCache, roomFor, reverbSend } from "./engines/sound/room-acoustics.mjs";
 import { createReverbBuses } from "./engines/sound/reverb-bus.mjs";
@@ -5713,9 +5713,10 @@ const bossCry = (cue, at, { volume = 1, rate = 1 } = {}, tokenId) => {
     if (voiceDeferred({ ...pf2eSoundsState(), ...flags })) return;
     const own = tokenVoice(actor, flags), event = cue === "death" ? "death" : "attack";
     if (!own.creature) return;
-    const seed = `boss:${bossNow()?.id ?? tokenId}:${cue}`, file = voiceFile(own.creature, event, { seed, voiceSeed: actor.uuid, voiceId: own.voiceId, bank: voiceBank() });
+    // Never a comic take (a goofy bat, a cartoon zombie) for a boss.
+    const bank = seriousVoices(voiceBank()), seed = `boss:${bossNow()?.id ?? tokenId}:${cue}`, file = voiceFile(own.creature, event, { seed, voiceSeed: actor.uuid, voiceId: own.voiceId, bank });
     if (!file) return;
-    const borrowed = voiceBorrows(voiceOf(own.creature, { voiceSeed: actor.uuid, voiceId: own.voiceId, bank: voiceBank() }), event);
+    const borrowed = voiceBorrows(voiceOf(own.creature, { voiceSeed: actor.uuid, voiceId: own.voiceId, bank }), event);
     const shape = voiceShape(sizeOf(actor, token), actor.id, { hitSeed: seed, event, borrowed }), speed = Math.max(0.25, Math.min(2, shape.rate * rate));
     const where = { x: at.x, y: at.y, elevation: d.elevation ?? 0 };
     const room = movementFeelSettingOn("footstepAcoustics") ? { at: { ...where, sceneId: canvas.scene?.id, level: canvas.level?.id }, roomShare: 0.8 } : {};
