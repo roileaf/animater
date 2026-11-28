@@ -35,11 +35,12 @@ const shown=c=>/^(unknown|unidentified(?: creature)?)$/i.test(c?.name??'')?c.act
 
 /** What Auto would pick for this creature on this map (pure): { move, why, energy }. */
 export function bossAuto(creature,facts={}){
- const picked=arrivalMode({modes:creature?.modes??['walk'],water:!!facts.water,ceiling:!!facts.ceiling});
- return {move:picked.mode,why:arrivalLabel(picked),energy:Object.hasOwn(ENERGIES,creature?.energy)?creature.energy:'none',water:!!facts.water,ceiling:!!facts.ceiling};
+ const sky=facts.sky!==false,picked=arrivalMode({modes:creature?.modes??['walk'],water:!!facts.water,ceiling:!!facts.ceiling,sky});
+ return {move:picked.mode,why:arrivalLabel(picked),energy:Object.hasOwn(ENERGIES,creature?.energy)?creature.energy:'none',water:!!facts.water,ceiling:!!facts.ceiling,sky};
 }
-// Surfacing needs water to come up out of, dropping a ceiling to drop from: on a map without, the tile says so instead.
-export const bossMoveBlocked=(move,auto={})=>move==='swim'&&!auto.water?'Needs water on this map to surface from':move==='climb'&&!auto.ceiling?'Needs a ceiling to drop from: an indoor area or an underground scene':'';
+// Surfacing needs water to come up out of, dropping a ceiling to drop from, flying open sky: on a map without, the tile
+// says so instead.
+export const bossMoveBlocked=(move,auto={})=>move==='swim'&&!auto.water?'Needs water on this map to surface from':move==='climb'&&!auto.ceiling?'Needs a ceiling to drop from: an indoor area or an underground scene':move==='fly'&&auto.sky===false?'Needs open sky: this scene is underground':'';
 
 /** The line at the top, saying what will play (pure). */
 export function bossPanelReadout({options=bossPanelDefaults(),auto={move:'walk',energy:'none'},creature=null,playing=false}={}){

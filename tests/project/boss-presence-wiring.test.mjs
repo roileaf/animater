@@ -82,8 +82,9 @@ test('the GM arrival: one entry point, the API calls it, and only the GM who sta
   const here = slice('const bossModeHere', '\n};');
   assert.match(here, /mode === "swim" && !facts\.water/);
   assert.match(here, /mode === "climb" && !facts\.ceiling/);
+  assert.match(here, /mode === "fly" && !facts\.sky/, 'a flight with no open sky too');
   assert.match(here, /arrivalMode\(\{ modes: creatureModes\(actor, game\.system\.id\), \.\.\.facts \}\)/);
-  assert.ok(main.includes('const bossMapFacts = () => ({ water: waterBodies().length > 0, ceiling: undergroundScene() || indoorPolygons().length > 0 });'));
+  assert.ok(main.includes('const bossMapFacts = () => ({ water: waterBodies().length > 0, ceiling: undergroundScene() || indoorPolygons().length > 0, sky: !undergroundScene() });'));
   assert.ok(main.includes('      bossMapFacts,\r\n'), 'the showcase host hands out the same reader');
   assert.ok(arrive.includes('creatureEnergy(actor, game.system.id)'));
   assert.ok(arrive.includes('userId: game.user.id'));

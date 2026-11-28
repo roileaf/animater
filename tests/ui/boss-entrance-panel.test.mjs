@@ -34,6 +34,13 @@ test('Surfaces needs water and Drops a ceiling; without, the tile is greyed and 
  assert.doesNotMatch(ok,/data-bp-move="(swim|climb)"[^>]* disabled/);
 });
 
+test('Flies needs open sky: underground the tile is greyed and says why',()=>{
+ const c={...centipede(),modes:['fly','walk']},under=bossAuto(c,{sky:false}),open=bossAuto(c,{});
+ assert.equal(under.move,'walk');assert.equal(open.move,'fly');
+ assert.match(bossPanelHtml({creature:c,auto:under}),/data-bp-move="fly" title="Needs open sky: this scene is underground" disabled/);
+ assert.doesNotMatch(bossPanelHtml({creature:c,auto:open}),/data-bp-move="fly"[^>]* disabled/);
+});
+
 test('the readout says what will play, the card, and a hidden creature',()=>{
  const c=centipede(),auto={move:'walk',energy:'none'};
  assert.equal(bossPanelReadout({options:bossPanelDefaults(),auto,creature:c}),'<b>walks</b> in (auto) · no energy · then its banner card · its defeat at 0 HP');

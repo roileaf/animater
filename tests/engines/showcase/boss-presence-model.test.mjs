@@ -20,6 +20,12 @@ test('arrivalMode follows priority',()=>{
  assert.equal(arrivalMode({modes:['amorphous','climb','walk'],ceiling:false}).mode,'amorphous');
  assert.equal(arrivalMode({modes:[]}).mode,'walk');
 });
+// Flying in needs open sky: underground the flyover draws no shadow, so it was a wing sound and a pop-in (live run 3).
+test('arrivalMode skips fly with no open sky, and says so',()=>{
+ assert.deepEqual(arrivalMode({modes:['fly','walk'],sky:false}),{mode:'walk',skipped:['fly']});
+ assert.equal(arrivalMode({modes:['fly','walk']}).mode,'fly','open sky by default');
+ assert.equal(arrivalLabel(arrivalMode({modes:['fly','walk'],sky:false})),'Walks in (walks; no open sky)');
+});
 test('arrivalLabel names the reason',()=>{
  assert.equal(arrivalLabel({mode:'walk',skipped:['swim']}),'Walks in (walks; no water)');
  assert.equal(arrivalLabel({mode:'fly',skipped:[]}),'Flies in (fly speed)');

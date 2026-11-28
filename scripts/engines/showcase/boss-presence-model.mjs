@@ -2,7 +2,8 @@
 // Ported from the approved mock (tools/fx-gallery/boss-presence-mock.html); the runtime owns everything that touches Foundry.
 export const BOSS_MESSAGE='boss-presence';
 export const MOVES=Object.freeze({walk:'Walks in',fly:'Flies in',burrow:'Burrows up',swim:'Surfaces',climb:'Drops from above',incorporeal:'Seeps through a wall',teleport:'Blinks in',dormant:'Awakens',amorphous:'Seeps up',swarm:'Gathers'});
-// The first move a creature can do, in this order, that the map allows (water to surface from, a ceiling to drop from).
+// The first move a creature can do, in this order, that the map allows (water to surface from, a ceiling to drop from,
+// open sky to fly in from: underground the flyover draws no shadow, so a flight there was a wing sound and a pop-in).
 export const PRIORITY=Object.freeze(['incorporeal','teleport','dormant','amorphous','swarm','burrow','fly','swim','climb','walk']);
 const SPEED_WORD={incorporeal:'incorporeal trait',teleport:'teleport',dormant:'construct, dormant',amorphous:'amorphous trait',swarm:'swarm trait',burrow:'burrow speed',fly:'fly speed',swim:'swim speed',climb:'climb speed',walk:'walks'};
 export const ENERGIES=Object.freeze({none:'None (plain)',fire:'Fire',cold:'Cold',electricity:'Electricity',acid:'Acid',poison:'Poison',void:'Void (necrotic)',radiant:'Radiant (holy, vitality)',force:'Force',sonic:'Sonic (thunder)',psychic:'Psychic (mental)'});
@@ -23,17 +24,17 @@ export function walkPlan(weight){
  return {heavy,huge,start,steps,gap,at:Array.from({length:steps},(_,i)=>start+(i+.5)*gap),arrive:start+steps*gap};
 }
 
-export function arrivalMode({modes=[],water=false,ceiling=false}={}){
+export function arrivalMode({modes=[],water=false,ceiling=false,sky=true}={}){
  const skipped=[],has=Array.isArray(modes)?modes:[];
  for(const m of PRIORITY){
   if(!has.includes(m))continue;
-  if((m==='swim'&&!water)||(m==='climb'&&!ceiling)){skipped.push(m);continue;}
+  if((m==='swim'&&!water)||(m==='climb'&&!ceiling)||(m==='fly'&&!sky)){skipped.push(m);continue;}
   return {mode:m,skipped};
  }
  return {mode:'walk',skipped};
 }
 export function arrivalLabel({mode='walk',skipped=[]}={}){
- const why=skipped.map(x=>x==='swim'?'no water':'no ceiling').join(', ');
+ const why=skipped.map(x=>x==='swim'?'no water':x==='fly'?'no open sky':'no ceiling').join(', ');
  return `${MOVES[mode]??MOVES.walk} (${SPEED_WORD[mode]??SPEED_WORD.walk}${why?'; '+why:''})`;
 }
 

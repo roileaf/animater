@@ -5785,13 +5785,14 @@ const bossPlay = (call) => {
   if (call.kind === "defeat") bossDowned.add(call.tokenId);
   return true;
 };
-// What the map allows an arrival: water to surface from, a ceiling to drop from. The showcase's Auto label asks the same.
-const bossMapFacts = () => ({ water: waterBodies().length > 0, ceiling: undergroundScene() || indoorPolygons().length > 0 });
-// How it arrives on this map: Auto picks from the creature; a surface with no water or a drop with no ceiling (asked by a
-// macro, say) would look wrong, so it goes to what Auto picks instead.
+// What the map allows an arrival: water to surface from, a ceiling to drop from, open sky to fly in from (underground the
+// flyover draws no shadow). The showcase's Auto label asks the same.
+const bossMapFacts = () => ({ water: waterBodies().length > 0, ceiling: undergroundScene() || indoorPolygons().length > 0, sky: !undergroundScene() });
+// How it arrives on this map: Auto picks from the creature; a surface with no water, a drop with no ceiling or a flight
+// with no sky (asked by a macro, say) would look wrong, so it goes to what Auto picks instead.
 const bossModeHere = (mode, actor) => {
   const facts = bossMapFacts();
-  if ((mode === "swim" && !facts.water) || (mode === "climb" && !facts.ceiling)) mode = "auto";
+  if ((mode === "swim" && !facts.water) || (mode === "climb" && !facts.ceiling) || (mode === "fly" && !facts.sky)) mode = "auto";
   return mode === "auto" ? arrivalMode({ modes: creatureModes(actor, game.system.id), ...facts }).mode : mode;
 };
 // The GM's arrival: how it moves and its energy, unless asked; the token is marked a boss; every screen plays it.
