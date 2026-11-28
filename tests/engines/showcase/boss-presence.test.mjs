@@ -19,7 +19,7 @@ const mesh = () => ({ filters: ['a'], tint: 0x88ffff, alpha: 0.8, scale: point(1
 function rig(over = {}) {
   const log = [], rec = (name, ret) => (...args) => { log.push([name, ...args]); return typeof ret === 'function' ? ret(...args) : ret; };
   const fx = {};
-  for (const m of ['puff', 'dustRing', 'plume', 'ripple', 'fadeStains', 'glints', 'embers', 'tick', 'clear', 'dropShadows']) fx[m] = rec('fx.' + m);
+  for (const m of ['puff', 'dustRing', 'plume', 'ripple', 'fadeStains', 'glints', 'embers', 'tick', 'clear', 'dropShadows', 'dropRibbons']) fx[m] = rec('fx.' + m);
   fx.stain = rec('fx.stain', () => sprite()); fx.shadow = rec('fx.shadow', () => sprite());
   const meshes = { boss: mesh(), other: mesh() };
   const host = {
@@ -429,4 +429,20 @@ test('a climb arrival stopped mid-run leaves no shadow; one that ends leaves non
   assert.equal(bp.playing(), false);
   assert.equal(made.length, 2);
   assert.ok(made.every((s) => s.destroyed), 'finished: no shadow sprite remains');
+});
+
+// The swarm's ribbons belong to their arrival as the shadows do: a Stop mid-run takes them away, and so does the end.
+test('a swarm arrival stopped mid-run leaves no ribbon; one that ends leaves none either', () => {
+  const made = [], { host, log } = rig(), bp = createBossPresence(host);
+  host.fx.ribbon = () => { const h = { draws: 0, destroyed: false, draw() { h.draws++; }, destroy() { h.destroyed = true; } }; made.push(h); return h; };
+  host.fx.dropRibbons = () => { log.push(['fx.dropRibbons']); for (const h of made) h.destroyed = true; };
+  bp.play(arrival({ mode: 'swarm' })); run(bp, 1.5);
+  assert.equal(made.length, 4); assert.ok(made.every((h) => h.draws > 0), 'drawn as it runs');
+  bp.stop();
+  assert.ok(made.every((h) => h.destroyed), 'stopped: no ribbon remains');
+  assert.ok(log.some((e) => e[0] === 'fx.dropRibbons'));
+  made.length = 0;
+  bp.play(arrival({ mode: 'swarm' })); run(bp, 12);
+  assert.equal(bp.playing(), false); assert.equal(made.length, 4);
+  assert.ok(made.every((h) => h.destroyed), 'finished: no ribbon remains');
 });

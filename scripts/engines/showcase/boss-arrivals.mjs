@@ -4,6 +4,7 @@
 import { arrivalLight, walkPlan } from './boss-presence-model.mjs';
 import { flyoverCall, flyoverPlace, flyoverLandsAt } from '../motion/flyover.mjs';
 import { WARM, ADD, lerp, seg, sm, mix, noise, unit, rnd, chance, lightAt, look, glints, alive, createDips, placeShadow } from './boss-timeline-util.mjs';
+import { RIBBONS, RIBBON_GONE, ribbonPath, ribbonOutline, ribbonStreaks, ribbonStyle } from './boss-ribbon.mjs';
 
 // The beat of its energy as it is revealed.
 function energyBeat(ctx) {
@@ -169,29 +170,21 @@ const MODES = {
       return { alpha: up, scaleX: lerp(0.5, 1, up) * (1 + wob), scaleY: lerp(0.35, 1, up) * (1 - wob), bright: lerp(0.45, 1, up), sat: lerp(0.5, 1, up) };
     } };
   },
-  // Gathers: dark streams pour in from the edges and pull together into one mass.
+  // Gathers: four ragged dark ribbons of the swarm sweep in from about five squares out (in view, never the scene's
+  // corners), twisting, coil round the boss, tighten and fade as it forms (Roi's pick: boss-swarm-mock.html 'ribbons').
   swarm(ctx) {
-    const { fx, R } = ctx, { x, y } = ctx.at, r = rnd(ctx), g = unit(ctx);
-    const edges = Array.isArray(ctx.edges) && ctx.edges.length >= 4 ? ctx.edges.slice(0, 4) : [[-460, -180], [620, -210], [600, 340], [-280, 360]].map(([ox, oy]) => ({ x: x + ox * g, y: y + oy * g }));
-    const ctrl = edges.map((s) => ({ x: lerp(s.x, x, 0.5) + (r() * 2 - 1) * 160 * g, y: lerp(s.y, y, 0.5) + (r() * 2 - 1) * 120 * g }));
-    let nextEmit = 0.3;
+    const { fx, R, at } = ctx, grid = Number(ctx.grid) > 0 ? ctx.grid : 100;
+    let ribbons = null;
     return { reveal: 3.1, unhide: 2.9, dur: 5.6, ev: [], frame(t, dt, near) {
-      // Denser (two puffs a stream each beat, whatever the frame rate), larger, darker and stronger than the mock's
-      // streams, so they read on a darkened map (live run 3); a shorter life keeps them under the kit's puff cap.
-      if (t >= nextEmit && t < 3.0) {
-        nextEmit = t + 0.05;
-        edges.forEach((s, i) => {
-          const k = sm(seg(t, 0.3 + i * 0.15, 2.8 + i * 0.05)); if (k <= 0 || k >= 1) return;
-          const u = 1 - k, px = u * u * s.x + 2 * u * k * ctrl[i].x + k * k * x, py = u * u * s.y + 2 * u * k * ctrl[i].y + k * k * y;
-          // A dark core that lives long enough to hold its strength (a puff fades from a third of its life), and a faint
-          // lighter dust fringe around it: dark smoke alone has no edge on a dark map (live run 4).
-          const jx = (r() * 2 - 1) * R * 0.3, jy = (r() * 2 - 1) * R * 0.3;
-          fx.puff({ x: px + jx, y: py + jy, vx: (x - px) * 0.3, vy: (y - py) * 0.3, size: R * 1.15, grow: 1.5, life: 1.7, alpha: 0.78, tint: 0x2e2822, drag: 1.2 });
-          fx.puff({ x: px - jx, y: py - jy, vx: (x - px) * 0.3, vy: (y - py) * 0.3, size: R * 1.5, grow: 1.7, life: 1.4, alpha: 0.22, tint: 0x9a8b76, drag: 1.2, layer: 'dust' });
-          near.push({ x: px, y: py, r: R * 1.4 });
-        });
-      }
-      if (t >= 2.3 && t < 3.4 && chance(ctx, 0.6, dt)) { const a = r() * 6.283, d = R * (0.5 + r() * 0.5); fx.puff({ x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, vx: -Math.sin(a) * R * 1.4, vy: Math.cos(a) * R * 1.4, size: R * 0.65, grow: 1.4, life: 0.9, alpha: 0.4, tint: 0x5e544a, drag: 2 }); }
+      ribbons ??= Array.from({ length: RIBBONS }, () => fx.ribbon?.() ?? null);
+      if (ribbons.length && t > RIBBON_GONE) { for (const h of ribbons) h?.destroy(); ribbons = []; }
+      ribbons.forEach((h, i) => {
+        const pts = ribbonPath({ at, R, grid, t, i }), { wide, alpha, flick } = ribbonStyle({ grid, t, i });
+        if (pts.length < 2) { h?.draw({ left: [], right: [], streaks: [], alpha: 0 }); return; }
+        h?.draw({ ...ribbonOutline(pts, wide, flick), streaks: ribbonStreaks(pts, wide, flick), alpha });
+        // The lights dip as its head passes.
+        near.push({ x: pts[0].x, y: pts[0].y, r: R * 1.4 });
+      });
       const rv = sm(seg(t, 2.9, 3.6)); return { alpha: rv, rotation: (1 - rv) * 1.2 };
     } };
   },

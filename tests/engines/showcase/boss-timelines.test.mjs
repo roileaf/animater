@@ -28,6 +28,9 @@ function rig(over = {}) {
   for (const m of ['puff', 'dustRing', 'plume', 'ripple', 'fadeStains', 'glints', 'embers', 'tick', 'clear']) fx[m] = rec('fx.' + m);
   fx.stain = rec('fx.stain', () => sprite());
   fx.shadow = rec('fx.shadow', () => sprite());
+  // A ribbon handle logs each draw as ['ribbon.draw', [n, band], t] and its destroy as ['ribbon.destroy', [n], t].
+  let ribbons = 0;
+  fx.ribbon = rec('fx.ribbon', () => { const n = ribbons++; return { draw: (band) => log.push(['ribbon.draw', [n, band], clock.t]), destroy: () => log.push(['ribbon.destroy', [n], clock.t]) }; });
   const ctx = {
     fx, at: { x: 500, y: 400 }, R: 150, weight: 4, energy: 'none', grid: 100, texture: { width: 100, height: 100 },
     look: rec('look'), kick: rec('kick'), flinch: rec('flinch'), blast: rec('blast'), react: rec('react'), flyover: rec('flyover'), unhide: rec('unhide'),
@@ -247,16 +250,28 @@ test('the Drops shadow reads: darker, larger at first, sharper, peak alpha 0.9',
   assert.equal(alphas.at(-1), 0, 'gone once it has landed');
 });
 
-// Live runs 3 and 4: the swarm's dark streams barely showed on the darkened map. Each beat a dark core that lives long
-// enough to hold its strength (the kit fades a puff from a third of its life) and a faint lighter dust fringe, so the
-// stream has an edge against dark ground.
-test('swarm streams read: a strong long-lived dark core and a lighter fringe', () => {
-  const run = rig({ R: 50 }); play(arrivalTimeline('swarm', run.ctx), run.clock);
-  const streams = run.log.filter((e) => e[0] === 'fx.puff' && e[2] < 2.3).map((e) => e[1][0]);
-  const core = streams.filter((p) => p.tint === 0x2e2822), fringe = streams.filter((p) => p.layer === 'dust');
-  assert.ok(core.length >= 100, `dense: ${core.length}`);assert.equal(fringe.length, core.length, 'a fringe with every core puff');
-  for (const p of core) { assert.equal(p.alpha, 0.78); assert.ok(p.life >= 1.6); assert.ok(p.size > 50); }
-  for (const p of fringe) { assert.ok(p.alpha <= 0.25); assert.ok(p.tint > 0x808080, 'lighter than the floor'); }
+// Roi chose the Ribbons look (tools/fx-gallery/boss-swarm-mock.html): four ragged dark ribbons from about five squares
+// out, in view, coil round the boss and fade as it forms. The puff streams from the scene corners are gone.
+test('the swarm is four ribbons drawn every frame until they fade, with no corner puffs', () => {
+  const run = rig({ R: 50 }), tl = arrivalTimeline('swarm', run.ctx);
+  assert.equal(tl.unhide, 2.9); assert.equal(tl.reveal, 3.1); assert.equal(tl.dur, 5.6);
+  play(tl, run.clock);
+  const made = run.log.filter((e) => e[0] === 'fx.ribbon');
+  assert.equal(made.length, 4); assert.ok(made.every((e) => e[2] === 0), 'made on the first frame');
+  assert.equal(run.log.filter((e) => e[0] === 'fx.puff').length, 0, 'no puff streams');
+  const draws = run.log.filter((e) => e[0] === 'ribbon.draw'), shown = draws.filter((e) => e[1][1].alpha > 0 && e[1][1].left.length >= 2);
+  const frames = [...new Set(run.log.filter((e) => e[0] === 'look').map((e) => e[2]))];
+  // The last starts at 0.79 s and is a band of points by 1.2 s.
+  for (const t of frames.filter((t) => t > 1.2 && t < 3.45)) {
+    const now = shown.filter((e) => e[2] === t);
+    assert.equal(new Set(now.map((e) => e[1][0])).size, 4, `all four drawn at ${t.toFixed(2)}`);
+    for (const e of now) { const b = e[1][1]; assert.equal(b.left.length, b.right.length); assert.ok(Array.isArray(b.streaks)); }
+  }
+  assert.equal(shown.filter((e) => e[2] > 3.5).length, 0, 'gone once the boss has formed');
+  assert.ok(run.log.filter((e) => e[0] === 'ribbon.destroy').length === 4, 'let go once faded');
+  // Light 0 at (100,100) lies 500 px off at -2.5 rad, where the first ribbon starts: it dips as the ribbon passes.
+  const l0 = run.log.filter((e) => e[0] === 'lightsFor' && e[2] > 0.2 && e[2] < 1.2).map((e) => e[1][0][0].mul);
+  assert.ok(Math.min(...l0) < 0.9, `the lights dip as a ribbon passes: ${Math.min(...l0)}`);
 });
 
 // A ghost seeps out of its wall (ctx.wall), the lights failing outward from it; with no wall near, it drifts in from about

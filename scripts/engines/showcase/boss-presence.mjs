@@ -73,11 +73,11 @@ export function createBossPresence(host) {
     const r = run; run = null;
     putBack(r.grip);
     if (r.kind === 'defeat') host.fx.embers(0);
-    host.lights.restore(); host.fx.fadeStains(4); host.fx.dropShadows();
+    host.lights.restore(); host.fx.fadeStains(4); host.fx.dropShadows(); host.fx.dropRibbons();
   }
   function finish() {
     const r = run; run = null;
-    host.fx.dropShadows();
+    host.fx.dropShadows(); host.fx.dropRibbons();
     if (r.kind === 'defeat') {
       look(r.grip, r.tl.hold);
       held.set(r.tokenId, r.grip);

@@ -1,9 +1,10 @@
 // The swarm arrival's ribbons: four ragged dark streams that sweep in from about five squares out, twisting, and coil
 // round the boss. Pure geometry in world units, ported from the approved mock (tools/fx-gallery/boss-swarm-mock.html,
 // band() and ribbons()); the kit (boss-fx.mjs ribbon()) draws it. No PIXI here; the same input gives the same ribbon.
-export const RIBBONS = 4;
+// RIBBON_GONE: seconds; by then every ribbon has faded into the formed boss.
+export const RIBBONS = 4, RIBBON_GONE = 3.5;
 // Where each ribbon starts round the boss (radians), and when (seconds).
-const STARTS = [-2.5, -1.0, 0.6, 2.1], BEGIN = 0.25, STAGGER = 0.18, END = 2.95, GONE = 3.5, POINTS = 26, STEP = 0.035;
+const STARTS = [-2.5, -1.0, 0.6, 2.1], BEGIN = 0.25, STAGGER = 0.18, END = 2.95, GONE = RIBBON_GONE, POINTS = 26, STEP = 0.035;
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), lerp = (a, b, k) => a + (b - a) * k;
 const seg = (t, a, b) => clamp((t - a) / (b - a)), sm = (k) => k * k * (3 - 2 * k);
 // Smooth noise for the wobble.
