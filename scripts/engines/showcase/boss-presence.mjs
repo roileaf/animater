@@ -1,0 +1,132 @@
+// Plays one boss arrival or defeat on its token: fires the timeline's events, drives the token's look through one colour
+// matrix filter of our own, and puts the token, the lights and the kit back when it ends. Everything Foundry comes in on host.
+// A defeat that finishes keeps its final look on the token (burned away, slumped) until release(tokenId): healed or deleted.
+import { arrivalTimeline } from './boss-arrivals.mjs';
+import { defeatTimeline } from './boss-defeats.mjs';
+
+const gone = (m) => !m || m.destroyed;
+
+export function createBossPresence(host) {
+  const seen = new Set(), held = new Map();
+  let run = null;
+
+  // What we change on the mesh, as it was before, so it all goes back exactly.
+  function grab(mesh) {
+    const Filter = host.PIXI.ColorMatrixFilter ?? host.PIXI.filters?.ColorMatrixFilter, filter = new Filter();
+    const snap = { filters: mesh.filters, tint: mesh.tint, alpha: mesh.alpha, sx: mesh.scale.x, sy: mesh.scale.y, x: mesh.position.x, y: mesh.position.y, rotation: mesh.rotation };
+    mesh.filters = [...(mesh.filters ?? []), filter];
+    return { mesh, snap, filter };
+  }
+  // Removes only our filter (others may have added theirs meanwhile) and writes every field back.
+  function putBack({ mesh, snap, filter }) {
+    filter.destroy?.();
+    if (gone(mesh)) return;
+    const rest = (mesh.filters ?? []).filter((f) => f !== filter);
+    mesh.filters = rest.length || snap.filters ? rest : null;
+    mesh.tint = snap.tint; mesh.alpha = snap.alpha; mesh.rotation = snap.rotation;
+    mesh.scale.set(snap.sx, snap.sy); mesh.position.set(snap.x, snap.y);
+  }
+  // The mock's bossLook on our filter; the body fields on the mesh, relative to where it stood.
+  function look({ mesh, snap, filter }, s) {
+    if (gone(mesh)) return;
+    filter.reset(); filter.saturate(s.sat - 1, true); filter.brightness(s.bright, true);
+    if (s.tint && s.amount > 0) {
+      const m = filter.matrix;
+      for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) m[i * 5 + j] *= 1 - s.amount; m[i * 5 + 4] += s.tint[i] * s.amount; }
+    }
+    mesh.alpha = s.alpha;
+    // Rotation is added, so a token turned on the map keeps its facing.
+    mesh.rotation = snap.rotation + s.rotation;
+    mesh.position.set(snap.x + s.dx, snap.y + s.dy);
+    mesh.scale.set(snap.sx * s.scale * s.scaleX, snap.sy * s.scale * s.scaleY);
+  }
+
+  function release(tokenId) {
+    if (run?.tokenId === tokenId) stop();
+    const h = held.get(tokenId);
+    if (!h) return;
+    held.delete(tokenId); putBack(h);
+  }
+  // Ends the run with the token as it was; what was drawn is left to fade out.
+  function stop() {
+    if (!run) return;
+    const r = run; run = null;
+    putBack(r.grip);
+    if (r.kind === 'defeat') host.fx.embers(0);
+    host.lights.restore(); host.fx.fadeStains(4);
+  }
+  function finish() {
+    const r = run; run = null;
+    if (r.kind === 'defeat') {
+      look(r.grip, r.tl.hold);
+      held.set(r.tokenId, r.grip);
+      host.lights.restore(); host.fx.fadeStains(8);
+    } else {
+      putBack(r.grip);
+      host.lights.restore(); host.fx.fadeStains(4);
+    }
+  }
+  // The token was deleted or the canvas redrawn under us: nothing to put back on it.
+  function vanish() {
+    const r = run; run = null;
+    r.grip.filter.destroy?.(); held.delete(r.tokenId);
+    host.lights.restore(); host.fx.clear();
+  }
+
+  function play(call) {
+    if (!call || seen.has(call.id) || !host.sameScene(call.sceneId) || !(host.quality() > 0)) return false;
+    const info = host.tokenInfo(call.tokenId), mesh = host.meshOf(call.tokenId);
+    if (!info || gone(mesh)) return false;
+    seen.add(call.id); if (seen.size > 100) seen.delete(seen.values().next().value);
+    stop();
+    release(call.tokenId);
+    // One run's fx at a time: the last one's leftovers go before this one draws.
+    host.fx.clear();
+    const tokenId = call.tokenId, at = { x: info.x, y: info.y }, map = host.mapPoints() ?? {};
+    const grip = grab(host.meshOf(tokenId));
+    const ctx = {
+      fx: host.fx, at, R: info.R, weight: call.weight ?? info.weight, energy: call.energy, blood: info.blood, texture: info.texture,
+      grid: host.grid?.(), water: map.water, wall: map.wall, edges: map.edges, reach: map.reach, random: Math.random,
+      look: (s) => look(grip, s),
+      kick: (amp, seconds) => host.kick(amp, seconds),
+      flinch: (power) => host.flinchNear(at, power),
+      lightsFor: (fn) => host.lights.apply(fn),
+      blast: (kind, radius) => host.blast({ x: at.x, y: at.y, radius, kind }),
+      react: (reaction, seconds) => host.react(reaction, tokenId, seconds),
+      flyover: (ask) => host.flyover(ask),
+      unhide: () => host.unhide(tokenId),
+    };
+    const tl = call.kind === 'defeat' ? defeatTimeline(call.killKind, ctx) : arrivalTimeline(call.mode, ctx);
+    run = { kind: call.kind, tokenId, grip, tl, t: 0, next: 0 };
+    // The first frame now, so the token never shows a frame of itself before the moment takes it.
+    step(0);
+    return true;
+  }
+
+  function step(dt) {
+    const r = run, { tl } = r;
+    r.t = Math.min(tl.dur, r.t + dt);
+    try {
+      while (r.next < tl.events.length && tl.events[r.next][0] <= r.t + 1e-9) tl.events[r.next++][1]();
+      tl.tick(r.t, dt);
+    } catch (err) { if (run === r) stop(); throw err; }
+    if (run === r && r.t >= tl.dur) finish();
+  }
+
+  function tick(seconds) {
+    host.fx.tick(seconds);
+    for (const [id, h] of held) if (gone(h.mesh)) { held.delete(id); h.filter.destroy?.(); }
+    if (!run) return;
+    const mesh = host.meshOf(run.tokenId);
+    if (gone(mesh) || mesh !== run.grip.mesh) return vanish();
+    step(Math.max(0, seconds));
+  }
+
+  function clear() {
+    stop();
+    for (const id of [...held.keys()]) release(id);
+    host.lights.restore(); host.fx.clear();
+  }
+
+  return { play, stop, tick, clear, release, playing: () => !!run };
+}

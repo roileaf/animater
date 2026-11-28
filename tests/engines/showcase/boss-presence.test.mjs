@@ -1,0 +1,200 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createBossPresence } from '../../../scripts/engines/showcase/boss-presence.mjs';
+
+// A PIXI with just the colour matrix filter the runtime drives.
+class ColorMatrixFilter {
+  constructor() { this.matrix = new Array(20).fill(0); this.reset(); this.calls = []; }
+  reset() { this.matrix = [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0]; }
+  saturate(v, multiply) { this.calls.push(['saturate', v, multiply]); }
+  brightness(v, multiply) { this.calls.push(['brightness', v, multiply]); }
+  destroy() { this.destroyed = true; }
+}
+const PIXI = { ColorMatrixFilter };
+const sprite = () => ({ alpha: 1, width: 1, height: 1, rotation: 0, texture: { width: 100, height: 100 }, blur: { blur: 0 }, position: { set() {} }, scale: { set() {} } });
+const point = (x, y) => ({ x, y, set(a, b = a) { this.x = a; this.y = b; } });
+const mesh = () => ({ filters: ['a'], tint: 0x88ffff, alpha: 0.8, scale: point(1.2, 1.2), position: point(300, 200), rotation: 0.3, destroyed: false });
+
+// A host whose every call is logged; fx is a stub kit whose stains and shadows are plain sprites.
+function rig(over = {}) {
+  const log = [], rec = (name, ret) => (...args) => { log.push([name, ...args]); return typeof ret === 'function' ? ret(...args) : ret; };
+  const fx = {};
+  for (const m of ['puff', 'dustRing', 'plume', 'ripple', 'fadeStains', 'glints', 'embers', 'tick', 'clear']) fx[m] = rec('fx.' + m);
+  fx.stain = rec('fx.stain', () => sprite()); fx.shadow = rec('fx.shadow', () => sprite());
+  const meshes = { boss: mesh(), other: mesh() };
+  const host = {
+    PIXI, fx, lights: { apply: rec('lights.apply'), restore: rec('lights.restore') },
+    meshOf: (id) => meshes[id] ?? null,
+    tokenInfo: (id) => (meshes[id] ? { x: 500, y: 400, R: 150, weight: 4, blood: 0x7a0a0a, texture: { width: 100, height: 100 } } : null),
+    sameScene: (id) => id === 'scene', quality: () => 2, grid: () => 100,
+    blast: rec('blast'), react: rec('react'), flyover: rec('flyover'), kick: rec('kick'), flinchNear: rec('flinchNear'), unhide: rec('unhide'),
+    mapPoints: () => ({ water: { x: 800, y: 150 }, wall: { x: 30, y: 400 }, edges: [], reach: 2000 }),
+    ...over,
+  };
+  return { host, log, meshes, fx };
+}
+let n = 0;
+const arrival = (o = {}) => ({ kind: 'arrival', id: 'a' + (n++), sceneId: 'scene', tokenId: 'boss', mode: 'amorphous', energy: 'none', weight: 4, ...o });
+const defeat = (o = {}) => ({ kind: 'defeat', id: 'd' + (n++), sceneId: 'scene', tokenId: 'boss', killKind: 'fire', weight: 4, ...o });
+const run = (bp, seconds, step = 1 / 30) => { for (let t = 0; t < seconds; t += step) bp.tick(step); };
+const original = (m) => {
+  assert.deepEqual(m.filters, ['a']); assert.equal(m.tint, 0x88ffff); assert.equal(m.alpha, 0.8);
+  assert.equal(m.scale.x, 1.2); assert.equal(m.scale.y, 1.2); assert.equal(m.position.x, 300); assert.equal(m.position.y, 200); assert.equal(m.rotation, 0.3);
+};
+
+test('ignores another scene', () => {
+  const { host, meshes } = rig(), bp = createBossPresence(host);
+  bp.play(arrival({ sceneId: 'elsewhere' }));
+  assert.equal(bp.playing(), false); assert.deepEqual(meshes.boss.filters, ['a']);
+});
+
+test('ignores an unknown token', () => {
+  const { host } = rig(), bp = createBossPresence(host);
+  bp.play(arrival({ tokenId: 'nobody' }));
+  assert.equal(bp.playing(), false);
+});
+
+test('restores the mesh', () => {
+  const { host, log, meshes } = rig(), bp = createBossPresence(host);
+  bp.play(arrival());
+  assert.equal(bp.playing(), true);
+  assert.equal(meshes.boss.filters.length, 2); assert.equal(meshes.boss.filters[0], 'a'); assert.ok(meshes.boss.filters[1] instanceof ColorMatrixFilter);
+  run(bp, 12);
+  assert.equal(bp.playing(), false);
+  original(meshes.boss);
+  assert.ok(log.some((e) => e[0] === 'lights.restore'));
+  assert.deepEqual(log.filter((e) => e[0] === 'fx.fadeStains').map((e) => e[1]), [4]);
+  assert.ok(log.some((e) => e[0] === 'unhide' && e[1] === 'boss'), 'the boss is unhidden at the reveal');
+});
+
+test('the last frame lands exactly on the end', () => {
+  const { host, log, meshes } = rig(), bp = createBossPresence(host);
+  bp.play(defeat({ killKind: 'fire' }));
+  // A huge step still fires every event once and ends the run on its final look.
+  bp.tick(100);
+  assert.equal(bp.playing(), false);
+  assert.equal(meshes.boss.alpha, 0);
+  assert.equal(log.filter((e) => e[0] === 'blast').length, 1);
+  assert.equal(log.filter((e) => e[0] === 'react').length, 1);
+  bp.tick(1);
+  assert.equal(log.filter((e) => e[0] === 'fx.fadeStains').length, 1);
+});
+
+test('stop mid-run restores', () => {
+  const { host, log, meshes } = rig(), bp = createBossPresence(host);
+  bp.play(arrival());
+  run(bp, 1);
+  assert.notEqual(meshes.boss.alpha, 0.8);
+  bp.stop();
+  assert.equal(bp.playing(), false);
+  original(meshes.boss);
+  assert.ok(log.some((e) => e[0] === 'lights.restore'));
+  assert.ok(log.some((e) => e[0] === 'fx.fadeStains' && e[1] === 4));
+});
+
+test('clear restores lights', () => {
+  const { host, log, meshes } = rig(), bp = createBossPresence(host);
+  bp.play(arrival()); run(bp, 1);
+  bp.clear();
+  assert.ok(log.some((e) => e[0] === 'lights.restore'));
+  assert.ok(log.some((e) => e[0] === 'fx.clear'));
+  original(meshes.boss);
+});
+
+test('quality zero draws nothing', () => {
+  const { host, log, meshes } = rig({ quality: () => 0 }), bp = createBossPresence(host);
+  bp.play(arrival()); run(bp, 1);
+  assert.equal(bp.playing(), false); assert.deepEqual(meshes.boss.filters, ['a']);
+  assert.equal(log.filter((e) => e[0].startsWith('fx.') && e[0] !== 'fx.tick').length, 0);
+});
+
+test('same id once', () => {
+  const { host, log } = rig(), bp = createBossPresence(host), call = arrival();
+  bp.play(call); run(bp, 12);
+  bp.play(call);
+  assert.equal(bp.playing(), false);
+  assert.equal(log.filter((e) => e[0] === 'unhide').length, 1);
+});
+
+test('the look drives our filter the way the mock did', () => {
+  const { host, meshes } = rig(), bp = createBossPresence(host);
+  bp.play(defeat({ killKind: 'cold' })); run(bp, 1);
+  const f = meshes.boss.filters[1];
+  assert.deepEqual(f.calls.slice(-2).map((c) => [c[0], c[2]]), [['saturate', true], ['brightness', true]]);
+  // Cold tints toward ice blue: the offset column carries some of the tint.
+  assert.ok(f.matrix[4] > 0 && f.matrix[14] > f.matrix[4] * 0.9);
+});
+
+test('defeat holds the pose', () => {
+  const { host, log, meshes } = rig(), bp = createBossPresence(host);
+  bp.play(defeat({ killKind: 'fire' })); run(bp, 8);
+  assert.equal(bp.playing(), false);
+  assert.equal(meshes.boss.alpha, 0, 'burned away');
+  assert.equal(meshes.boss.filters.length, 2); assert.ok(meshes.boss.filters[1] instanceof ColorMatrixFilter);
+  assert.ok(log.some((e) => e[0] === 'lights.restore'));
+  assert.deepEqual(log.filter((e) => e[0] === 'fx.fadeStains').map((e) => e[1]), [8]);
+  bp.release('boss');
+  original(meshes.boss);
+  bp.release('boss');
+  original(meshes.boss);
+});
+
+test('stop on a running defeat restores fully', () => {
+  const { host, meshes } = rig(), bp = createBossPresence(host);
+  bp.play(defeat({ killKind: 'force' })); run(bp, 1);
+  bp.stop();
+  original(meshes.boss);
+});
+
+test('clear releases held tokens', () => {
+  const { host, log, meshes } = rig(), bp = createBossPresence(host);
+  bp.play(defeat()); run(bp, 8);
+  bp.clear();
+  original(meshes.boss);
+  assert.ok(log.some((e) => e[0] === 'fx.clear'));
+});
+
+test('play releases a held token first', () => {
+  const { host, meshes } = rig(), bp = createBossPresence(host);
+  bp.play(defeat({ tokenId: 'other' })); run(bp, 8);
+  bp.play(defeat()); run(bp, 8);
+  assert.equal(meshes.other.alpha, 0, 'a held defeat on another token stays held');
+  bp.play(arrival()); run(bp, 12);
+  original(meshes.boss);
+  assert.equal(meshes.other.alpha, 0);
+  assert.equal(meshes.other.filters.length, 2);
+});
+
+test('a new play stops the current run first and never overlaps fx', () => {
+  const { host, log, meshes } = rig(), bp = createBossPresence(host);
+  bp.play(arrival()); run(bp, 1);
+  bp.play(arrival({ tokenId: 'other' }));
+  original(meshes.boss);
+  assert.equal(meshes.other.filters.length, 2);
+  const i = log.findIndex((e) => e[0] === 'fx.fadeStains'), j = log.findLastIndex((e) => e[0] === 'fx.clear');
+  assert.ok(i >= 0 && j > i, 'the old run ends, then the kit is cleared before the new run draws');
+});
+
+test('mesh gone mid-run ends quietly', () => {
+  const { host, log, meshes } = rig(), bp = createBossPresence(host);
+  bp.play(arrival()); run(bp, 1);
+  meshes.boss.destroyed = true;
+  assert.doesNotThrow(() => bp.tick(1 / 30));
+  assert.equal(bp.playing(), false);
+  assert.ok(log.some((e) => e[0] === 'lights.restore'));
+  assert.ok(log.some((e) => e[0] === 'fx.clear'));
+  assert.doesNotThrow(() => bp.release('boss'));
+});
+
+test('the ctx hands calls to the host unchanged', () => {
+  const { host, log } = rig(), bp = createBossPresence(host);
+  bp.play(arrival({ mode: 'fly' })); run(bp, 1);
+  const fly = log.find((e) => e[0] === 'flyover');
+  assert.ok(fly && fly[1].pass === 'land' && !('angle' in fly[1]), 'the ask is passed through, never given an angle');
+  bp.stop();
+  bp.play(defeat({ killKind: 'fire' })); run(bp, 0.5);
+  const b = log.find((e) => e[0] === 'blast');
+  assert.deepEqual(b[1], { x: 500, y: 400, radius: 225, kind: 'fire' });
+  assert.ok(log.some((e) => e[0] === 'react' && e[1] === 'burn' && e[2] === 'boss' && e[3] === 4));
+  assert.ok(log.some((e) => e[0] === 'kick'));
+});
