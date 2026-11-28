@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boss Presence Mock</title>
+<style>
+  :root { --bg:#111317; --panel:#181b20; --line:#363b44; --text:#e8e6e1; --soft:#a3a29c; --accent:#d9a04a; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; background:var(--bg); color:var(--text); font:13px/1.35 system-ui,sans-serif; }
+  main { max-width:1300px; margin:0 auto; padding:14px 16px 24px; }
+  h1 { margin:0 0 2px; font-size:17px; }
+  .lead { margin:0 0 12px; color:var(--soft); max-width:980px; }
+  .wrap { display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap; }
+  .stage { flex:1 1 640px; min-width:0; }
+  #view canvas { display:block; width:100%; height:auto; border-radius:6px; border:1px solid var(--line); background:#000; }
+  .now { margin-top:8px; min-height:20px; color:var(--soft); }
+  .now b { color:var(--accent); }
+  aside { flex:0 0 320px; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:12px; display:grid; gap:10px; }
+  aside h2 { margin:4px 0 0; font-size:13px; color:var(--soft); font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+  label { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  select { font:inherit; color:var(--text); background:#262a31; border:1px solid var(--line); border-radius:4px; padding:3px 4px; width:180px; }
+  button { font:inherit; color:var(--text); background:#262a31; border:1px solid var(--line); border-radius:4px; padding:6px 10px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.main { background:#3a2f1c; border-color:#6b5428; }
+  .hint { color:var(--soft); font-size:12px; margin:0; }
+  @media (max-width:720px){ aside{flex:1 1 100%;} }
+</style>
+</head>
+<body>
+<main>
+  <h1>Boss presence: arrival and defeat</h1>
+  <p class="lead">Everything here is Animater's own drawing, no video files. Defeat bursts are Animater's energy-blast shaders at boss size, with its burn, frost and shock reactions on the boss. Ceiling dust is Animater's own. New for this feature: noise-drawn dust and smoke, ember glow, and the room's lights reacting. <b>Arrival</b> scales with weight: below Huge it emerges from the dark; Huge and up walks in with footfalls. <b>Defeat</b> follows the killing blow's damage type. Silent mock.</p>
+  <div class="wrap">
+    <div class="stage">
+      <div id="view"></div>
+      <div class="now" id="now">Loading…</div>
+    </div>
+    <aside>
+      <h2>Boss</h2>
+      <label>Creature <select id="boss"></select></label>
+      <label>Size <select id="size"></select></label>
+      <label>Its energy <select id="energy"></select></label>
+      <label>Moves by <select id="move"></select></label>
+      <button class="main" id="arrive">Arrival (GM button)</button>
+      <h2>Defeat</h2>
+      <label>Killing blow <select id="kill"></select></label>
+      <button class="main" id="defeat">Defeat (plays at 0 HP)</button>
+      <h2>View</h2>
+      <label>Map has water <input type="checkbox" id="water" checked></label>
+      <label>Map has a ceiling <input type="checkbox" id="ceiling" checked></label>
+      <label>Speed <select id="speed"><option value="0.5">Half</option><option value="1" selected>Normal</option></select></label>
+      <button id="reset">Reset room</button>
+      <p class="hint">Weight comes from size, +0.75 for heavy creatures (constructs, earth, dragons). Footfalls start at Huge, as in Animater today.</p>
+    </aside>
+  </div>
+</main>
+<script type="module">
+import * as PIXI from '/preview-pixi.mjs';
+import { createEnergyBlasts } from '/modules/animater/scripts/engines/motion/energy-blast.mjs';
+import { createBlastReactions } from '/modules/animater/scripts/engines/motion/blast-reactions.mjs';
+import { createCeilingDust } from '/modules/animater/scripts/engines/motion/ceiling-dust.mjs';
+
+const W=960,H=600,SC=1.5,ART='boss-looks-art/';
+const SIZES={medium:{label:'Medium',w:2,sq:1},large:{label:'Large',w:3,sq:2},huge:{label:'Huge',w:4,sq:3},garg:{label:'Gargantuan',w:5,sq:4}};
+const ENERGIES={none:'None (plain)',fire:'Fire',cold:'Cold',electricity:'Electricity',acid:'Acid',poison:'Poison',void:'Void (necrotic)',radiant:'Radiant (holy, vitality)',force:'Force',sonic:'Sonic (thunder)',psychic:'Psychic (mental)'};
+const KILLS={fire:'Fire',cold:'Cold',electricity:'Electricity',acid:'Acid',poison:'Poison',void:'Void (necrotic)',radiant:'Radiant (holy, vitality)',force:'Force',sonic:'Sonic (thunder)',psychic:'Psychic (mental)',slashing:'Slashing',piercing:'Piercing',bludgeoning:'Bludgeoning'};
+const BOSSES=[
+  {id:'dragon',name:'Diabolic dragon',img:'dragon-diabolic-adult.webp',size:'huge',heavy:true,energy:'fire',why:'fire breath',speeds:['fly','swim','walk']},
+  {id:'worm',name:'Magma cave worm',img:'cave-worm-magma.webp',size:'garg',heavy:true,energy:'fire',why:'fire bite',speeds:['burrow','walk']},
+  {id:'kraken',name:'Kraken',img:'kraken.webp',size:'garg',heavy:false,energy:'none',why:'plain strikes',speeds:['swim','walk']},
+  {id:'spider',name:'Goliath spider',img:'spider-goliath.webp',size:'garg',heavy:false,energy:'none',why:'poison bite',speeds:['climb','walk']},
+  {id:'ghost',name:'Ghost mage',img:'ghost-mage.webp',size:'medium',heavy:false,energy:'void',why:'void spells',speeds:['incorporeal','fly']},
+  {id:'demon',name:'Shemhazian demon',img:'demon-shemhazian.webp',size:'huge',heavy:false,energy:'none',why:'plain strikes',speeds:['teleport','walk']},
+  {id:'statue',name:'Giant animated statue',img:'animated-statue-giant.webp',size:'huge',heavy:true,energy:'none',why:'plain strikes',speeds:['dormant','walk']},
+  {id:'ooze',name:'Living tar',img:'ooze-living-tar.webp',size:'large',heavy:false,energy:'fire',why:'burning tar',speeds:['amorphous','climb','walk']},
+  {id:'swarm',name:'Vampire bat swarm',img:'bat-vampire-bat-swarm.webp',size:'large',heavy:false,energy:'none',why:'plain bites',speeds:['swarm','fly']},
+  {id:'lich',name:'Lich',img:'lich.webp',size:'medium',heavy:false,energy:'void',why:'void spells',speeds:['walk']},
+];
+const LIGHTS=[{x:165,y:250,r:190},{x:555,y:150,r:200},{x:690,y:360,r:180},{x:300,y:520,r:170}];
+const WARM=[255,176,96], CX=400, CY=300, GRID=89;
+
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)), lerp=(a,b,t)=>a+(b-a)*t, seg=(t,a,b)=>clamp((t-a)/(b-a)), sm=t=>t*t*(3-2*t);
+const mix=(a,b,t)=>a.map((v,i)=>Math.round(lerp(v,b[i],t)));
+const noise=(t,s)=>Math.sin(t*7.3+s*13)*.5+Math.sin(t*13.1+s*7)*.3+Math.sin(t*23.7+s*3)*.2;
+const $=id=>document.getElementById(id);
+const speed=()=>Number($('speed').value);
+
+// ---------- app & layers ----------
+const app=new PIXI.Application({width:W*SC,height:H*SC,background:0x000000,antialias:true,preserveDrawingBuffer:true});
+$('view').append(app.view);app.ticker.stop();globalThis.__PIXI_APP__=app;
+const world=new PIXI.Container();world.scale.set(SC);app.stage.addChild(world);
+const L={map:new PIXI.Container(),floor:new PIXI.Container(),ground:new PIXI.Container(),tokens:new PIXI.Container(),react:new PIXI.Container(),above:new PIXI.Container(),smoke:new PIXI.Container(),dust:new PIXI.Container(),dark:new PIXI.Container(),glow:new PIXI.Container(),flames:new PIXI.Container()};
+Object.values(L).forEach(c=>world.addChild(c));
+
+// ---------- own procedural textures ----------
+function valueNoise(seed){const p=new Float32Array(256);let s=seed*9301+49297;for(let i=0;i<256;i++){s=(s*16807)%2147483647;p[i]=s/2147483647;}
+  const h=(x,y)=>p[(x*57+y*131)&255];return (x,y)=>{const xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi,u=xf*xf*(3-2*xf),v=yf*yf*(3-2*yf);
+  return lerp(lerp(h(xi,yi),h(xi+1,yi),u),lerp(h(xi,yi+1),h(xi+1,yi+1),u),v);};}
+function puffTexture(seed,n=128){const c=document.createElement('canvas');c.width=c.height=n;const g=c.getContext('2d'),img=g.createImageData(n,n),nz=valueNoise(seed);
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){const u=x/n*2-1,v=y/n*2-1,d=Math.hypot(u,v);let f=0,a=1,fr=3;for(let o=0;o<5;o++){f+=a*nz(x/n*fr+seed,y/n*fr-seed);a*=.5;fr*=2;}f/=1.94;
+    const edge=clamp(1-d)**1.6, al=clamp((f-.32)*2.1)*edge;const i=(y*n+x)*4;img.data[i]=img.data[i+1]=img.data[i+2]=255;img.data[i+3]=al*255;}
+  g.putImageData(img,0,0);return PIXI.Texture.from(c);}
+function glowTexture(n=128){const c=document.createElement('canvas');c.width=c.height=n;const g=c.getContext('2d'),gr=g.createRadialGradient(n/2,n/2,0,n/2,n/2,n/2);
+  gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(.35,'rgba(255,255,255,.45)');gr.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=gr;g.fillRect(0,0,n,n);return PIXI.Texture.from(c);}
+const PUFFS=[3,7,11,17,23,29].map(s=>puffTexture(s)), GLOW=glowTexture();
+
+// ---------- own smoke/dust puffs ----------
+let puffs=[];
+function puff({x,y,vx=0,vy=0,size=40,grow=1.8,life=2,alpha=.4,tint=0x9a8b74,layer=L.smoke,drag=1.2,delay=0,rise=0}){
+  const s=new PIXI.Sprite(PUFFS[Math.floor(Math.random()*PUFFS.length)]);s.anchor.set(.5);s.tint=tint;s.alpha=0;s.rotation=Math.random()*6.28;layer.addChild(s);
+  puffs.push({s,x,y,vx,vy,size,grow,life,alpha,drag,t:-delay,spin:(Math.random()*2-1)*.35,rise});}
+function tickPuffs(dt){for(const p of puffs){p.t+=dt;if(p.t<0)continue;const k=p.t/p.life;p.vx*=Math.exp(-p.drag*dt);p.vy*=Math.exp(-p.drag*dt);p.vy-=p.rise*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;
+  const sz=p.size*(1+(p.grow-1)*(1-Math.pow(1-k,2)));p.s.position.set(p.x,p.y);p.s.width=p.s.height=sz;p.s.rotation+=p.spin*dt;p.s.alpha=p.alpha*clamp(p.t/.25)*(1-sm(clamp((k-.35)/.65)));}
+  puffs=puffs.filter(p=>{if(p.t<p.life)return true;p.s.destroy();return false;});}
+function dustRing(x,y,R,amt=1){const n=Math.round(14*amt);for(let i=0;i<n;i++){const a=i/n*6.283+Math.random()*.4,v=R*(1.1+Math.random()*.8);
+  puff({x:x+Math.cos(a)*R*.25,y:y+Math.sin(a)*R*.25,vx:Math.cos(a)*v,vy:Math.sin(a)*v,size:R*(.45+Math.random()*.3),grow:2.1,life:1.6+Math.random()*.8,alpha:.32*Math.min(1.3,amt),tint:0x9c8d76,drag:2.6,layer:L.dust});}}
+function plume(x,y,R,{tint=0x7d756a,alpha=.5,n=22,life=2.6,spread=.5,rise=0}={}){for(let i=0;i<n;i++){const a=Math.random()*6.283,v=R*spread*Math.random();
+  puff({x:x+Math.cos(a)*R*.3*Math.random(),y:y+Math.sin(a)*R*.3*Math.random(),vx:Math.cos(a)*v,vy:Math.sin(a)*v,size:R*(.6+Math.random()*.6),grow:2,life:life*(.7+Math.random()*.6),alpha,tint,drag:1,rise,delay:Math.random()*.3});}}
+
+// ---------- Animater engines ----------
+const render=(m,o)=>app.renderer.render(m,o);
+const blasts=createEnergyBlasts({PIXI,floor:()=>L.floor,above:()=>L.above,glow:()=>L.glow,map:()=>null,render});
+let bossSprite=null;
+const S={R:133};
+const reactions=createBlastReactions({PIXI,root:()=>L.react,meshOf:id=>id==='boss'?bossSprite:null,sizeOf:()=>S.R*2,grid:()=>GRID});
+const ceiling=createCeilingDust({PIXI,root:()=>L.dust});
+// Ceiling grit left out: its stone chips piled up as dots over the whole map.
+const ceilingFall=()=>{};
+
+// ---------- room ----------
+const room={dark:.48,lights:LIGHTS.map(()=>({mul:1,col:WARM,out:false,flame:1,dipT:0})),embers:0};
+let party=[],shakes=[],run=null,cam={z:1},glints=[];
+const darkCanvas=document.createElement('canvas');darkCanvas.width=W;darkCanvas.height=H;const dctx=darkCanvas.getContext('2d');
+const darkTex=PIXI.Texture.from(darkCanvas);const darkSprite=new PIXI.Sprite(darkTex);darkSprite.position.set(-200,-200);darkSprite.width=W+400;darkSprite.height=H+400;L.dark.addChild(darkSprite);
+const lightGlows=LIGHTS.map(()=>{const s=new PIXI.Sprite(GLOW);s.anchor.set(.5);s.blendMode=PIXI.BLEND_MODES.ADD;L.glow.addChild(s);return s;});
+const flames=LIGHTS.map(L0=>{const c=new PIXI.Container();c.position.set(L0.x,L0.y);for(const [k,t] of [[1,0xff7a1a],[.62,0xffc060],[.32,0xfff1c8]]){const s=new PIXI.Sprite(GLOW);s.anchor.set(.5,.62);s.tint=t;s.blendMode=PIXI.BLEND_MODES.ADD;s.k=k;c.addChild(s);}L.flames.addChild(c);return c;});
+const emberGlows=Array.from({length:8},(_,i)=>{const s=new PIXI.Sprite(GLOW);s.anchor.set(.5);s.tint=i%2?0xff6a20:0xffa040;s.blendMode=PIXI.BLEND_MODES.ADD;s.alpha=0;L.flames.addChild(s);return s;});
+const glintLayer=new PIXI.Graphics();glintLayer.blendMode=PIXI.BLEND_MODES.ADD;L.flames.addChild(glintLayer);
+
+function drawDarkness(){
+  // the darkness canvas covers W+400 x H+400 from (-200,-200) so the kill-cam zoom and shake never show an edge
+  const ox=200,oy=200,cw=darkCanvas.width,ch=darkCanvas.height,kx=cw/(W+400),ky=ch/(H+400);
+  dctx.setTransform(1,0,0,1,0,0);dctx.globalCompositeOperation='source-over';dctx.clearRect(0,0,cw,ch);dctx.fillStyle=`rgba(4,5,10,${room.dark})`;dctx.fillRect(0,0,cw,ch);
+  dctx.setTransform(kx,0,0,ky,ox*kx,oy*ky);dctx.globalCompositeOperation='destination-out';
+  LIGHTS.forEach((L0,i)=>{const s=room.lights[i];if(s.out||s.mul<=.01)return;const r=L0.r*(.55+.45*Math.min(1.6,s.mul)),k=clamp(s.mul);const g=dctx.createRadialGradient(L0.x,L0.y,0,L0.x,L0.y,r);
+    g.addColorStop(0,`rgba(0,0,0,${.95*k})`);g.addColorStop(.45,`rgba(0,0,0,${.7*k})`);g.addColorStop(1,'rgba(0,0,0,0)');dctx.fillStyle=g;dctx.fillRect(L0.x-r,L0.y-r,r*2,r*2);});
+  darkTex.update();
+  LIGHTS.forEach((L0,i)=>{const s=room.lights[i],g=lightGlows[i];const on=!s.out&&s.mul>.01;g.visible=on;if(!on)return;const r=L0.r*(.55+.45*Math.min(1.6,s.mul));
+    g.position.set(L0.x,L0.y);g.width=g.height=r*2;g.tint=(s.col[0]<<16)|(s.col[1]<<8)|s.col[2];g.alpha=.22*Math.min(1.5,s.mul);});
+}
+function drawFlames(clock){flames.forEach((c,i)=>{const s=room.lights[i];c.visible=!s.out;if(s.out)return;const f=s.flame*(1+.12*noise(clock*2.2,i));
+  c.children.forEach((sp,j)=>{sp.width=26*sp.k*f;sp.height=40*sp.k*f*(1+.08*noise(clock*3,i+j));sp.alpha=.9*Math.min(1,s.flame);});});}
+function drawEmbers(clock){emberGlows.forEach((s,i)=>{const a=i*2.4,d=S.R*(.12+.42*((i*37)%10)/10);s.position.set(CX+Math.cos(a)*d,CY+Math.sin(a)*d);s.width=s.height=S.R*(.7+.25*Math.sin(i));
+  s.alpha=room.embers*(.35+.3*noise(clock*.7,i));});
+  if(Math.random()<room.embers*.12)glints.push({x:CX+(Math.random()*2-1)*S.R*.7,y:CY+(Math.random()*2-1)*S.R*.7,vx:-6+Math.random()*12,vy:-14-Math.random()*16,t:0,life:.9+Math.random(),c:0xffa850,s:1.4});}
+function drawGlints(dt){glintLayer.clear();for(const g of glints){g.t+=dt;g.vx*=Math.exp(-1.5*dt);g.vy*=Math.exp(-1.5*dt);g.x+=g.vx*dt;g.y+=g.vy*dt;const a=Math.sin(clamp(g.t/g.life)*Math.PI);glintLayer.beginFill(g.c,a*.9);glintLayer.drawCircle(g.x,g.y,g.s);glintLayer.endFill();}
+  glints=glints.filter(g=>g.t<g.life);}
+
+// ---------- tokens ----------
+const bossFilter=new PIXI.ColorMatrixFilter();
+function makeToken(img,x,y,R){const s=PIXI.Sprite.from(ART+img);s.anchor.set(.5);s.position.set(x,y);s.width=s.height=R*2;L.tokens.addChild(s);return s;}
+function setBoss(){if(bossSprite)bossSprite.destroy();bossSprite=makeToken(S.boss.img,CX,CY,S.R);bossSprite.filters=[bossFilter];bossFilter.reset();}
+function bossLook({bright=1,sat=1,tint=null,amt=0}={}){const m=bossFilter;m.reset();m.saturate(sat-1,true);m.brightness(bright,true);
+  if(tint&&amt>0){const mat=m.matrix;for(let i=0;i<3;i++){for(let j=0;j<3;j++)mat[i*5+j]*=1-amt;mat[i*5+4]+=tint[i]*amt;}}}
+
+const weight=()=>SIZES[$('size').value].w+(S.boss.heavy?.75:0);
+const movement=()=>{const v=$('move').value;return v==='auto'?autoMove(S.boss).m:v;};
+const energy=()=>{const v=$('energy').value;return v==='auto'?S.boss.energy:v;};
+const bossR=()=>SIZES[$('size').value].sq*GRID/2;
+const kick=(amp,dur=.35)=>shakes.push({amp,dur,t:0});
+function flinch(power){for(const p of party){const dx=p.x-CX,dy=p.y-CY,d=Math.hypot(dx,dy)||1;p.push={ax:dx/d,ay:dy/d,power,t:0};}}
+function dip(d){room.lights.forEach(s=>s.dipT=d);}
+
+// ---------- timelines ----------
+// How it arrives follows how it moves (its speeds and traits): each mode its own entrance; its energy colours the lights.
+const MOVES={walk:'Walks in',fly:'Flies in',burrow:'Burrows up',swim:'Surfaces',climb:'Drops from above',incorporeal:'Seeps through a wall',teleport:'Blinks in',dormant:'Awakens',amorphous:'Seeps up',swarm:'Gathers'};
+// Which arrival a creature gets on its own: the first it can do, in this order, that the map allows (water to surface from, a ceiling to drop from).
+const PRIORITY=['incorporeal','teleport','dormant','amorphous','swarm','burrow','fly','swim','climb','walk'];
+const SPEED_WORD={incorporeal:'incorporeal trait',teleport:'teleport',dormant:'construct, dormant',amorphous:'amorphous trait',swarm:'swarm trait',burrow:'burrow speed',fly:'fly speed',swim:'swim speed',climb:'climb speed',walk:'walks'};
+function mapAllows(m){return m==='swim'?$('water').checked:m==='climb'?$('ceiling').checked:true;}
+function autoMove(b){const skipped=[];for(const m of PRIORITY){if(!b.speeds.includes(m))continue;if(!mapAllows(m)){skipped.push(m);continue;}return {m,skipped};}return {m:'walk',skipped};}
+function autoLabel(b){const {m,skipped}=autoMove(b);return `Auto: ${MOVES[m]} (${SPEED_WORD[m]}${skipped.length?'; '+skipped.map(x=>x==='swim'?'no water':'no ceiling').join(', '):''})`;}
+const POOL={x:615,y:95}, WALL={x:30,y:262};
+function shadowSprite(){const s=new PIXI.Sprite(bossSprite.texture);s.anchor.set(.5);s.tint=0x000000;s.alpha=0;const b=new PIXI.BlurFilter(8);s.filters=[b];s.blur=b;L.ground.addChild(s);return s;}
+let rings=[];const ringG=new PIXI.Graphics();L.ground.addChild(ringG);
+function ripple(x,y,r0,r1,life=1.6,alpha=.35,color=0xdff0ff,width=2,delay=0){rings.push({x,y,r0,r1,life,alpha,color,width,t:-delay});}
+function drawRings(dt){ringG.clear();for(const g of rings){g.t+=dt;if(g.t<0)continue;const k=clamp(g.t/g.life),r=lerp(g.r0,g.r1,1-Math.pow(1-k,2));ringG.lineStyle(g.width*(1-k*.5),g.color,g.alpha*(1-k));ringG.drawCircle(g.x,g.y,r);}rings=rings.filter(g=>g.t<g.life);}
+function stain(x,y,size,alpha,tint=0x000000){const s=new PIXI.Sprite(GLOW);s.anchor.set(.5);s.position.set(x,y);s.width=s.height=size;s.tint=tint;s.alpha=alpha;L.ground.addChild(s);stains.push(s);return s;}
+let stains=[],extras=[],ghostGlow=null;
+function lightsByEnergy(t,hush,en){room.lights.forEach((s,i)=>{let mul=1,col=WARM;
+  if(en==='fire'){mul=1+.9*Math.sin(seg(t,0,.8)*Math.PI)-.45*hush+.35*hush*noise(t*1.6,i);col=mix(WARM,[255,128,50],hush);}
+  else if(en==='cold'){mul=1-.45*hush;col=mix(WARM,[190,220,255],hush);}
+  else if(en==='void'){mul=1-.75*hush;col=mix(WARM,[150,130,170],hush);}
+  else if(en==='electricity'){const st=(Math.floor(t*11+i*3.7)%5===0)?1.3:.35;mul=lerp(1,st,hush);col=mix(WARM,[205,220,255],hush);}
+  else if(en==='acid'){mul=1-.35*hush+.12*hush*noise(t*2.4,i);col=mix(WARM,[205,235,120],hush);}
+  else if(en==='poison'){mul=1-.5*hush;col=mix(WARM,[165,205,105],hush);}
+  else if(en==='radiant'){mul=1+.45*hush;col=mix(WARM,[255,238,195],hush);}
+  else if(en==='force'){mul=1-.15*hush-.35*hush*(Math.sin(t*5)>.85?1:0);col=mix(WARM,[215,210,255],.5*hush);}
+  else if(en==='sonic'){mul=1-.2*hush+.3*hush*Math.sin(t*50+i);}
+  else if(en==='psychic'){mul=1-.3*hush+.3*hush*Math.sin(t*3.5+i*1.3);col=mix(WARM,[230,150,230],hush);}
+  else mul=1-.4*hush+.15*hush*noise(t*2,i);
+  if(s.dipT>0)mul*=lerp(1,.45,s.dipT/.18);
+  s.mul=Math.max(0,mul);s.col=col;s.flame=clamp(.45+.55*Math.min(1.3,s.mul),0,1.4);});}
+function energyBeat(en,R){
+  if(en==='fire')plume(CX,CY,R*.8,{tint:0x3a2c24,alpha:.35,n:12,life:3,rise:6});
+  if(en==='cold')plume(CX,CY,R*.8,{tint:0xe8f2ff,alpha:.22,n:14,life:3,spread:.3});
+  if(en==='electricity')reactions.play('shock',[{id:'boss',x:CX,y:CY,w:R*2}],{seconds:2});
+  if(en==='void')plume(CX,CY,R,{tint:0x0d0812,alpha:.5,n:18,life:2.6,spread:.4});
+  if(en==='acid')plume(CX,CY,R*.8,{tint:0xb6cf6a,alpha:.24,n:14,life:3,rise:7,spread:.3});
+  if(en==='poison')plume(CX,CY,R,{tint:0x6e8a3a,alpha:.3,n:18,life:3.6,spread:.45});
+  if(en==='radiant')for(let i=0;i<14;i++){const a=Math.random()*6.283,r=R*(.6+Math.random()*.5);glints.push({x:CX+Math.cos(a)*r,y:CY+Math.sin(a)*r,vx:Math.cos(a)*20,vy:-20-Math.random()*25,t:0,life:1+Math.random(),c:0xfff0c0,s:1.3});}
+  if(en==='force'){ripple(CX,CY,R*.5,R*2.4,.8,.4,0xd8d4ff,4);flinch(6);}
+  if(en==='sonic'){[0,.25,.5].forEach(d=>ripple(CX,CY,R*.4,R*2,.7,.3,0xeef2ff,3,d));flinch(5);}
+  if(en==='psychic')reactions.play('tremble',[{id:'boss',x:CX,y:CY,w:R*2}],{seconds:2});
+}
+function arrival(){
+  const w=weight(),en=energy(),mv=movement(),R=S.R,ev=[];let reveal=1.8,dur=0,tick=()=>{};
+  const sh=mv==='fly'||mv==='climb'||mv==='swim'?shadowSprite():null;if(sh)extras.push(sh);
+  if(mv==='walk'){
+    const walks=w>=4,stepGap=w>=5?.85:.7,steps=walks?(w>=5?4:3):0,first=1.3,from=[CX-330,CY-190];reveal=walks?first+steps*stepGap:1.8;
+    for(let i=0;i<steps;i++){const k=(i+1)/(steps+1),at=first+i*stepGap,px=lerp(from[0],CX,k),py=lerp(from[1],CY,k);
+      ev.push([at,()=>{dustRing(px,py,R*.9,w>=5?1.2:.9);kick(w>=5?6:3.5);flinch(w>=5?7:4);dip(.18);}]);}
+    ev.push([reveal,()=>{plume(CX,CY,R,{alpha:.42,n:26,life:2.8,spread:.7});if(walks){dustRing(CX,CY,R*1.1,w>=5?1.5:1.1);kick(w>=5?9:5,.45);flinch(w>=5?10:6);}}]);
+    tick=t=>{const rv=sm(seg(t,reveal-.1,reveal+.9));bossSprite.alpha=rv;bossLook({bright:lerp(.3,1,rv),sat:lerp(.3,1,rv)});};
+  }
+  if(mv==='fly'){
+    reveal=3.4;
+    ev.push([3.35,()=>{dustRing(CX,CY,R*1.5,1.7);kick(6,.4);flinch(11);dip(.18);}]);
+    tick=(t,dt)=>{
+      if(t>=.5&&t<1.6){const k=seg(t,.5,1.6),x=lerp(-260,W+260,k),y=lerp(140,400,k);sh.position.set(x,y);sh.rotation=Math.atan2(260,W+520)+Math.PI/2;sh.scale.set(R*2*2.6/sh.texture.width);sh.blur.blur=10;sh.alpha=.72;
+        if(Math.random()<.5)puff({x:x+(Math.random()*2-1)*R,y:y+(Math.random()*2-1)*R*.6,vx:(W+520)/1.1*.35,vy:260/1.1*.35,size:R*.55,grow:2,life:1.4,alpha:.18,tint:0x9c8d76,drag:1.5,layer:L.dust});
+        LIGHTS.forEach((L0,i)=>{if(Math.hypot(L0.x-x,L0.y-y)<R*1.8)room.lights[i].dipT=.18;});}
+      else if(t>=1.6&&t<1.9)sh.alpha=0;
+      else if(t>=1.9){const k=sm(seg(t,1.9,3.35)),a=lerp(-.9,.5,k),rad=lerp(560,0,k);sh.position.set(CX+Math.cos(a)*rad,CY-Math.abs(Math.sin(a))*rad*.6);sh.rotation=a+Math.PI;
+        sh.scale.set(R*2*lerp(2.4,1.05,k)/sh.texture.width);sh.blur.blur=lerp(12,2,k);sh.alpha=lerp(.72,.8,k)*(1-seg(t,3.3,3.7));}
+      const rv=sm(seg(t,3.1,3.5));bossSprite.alpha=rv;bossSprite.scale.set(R*2/bossSprite.texture.width*lerp(1.2,1,rv));};
+  }
+  if(mv==='burrow'){
+    reveal=3.1;const from={x:300,y:575};let nextPuff=0,nextRumble=0;
+    ev.push([3.0,()=>{plume(CX,CY,R*1.1,{tint:0x6b5a45,alpha:.55,n:32,life:3,spread:.9});dustRing(CX,CY,R*1.2,1.6);kick(9,.5);flinch(10);stain(CX,CY,R*2.6,.6,0x0c0806);}]);
+    tick=(t,dt)=>{
+      if(t>=.7&&t<3.0){const k=sm(seg(t,.7,3.0)),x=lerp(from.x,CX,k)+Math.sin(k*9)*14,y=lerp(from.y,CY,k);
+        if(t>=nextPuff){nextPuff=t+.08;const a=Math.random()*6.283;puff({x,y,vx:Math.cos(a)*R*.5,vy:Math.sin(a)*R*.5,size:R*.5,grow:2.2,life:2,alpha:.62,tint:0xb3a185,drag:2.4,layer:L.dust});stain(x,y,R*.7,.4,0x140d08);}
+        LIGHTS.forEach((L0,i)=>{if(Math.hypot(L0.x-x,L0.y-y)<R*1.6)room.lights[i].dipT=.18;});
+        if(t>=nextRumble){nextRumble=t+.16;kick(1.6+2*k,.2);}
+        for(const p of party)if(Math.hypot(p.x-x,p.y-y)<R*1.3&&!p.push)p.push={ax:(p.x-x)/R,ay:(p.y-y)/R,power:5,t:0};}
+      const rv=sm(seg(t,3.0,3.8));bossSprite.alpha=rv;bossSprite.scale.set(R*2/bossSprite.texture.width*lerp(.6,1,rv));bossLook({bright:lerp(.5,1,rv),sat:lerp(.5,1,rv)});};
+  }
+  if(mv==='swim'){
+    reveal=3.0;let nextRing=.6,nextDrip=0;
+    ev.push([3.0,()=>{plume(POOL.x,POOL.y,R*.9,{tint:0xe8f4ff,alpha:.45,n:26,life:2,spread:.9});ripple(POOL.x,POOL.y,R*.5,R*2.4,1.8,.5,0xffffff,3);kick(4,.3);flinch(4);}]);
+    ev.push([5.3,()=>{dustRing(CX,CY,R*.8,.8);kick(3,.25);}]);
+    tick=(t,dt)=>{
+      if(t>=nextRing&&t<3){nextRing=t+.32;ripple(POOL.x+(Math.random()*2-1)*R*.3,POOL.y+(Math.random()*2-1)*R*.2,R*.15,R*lerp(.9,1.8,seg(t,.6,3)));}
+      sh.position.set(POOL.x,POOL.y);sh.rotation=.3;sh.scale.set(R*2*1.1/sh.texture.width);sh.blur.blur=7;sh.alpha=.6*sm(seg(t,.6,2.6))*(1-seg(t,2.9,3.2));
+      const up=sm(seg(t,3.0,3.4)),go=sm(seg(t,3.8,5.3));bossSprite.alpha=up;bossSprite.position.set(lerp(POOL.x,CX,go),lerp(POOL.y,CY,go));
+      bossLook({bright:lerp(1.25,1,seg(t,3.2,5.5)),sat:1,tint:[.75,.85,.95],amt:.2*(1-seg(t,3.2,5.5))});
+      if(t>3.8&&t<5.3&&t>=nextDrip){nextDrip=t+.14;puff({x:bossSprite.x+(Math.random()*2-1)*R*.5,y:bossSprite.y+(Math.random()*2-1)*R*.5,size:R*.35,grow:1.6,life:1.2,alpha:.25,tint:0xcfe4f2,drag:2,layer:L.smoke});stain(bossSprite.x,bossSprite.y,R*.6,.12,0x1a2630);}};
+    dur=6.8;
+  }
+  if(mv==='climb'){
+    reveal=2.95;let nextSift=.3;
+    ev.push([2.95,()=>{dustRing(CX,CY,R*1.2,1.5);kick(8,.45);flinch(9);dip(.18);}]);
+    tick=(t,dt)=>{
+      if(t>=nextSift&&t<2.7){nextSift=t+.16;const a=Math.random()*6.283,r=R*1.8*Math.sqrt(Math.random());puff({x:CX+Math.cos(a)*r,y:CY+Math.sin(a)*r,size:R*.5,grow:1.7,life:1.6,alpha:.28,tint:0xb8aa92,drag:1,layer:L.dust});}
+      const k=sm(seg(t,.4,2.6)),wan=1-k;sh.position.set(CX+Math.sin(t*1.7)*R*.9*wan,CY+Math.cos(t*1.3)*R*.6*wan);sh.rotation=t*.4*wan;
+      sh.scale.set(R*2*lerp(1.9,1.15,k)/sh.texture.width*(t>2.6?lerp(1.15,1,seg(t,2.6,2.95))/1.15:1));sh.blur.blur=lerp(18,3,k);sh.alpha=lerp(.3,.78,k)*(1-seg(t,2.9,3.1));
+      const f=seg(t,2.6,2.95);bossSprite.alpha=f>0?1:0;bossSprite.scale.set(R*2/bossSprite.texture.width*lerp(1.35,1,f*f));};
+  }
+  if(mv==='incorporeal'){
+    reveal=3.4;let nextMist=.3;
+    tick=(t,dt)=>{
+      room.lights.forEach((s,i)=>{const L0=LIGHTS[i],at=.3+Math.hypot(L0.x-WALL.x,L0.y-WALL.y)/700*1.6;const out=sm(seg(t,at,at+.5))*(1-sm(seg(t,3.6,5.4)));s.mul=1-.88*out;s.col=mix(WARM,[170,190,220],out);s.flame=clamp(.45+.55*s.mul,0,1.4);});
+      room.dark=.55+.2*sm(seg(t,.3,1.8))*(1-sm(seg(t,3.6,5.4)));
+      if(t>=nextMist&&t<3.6){nextMist=t+.12;const k=seg(t,.3,3.4),x=lerp(WALL.x,CX,k*.9),y=lerp(WALL.y,CY,k*.9);puff({x:x+(Math.random()*2-1)*R*.4,y:y+(Math.random()*2-1)*R*.4,vx:30,vy:4,size:R*.7,grow:2,life:2.4,alpha:.22,tint:0x4a5a6c,drag:.6,layer:L.smoke});}
+      const g=sm(seg(t,1.0,3.4)),solid=sm(seg(t,3.4,4.4));if(!ghostGlow){ghostGlow=new PIXI.Sprite(GLOW);ghostGlow.anchor.set(.5);ghostGlow.tint=0x9fc4ff;ghostGlow.blendMode=PIXI.BLEND_MODES.ADD;L.glow.addChild(ghostGlow);extras.push(ghostGlow);}ghostGlow.position.set(bossSprite.x,bossSprite.y);ghostGlow.width=ghostGlow.height=R*4;ghostGlow.alpha=(t<1?0:.3*seg(t,1,1.6))*(1-.7*solid)*(1+.15*noise(t*2,3));bossSprite.position.set(lerp(WALL.x,CX,g),lerp(WALL.y,CY,g));bossSprite.rotation=Math.sin(t*2.3)*.06*(1-solid);
+      bossSprite.alpha=t<1?0:lerp(.42,1,solid)*(t<1.4?seg(t,1,1.4):1);bossLook({bright:lerp(1.35,1,solid),sat:lerp(.15,1,solid),tint:[.75,.85,1],amt:.45*(1-solid)});};
+    dur=6;
+  }
+  if(mv==='teleport'){
+    // Blinks in: the lights stutter, cut out for a beat, and when they come back it is simply there.
+    reveal=1.6;
+    ev.push([1.6,()=>{dustRing(CX,CY,R*.8,.7);ripple(CX,CY,R*.6,R*2.2,1.1,.25,0xfff2dc,3);kick(2.5,.25);flinch(5);}]);
+    tick=t=>{const cut=t>=1.2&&t<1.6;
+      room.lights.forEach((s,i)=>{let m=1;if(t<1.2){const k=seg(t,.2,1.2);m=(Math.sin(t*(18+12*k)+i*2.1)>.55-.9*k)?1:lerp(1,.15,k);}if(cut)m=0;if(t>=1.6)m=1+.35*(1-seg(t,1.6,2.2));s.mul=m;s.flame=cut?0:clamp(.45+.55*Math.min(1.3,m),0,1.4);s.col=WARM;});
+      room.dark=cut?.86:.48;bossSprite.alpha=t>=1.6?1:0;};
+    dur=4.2;
+  }
+  if(mv==='dormant'){
+    // Awakens: it was part of the room all along, grey and still; dust sheds off it and colour floods back.
+    reveal=2.6;let nextShed=.4,nextTremor=.4;
+    ev.push([2.4,()=>{dustRing(CX,CY,R*1.0,1.1);kick(4,.35);flinch(5);}]);
+    tick=t=>{bossSprite.alpha=1;const wake=sm(seg(t,2.2,3.1));
+      bossLook({bright:lerp(.72,1,wake)+.08*Math.sin(seg(t,2.2,3.1)*Math.PI),sat:wake,tint:[.62,.6,.56],amt:.5*(1-wake)});
+      if(t>=nextTremor&&t<2.3){nextTremor=t+lerp(.6,.18,seg(t,.4,2.3));kick(.8+2*seg(t,.4,2.3),.15);bossSprite.rotation=(Math.random()*2-1)*.012;}
+      if(t>=nextShed&&t<3){nextShed=t+lerp(.3,.07,seg(t,.4,2.4));const a=Math.random()*6.283;puff({x:CX+Math.cos(a)*R*.75,y:CY+Math.sin(a)*R*.75,vx:Math.cos(a)*R*.25,vy:Math.sin(a)*R*.25,size:R*.35,grow:2,life:1.5,alpha:.35,tint:0xb8b2a6,drag:1.5,layer:L.dust});}
+      if(t>3.1)bossSprite.rotation=0;};
+    dur=5;
+  }
+  if(mv==='amorphous'){
+    // Seeps up: a wet stain spreads from a crack in the floor and heaps up into it.
+    reveal=2.6;const pool=stain(CX,CY,1,.0,0x0b0907),sheen=new PIXI.Sprite(GLOW);sheen.anchor.set(.5);sheen.blendMode=PIXI.BLEND_MODES.ADD;sheen.tint=0xffb070;L.ground.addChild(sheen);extras.push(sheen);const gloss=[0,1,2].map(i=>{const g=new PIXI.Sprite(GLOW);g.anchor.set(.5);g.blendMode=PIXI.BLEND_MODES.ADD;g.tint=i?0xffc890:0xd8e0c8;L.ground.addChild(g);extras.push(g);return g;});const rim=new PIXI.Graphics();L.ground.addChild(rim);extras.push(rim);
+    tick=t=>{const sp=sm(seg(t,.3,2.4));pool.width=pool.height=R*3.4*sp+1;pool.alpha=.92*seg(t,.3,.8)*(1-.35*seg(t,3.2,5));
+      sheen.position.set(CX+Math.sin(t*1.3)*R*.3,CY+Math.cos(t*1.1)*R*.25);sheen.width=sheen.height=R*2*sp;sheen.alpha=.22*sp*(1+.3*Math.sin(t*3));gloss.forEach((g,i)=>{g.position.set(CX+Math.cos(t*.7+i*2.1)*R*.7*sp,CY+Math.sin(t*.9+i*2.1)*R*.5*sp);g.width=R*.9*sp;g.height=R*.35*sp;g.rotation=t*.3+i;g.alpha=.45*sp;});rim.clear();if(sp>0){rim.lineStyle(R*.08,0x2a2a22,.7*sp);rim.drawEllipse(CX,CY,R*1.25*sp,R*1.15*sp);rim.lineStyle(R*.03,0xc8b89a,.35*sp);rim.drawEllipse(CX,CY,R*1.2*sp,R*1.1*sp);}if(t>.6&&t<2.6&&Math.random()<.25){const a=Math.random()*6.283,r=R*1.2*sp*Math.random();ripple(CX+Math.cos(a)*r,CY+Math.sin(a)*r,2,R*.25,.6,.35,0xa9b894,1.5);}
+      const up=sm(seg(t,2.0,3.2));bossSprite.alpha=up;const wob=Math.sin(t*9)*.06*(1-seg(t,3,3.8));bossSprite.scale.set(R*2/bossSprite.texture.width*lerp(.5,1,up)*(1+wob),R*2/bossSprite.texture.height*lerp(.35,1,up)*(1-wob));
+      bossLook({bright:lerp(.45,1,up),sat:lerp(.5,1,up)});};
+    dur=5.2;
+  }
+  if(mv==='swarm'){
+    // Gathers: dark streams pour in from the edges and pull together into one mass.
+    reveal=3.1;const starts=[[-60,120],[W+60,90],[W+40,H+40],[120,H+60]],ctrl=starts.map(([x,y])=>[lerp(x,CX,.5)+(Math.random()*2-1)*160,lerp(y,CY,.5)+(Math.random()*2-1)*120]);let nextEmit=.3;
+    tick=t=>{
+      if(t>=nextEmit&&t<3.0){nextEmit=t+.05;starts.forEach(([sx,sy],i)=>{const k=sm(seg(t,.3+i*.15,2.8+i*.05));if(k<=0||k>=1)return;const u=1-k,x=u*u*sx+2*u*k*ctrl[i][0]+k*k*CX,y=u*u*sy+2*u*k*ctrl[i][1]+k*k*CY;
+        puff({x:x+(Math.random()*2-1)*R*.3,y:y+(Math.random()*2-1)*R*.3,vx:(CX-x)*.3,vy:(CY-y)*.3,size:R*.8,grow:1.6,life:1.4,alpha:.42,tint:0x6e6358,drag:1.2,layer:L.flames});
+        LIGHTS.forEach((L0,j)=>{if(Math.hypot(L0.x-x,L0.y-y)<R*1.4)room.lights[j].dipT=.18;});
+        for(const p of party)if(Math.hypot(p.x-x,p.y-y)<R*.9&&!p.push)p.push={ax:(p.x-x)/R,ay:(p.y-y)/R,power:3,t:0};});}
+      if(t>=2.3&&t<3.4&&Math.random()<.6){const a=Math.random()*6.283,r=R*(.5+Math.random()*.5);puff({x:CX+Math.cos(a)*r,y:CY+Math.sin(a)*r,vx:-Math.sin(a)*R*1.4,vy:Math.cos(a)*R*1.4,size:R*.65,grow:1.4,life:.9,alpha:.4,tint:0x5e544a,drag:2,layer:L.flames});}
+      const rv=sm(seg(t,2.9,3.6));bossSprite.alpha=rv;bossSprite.rotation=(1-rv)*1.2;};
+    dur=5.6;
+  }
+  ev.push([reveal,()=>energyBeat(en,R)]);
+  if(!dur)dur=reveal+3.2;
+  return {kind:'arrival',name:'Arrival · '+MOVES[mv],dur,events:ev,update(t,dt){
+    if(mv!=='incorporeal'){const hush=sm(seg(t,0,1.2))*(1-sm(seg(t,reveal+.4,reveal+2.6)));room.dark=.48+.1*hush*(en==='void'?1.8:1);lightsByEnergy(t,hush,en);}
+    tick(t,dt);
+  }};
+}
+
+// A boss's death follows the killing blow: each energy its own blast (energy-blast.mjs) and room light; the three
+// physical kinds their own fall, with blood for slashing and piercing.
+const PHYSICAL=new Set(['slashing','piercing','bludgeoning']);
+function bloodPool(R,size,at=0){const s=stain(CX,CY,1,0,0x5a0606);s.grow={size,at};return s;}
+// A spray of blood: elongated splashes along a path (an arc for a cut, a line behind it for a thrust).
+function spray(points,R){points.forEach(([x,y,rot,len],i)=>{const s=stain(x,y,1,0,0x6a0808);s.width=R*len;s.height=R*len*.32;s.rotation=rot;s.alpha=.85;});}
+function defeat(){
+  const w=weight(),k=$('kill').value,heavy=w>=4,R=S.R,ev=[],me=[{id:'boss',x:CX,y:CY,w:R*2}];let pool=null,glow=null;
+  ev.push([0,()=>kick(PHYSICAL.has(k)?4:3,.25)]);
+  if(!PHYSICAL.has(k))ev.push([0,()=>blasts.play({x:CX,y:CY,radius:R*1.5,kind:k,grid:GRID,seed:Math.random()*100})]);
+  if(k==='fire')ev.push([.1,()=>reactions.play('burn',me,{seconds:4})],[2.4,()=>plume(CX,CY,R*.9,{tint:0x4a4540,alpha:.35,n:24,life:3.6,rise:10,spread:.25})]);
+  if(k==='cold')ev.push([1.8,()=>{kick(5,.35);for(let i=0;i<28;i++){const a=Math.random()*6.283,v=40+Math.random()*120;glints.push({x:CX+Math.cos(a)*R*.4,y:CY+Math.sin(a)*R*.4,vx:Math.cos(a)*v,vy:Math.sin(a)*v,t:0,life:.3+Math.random()*.5,c:0xe2f0ff,s:.7+Math.random()*.9});}plume(CX,CY,R*.8,{tint:0xf0f6ff,alpha:.25,n:16,life:2.4,spread:.6});}]);
+  if(k==='electricity'){ev.push([.05,()=>reactions.play('shock',me,{seconds:2.6})],[2.3,()=>plume(CX,CY,R*.8,{tint:0x55524d,alpha:.35,n:20,life:3.4,rise:9,spread:.25})]);
+    LIGHTS.forEach((L0,i)=>ev.push([1.0+i*.5,()=>{room.lights[i].out=true;for(let j=0;j<6;j++){const a=Math.random()*6.283,v=30+Math.random()*90;glints.push({x:L0.x,y:L0.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,t:0,life:.25+Math.random()*.4,c:0xdfe8ff,s:1.2});}}]));}
+  if(k==='void')ev.push([.1,()=>reactions.play('tremble',me,{seconds:3})],[.3,()=>plume(CX,CY,R,{tint:0x0d0812,alpha:.55,n:26,life:3,spread:.5})]);
+  // acid: it melts down into a hissing, pitted stain
+  if(k==='acid')ev.push([.4,()=>{pool=stain(CX,CY,1,0,0x1a2408);}],[.6,()=>plume(CX,CY,R*.8,{tint:0xb6cf6a,alpha:.28,n:22,life:3.2,rise:8,spread:.3})],[2.2,()=>plume(CX,CY,R*.7,{tint:0x9ab858,alpha:.22,n:16,life:3,rise:8,spread:.3})]);
+  // poison: it sways, chokes and collapses in a low green haze that lingers
+  if(k==='poison')ev.push([.3,()=>plume(CX,CY,R*1.1,{tint:0x6e8a3a,alpha:.34,n:26,life:4.5,spread:.5})],[2.2,()=>{dustRing(CX,CY,R*.7,.6);kick(3,.25);}]);
+  // radiant: it burns away into light that rises
+  if(k==='radiant')ev.push([1.2,()=>{for(let i=0;i<22;i++){const a=Math.random()*6.283,r=Math.random()*R*.6;glints.push({x:CX+Math.cos(a)*r,y:CY+Math.sin(a)*r,vx:(Math.random()*2-1)*12,vy:-30-Math.random()*40,t:0,life:1.2+Math.random(),c:0xfff0c0,s:1.2+Math.random()});}}]);
+  // force: one blow that throws it back and drops it
+  if(k==='force')ev.push([0,()=>{ripple(CX,CY,R*.3,R*2.6,.7,.4,0xd8d4ff,4);kick(9,.45);flinch(9);dustRing(CX,CY,R*1.2,1.4);}]);
+  // sonic: it shakes apart in pulses, the room shuddering with it
+  if(k==='sonic')[0,.35,.7,1.05,1.4].forEach(at=>ev.push([at,()=>{ripple(CX,CY,R*.4,R*2.2,.8,.32,0xeef2ff,3);kick(3.5,.2);flinch(4);}]));
+  if(k==='sonic')ev.push([1.6,()=>dustRing(CX,CY,R*1,1)]);
+  // psychic: the mind goes first; the body is left, limp
+  if(k==='psychic')ev.push([.1,()=>reactions.play('tremble',me,{seconds:2.4})]);
+  // physical
+  if(k==='slashing')ev.push([.05,()=>{kick(4,.2);const pts=[];for(let i=0;i<7;i++){const a=-.9+i*.3,r=R*(1.0+.12*i);pts.push([CX+Math.cos(a)*r,CY+Math.sin(a)*r,a+Math.PI/2,.5-.04*i]);}spray(pts,R);}],[.5,()=>{pool=bloodPool(R,R*3.2,.5);}],[1.0,()=>dustRing(CX,CY,R*.8,.6)]);
+  if(k==='piercing')ev.push([.05,()=>{kick(3,.2);const pts=[];for(let i=0;i<5;i++)pts.push([CX-R*(.95+.28*i),CY+R*.05*(i%2?1:-1),0,.42-.05*i]);spray(pts,R);}],[.9,()=>{pool=bloodPool(R,R*2.6,.9);}],[1.4,()=>dustRing(CX,CY,R*.7,.5)]);
+  if(k==='bludgeoning')ev.push([.05,()=>{kick(7,.35);flinch(6);dustRing(CX,CY,R*.9,1);}],[1.0,()=>{dustRing(CX,CY,R*1.1,1.2);kick(5,.3);}]);
+  if(heavy)ev.push([1.25,()=>{dustRing(CX,CY,R*1.2,1.5);kick(w>=5?10:7,.5);flinch(w>=5?9:6);}]);
+  return {kind:'defeat',name:'Defeat · '+KILLS[k],dur:6,events:ev,update(t){
+    cam.z=1+.3*sm(seg(t,0,1.4))*(1-sm(seg(t,4.4,5.6)));
+    room.lights.forEach((s,i)=>{const L0=LIGHTS[i];let mul=1,col=WARM;
+      if(k==='fire'){mul=1+.8*Math.sin(seg(t,0,.9)*Math.PI)-.35*sm(seg(t,1,2.5))+.1*noise(t,i);col=mix(WARM,[255,120,40],sm(seg(t,0,.6))*(1-.5*seg(t,3,6)));}
+      else if(k==='cold'){mul=1-.35*sm(seg(t,0,1.8));col=mix(WARM,[200,225,255],sm(seg(t,0,1.8)));}
+      else if(k==='electricity'){mul=t<2.6?((Math.floor(t*13+i*2.3)%4===0)?1.3:.35):1;col=mix(WARM,[205,220,255],t<2.6?1:0);}
+      else if(k==='void'){const at=.3+Math.hypot(L0.x-CX,L0.y-CY)/600*1.4;mul=1-sm(seg(t,at,at+.35))+.6*sm(seg(t,3.6,5.6));col=mix(WARM,[160,150,190],.4);}
+      else if(k==='acid'){mul=1-.2*sm(seg(t,.3,2))+.08*noise(t*2,i);col=mix(WARM,[200,230,120],.5*sm(seg(t,.2,1.5)));}
+      else if(k==='poison'){mul=1-.35*sm(seg(t,.3,2.5));col=mix(WARM,[170,210,110],.55*sm(seg(t,.3,2)));}
+      else if(k==='radiant'){mul=1+.7*Math.sin(seg(t,0,1.2)*Math.PI)+.25*sm(seg(t,1.2,2.4))*(1-seg(t,3,6));col=mix(WARM,[255,236,190],sm(seg(t,0,.8))*(1-.6*seg(t,3,6)));}
+      else if(k==='force'){mul=t<.35?lerp(.3,1,seg(t,0,.35)):1;}
+      else if(k==='sonic'){mul=t<1.8?1+.35*Math.sin(t*55+i):1;}
+      else if(k==='psychic'){mul=t<2.6?1-.25+.25*Math.sin(t*4+i):1;col=mix(WARM,[230,150,230],t<2.6?.6:0);}
+      else if(PHYSICAL.has(k)){mul=s.dipT>0?.6:1;}
+      s.mul=Math.max(0,mul);s.col=col;s.flame=s.out?0:clamp(.45+.55*Math.min(1.3,s.mul),0,1.4);});
+    room.dark=k==='electricity'?.55+.15*seg(t,1,3):k==='void'?.55+.2*sm(seg(t,.3,1.5))*(1-.6*seg(t,3.6,5.6)):.5;
+    if(pool){const g=pool.grow;if(g){const p=sm(seg(t,g.at,g.at+2.5));pool.width=pool.height=g.size*p+1;pool.alpha=.75*Math.min(1,p*3);}else{const p=sm(seg(t,.4,3));pool.width=pool.height=R*2.6*p+1;pool.alpha=.7*Math.min(1,p*3);if(t>.6&&t<4&&Math.random()<.3){const a=Math.random()*6.283,r=R*1.1*p*Math.random();ripple(CX+Math.cos(a)*r,CY+Math.sin(a)*r,2,R*.2,.5,.4,0xd6f08a,1.5);}}}
+    const b=bossSprite,sx=R*2/b.texture.width,sy=R*2/b.texture.height;b.rotation=0;b.position.set(CX,CY);b.scale.set(sx,sy);b.alpha=1;
+    if(k==='fire'){const h=sm(seg(t,0,1.4)),c=sm(seg(t,1.4,3.4));bossLook({bright:lerp(1+.4*h,.2,c),sat:lerp(1+.6*h,0,c),tint:[1,.5,.15],amt:.35*h*(1-c)});b.alpha=1-sm(seg(t,3,4.6));room.embers=sm(seg(t,2.2,3.2))*lerp(1,.4,sm(seg(t,3.5,6)));}
+    if(k==='cold'){const f=sm(seg(t,0,1.5));bossLook({bright:1+.25*f,sat:1-.8*f,tint:[.8,.9,1],amt:.45*f});b.alpha=t<1.8?1:1-seg(t,1.8,1.95);}
+    if(k==='electricity'){const on=t>.05&&t<2.4;b.position.set(CX+(on?(Math.random()*2-1)*3:0),CY+(on?(Math.random()*2-1)*3:0));const d=sm(seg(t,1,2.6));bossLook({bright:on&&Math.random()<.2?1.8:lerp(1,.42,d),sat:1-.75*d});}
+    if(k==='void'){const d=sm(seg(t,.2,2.4));bossLook({bright:lerp(1,.2,d),sat:1-d});b.alpha=1-sm(seg(t,1.2,3.4));}
+    if(k==='acid'){const m=sm(seg(t,.3,3.6));bossLook({bright:lerp(1,.45,m),sat:1-.5*m,tint:[.55,.75,.2],amt:.4*sm(seg(t,0,1))*(1-.5*m)});b.scale.set(sx*(1+.08*m),sy*(1-.45*m));b.alpha=1-sm(seg(t,2.8,4.4));}
+    if(k==='poison'){const d=sm(seg(t,.4,2.2));b.rotation=t<2.2?Math.sin(t*3.2)*.08*seg(t,.3,1):.16*sm(seg(t,2.0,2.4));bossLook({bright:lerp(1,.6,d),sat:1-.55*d,tint:[.5,.65,.35],amt:.3*d});}
+    if(k==='radiant'){const g=sm(seg(t,0,1.4)),u=sm(seg(t,1.4,3.6));bossLook({bright:1+1.1*g,sat:1-.6*g,tint:[1,.95,.8],amt:.5*g});b.alpha=1-u;b.position.set(CX,CY-R*.25*u);}
+    if(k==='force'){const p=sm(seg(t,0,.45));b.position.set(CX+R*.7*p,CY-R*.2*p);if(t<.5&&Math.random()<.6)stain(CX+R*.7*p,CY-R*.2*p,R*.9,.25,0x1a120c);b.rotation=.25*sm(seg(t,.3,.9));bossLook({bright:lerp(1,.6,sm(seg(t,.5,2))),sat:1-.5*sm(seg(t,.5,2))});}
+    if(k==='sonic'){const on=t<1.6;b.position.set(CX+(on?(Math.random()*2-1)*4:0),CY+(on?(Math.random()*2-1)*4:0));b.rotation=.14*sm(seg(t,1.5,2));bossLook({bright:lerp(1,.55,sm(seg(t,1,2.4))),sat:1-.5*sm(seg(t,1,2.4))});}
+    if(k==='psychic'){const d=sm(seg(t,1.8,3));b.rotation=.1*d;bossLook({bright:lerp(1,.6,d),sat:1-.7*d,tint:[.85,.6,.9],amt:.25*(1-d)*seg(t,0,.5)});}
+    if(k==='slashing'){const d=sm(seg(t,.3,1.6));b.rotation=.18*sm(seg(t,.2,.8));bossLook({bright:lerp(1,.55,d),sat:1-.55*d});}
+    if(k==='piercing'){const s1=sm(seg(t,0,.3))*(1-sm(seg(t,.3,.9)));b.position.set(CX-R*.08*s1,CY);const d=sm(seg(t,.6,1.8));b.scale.set(sx*(1-.05*d),sy*(1-.05*d));b.rotation=-.1*sm(seg(t,.7,1.3));bossLook({bright:lerp(1,.55,d),sat:1-.55*d});}
+    if(k==='bludgeoning'){const q=sm(seg(t,0,.2))*(1-sm(seg(t,.2,.6)));b.scale.set(sx*(1+.08*q),sy*(1-.1*q));b.rotation=.15*sm(seg(t,.6,1.0));const d=sm(seg(t,.6,2));bossLook({bright:lerp(1,.55,d),sat:1-.55*d});}
+    if(heavy&&!['force','poison','psychic','slashing','piercing','bludgeoning','acid','radiant'].includes(k))b.rotation=.12*sm(seg(t,.6,1.25));
+  }};
+}
+
+// ---------- loop ----------
+let clock=0;
+function step(dt){
+  clock+=dt;
+  if(run){run.t+=dt;for(const e of run.events)if(!e.done&&run.t>=e[0]){e.done=true;e[1]();}run.update(run.t,dt);
+    if(run.t>=run.dur){$('now').innerHTML=`<b>${run.name}</b> finished.`;run=null;}}
+  room.lights.forEach(s=>{if(s.dipT>0)s.dipT=Math.max(0,s.dipT-dt);});
+  for(const p of party){if(p.push){p.push.t+=dt;const e=Math.sin(clamp(p.push.t/.35)*Math.PI);p.s.position.set(p.x+p.push.ax*p.push.power*e+(Math.random()*2-1)*e*1.5,p.y+p.push.ay*p.push.power*e+(Math.random()*2-1)*e*1.5);if(p.push.t>.35){p.push=null;p.s.position.set(p.x,p.y);}}}
+  let a=0;for(const s of shakes){s.t+=dt;a+=s.amp*Math.pow(1-clamp(s.t/s.dur),2);}shakes=shakes.filter(s=>s.t<s.dur);
+  const sx=(Math.random()*2-1)*a*SC,sy=(Math.random()*2-1)*a*SC;
+  const zk=clamp((cam.z-1)/.3),fx=lerp(CX,W/2,zk),fy=lerp(CY,H/2,zk);world.scale.set(SC*cam.z);world.position.set((fx-CX*cam.z)*SC+sx,(fy-CY*cam.z)*SC+sy);
+  blasts.tick(dt);reactions.tick(dt);ceiling.tick(dt);tickPuffs(dt);
+  drawRings(dt);drawDarkness();drawFlames(clock);drawEmbers(clock);drawGlints(dt);
+  app.renderer.render(app.stage);
+}
+let last=performance.now();
+function frame(now){step(Math.min(.05,(now-last)/1000)*speed());last=now;requestAnimationFrame(frame);}
+// Deterministic stepping for frame captures when the page is hidden: stepFor(seconds).
+globalThis.stepFor=(sec,fps=30)=>{for(let i=0;i<Math.round(sec*fps);i++)step(1/fps*speed());};
+
+function start(r){r.t=0;r.events=r.events.map(e=>Object.assign([...e],{done:false}));run=r;cam.z=1;
+  $('now').innerHTML=`Playing <b>${r.name}</b> · ${S.boss.name}, weight ${weight().toFixed(2)}${r.kind==='arrival'?`, energy ${ENERGIES[energy()]}`:''}.`;}
+function resetRoom(){
+  run=null;cam.z=1;room.dark=.48;room.embers=0;shakes=[];glints=[];
+  room.lights.forEach(s=>Object.assign(s,{mul:1,col:WARM,out:false,flame:1,dipT:0}));
+  blasts.clear();reactions.clear();for(const x of stains.concat(extras))x.destroy();stains=[];extras=[];rings=[];ghostGlow=null;ceiling.clear?.();for(const p of puffs)p.s.destroy();puffs=[];
+  S.R=bossR();setBoss();$('now').textContent='Room reset.';
+}
+function pickBoss(b){S.boss=b;$('size').value=b.size;$('move').innerHTML=`<option value="auto">${autoLabel(b)}</option>`+Object.entries(MOVES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');$('energy').innerHTML=`<option value="auto">Auto: ${ENERGIES[b.energy]} (${b.why})</option>`+Object.entries(ENERGIES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');resetRoom();}
+globalThis.mock={debug:()=>({puffs:puffs.length,smoke:L.smoke.children.length,first:puffs[0]&&{x:puffs[0].x,y:puffs[0].y,a:puffs[0].s.alpha,w:puffs[0].s.width,vis:puffs[0].s.visible,tint:puffs[0].s.tint},stains:stains.length,stain0:stains[0]&&{a:stains[0].alpha,w:stains[0].width}}),arrive:()=>$('arrive').click(),defeat:k=>{$('kill').value=k;$('defeat').click();},run:()=>run};
+
+async function setup(){
+  const mapTex=await PIXI.Assets.load(ART+'map.jpg');const m=new PIXI.Sprite(mapTex);m.position.set(-25,-99.5);m.scale.set(.85);L.map.addChild(m);
+  await PIXI.Assets.load(BOSSES.map(b=>ART+b.img).concat([ART+'elf-aiuvarin-elementalist.webp',ART+'dwarf-warrior.webp']));
+  party=[{img:'elf-aiuvarin-elementalist.webp',x:250,y:410},{img:'dwarf-warrior.webp',x:560,y:395}].map(p=>({...p,s:makeToken(p.img,p.x,p.y,44)}));
+  $('boss').innerHTML=BOSSES.map(b=>`<option value="${b.id}">${b.name}</option>`).join('');
+  $('size').innerHTML=Object.entries(SIZES).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join('');
+  $('kill').innerHTML=Object.entries(KILLS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+  $('boss').onchange=e=>pickBoss(BOSSES.find(b=>b.id===e.target.value));
+  $('size').onchange=resetRoom;$('water').onchange=$('ceiling').onchange=()=>{const v=$('move').value;pickBoss(S.boss);$('move').value=v;};$('reset').onclick=resetRoom;
+  $('arrive').onclick=()=>{resetRoom();bossSprite.alpha=0;start(arrival());};
+  $('defeat').onclick=()=>{resetRoom();start(defeat());};
+  blasts.warm?.();
+  pickBoss(BOSSES[0]);$('now').textContent='Pick a boss, then press Arrival.';
+  requestAnimationFrame(frame);
+}
+setup().catch(e=>{$('now').textContent=String(e);console.error(e);});
+</script>
+</body>
+</html>
