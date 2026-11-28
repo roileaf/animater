@@ -219,6 +219,17 @@ test('a walker steps out of the dark at brightness 0.6, full on its square', () 
   assert.equal(bright(p.start), 0.6);assert.equal(bright(p.arrive), 1);
 });
 
+// Live run 3: the surfacing frame washed the kraken to white (plume 0.45 white, brightness 1.25, the ripple ring). The
+// boost is capped near 1.08 and the plume is a thin blue-grey spray; the ripple stays.
+test('a surfacer breaks the water without washing out white', () => {
+  const run = rig(), tl = arrivalTimeline('swim', run.ctx); play(tl, run.clock);
+  const brightest = Math.max(...run.log.filter((e) => e[0] === 'look').map((e) => e[1][0].bright));
+  assert.ok(brightest <= 1.08 + 1e-9, `brightness ${brightest}`);
+  const plume = run.log.filter((e) => e[0] === 'fx.plume' && Math.abs(e[2] - 3.0) < 0.05).map((e) => e[1][3]);
+  assert.equal(plume.length, 1);assert.equal(plume[0].alpha, 0.3);assert.equal(plume[0].tint, 0xcfe0ec);
+  assert.ok(run.log.some((e) => e[0] === 'fx.ripple' && Math.abs(e[2] - 3.0) < 0.05 && e[1][3] === run.ctx.R * 2.4), 'the ripple stays');
+});
+
 test('heavy walk kicks per footfall', () => {
   const heavy = rig({ weight: 4 }); play(arrivalTimeline('walk', heavy.ctx), heavy.clock);
   assert.ok(heavy.log.filter((e) => e[0] === 'kick').length >= 4, 'three steps and the arrival');

@@ -81,7 +81,8 @@ const MODES = {
     const { fx, R } = ctx, { x, y } = ctx.at, r = rnd(ctx), W = ctx.water ?? ctx.at, sh = fx.shadow(ctx.texture);
     let nextRing = 0.6, nextDrip = 0;
     const ev = [
-      [3.0, () => { fx.plume(W.x, W.y, R * 0.9, { tint: 0xe8f4ff, alpha: 0.45, n: 26, life: 2, spread: 0.9 }); fx.ripple(W.x, W.y, R * 0.5, R * 2.4, 1.8, 0.5, 0xffffff, 3); ctx.kick(4, 0.3); ctx.flinch(4); }],
+      // A thin blue-grey spray, not a white cloud: with the brightness boost it washed the creature out (live run 3).
+      [3.0, () => { fx.plume(W.x, W.y, R * 0.9, { tint: 0xcfe0ec, alpha: 0.3, n: 26, life: 2, spread: 0.9 }); fx.ripple(W.x, W.y, R * 0.5, R * 2.4, 1.8, 0.5, 0xffffff, 3); ctx.kick(4, 0.3); ctx.flinch(4); }],
       [5.3, () => { fx.dustRing(x, y, R * 0.8, 0.8); ctx.kick(3, 0.25); }],
     ];
     return { reveal: 3.0, dur: 6.8, ev, frame(t) {
@@ -89,7 +90,7 @@ const MODES = {
       placeShadow(sh, { x: W.x, y: W.y, rotation: 0.3, size: R * 2 * 1.1, blur: 7, alpha: 0.6 * sm(seg(t, 0.6, 2.6)) * (1 - seg(t, 2.9, 3.2)) });
       const up = sm(seg(t, 3.0, 3.4)), go = sm(seg(t, 3.8, 5.3)), dx = lerp(W.x - x, 0, go), dy = lerp(W.y - y, 0, go);
       if (t > 3.8 && t < 5.3 && t >= nextDrip) { nextDrip = t + 0.14; const bx = x + dx, by = y + dy; fx.puff({ x: bx + (r() * 2 - 1) * R * 0.5, y: by + (r() * 2 - 1) * R * 0.5, size: R * 0.35, grow: 1.6, life: 1.2, alpha: 0.25, tint: 0xcfe4f2, drag: 2 }); fx.stain(bx, by, R * 0.6, 0.12, 0x1a2630); }
-      return { alpha: up, dx, dy, bright: lerp(1.25, 1, seg(t, 3.2, 5.5)), sat: 1, tint: [0.75, 0.85, 0.95], amount: 0.2 * (1 - seg(t, 3.2, 5.5)) };
+      return { alpha: up, dx, dy, bright: lerp(1.08, 1, seg(t, 3.2, 5.5)), sat: 1, tint: [0.75, 0.85, 0.95], amount: 0.2 * (1 - seg(t, 3.2, 5.5)) };
     } };
   },
   // Drops from above: its shadow wanders and tightens, then it lands.

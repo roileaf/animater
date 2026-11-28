@@ -59,8 +59,9 @@ export function arrivalSounds({ mode = 'walk', weight = 1, energy = 'none', land
   }
   if (mode === 'fly') reveal = Number(landsAt) > 0 ? Number(landsAt) : 3.4;
   if (mode === 'burrow') { reveal = 3.1; at(0.7, 'rumble', 0.55, 0.7); [1.3, 1.9, 2.5].forEach((t, i) => at(t, `pebble${i % 3}`, 0.45, 1)); at(3.0, 'crumble', 0.9, 1); at(3.0, 'stoneCrumble', 0.7, 0.8); at(3.0, THUD(2), 0.9, 0.5); }
-  // Bubbles while its shadow rises, the splash as it breaks the surface, then a water step each stride as it wades out.
-  if (mode === 'swim') { reveal = 3.0; [1.0, 1.7, 2.4].forEach((t, i) => at(t, `plop${i % 3}`, 0.4, 0.8)); at(3.0, 'splash', 0.95, 0.9); [3.95, 4.45, 4.95].forEach((t, i) => at(t, `wade${i}`, 0.45, 0.85)); at(5.3, THUD(3), 0.7, 0.6); }
+  // Bubbles while its shadow rises, the splash as it breaks the surface, then a water step each stride as it wades out,
+  // the last on dry ground as it steps out.
+  if (mode === 'swim') { reveal = 3.0; [1.0, 1.7, 2.4].forEach((t, i) => at(t, `plop${i % 3}`, 0.4, 0.8)); at(3.0, 'splash', 0.95, 0.9); ['wade0', 'wade1', 'step0'].forEach((cue, i) => at(3.95 + i * 0.5, cue, 0.45, 0.85)); at(5.3, THUD(3), 0.7, 0.6); }
   // Grit sifting down and its claws scraping overhead while its shadow prowls, then the landing.
   if (mode === 'climb') { reveal = 2.95; [0.6, 1.3, 2.0].forEach((t, i) => at(t, `pebble${i % 3}`, 0.4, 1.1)); at(1.0, 'scrape0', 0.3, 0.8); at(1.75, 'scrape1', 0.35, 0.75); at(2.95, 'stoneHit', 0.9, 0.9); at(2.95, THUD(4), 0.95, 0.5); }
   // A cold wind as the lights fail, its cry as it glides out of the wall, a low ringing as it turns solid.

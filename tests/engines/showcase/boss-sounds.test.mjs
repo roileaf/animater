@@ -138,7 +138,10 @@ test('energy beats match what is drawn: no wind for radiant, force, sonic or psy
 
 test('each arrival is heard doing what it is seen doing', () => {
   const swim = arrivalSounds({ mode: 'swim' });
-  assert.equal(swim.filter((c) => /^wade\d$/.test(c[1]) && c[0] > 3.8 && c[0] < 5.3).length, 3, 'a water step each stride of the wade');
+  // Live run 3: the last wading step sounded like water on dry stone. Two water steps in the shallows, a dirt step as it
+  // steps out.
+  const wade = swim.filter((c) => (/^wade\d$/.test(c[1]) || /^step\d$/.test(c[1])) && c[0] > 3.8 && c[0] < 5.3);
+  assert.deepEqual(wade.map((c) => c[1]), ['wade0', 'wade1', 'step0'], 'a step each stride of the wade, the last on dry ground');
   const climb = arrivalSounds({ mode: 'climb' });
   assert.ok(climb.filter((c) => /^scrape\d$/.test(c[1]) && c[0] > 0.4 && c[0] < 2.6).length >= 2, 'claws overhead while the shadow prowls');
   const tp = arrivalSounds({ mode: 'teleport' });
