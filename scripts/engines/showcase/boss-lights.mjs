@@ -36,6 +36,12 @@ export function createLightOverride({sources,refresh}){
             }
             base=new WeakMap();seen=[];
             refresh();
+        },
+        // A light the GM edited mid-moment: its snapshot is stale, so it is dropped without writing (a later restore must not
+        // put the old values back). With no source, every snapshot goes.
+        forget(source){
+            if(source===undefined){base=new WeakMap();seen=[];return;}
+            base.delete(source);seen=seen.filter(s=>s!==source);
         }
     };
 }

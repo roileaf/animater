@@ -859,6 +859,50 @@ test("kill path: neither an assigned nor a default finisher keeps the old collap
   await f.api.stop();
 });
 
+// A boss (flags.animater.boss) dies its own way on every screen: one boss packet, and no finisher or collapse.
+const bossPackets = (f) => f.calls.filter((c) => c[0] === "socket" && c[2]?.type === "boss-presence").map((c) => c[2]);
+test("boss kill emits defeat: a boss token's killing blow sends one defeat and plays no finisher", async () => {
+  const f = await boot("pf2e");
+  f.target.document.flags = { animater: { boss: true } };
+  const entries = await killTarget(f, { finishers: [killFin("burn", "Burn up", "Ignition")] });
+  const sent = bossPackets(f);
+  assert.equal(sent.length, 1, JSON.stringify(sent));
+  assert.equal(sent[0].kind, "defeat");
+  assert.equal(sent[0].killKind, "fire", "the killing blow's damage type");
+  assert.equal(sent[0].tokenId, "target");
+  assert.equal(sent[0].sceneId, "s");
+  assert.equal(sent[0].userId, "u", "sent as the client whose update killed it");
+  assert.equal(entries.length, 0, JSON.stringify(f.api.activity()));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(f.target.mesh.rotation, 0, "no collapse either");
+  await f.api.stop();
+});
+test("non-boss kill unchanged: no boss packet, the finisher plays", async () => {
+  const f = await boot("pf2e");
+  const entries = await killTarget(f, { finishers: [killFin("burn", "Burn up", "Ignition")] });
+  assert.equal(bossPackets(f).length, 0);
+  assert.equal(entries.length, 1, JSON.stringify(f.api.activity()));
+  await f.api.stop();
+});
+test("low quality keeps finisher: a boss on a screen at quality rank 0 gets the finisher, no boss packet", async () => {
+  const f = await boot("pf2e");
+  f.target.document.flags = { animater: { boss: true } };
+  f.settings.set("quality", "off");
+  const entries = await killTarget(f, { finishers: [killFin("burn", "Burn up", "Ignition")] });
+  assert.equal(bossPackets(f).length, 0);
+  assert.equal(entries.length, 1, JSON.stringify(f.api.activity()));
+  await f.api.stop();
+});
+test("boss setting off: a boss token gets the finisher, no boss packet", async () => {
+  const f = await boot("pf2e");
+  f.target.document.flags = { animater: { boss: true } };
+  f.settings.set("bossPresence", false);
+  const entries = await killTarget(f, { finishers: [killFin("burn", "Burn up", "Ignition")] });
+  assert.equal(bossPackets(f).length, 0);
+  assert.equal(entries.length, 1, JSON.stringify(f.api.activity()));
+  await f.api.stop();
+});
+
 test("kill path: a knockback finisher with no travel of its own shoves the NPC away and writes it where it lands", async (t) => {
   const f = await boot("pf2e");
   const writes = [];

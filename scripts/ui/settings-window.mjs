@@ -52,6 +52,7 @@ export const SETTINGS_TABS = Object.freeze([
     { world: "damageReactions" },
     { world: "saveReactions" },
     { world: "dramaticDeaths" },
+    { world: "bossPresence" },
   ] },
   { id: "motion", label: "Motion", icon: "fa-solid fa-person-running", rows: [
     { world: "motionPriority" },

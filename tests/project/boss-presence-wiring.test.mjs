@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { WINDOW_SETTING_KEYS } from '../../scripts/ui/settings-window.mjs';
+
+// Boss arrivals and defeats in the shell: the canvas kit, the socket, the kill path, the setting and the API.
+// (The kill path's behaviour is tested in integration.test.mjs beside its killTarget harness.)
+const main = readFileSync(new URL('../../scripts/main.mjs', import.meta.url), 'utf8');
+const slice = (from, to) => {
+  const at = main.indexOf(from);
+  assert.ok(at > 0, from);
+  const end = main.indexOf(to, at);
+  assert.ok(end > at, to);
+  return main.slice(at, end);
+};
+
+test('the socket hands a boss packet to receiveBoss, which gates it, and plays it here', () => {
+  assert.ok(main.includes('if (data?.type === BOSS_MESSAGE)'));
+  assert.match(main, /if \(data\?\.type === BOSS_MESSAGE\) \{ receiveBoss\(data, senderId, \{ isGM: \(id\) => game\.users\.get\(id\)\?\.isGM, play: /);
+});
+
+test('a world setting, on by default, with its row in the settings window', () => {
+  const block = slice('registerSetting("bossPresence"', '});');
+  assert.ok(block.includes('name: "Boss arrivals and defeats"'));
+  assert.ok(block.includes('scope: "world", config: true, type: Boolean, default: true'));
+  assert.ok(WINDOW_SETTING_KEYS.includes('bossPresence'));
+});
+
+test('the moment ticks on the frame after Foundry refreshes the tokens, and follows their refreshes', () => {
+  assert.ok(main.includes('bossPresence.tick('));
+  const sky = slice('function skyTick() {', '\r\n}\r\n');
+  assert.ok(sky.includes('bossPresence.tick(seconds)'), 'on the same ticker as the energy blasts');
+  assert.match(main, /Hooks\.on\("refreshToken", \(token\) => \{ bossPresence\.refreshed\(token\.id\); \}\);/);
+});
+
+test('the kit, the lights and the moment are built on the canvas and cleared on its tear-down', () => {
+  assert.ok(main.includes('floorLayer("bossGround", 480)'));
+  assert.ok(main.includes('floorLayer("bossSmoke", 775)'));
+  assert.ok(main.includes('createLightOverride({ sources: () => canvas.effects?.lightSources ?? []'));
+  assert.ok(main.includes('refresh: () => canvas.perception?.update({ refreshLighting: true })'));
+  assert.ok(main.includes('Hooks.on("canvasTearDown", () => { bossPresence.clear(); bossFx.clear(); bossLights.restore(); });'));
+});
+
+test('a light the GM edits mid-moment is forgotten, never put back', () => {
+  assert.match(main, /for \(const hook of \["createAmbientLight", "updateAmbientLight", "deleteAmbientLight"\]\) Hooks\.on\(hook, \(doc\) => \{[^\n]*bossLights\.forget\(/);
+});
+
+test('a held defeat is let go when the boss is healed or its token deleted, on every screen', () => {
+  const heal = slice('// A held boss defeat', 'Hooks.on("deleteToken"');
+  assert.ok(heal.includes('bossDowned'));
+  assert.ok(main.includes('Hooks.on("deleteToken", (doc) => { bossDowned.delete(doc.id); bossPresence.release(doc.id); });'));
+});
+
+test('the kill path plays a boss defeat in place of the finisher, only where it may', () => {
+  const kill = slice('Hooks.on("updateActor", (actor, changes, options, userId) => {', 'else playDamageMoment(actor, token, dropped);');
+  assert.match(kill, /if \(dropped && hotSetting\("bossPresence"\) && token\.document\?\.flags\?\.animater\?\.boss === true && qualityRank\(localQuality\(\)\) > 0\) \{/);
+  assert.ok(kill.includes('killKind(recallDamage(damageLog, { actorId: actor.id, tokenId: token.id })?.type)'));
+  assert.ok(kill.indexOf('bossPresence') < kill.indexOf('const kill = dropped ? killFinisherFor('), 'before the finisher is looked for');
+});
+
+test('the GM arrival: one entry point, the API calls it, and only the GM who started it unhides the boss', () => {
+  const arrive = slice('const bossArrive = (tokenId', '\r\n};\r\n');
+  assert.ok(arrive.includes('if (!game.user?.isGM'), 'GM only');
+  assert.ok(arrive.includes('arrivalMode({ modes: creatureModes(actor, game.system.id), water: waterBodies().length > 0, ceiling: undergroundScene() || indoorPolygons().length > 0 })'));
+  assert.ok(arrive.includes('creatureEnergy(actor, game.system.id)'));
+  assert.ok(arrive.includes('userId: game.user.id'));
+  assert.ok(main.includes('bossArrival: (tokenId, options) => bossArrive(tokenId, options),'));
+  const unhide = slice('unhide: (tokenId) =>', '\r\n');
+  assert.ok(unhide.includes('game.user.id'), 'the client that started it');
+  assert.ok(unhide.includes('update({ hidden: false })'));
+});

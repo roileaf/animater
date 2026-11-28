@@ -7,6 +7,11 @@ import * as npcAbilities from './catalogs/pf2e/npc-abilities.mjs';
 import * as sfNpcAbilities from './catalogs/sf2e/sf2e-npc-actions.mjs';
 import * as dndNpcAbilities from './catalogs/dnd5e/dnd5e-npc-actions.mjs';
 import {createCreatureShowcaseTools} from './integrations/creature-showcase.mjs';
+import { BOSS_MESSAGE, bossCall, receiveBoss, killKind, arrivalMode } from "./engines/showcase/boss-presence-model.mjs";
+import { createBossFx } from "./engines/showcase/boss-fx.mjs";
+import { createLightOverride } from "./engines/showcase/boss-lights.mjs";
+import { createBossPresence } from "./engines/showcase/boss-presence.mjs";
+import { creatureModes, creatureEnergy } from "./systems/creature-moves.mjs";
 import { setHidePrivateResults } from "./core/privacy.mjs";
 import { ID, validateRecipe, clone, matchRecipe, resolveAsset, FINISHER_ENDINGS } from "./core/model.mjs";
 import { registerFlashSettings, flashScreens } from "./engines/flash/flash-combat.mjs";
@@ -2879,10 +2884,11 @@ const placeFlyoverToken = async (call) => {
 // Its token is put down once, by whichever comes first: the frame that sees it land, or a timer set for touchdown.
 // The timer is what does not depend on frames: a window that is hidden or struggling still puts the token down.
 const placeFlyoverOnce = (run) => { if (run.placed) return; run.placed = true; clearTimeout(run.placing); void placeFlyoverToken(run.call); };
-const flyoverShow = (call, { place = false } = {}) => {
+const flyoverShow = (call, { place = false, dust = true } = {}) => {
   if (!canvas?.ready) return null;
   const id = flyoverNext++, grid = canvas.grid.size, rect = canvas.dimensions.sceneRect;
-  const run = { call, t: 0, place, gust: null, scared: null, beats: 0, cried: false, landed: null, shown: false, placed: false, placing: null, reach: flyoverReach(rect, grid) };
+  // (`dust: false`: its landing shakes no ceiling dust down; a boss's own moment draws what falls.)
+  const run = { call, t: 0, place, dust, gust: null, scared: null, beats: 0, cried: false, landed: null, shown: false, placed: false, placing: null, reach: flyoverReach(rect, grid) };
   flyovers.set(id, run);
   if (place && call.pass === "land" && call.actor) run.placing = setTimeout(() => placeFlyoverOnce(run), flyoverLandsAt(call, { grid, reach: run.reach }) * 1000 + 250);
   if (flyovers.size === 1) flyoverOutOfRooms();
@@ -2909,7 +2915,7 @@ const tickFlyovers = (seconds) => {
       // And the boom over the thud: a slowed blast, and the ground giving under it (flyover.mjs landingBoom).
       for (const layer of landingBoom({ weight: weight + 1, seed: id })) setTimeout(() => flyoverSound(layer.file, spot, layer), layer.delay);
       try { cameraShake.tremor({ at: spot, weight: weight + 1, sceneId: canvas.scene?.id, level: canvas.level?.id, seed: `flyover:${id}`, scale: 1 }); } catch { /* shake is optional */ }
-      try { if (ceilingDustOn() && underCeiling(spot)) ceilingDust.fall({ at: spot, weight: weight + 1, grid, seed: `flyover:${id}:dust` }, canvas.app.renderer); } catch { /* the canvas mid-change */ }
+      try { if (run.dust && ceilingDustOn() && underCeiling(spot)) ceilingDust.fall({ at: spot, weight: weight + 1, grid, seed: `flyover:${id}:dust` }, canvas.app.renderer); } catch { /* the canvas mid-change */ }
       if (giantsScareOn()) noiseScares({ ...spot, radius: call.squares * grid * 3 });
       if (giantRipplesOn()) shakeWaters(spot, weight + 1, call.squares * grid);
       if (run.place && call.pass === "land" && call.actor) placeFlyoverOnce(run);
@@ -5622,6 +5628,122 @@ Hooks.on("canvasTearDown", () => { blastReactions.clear(); });
 const energyBlasts = createEnergyBlasts({ PIXI: globalThis.PIXI, floor: floorLayer("blastFloor", 490), above: floorLayer("blastAbove", 770), glow: glowRootOf, map: () => mapFloor(), render: (mesh, options) => canvas.app.renderer.render(mesh, options), markSeconds: () => { try { return Number(hotSetting("floorBloodSeconds")) || 120; } catch { return 120; } } });
 Hooks.on("canvasTearDown", () => { energyBlasts.clear(); });
 Hooks.on("canvasReady", () => { try { if (blastsOn()) energyBlasts.warm(); } catch { /* the first blast prepares it */ } });
+// Boss arrivals and defeats (engines/showcase/boss-presence.mjs): a token flagged as a boss arrives the way it moves and dies
+// the way it was killed. Every screen plays its own moment from one packet; the lights and the token are changed here only.
+const bossFx = createBossFx({ PIXI: globalThis.PIXI, ground: floorLayer("bossGround", 480), smoke: floorLayer("bossSmoke", 775), glow: glowRootOf });
+const bossLights = createLightOverride({ sources: () => canvas.effects?.lightSources ?? [], refresh: () => canvas.perception?.update({ refreshLighting: true }) });
+// The call being started (while play() asks the host), then the one playing; the defeats this screen holds on their tokens.
+let bossAsked = null, bossRun = null, bossKicks = 0;
+const bossDowned = new Set();
+const bossNow = () => bossAsked ?? bossRun;
+const bossTokenInfo = (id) => {
+  const t = canvas.tokens?.get(id), mesh = t?.mesh;
+  if (!t || !mesh || !t.center) return null;
+  const grid = canvas.grid?.size || 100, wide = t.w || grid;
+  // Its weight as its footfalls have it; its blood as the splatter and wounds have it.
+  let weight = 1, blood = 0x6a0808;
+  try { const bulk = creatureBulk({ system: game.system.id, actor: t.actor, name: t.name }); weight = stepWeight({ size: bulk?.size, squares: wide / grid, heavy: bulk?.heavy === true }); } catch { /* a plain weight */ }
+  try { const own = tokenBlood(t); if (typeof own?.color === "number") blood = own.color; } catch { /* the default red */ }
+  return { x: t.center.x, y: t.center.y, R: wide / 2, weight, blood, texture: mesh.texture };
+};
+// Where the boss's entrances come from: the nearest water, the nearest wall (else the scene's nearest edge), the corners.
+const bossMapPoints = () => {
+  const grid = canvas.grid?.size || 100, rect = canvas.dimensions?.sceneRect ?? { x: 0, y: 0, width: 0, height: 0 };
+  const at = canvas.tokens?.get(bossNow()?.tokenId)?.center; if (!at) return null;
+  const far = (p) => Math.hypot(p.x - at.x, p.y - at.y);
+  let water = null;
+  try { for (const w of waterBodies()) if (!water || far(w) < far(water)) water = { x: w.x, y: w.y }; } catch { /* no water */ }
+  let wall = null;
+  for (const w of canvas.walls?.placeables ?? []) {
+    const c = w.document?.c; if (!c) continue;
+    const dx = c[2] - c[0], dy = c[3] - c[1], k = Math.max(0, Math.min(1, ((at.x - c[0]) * dx + (at.y - c[1]) * dy) / (dx * dx + dy * dy || 1)));
+    const p = { x: c[0] + dx * k, y: c[1] + dy * k }; if (!wall || far(p) < far(wall)) wall = p;
+  }
+  const x0 = rect.x, y0 = rect.y, x1 = rect.x + rect.width, y1 = rect.y + rect.height;
+  if (!wall) wall = [{ x: x0, y: at.y }, { x: x1, y: at.y }, { x: at.x, y: y0 }, { x: at.x, y: y1 }].reduce((a, b) => (far(b) < far(a) ? b : a));
+  return { water, wall, edges: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], reach: flyoverReach(rect, grid) };
+};
+// The boss's jolts: a footfall's tremor for a light one (amp ~3), a blast's shake for a slam (amp ~10). This screen only.
+const bossKick = (amp) => {
+  const at = canvas.tokens?.get(bossNow()?.tokenId)?.center, a = Number(amp) || 0; if (!at || !(a > 0)) return;
+  const sceneId = canvas.scene?.id, level = canvas.level?.id, grid = canvas.grid?.size || 100, n = ++bossKicks;
+  if (a >= 5) cameraShake.onEffect({ id: `boss:${n}`, data: { moduleName: ID, sceneId, animaterShake: { kind: "shock", at: { x: at.x, y: at.y }, radius: grid * (3 + 9 * Math.min(1, (a - 5) / 5)), level } } });
+  else cameraShake.tremor({ at, weight: 5.75, sceneId, level, seed: `boss:${n}`, scale: a / 3 });
+};
+// The creatures near it start back from it for a moment: an offset on their drawn art, taken off again, never saved.
+const bossFlinches = new Map();
+const bossFlinch = (at, power) => {
+  const grid = canvas.grid?.size || 100;
+  for (const t of canvas.tokens?.placeables ?? []) {
+    const c = t.center, mesh = t.mesh; if (!c || !mesh || mesh.destroyed) continue;
+    const dx = c.x - at.x, dy = c.y - at.y, d = Math.hypot(dx, dy);
+    // (The boss itself stands on `at`.)
+    if (d < 1 || d > grid * 3) continue;
+    const was = bossFlinches.get(mesh);
+    bossFlinches.set(mesh, { ax: dx / d, ay: dy / d, power: (Number(power) || 0) * grid / 89, t: 0, ox: was?.ox ?? 0, oy: was?.oy ?? 0, wx: was?.wx, wy: was?.wy });
+  }
+};
+const tickBossFlinches = (seconds) => {
+  for (const [mesh, f] of bossFlinches) {
+    if (mesh.destroyed) { bossFlinches.delete(mesh); continue; }
+    f.t += seconds;
+    const e = f.t >= 0.35 ? 0 : Math.sin((f.t / 0.35) * Math.PI), j = (canvas.grid?.size || 100) / 89 * 1.5 * e;
+    const ox = f.ax * f.power * e + (Math.random() * 2 - 1) * j, oy = f.ay * f.power * e + (Math.random() * 2 - 1) * j;
+    // Foundry moving it meanwhile is its new place: our last offset is taken off only while the art is where we left it.
+    const p = mesh.position, mine = p.x === f.wx && p.y === f.wy, bx = mine ? p.x - f.ox : p.x, by = mine ? p.y - f.oy : p.y;
+    p.set(bx + ox, by + oy); f.ox = ox; f.oy = oy; f.wx = p.x; f.wy = p.y;
+    if (f.t >= 0.35) bossFlinches.delete(mesh);
+  }
+};
+const bossPresence = createBossPresence({
+  get PIXI() { return globalThis.PIXI; },
+  fx: bossFx, lights: bossLights,
+  meshOf: (id) => canvas.tokens?.get(id)?.mesh ?? null,
+  tokenInfo: bossTokenInfo,
+  sameScene: (sceneId) => !!canvas?.ready && canvas.scene?.id === sceneId,
+  quality: () => qualityRank(localQuality()),
+  grid: () => canvas.grid?.size ?? 100,
+  blast: ({ x, y, radius, kind }) => energyBlasts.play({ x, y, radius, kind, grid: canvas.grid?.size ?? 100, seed: Math.random() * 100 }),
+  react: (reaction, tokenId, seconds) => { const t = canvas.tokens?.get(tokenId); if (t?.center) blastReactions.play(reaction, [{ id: tokenId, x: t.center.x, y: t.center.y, w: Math.max(t.w, t.h) || canvas.grid?.size || 100, away: { x: 0, y: -1 }, d: 0 }], { seconds, seed: Math.random() * 100 }); },
+  // The flyover played here only (every screen runs its own moment), drawn with the boss's own art, raising no ceiling dust.
+  flyover: (ask) => { const art = canvas.tokens?.get(bossNow()?.tokenId)?.document?.texture?.src, call = flyoverCall({ ...ask, ...(art ? { art } : {}) }); return call ? flyoverShow(call, { place: false, dust: false }) : null; },
+  kick: (amp) => bossKick(amp),
+  flinchNear: (at, power) => bossFlinch(at, power),
+  // Only the GM's screen that started the arrival writes the reveal.
+  unhide: (tokenId) => { const run = bossNow(), doc = canvas.tokens?.get(tokenId)?.document; if (run?.tokenId === tokenId && run.userId === game.user.id && game.user.isGM && doc?.hidden) void Promise.resolve(doc.update({ hidden: false })).catch((e) => console.warn("Animater boss reveal:", e?.message ?? e)); },
+  mapPoints: bossMapPoints,
+});
+// Plays a boss call on this screen; a defeat that plays is held on its token until it is healed or deleted.
+const bossPlay = (call) => {
+  let played = false;
+  bossAsked = call;
+  try { played = bossPresence.play(call); } catch (error) { console.warn("Animater | boss moment failed", error); } finally { bossAsked = null; }
+  if (!played) return false;
+  bossRun = call;
+  if (call.kind === "defeat") bossDowned.add(call.tokenId);
+  return true;
+};
+// The GM's arrival: how it moves and its energy, unless asked; the token is marked a boss; every screen plays it.
+const bossArrive = (tokenId, { mode = "auto", energy = "auto" } = {}) => {
+  if (!game.user?.isGM || !canvas?.ready || hotSetting("bossPresence") === false) return null;
+  const token = canvas.tokens?.get(tokenId), actor = token?.actor, doc = token?.document; if (!token || !doc) return null;
+  if (mode === "auto") mode = arrivalMode({ modes: creatureModes(actor, game.system.id), water: waterBodies().length > 0, ceiling: undergroundScene() || indoorPolygons().length > 0 }).mode;
+  if (energy === "auto") energy = creatureEnergy(actor, game.system.id);
+  if (doc.flags?.[ID]?.boss !== true) void Promise.resolve(doc.update({ [`flags.${ID}.boss`]: true })).catch((e) => console.warn("Animater boss flag:", e?.message ?? e));
+  const call = bossCall({ kind: "arrival", id: uuid(), sceneId: canvas.scene?.id, tokenId, mode, energy, weight: bossTokenInfo(tokenId)?.weight, userId: game.user.id, sender: clientId });
+  if (!call) return null;
+  try { game.socket?.emit(`module.${ID}`, { type: BOSS_MESSAGE, ...call }); } catch { /* shown here at least */ }
+  bossPlay(call);
+  return call;
+};
+Hooks.on("canvasTearDown", () => { bossPresence.clear(); bossFx.clear(); bossLights.restore(); });
+Hooks.on("canvasTearDown", () => { bossAsked = bossRun = null; bossDowned.clear(); bossFlinches.clear(); });
+Hooks.on("refreshToken", (token) => { bossPresence.refreshed(token.id); });
+// A held boss defeat is let go when its creature is healed above 0 HP (on every screen: the hold is this screen's own).
+Hooks.on("updateActor", (actor) => { if (!bossDowned.size) return; try { if (hpState(actor, game.system.id)?.down !== false) return; for (const t of actor.getActiveTokens?.() ?? []) if (bossDowned.delete(t.id)) bossPresence.release(t.id); } catch { /* never break an actor update */ } });
+Hooks.on("deleteToken", (doc) => { bossDowned.delete(doc.id); bossPresence.release(doc.id); });
+// A light the GM edits mid-moment keeps the edit: its snapshot is dropped, so the restore never puts the old values back.
+for (const hook of ["createAmbientLight", "updateAmbientLight", "deleteAmbientLight"]) Hooks.on(hook, (doc) => { const source = doc?.object?.lightSource; if (source) bossLights.forget(source); });
 // Windows that open and close (engines/motion/window-state.mjs): a control on the wall, seen and used as a door's. Whether it stands open is the wall's flag; light, sight and sound follow by its edge, Foundry's working copy, and the wall's own settings are left as the GM set them.
 const WINDOW_MESSAGE = "window-toggle";
 const toggleWindow = async (doc) => {
@@ -9102,6 +9224,7 @@ function skyTick() {
   skyMark("blasts, drips, rivers, night");
   if (energyBlasts.busy) energyBlasts.tick(seconds);
   if (blastReactions.busy) blastReactions.tick(seconds);
+  try { bossPresence.tick(seconds); if (bossFlinches.size) tickBossFlinches(seconds); } catch (error) { console.warn("Animater | boss moment failed a frame", error); }
   if (drips.count) { drips.tick(seconds, dripLanded); tickPools(); }
   else if (poolSound) tickPools();
   if (riverRegions.length || riverVoices.gentle.sound || riverVoices.swift.sound || riverVoices.swamp.sound || riverVoices.lake.sound) tickRivers();
@@ -15789,6 +15912,11 @@ Hooks.once("init", () => {
     hint: "How strongly the colour washes over this screen, as a multiple of the usual tint.",
     scope: "client", config: true, type: Number, range: { min: 0.25, max: 2, step: 0.25 }, default: 1,
   });
+  registerSetting("bossPresence", {
+    name: "Boss arrivals and defeats",
+    hint: "A token marked as a boss in Creature showcase arrives the way it moves and dies the way it was killed, with the room's lights reacting. Shown on every screen.",
+    scope: "world", config: true, type: Boolean, default: true,
+  });
   registerSetting("killCam", {
     name: "Slow-motion kill-cam",
     hint: "When a killing blow lands on an NPC, every screen that can see it eases the view towards it with a gentle zoom, slows Animater's effects on it and fades the colour for a moment, then pans back. The finisher and Finish Him! wait for it. Drawn only on screens at Full or Light animation quality.",
@@ -17230,6 +17358,7 @@ Hooks.once("ready", () => {
     if (data?.type === DECOR_BREAK_MESSAGE) { void receiveDecorBreak(data, senderId).catch((e) => console.warn("Animater props (decoration):", e?.message ?? e)); return; }
     if (data?.type === WALL_BREAK_MESSAGE) { void receiveWallBreak(data, senderId).catch((e) => console.warn("Animater props (door):", e?.message ?? e)); return; }
     if (data?.type === BLAST_MESSAGE) { if (data.blast?.sceneId === canvas?.scene?.id && game.users.get(senderId)?.isGM) playBlast(data.blast); return; }
+    if (data?.type === BOSS_MESSAGE) { receiveBoss(data, senderId, { isGM: (id) => game.users.get(id)?.isGM, play: (c) => bossPlay(c) }); return; }
     if (data?.type === MOMENT_MESSAGE) { if (data.sender !== clientId) momentHeard(data, senderId); return; }
     if (data?.type === WEATHER_BURST_MESSAGE) { if (data.sender !== clientId) weatherBurstHeard(data, senderId); return; }
     if (data?.type === FLYOVER_MESSAGE) { if (data.sender !== clientId) flyoverHeard(data, senderId); return; }
@@ -17629,6 +17758,8 @@ Hooks.once("ready", () => {
      * only (its token is still put down).
      */
     flyover: (asked = {}) => { if (!game.user?.isGM) return null; return flyoverHere(asked); },
+    // A boss arrives (GM only) on every screen: `mode` how it moves and `energy` its colour, else as its creature has them.
+    bossArrival: (tokenId, options) => bossArrive(tokenId, options),
     // What each part of the ambient frame (skyTick) costs over `ms`: [{ part, msPerFrame, worstMs }], worst first.
     skyCost: (ms) => skyCost(ms),
     stopMoments: () => { if (!game.user?.isGM) return false; momentsStopEverywhere(); return true; },
@@ -18088,6 +18219,20 @@ Hooks.once("ready", () => {
         const cam = { type: "kill-cam", sender: clientId, userId: game.user.id, sceneId: token.document.parent?.id, tokenId: token.id, ms: camMs };
         try { game.socket.emit(`module.${ID}`, cam); } catch (error) { runtime.trace("Blocked", `Kill-cam: ${error.message}`); }
         killCam.play(cam);
+      }
+      // A boss dies its own way on every screen, by the killing blow's kind, in place of the finisher and the death; after the kill-cam.
+      if (dropped && hotSetting("bossPresence") && token.document?.flags?.animater?.boss === true && qualityRank(localQuality()) > 0) {
+        const defeat = bossCall({ kind: "defeat", id: uuid(), sceneId: token.document.parent?.id, tokenId: token.id, killKind: killKind(recallDamage(damageLog, { actorId: actor.id, tokenId: token.id })?.type), weight: bossTokenInfo(token.id)?.weight, userId: game.user.id, sender: clientId });
+        const run = new Promise((resolve) => {
+          if (!defeat) return resolve();
+          const start = () => { try { game.socket.emit(`module.${ID}`, { type: BOSS_MESSAGE, ...defeat }); } catch (error) { runtime.trace("Blocked", `Boss defeat: ${error.message}`); } bossPlay(defeat); };
+          // Kept while it plays, as a finisher is (the drop's flash screen waits for it); a few seconds at most.
+          const wait = (left) => { if (left > 0 && bossPresence.playing() && bossRun?.id === defeat.id) setTimeout(() => wait(left - 200), 200); else resolve(); };
+          if (camMs) setTimeout(() => { start(); wait(12000); }, camMs); else { start(); wait(12000); }
+        });
+        killsPlaying.set(actor.uuid, run);
+        void run.then(() => { if (killsPlaying.get(actor.uuid) === run) killsPlaying.delete(actor.uuid); });
+        continue;
       }
       const kill = dropped ? killFinisherFor(actor, token) : null;
       if (kill) {

@@ -68,3 +68,21 @@ test('restore drops destroyed sources and resets the snapshots',()=>{
     assert.equal(a.data.alpha,.4,'fresh snapshot after restore');
     o.restore();const n=a.n;o.restore();assert.equal(a.n,n,'second restore leaves sources alone');
 });
+test('forget(source) drops that snapshot without writing, so an edited light is never reverted',()=>{
+    const a=mk(),b=mk();const {o,r}=rig([a,b]);
+    o.apply(()=>({mul:.5,color:WARM,out:false}));
+    const n=r.n;
+    a.data.alpha=.9;o.forget(a);
+    assert.equal(a.data.alpha,.9,'nothing written');assert.equal(r.n,n,'no refresh');
+    o.apply(()=>({mul:.5,color:WARM,out:false}));
+    assert.equal(a.data.alpha,.45,'fresh snapshot of the edited light');
+    o.restore();
+    assert.equal(a.data.alpha,.9,'restored to the edit, not the old value');assert.equal(b.data.alpha,.5);
+});
+test('forget() drops every snapshot without writing',()=>{
+    const a=mk();const {o}=rig([a]);
+    o.apply(()=>({mul:.5,color:WARM,out:false}));
+    o.forget();
+    assert.equal(a.data.alpha,.25);
+    const n=a.n;o.restore();assert.equal(a.data.alpha,.25);assert.equal(a.n,n,'restore has nothing to put back');
+});
