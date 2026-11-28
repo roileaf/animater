@@ -118,3 +118,17 @@ test('the idle file is one of its attack voices, the same for the same seed; pit
   assert.ok(large.volume > 0.3 && grg.volume <= 0.75, 'modest');
   assert.deepEqual(idleShape(4, 'q'), idleShape(4, 'q'));
 });
+
+// A boss left to PF2e Creature Sounds (Roi): its roar is that module's attack cry for the actor, its death cry the
+// module's death cry, picked the same way on every screen.
+test('setCryFile: a set\'s attack take for a roar, its death take for a death, seeded', async () => {
+  const { setCryFile } = await import('../../../scripts/engines/sound/creature-idle.mjs');
+  const set = { attack_sounds: ['a1.ogg', 'a2.ogg', 'a3.ogg'], hurt_sounds: ['h1.ogg'], death_sounds: ['d1.ogg', 'd2.ogg'] };
+  assert.ok(set.attack_sounds.includes(setCryFile(set, 'attack', 'boss:x:roar')));
+  assert.ok(set.death_sounds.includes(setCryFile(set, 'death', 'boss:x:death')));
+  assert.equal(setCryFile(set, 'attack', 's'), setCryFile(set, 'attack', 's'), 'the same take on every screen');
+  assert.ok(new Set(Array.from({ length: 30 }, (_, i) => setCryFile(set, 'attack', `s${i}`))).size > 1, 'not always the same take');
+  assert.equal(setCryFile({ attack_sounds: [] }, 'attack', 's'), null);
+  assert.equal(setCryFile(null, 'death', 's'), null);
+  assert.equal(setCryFile({ attack_sounds: ['a.ogg'] }, 'death', 's'), null, 'no death take: none');
+});

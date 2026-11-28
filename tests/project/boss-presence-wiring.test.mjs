@@ -196,6 +196,19 @@ test('a boss with no cry: a construct grinds stone at the roar, nothing for the 
   assert.ok(construct.includes('traits?.value') && construct.includes('"construct"'));
 });
 
+// Roi: with PF2e Creature Sounds on, a boss had no roar and no death cry (bossCry stepped aside and nothing took its
+// place). Now that module's own set for the actor plays: its attack take for the roar, its death take for the death.
+test('a boss left to PF2e Creature Sounds roars and dies in that module\'s own voice', () => {
+  const cry = slice('const bossCry = (', '\r\n};\r\n');
+  assert.ok(cry.includes('if (voiceDeferred({ ...pf2eSoundsState(), ...flags })) { void bossModuleCry(cue, at, { volume, rate }, token); return; }'));
+  // A token's own Animater voice still wins: voiceDeferred is false for it, as before.
+  const mod = slice('const bossModuleCry = async (', '\r\n};\r\n');
+  for (const s of ['await creatureSoundSets()', 'custom_sound_sets', 'actor.flags?.babele?.originalName ?? actor.name', 'actor.flags?.["pf2e-creature-sounds"]?.soundset ?? null',
+    'setCryFile(set, cue === "death" ? "death" : "attack"', '"creatureSounds_volume"', 'soundsOn()', 'movementFeelSettingOn("creatureVoicesLocal")', 'playAtPosition', 'gmAlways: true'])
+    assert.ok(mod.includes(s), s);
+  assert.match(mod, /Math\.min\(1, level \* volume\)/, 'the module\'s volume times the cue\'s');
+});
+
 // The panel says Playing for the real length: its host answers with what the showcase played (arrival, then card).
 test('the boss panel host answers Play with how long it plays', () => {
   assert.ok(main.includes('    play:(tokenId,options)=>showcaseTools.playBoss(tokenId,options)?(showcaseTools.length||true):false,\r\n'));

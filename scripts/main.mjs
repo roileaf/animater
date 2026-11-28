@@ -158,7 +158,7 @@ import { CREATURE_VOICES } from "../data/creature-voices.mjs";
 import { LIBRARY_VOICES, LIBRARY_FOLDERS } from "../data/library-voices.mjs";
 import { voiceGain } from "./engines/sound/voice-levels.mjs";
 import { attackSpeaker, tokenVoice, creatureOf, voiceOf, voiceEvent, voiceFile, voiceShape, voiceDeferred, ownsVoice, voiceBorrows, voiceGroups, familyGroups, voiceLineage, VOICE_FAMILIES, VOICE_COOLDOWN_MS, seriousVoices } from "./engines/sound/creature-voice.mjs";
-import { voicesThisTurn, parseCreatureSoundDb, pickSoundSet, idleSoundFile, idleShape, IDLE_FROM_WEIGHT } from "./engines/sound/creature-idle.mjs";
+import { voicesThisTurn, parseCreatureSoundDb, pickSoundSet, idleSoundFile, idleShape, IDLE_FROM_WEIGHT, setCryFile } from "./engines/sound/creature-idle.mjs";
 import { createRoomCache, roomFor, reverbSend } from "./engines/sound/room-acoustics.mjs";
 import { createReverbBuses } from "./engines/sound/reverb-bus.mjs";
 import { hitSoundsMenu } from "./ui/hit-sounds-settings.mjs";
@@ -5713,7 +5713,9 @@ const bossCry = (cue, at, { volume = 1, rate = 1 } = {}, tokenId) => {
     // (PF2e sets emitsSound = !isDead: a death cry comes from the dying, so only the roar asks it.)
     if (cue !== "death" && actor.system?.attributes?.emitsSound === false) return false;
     const flags = { voice: d.flags?.[ID]?.voice, speaker: d.flags?.[ID]?.voiceSpeaker };
-    if (voiceDeferred({ ...pf2eSoundsState(), ...flags })) return;
+    // Left to PF2e Creature Sounds: that module's own cry for this actor, in place of ours (a token's own Animater voice
+    // still wins: voiceDeferred is false for it).
+    if (voiceDeferred({ ...pf2eSoundsState(), ...flags })) { void bossModuleCry(cue, at, { volume, rate }, token); return; }
     const own = tokenVoice(actor, flags), event = cue === "death" ? "death" : "attack";
     if (!own.creature) return false;
     // Never a comic take (a goofy bat, a cartoon zombie) for a boss.
@@ -5728,6 +5730,29 @@ const bossCry = (cue, at, { volume = 1, rate = 1 } = {}, tokenId) => {
     void Promise.resolve(canvas.sounds?.playAtPosition?.(file, where, 20 * (canvas.dimensions?.distance ?? 5), { volume: Math.min(1, shape.volume * voiceGain(file) * volume), walls: false, gmAlways: true }))
       .then((sound) => { const node = sound?.sourceNode?.playbackRate; if (node && node.value !== speed) node.value = speed; }).catch(() => {});
     return true;
+  } catch { /* its voice is optional */ }
+};
+// A boss's roar or death cry from PF2e Creature Sounds' own set for its actor, picked as that module and the idle sounds
+// pick it (its babele name, the actor's chosen soundset, the GM's custom sets): its attack take for the roar, its death
+// take for the death, at the module's volume times the cue's, heard where it stands.
+const bossModuleCry = async (cue, at, { volume = 1, rate = 1 } = {}, token) => {
+  try {
+    const actor = token?.actor, d = token?.document, seed = `boss:${bossNow()?.id ?? token?.id}:${cue}`; if (!actor || !d) return;
+    let custom = {};
+    try { custom = game.settings.get("pf2e-creature-sounds", "custom_sound_sets") ?? {}; } catch { /* none */ }
+    const sizes = { tiny: 0, sm: 1, med: 2, lg: 3, huge: 4, grg: 5 };
+    const set = pickSoundSet({ name: actor.flags?.babele?.originalName ?? actor.name, chosen: actor.flags?.["pf2e-creature-sounds"]?.soundset ?? null,
+      traits: Array.from(actor.system?.traits?.value ?? []), size: sizes[actor.system?.traits?.size?.value] ?? -1, seed: actor.id }, await creatureSoundSets(), custom);
+    const file = setCryFile(set, cue === "death" ? "death" : "attack", seed); if (!file) return;
+    let level = 0.5;
+    try { level = Number(game.settings.get("pf2e-creature-sounds", "creatureSounds_volume") ?? 0.5); } catch { /* its default */ }
+    const gain = Math.min(1, level * volume), speed = Math.max(0.25, Math.min(2, Number(rate) || 1));
+    if (!(gain > 0) || !canvas?.ready || !soundsOn() || !movementFeelSettingOn("creatureVoices") || !movementFeelSettingOn("creatureVoicesLocal")) return;
+    const where = { x: at.x, y: at.y, elevation: d.elevation ?? 0 };
+    const room = movementFeelSettingOn("footstepAcoustics") ? { at: { ...where, sceneId: canvas.scene?.id, level: canvas.level?.id }, roomShare: 0.8 } : {};
+    Hooks.callAll("animater.shapeSound", { file, rate: speed, ...room });
+    void Promise.resolve(canvas.sounds?.playAtPosition?.(file, where, 20 * (canvas.dimensions?.distance ?? 5), { volume: gain, walls: false, gmAlways: true }))
+      .then((sound) => { const node = sound?.sourceNode?.playbackRate; if (node && node.value !== speed) node.value = speed; }).catch(() => {});
   } catch { /* its voice is optional */ }
 };
 // A construct (a statue, a golem) has no throat: its roar is stone grinding as it moves.

@@ -91,6 +91,13 @@ export function idleSoundFile(set, seed = '') {
   return files[Math.floor(seeded(`${seed}:file`) * files.length)];
 }
 
+/** A set's take for `event` ('attack' or 'death'), chosen by `seed` (the same on every screen); null when it has none. */
+export function setCryFile(set, event, seed = '') {
+  const files = (set?.[`${event}_sounds`] ?? []).filter((f) => typeof f === 'string' && f);
+  if (!files.length) return null;
+  return files[Math.floor(seeded(`${seed}:${event}`) * files.length)];
+}
+
 /**
  * An idle voice's pitch and level for a creature of `weight` (stepWeight): lower and a little louder the heavier, as
  * its footsteps are (Large about 0.95x, Gargantuan about 0.8x), a few percent of seeded wander, modest in level.
