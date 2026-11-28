@@ -918,10 +918,10 @@ test("GM on quality Off: a hidden boss's arrival still unhides it at the reveal"
   const call = f.api.bossArrival("target", { mode: "walk", energy: "none" });
   assert.equal(call?.kind, "arrival");
   assert.equal(bossPackets(f).length, 1, "every screen is told");
-  await new Promise((resolve) => setTimeout(resolve, 1000));
-  assert.equal(updates.filter((u) => "hidden" in u).length, 0, "not before the reveal (1.8 s for a light walker)");
-  await new Promise((resolve) => setTimeout(resolve, 1200));
-  assert.deepEqual(updates.filter((u) => "hidden" in u), [{ hidden: false }], "unhidden once, at the reveal");
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(updates.filter((u) => "hidden" in u).length, 0, "not before it steps out (0.4 s for a walker)");
+  await new Promise((resolve) => setTimeout(resolve, 650));
+  assert.deepEqual(updates.filter((u) => "hidden" in u), [{ hidden: false }], "unhidden once, as it steps out");
   assert.equal(f.target.document.hidden, false);
   await f.api.stop();
 });
