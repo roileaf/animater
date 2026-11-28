@@ -22,6 +22,9 @@ export function creatureModes(actor, systemId) {
     let traits = [], type = '', swarm = false;
     if (systemId === 'pf2e' || systemId === 'sf2e') {
       traits = listOf(sys.traits?.value);
+      // PF2e 8.x keeps every speed under system.movement.speeds (unused ones at 0); older PF2e and SF2e list otherSpeeds.
+      const speeds = sys.movement?.speeds ?? {};
+      for (const t of ['fly', 'swim', 'climb', 'burrow']) if (Number(speeds[t]?.value) > 0) modes.add(t);
       for (const s of values(sys.attributes?.speed?.otherSpeeds)) { const t = String(s?.type ?? '').toLowerCase(); if (['fly', 'swim', 'climb', 'burrow'].includes(t)) modes.add(t); }
     } else if (systemId === 'dnd5e') {
       const move = sys.attributes?.movement ?? {}, kind = sys.details?.type;

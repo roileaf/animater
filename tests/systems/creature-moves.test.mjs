@@ -57,3 +57,11 @@ test('unknown system', () => {
   assert.deepEqual(creatureModes(null, null), ['walk']);
   assert.equal(creatureEnergy(null, null), 'none');
 });
+test('pf2e 8.7 speeds live in system.movement.speeds', () => {
+  // Shape of a prepared PF2e 8.7.2 NPC: no system.attributes.speed, every type present, the unused ones at 0.
+  const a = { name: 'Kraken', type: 'npc', items: [], system: { traits: { value: ['beast', 'aquatic'] }, movement: { speeds: {
+    land: { type: 'land', value: 20, base: 20 }, fly: { type: 'fly', value: 60, base: 60 }, swim: { type: 'swim', value: 40, base: 40 },
+    climb: { value: 0, base: 0 }, burrow: { value: 0, base: 0 } } } } };
+  assert.deepEqual(sorted(creatureModes(a, 'pf2e')), ['fly', 'swim', 'walk']);
+  assert.deepEqual(sorted(creatureModes(a, 'sf2e')), ['fly', 'swim', 'walk']);
+});
