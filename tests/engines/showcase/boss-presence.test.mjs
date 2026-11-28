@@ -19,7 +19,7 @@ const mesh = () => ({ filters: ['a'], tint: 0x88ffff, alpha: 0.8, scale: point(1
 function rig(over = {}) {
   const log = [], rec = (name, ret) => (...args) => { log.push([name, ...args]); return typeof ret === 'function' ? ret(...args) : ret; };
   const fx = {};
-  for (const m of ['puff', 'dustRing', 'plume', 'ripple', 'fadeStains', 'glints', 'embers', 'tick', 'clear']) fx[m] = rec('fx.' + m);
+  for (const m of ['puff', 'dustRing', 'plume', 'ripple', 'fadeStains', 'glints', 'embers', 'tick', 'clear', 'dropShadows']) fx[m] = rec('fx.' + m);
   fx.stain = rec('fx.stain', () => sprite()); fx.shadow = rec('fx.shadow', () => sprite());
   const meshes = { boss: mesh(), other: mesh() };
   const host = {
@@ -365,4 +365,19 @@ test('revealAt(call): the arrival\'s reveal time, drawn or not, with nothing dra
   assert.equal(bp.revealAt(defeat()), null, 'a defeat reveals nothing');
   assert.deepEqual(log, [], JSON.stringify(log));
   assert.equal(bp.playing(), false);
+});
+
+// stop() fades what was drawn but never took the swim/climb shadow away: it stayed on the ground after a Stop or delete.
+test('a climb arrival stopped mid-run leaves no shadow; one that ends leaves none either', () => {
+  const made = [], { host, log } = rig(), bp = createBossPresence(host);
+  host.fx.shadow = () => { const s = { ...sprite(), destroyed: false }; made.push(s); return s; };
+  host.fx.dropShadows = () => { log.push(['fx.dropShadows']); for (const s of made) s.destroyed = true; };
+  bp.play(arrival({ mode: 'climb' })); run(bp, 1);
+  assert.equal(made.length, 1);
+  bp.stop();
+  assert.ok(made.every((s) => s.destroyed), 'stopped: no shadow sprite remains');
+  bp.play(arrival({ mode: 'swim' })); run(bp, 12);
+  assert.equal(bp.playing(), false);
+  assert.equal(made.length, 2);
+  assert.ok(made.every((s) => s.destroyed), 'finished: no shadow sprite remains');
 });

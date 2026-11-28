@@ -103,6 +103,18 @@ test('shadow is a black blurred sprite on the ground', () => {
   assert.equal(r.layers.ground.children.includes(s), true);
 });
 
+// A swim or climb arrival stopped or ended keeps no shadow on the ground; the rest of what was drawn fades as before.
+test('dropShadows destroys the shadows only', () => {
+  const r = rig();
+  const a = r.fx.shadow({}), b = r.fx.shadow({}), st = r.fx.stain(0, 0, 50, 0.3);
+  r.fx.puff({ x: 0, y: 0 });
+  r.fx.dropShadows();
+  assert.ok(a.destroyed && b.destroyed);
+  assert.equal(r.layers.ground.children.includes(a), false);
+  assert.equal(st.destroyed, false); assert.equal(r.fx.stainCount, 1); assert.equal(r.fx.puffCount, 1);
+  assert.doesNotThrow(() => { r.fx.dropShadows(); r.fx.tick(0.1); r.fx.clear(); });
+});
+
 test('missing containers make every call a no-op', () => {
   const r = rig({ nullGlow: true });
   assert.doesNotThrow(() => { r.fx.puff({ x: 0, y: 0, layer: 'glow' }); r.fx.glints([{ x: 0, y: 0 }]); r.fx.embers(1, { x: 0, y: 0, R: 50 }); r.fx.tick(1); });

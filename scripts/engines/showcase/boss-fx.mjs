@@ -176,6 +176,11 @@ export function createBossFx({ PIXI, ground, smoke, glow, makeCanvas = defaultCa
     host.addChild(s); shadows.push(s);
     return s;
   }
+  // A shadow belongs to its arrival alone: gone with it (stopped or ended), while the rest fades out.
+  function dropShadows() {
+    for (const s of shadows) s.destroy();
+    shadows = [];
+  }
 
   function tick(seconds) {
     clock += seconds;
@@ -193,7 +198,7 @@ export function createBossFx({ PIXI, ground, smoke, glow, makeCanvas = defaultCa
   }
 
   return {
-    puff, dustRing, plume, ripple, stain, fadeStains, glints: glintList, embers, shadow, tick, clear,
+    puff, dustRing, plume, ripple, stain, fadeStains, glints: glintList, embers, shadow, dropShadows, tick, clear,
     get puffCount() { return puffs.length; }, get stainCount() { return stains.length; }, get glintCount() { return glints.length; },
   };
 }
