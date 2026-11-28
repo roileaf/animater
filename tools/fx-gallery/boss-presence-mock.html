@@ -30,7 +30,7 @@
 <body>
 <main>
   <h1>Boss presence: arrival and defeat</h1>
-  <p class="lead">Everything here is Animater's own drawing, no video files. Defeat bursts are Animater's energy-blast shaders at boss size, with its burn, frost and shock reactions on the boss. Ceiling dust is Animater's own. New for this feature: noise-drawn dust and smoke, ember glow, and the room's lights reacting. <b>Arrival</b> scales with weight: below Huge it emerges from the dark; Huge and up walks in with footfalls. <b>Defeat</b> follows the killing blow's damage type. Silent mock.</p>
+  <p class="lead">Everything here is Animater's own drawing, no video files. Defeat bursts are Animater's energy-blast shaders at boss size, with its burn, frost and shock reactions on the boss. Ceiling dust is Animater's own. New for this feature: noise-drawn dust and smoke, ember glow, and the room's lights reacting. <b>Arrival</b> scales with weight: below Huge it emerges from the dark; Huge and up walks in with footfalls. <b>Defeat</b> follows the killing blow's damage type. With sound (only files Animater already bundles).</p>
   <div class="wrap">
     <div class="stage">
       <div id="view"></div>
@@ -49,6 +49,8 @@
       <h2>View</h2>
       <label>Map has water <input type="checkbox" id="water" checked></label>
       <label>Map has a ceiling <input type="checkbox" id="ceiling" checked></label>
+      <label>Sound <input type="checkbox" id="sound" checked></label>
+      <label>Volume <input type="range" id="vol" min="0" max="1" step=".05" value=".8"></label>
       <label>Speed <select id="speed"><option value="0.5">Half</option><option value="1" selected>Normal</option></select></label>
       <button id="reset">Reset room</button>
       <p class="hint">Weight comes from size, +0.75 for heavy creatures (constructs, earth, dragons). Footfalls start at Huge, as in Animater today.</p>
@@ -395,6 +397,51 @@ function defeat(){
   }};
 }
 
+// ---------- sound (mock audition): only files Animater already bundles ----------
+const SND='/modules/animater/assets/sounds/';
+const VOICE={dragon:'voices/dragon/dragon-dragon-coucassi-',worm:'voices/kaiju/kaiju-behemoth-coucassi-',kraken:'voices/kaiju/kaiju-behemoth-coucassi-',spider:'voices/spider/spider-spider-coucassi-',ghost:'voices/wraith/boom-ethereal-banshee-',demon:'voices/monster/boom-monster-mutant-',statue:'voices/golem/boom-fantasy-golem-',ooze:'voices/ooze/ooze-slime-coucassi-',swarm:'voices/swarm/swarm-hornet-coucassi-',lich:'voices/wraith/boom-ethereal-banshee-'};
+const roar=()=>VOICE[S.boss.id]+'attack-01.ogg', deathCry=()=>VOICE[S.boss.id]+'death-01.ogg';
+const THUD=i=>`surfaces/kenney/impactSoft_heavy_00${i%5}.ogg`;
+const F={fire:'surfaces/freesound/fire-burst-260554-0.ogg',cold:'surfaces/freesound/frost-crack-114253-0.ogg',coldShatter:'surfaces/freesound/frost-crack-422619-0.ogg',electricity:'surfaces/freesound/electric-arc-403253-0.ogg',spark:'surfaces/freesound/electric-arc-189630-0.ogg',acid:'surfaces/freesound/acid-fizz-713705-0.ogg',acid2:'surfaces/freesound/acid-fizz-771957-0.ogg',hiss:'surfaces/freesound/steam-hiss-438640-0.ogg',
+  gust:'underground/door-wind/door-wind-575272-0.ogg',boom:'props/explosion/tannerite-forest-530162.ogg',boom2:'props/explosion/tannerite-tree-530163.ogg',rumble:'underground/cave-in/cave-in-336023-0.ogg',pebble:['underground/pebbles/pebble-364711-0.ogg','underground/pebbles/pebble-475287-1.ogg','underground/pebbles/pebble-569510-0.ogg'],
+  crumble:'props/stone/rock-crumble-391919.ogg',stoneCrumble:'props/stone/stone-crumble-521956.ogg',smallRocks:'props/stone/small-rocks-576108.ogg',stoneHit:'props/stone/stone-impact-513694.ogg',splash:'props/splash/water-splash-186748.ogg',plop:['wildlife/splash/plop-272392-0.ogg','wildlife/splash/plop-692839-0.ogg','wildlife/splash/plop-692839-1.ogg'],
+  wings:'wildlife/wings/wings-19295-0.ogg',bat:['underground/bats/bat-wing-546823-0.ogg','underground/bats/bat-wing-546823-1.ogg'],flies:'places/flies-198278-0.ogg',glass:'props/glass/bottle-shatter-202093.ogg',slice:'surfaces/kenney/knifeSlice.ogg',slice2:'surfaces/kenney/knifeSlice2.ogg',chop:'surfaces/kenney/chop.ogg'};
+function sfx(file,vol=1,rate=1){if(!$('sound')?.checked||!file)return;const a=new Audio(SND+file);a.preservesPitch=false;a.playbackRate=Math.max(.25,rate*speed());a.volume=Math.max(0,Math.min(1,vol*Number($('vol').value)));a.play().catch(()=>{});}
+// the energy's own beat at the reveal (blastSounds' choices, quieter)
+function energySound(en){return {fire:[F.fire,.45,1],cold:[F.cold,.45,1],electricity:[F.electricity,.45,1],acid:[F.acid,.45,1],poison:[F.hiss,.4,1],void:[F.gust,.45,.45],radiant:[F.gust,.45,1.25],force:[F.gust,.45,.6],sonic:[F.gust,.45,.85],psychic:[F.gust,.3,.5]}[en]||null;}
+function arrivalSounds(){const w=weight(),en=energy(),mv=movement(),L=[];const at=(t,f,v=1,r=1)=>L.push([t,f,v,r]);let reveal=1.8;
+  if(mv==='walk'){const walks=w>=4,gap=w>=5?.85:.7,steps=walks?(w>=5?4:3):0;for(let i=0;i<steps;i++){at(1.3+i*gap,THUD(i),.95,.55);if(w>=5)at(1.3+i*gap,F.boom2,.18,.6);}reveal=walks?1.3+steps*gap:1.8;if(walks)at(reveal,F.boom,.35,.7);}
+  if(mv==='fly'){reveal=3.4;at(.6,F.wings,.5,.8);at(1.1,F.wings,.45,.8);at(2.2,F.wings,.5,.75);at(2.8,F.wings,.6,.7);at(3.35,F.boom,.7,.8);at(3.35,THUD(1),.9,.5);}
+  if(mv==='burrow'){reveal=3.1;at(.7,F.rumble,.55,.7);[1.3,1.9,2.5].forEach((t,i)=>at(t,F.pebble[i%3],.45,1));at(3.0,F.crumble,.9,1);at(3.0,F.stoneCrumble,.7,.8);at(3.0,THUD(2),.9,.5);}
+  if(mv==='swim'){reveal=3.0;[1.0,1.7,2.4].forEach((t,i)=>at(t,F.plop[i%3],.4,.8));at(3.0,F.splash,.95,.9);at(4.3,F.plop[1],.35,1.2);at(5.3,THUD(3),.7,.6);}
+  if(mv==='climb'){reveal=2.95;[.6,1.3,2.0].forEach((t,i)=>at(t,F.pebble[i%3],.4,1.1));at(2.95,F.stoneHit,.9,.9);at(2.95,THUD(4),.95,.5);}
+  if(mv==='incorporeal'){reveal=3.4;at(.3,F.gust,.55,.6);at(1.4,roar(),.55,.85);at(2.6,F.gust,.4,.5);}
+  if(mv==='teleport'){reveal=1.6;at(1.15,F.gust,.5,.4);at(1.6,F.gust,.6,1.6);at(1.6,THUD(0),.8,.7);}
+  if(mv==='dormant'){reveal=2.6;at(.5,F.crumble,.45,.6);at(1.4,F.smallRocks,.5,1);at(2.3,F.stoneCrumble,.85,.85);}
+  if(mv==='amorphous'){reveal=2.6;at(.5,roar(),.4,.6);at(1.2,F.plop[0],.4,.5);at(1.8,F.plop[2],.4,.5);}
+  if(mv==='swarm'){reveal=3.1;[.4,.9,1.4,1.9,2.4].forEach((t,i)=>at(t,F.bat[i%2],.25+.08*i,1));at(.6,F.flies,.45,1);}
+  if(mv!=='incorporeal')at(reveal+.3,roar(),.9,1);
+  const e=energySound(en);if(e)at(reveal,...e);
+  return L;}
+function defeatSounds(){const w=weight(),k=$('kill').value,heavy=w>=4,L=[];const at=(t,f,v=1,r=1)=>L.push([t,f,v,r]);
+  const own={fire:F.fire,cold:F.cold,electricity:F.electricity,acid:F.acid,poison:F.hiss}[k];
+  const windy={void:.45,radiant:1.25,force:.6,sonic:.85,psychic:.5}[k];
+  if(own)at(0,own,.95,1);if(windy)at(0,F.gust,k==='psychic'?.45:.75,windy);
+  if(!['poison','psychic','slashing','piercing','bludgeoning'].includes(k)){at(0,THUD(0),.85,.7);if(heavy)at(.32,THUD(1),.85,.6);}
+  if(k==='cold'){at(1.8,F.coldShatter,.9,1);at(1.8,F.glass,.45,.7);}
+  if(k==='electricity')[0,1,2,3].forEach(i=>at(1.0+i*.5,F.spark,.4,1.3));
+  if(k==='fire')at(2.4,F.hiss,.3,.7);
+  if(k==='acid'){at(.6,F.acid2,.6,1);at(2.2,F.hiss,.3,.8);}
+  if(k==='sonic')[0,.35,.7,1.05,1.4].forEach(t=>at(t,THUD(2),.5,1.2));
+  if(k==='force')at(0,THUD(3),1,.6);
+  if(k==='slashing'){at(0,F.slice,.95,1);at(.05,F.chop,.7,.9);}
+  if(k==='piercing')at(0,F.slice2,.9,1.3);
+  if(k==='bludgeoning'){at(0,THUD(2),1,.8);at(0,F.stoneHit,.55,1);at(1.0,THUD(4),.6,.7);}
+  at(.4,deathCry(),.9,1);
+  if(heavy){at(1.25,F.boom2,.5,.7);at(1.25,THUD(3),.9,.5);}
+  return L;}
+function scheduleSounds(list){if(!run)return;for(const [t,f,v,r] of list)run.events.push(Object.assign([t,()=>sfx(f,v,r)],{done:false}));}
+
 // ---------- loop ----------
 let clock=0;
 function step(dt){
@@ -435,8 +482,8 @@ async function setup(){
   $('kill').innerHTML=Object.entries(KILLS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
   $('boss').onchange=e=>pickBoss(BOSSES.find(b=>b.id===e.target.value));
   $('size').onchange=resetRoom;$('water').onchange=$('ceiling').onchange=()=>{const v=$('move').value;pickBoss(S.boss);$('move').value=v;};$('reset').onclick=resetRoom;
-  $('arrive').onclick=()=>{resetRoom();bossSprite.alpha=0;start(arrival());};
-  $('defeat').onclick=()=>{resetRoom();start(defeat());};
+  $('arrive').onclick=()=>{resetRoom();bossSprite.alpha=0;start(arrival());scheduleSounds(arrivalSounds());};
+  $('defeat').onclick=()=>{resetRoom();start(defeat());scheduleSounds(defeatSounds());};
   blasts.warm?.();
   pickBoss(BOSSES[0]);$('now').textContent='Pick a boss, then press Arrival.';
   requestAnimationFrame(frame);
