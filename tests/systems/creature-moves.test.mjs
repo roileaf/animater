@@ -65,3 +65,13 @@ test('pf2e 8.7 speeds live in system.movement.speeds', () => {
   assert.deepEqual(sorted(creatureModes(a, 'pf2e')), ['fly', 'swim', 'walk']);
   assert.deepEqual(sorted(creatureModes(a, 'sf2e')), ['fly', 'swim', 'walk']);
 });
+test('planar travel is not a teleport', () => {
+  const dragon = (name) => ({ name: 'Dragon', type: 'npc', items: [{ name }], system: { traits: { value: ['dragon'] }, movement: { speeds: { fly: { value: 140 } } } } });
+  for (const name of ['Interplanar Teleport (At Will, Self Only)', 'Plane Shift', 'Planar Travel', 'Etherealness', 'Gate']) {
+    const modes = creatureModes(dragon(name), 'pf2e');
+    assert.ok(!modes.includes('teleport'), name);
+    assert.ok(modes.includes('fly'), name);
+  }
+  assert.ok(creatureModes(dragon('Dimension Door'), 'pf2e').includes('teleport'));
+  assert.ok(creatureModes(dragon('Teleport'), 'pf2e').includes('teleport'));
+});

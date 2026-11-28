@@ -10,6 +10,8 @@ const itemsOf = (actor) => { try { return Array.from(actor?.items ?? []).filter(
 const plain = (html) => String(html ?? '').replace(/<[^>]*>|@\w+\[[^\]]*\]/g, ' ');
 
 const TELEPORT = /teleport|dimension door|blink|misty step/i;
+// Plane-hopping (a dragon's Interplanar Teleport) is how it leaves, not how it enters a fight: such a creature flies or walks in.
+const PLANAR = /interplanar|plane shift|planar|etherealness|\bgate\b/i;
 const DORMANT = /animated|statue|golem|mimic/i;
 // Daggerheart has no movement fields: its features say it in words.
 const WORDS = [['fly', /\b(?:fly|flies|flying|flight)\b/i], ['swim', /\b(?:swim|swims|swimming)\b/i], ['burrow', /\bburrow/i], ['climb', /\bclimb/i], ['teleport', TELEPORT]];
@@ -37,7 +39,7 @@ export function creatureModes(actor, systemId) {
     } else if (systemId === 'daggerheart') {
       for (const item of items) { const text = `${item.name ?? ''} ${plain(item.system?.description)}`; for (const [m, re] of WORDS) if (re.test(text)) modes.add(m); }
     }
-    if (items.some((i) => TELEPORT.test(i.name ?? ''))) modes.add('teleport');
+    if (items.some((i) => TELEPORT.test(i.name ?? '') && !PLANAR.test(i.name ?? ''))) modes.add('teleport');
     if (traits.includes('incorporeal') || items.some((i) => /incorporeal movement/i.test(i.name ?? ''))) modes.add('incorporeal');
     if (traits.includes('swarm') || swarm) modes.add('swarm');
     if (traits.includes('ooze') || traits.includes('amorphous')) modes.add('amorphous');
