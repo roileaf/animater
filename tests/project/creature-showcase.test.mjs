@@ -135,3 +135,24 @@ test('the title card waits for the arrival to finish, here and on every screen; 
  tools.receive({type:'boss-entrance',action:'stop',id:'remote-wait-2',userId:'gm'},'gm');
  t.mock.timers.tick(4000);assert.equal(shown.length,3,'stopped while waiting');
 });
+
+// Live run 3: the panel said "Playing" for a fixed 15 s. playBoss keeps how long what it started runs on this screen: the
+// arrival, plus the title card's own length when there is one.
+test('playBoss knows how long it plays: the arrival, then the card when there is one',async t=>{
+ const names=['game','canvas','CONFIG','document'],before=Object.fromEntries(names.map(k=>[k,globalThis[k]]));
+ t.after(()=>{for(const k of names)if(before[k]===undefined)delete globalThis[k];else globalThis[k]=before[k];});
+ t.mock.timers.enable({apis:['setTimeout']});
+ const doc={hidden:false,texture:{src:'dragon.webp'},flags:{}};
+ const token={id:'boss',name:'Dragon',visible:true,controlled:true,w:300,h:300,center:{x:500,y:400},actor:{type:'npc',name:'Young Red Dragon',items:[],system:{attributes:{}}},document:doc};
+ globalThis.game={user:{id:'gm',isGM:true},users:new Map([['gm',{isGM:true}]]),system:{id:'pf2e'},modules:new Map([['animater',{socket:true}]]),socket:{emit:()=>{}}};
+ globalThis.canvas={ready:true,scene:{id:'scene',grid:{distance:5}},grid:{size:100},tokens:{get:id=>id==='boss'?token:null,placeables:[token],controlled:[token]},stage:{pivot:{x:0,y:0},scale:{x:1}},animatePan:()=>Promise.resolve()};
+ globalThis.CONFIG={Canvas:{maxZoom:3}};
+ globalThis.document={getElementById:()=>null,createElement:()=>({append(){},setAttribute(){},addEventListener(){},remove(){}}),body:{append(){}}};
+ const tools=createCreatureShowcaseTools({resolve:()=>null,sounds:()=>null,catalog:()=>[],movement:()=>()=>{},trace:()=>{},quality:()=>'full',canFocus:()=>false,clientId:'client',
+  arrive:()=>({kind:'arrival'}),stopArrival:()=>true,arrivalLength:()=>5.2,previewArrive:()=>({kind:'arrival'}),stopPreviewArrival:()=>{}});
+ t.after(()=>tools.clear());
+ tools.playBoss('boss',{everyone:true,sound:false,camera:false});assert.equal(tools.length,5200+6200,'arrival then card');tools.stopBoss({everyone:true});
+ tools.playBoss('boss',{everyone:true,card:false,sound:false,camera:false});assert.equal(tools.length,5200,'card off: the arrival alone');tools.stopBoss({everyone:true});
+ doc.hidden=true;tools.playBoss('boss',{everyone:true,sound:false,camera:false});assert.equal(tools.length,5200,'hidden: no card');tools.stopBoss({everyone:true});doc.hidden=false;
+ tools.playBoss('boss',{sound:false,camera:false});assert.equal(tools.length,5200+6200,'a preview the same');tools.stopBoss();
+});

@@ -78,8 +78,9 @@ export function bossPanelHtml({creature=null,auto=bossAuto(null),options=bossPan
 
 /**
  * The panel on the page. host: { document, floated(el), creature(tokenId) -> creature | null (its own snapshot, with
- * img; undefined asks for the selected token), facts() -> { water, ceiling }, play(id, options) ->
- * Promise<boolean>, stop(), playFor? (ms the Stop stays live after Play), schedule?, cancel? }.
+ * img; undefined asks for the selected token), facts() -> { water, ceiling, sky }, play(id, options) ->
+ * Promise<boolean | ms it plays>, stop(), playFor? (ms the Stop stays live after Play when play answers only true),
+ * schedule?, cancel? }.
  */
 export function createBossPanel(host){
  let box=null,tokenId=null,creature=null,auto=bossAuto(null),options=bossPanelDefaults(),playing=false,timer=null;
@@ -101,8 +102,9 @@ export function createBossPanel(host){
  const done=()=>{cancel(timer);timer=null;playing=false;readout();};
  const play=async everyone=>{
   if(!creature)return;
-  cancel(timer);playing=everyone?'everyone':'here';readout();timer=schedule(done,host.playFor??15000);
-  try{const ok=await host.play(tokenId,{...options,everyone});if(!ok)done();}
+  cancel(timer);playing=everyone?'everyone':'here';readout();const mine=timer=schedule(done,host.playFor??15000);
+  // host.play may answer with how long it plays (ms): Playing for exactly that long.
+  try{const ok=await host.play(tokenId,{...options,everyone});if(!ok)done();else if(typeof ok==='number'&&ok>0&&timer===mine){cancel(timer);timer=schedule(done,ok);}}
   catch(error){done();throw error;}
  };
  const onClick=event=>{
@@ -140,6 +142,7 @@ export function createBossPanel(host){
  }
  function close(){cancel(timer);timer=null;playing=false;box?.remove();box=null;host.onClose?.();}
  // Follows the token the GM selects, while open; a token that is not a creature leaves it where it was.
- function follow(id){if(!box?.isConnected||id===tokenId)return false;const next=host.creature(id);if(!next)return false;load(id);draw();return true;}
+ // (What plays on the last one is no longer this panel's to say.)
+ function follow(id){if(!box?.isConnected||id===tokenId)return false;const next=host.creature(id);if(!next)return false;cancel(timer);timer=null;playing=false;load(id);draw();return true;}
  return {open,close,follow,get isOpen(){return !!box?.isConnected;},get tokenId(){return tokenId;},get options(){return {...options};},get playing(){return playing;}};
 }

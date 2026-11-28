@@ -1,7 +1,7 @@
 import {qualityRank} from '../core/quality.mjs';
 import {uuid} from '../core/uuid.mjs';
 import {buildCreatureShowcase,isShowcaseCreature} from '../engines/showcase/creature-showcase.mjs';
-import {createBossEntrance,bossEntranceOptions,receiveBossEntrance,ENERGY_COLOURS} from '../engines/showcase/boss-entrance.mjs';
+import {createBossEntrance,bossEntranceOptions,receiveBossEntrance,ENERGY_COLOURS,BOSS_TIMING} from '../engines/showcase/boss-entrance.mjs';
 import {bossCardHtml,bossCardDesign,bossPlatePlace} from '../ui/boss-card.mjs';
 import {creatureModes,creatureEnergy} from '../systems/creature-moves.mjs';
 import {creatureBulk} from '../engines/motion/creature-gait.mjs';
@@ -20,7 +20,7 @@ const art=token=>{
 // arrivalLength(call) is how long that arrival lasts, in seconds (the title card waits for it).
 // previewArrive(tokenId,{mode,energy}) plays that arrival on this screen only; stopPreviewArrival(tokenId) stops it.
 export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quality,canFocus,clientId,arrive,stopArrival,arrivalLength,previewArrive,stopPreviewArrival}){
- let lastShared=null,lastArrival=null,lastPreview=null;
+ let lastShared=null,lastArrival=null,lastPreview=null,lastLength=null;
  const gm=()=>{if(!game.user.isGM)throw Error('Only a GM can use Creature showcase.');};
  const target=(id,sceneId,{preview=false}={})=>{
   const token=canvas?.ready&&canvas.scene?.id===sceneId?canvas.tokens?.get(id):null;
@@ -95,16 +95,19 @@ export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quali
   if(!isShowcaseCreature(token?.actor))throw Error('Choose an NPC on this scene.');
   if(raw.everyone&&game.modules.get(ID)?.socket!==true)throw Error('Restart the Foundry server to register Animater’s broadcast channel, then reload. Local preview is available.');
   const options=bossEntranceOptions(raw),arrival=()=>{const call=arrive?.(token.id,{mode:options.move,energy:options.energy});if(call)lastArrival=token.id;return call;};
+  // How long the arrival lasts here (ms); `length` is that plus the card's own when there is one, for the panel's readout.
+  const lasts=call=>{if(!call)return 0;try{return Math.max(0,Number(arrivalLength?.(call))||0)*1000;}catch{return 0;}};
+  lastLength=null;
   // A hidden creature has no title card (players' screens would drop it): it only arrives, and the arrival unhides it at the reveal.
   // With the card turned off it only arrives too.
-  if(raw.everyone&&(token.document?.hidden||raw.card===false))return !!arrival();
+  if(raw.everyone&&(token.document?.hidden||raw.card===false)){const call=arrival();lastLength=lasts(call)||null;return !!call;}
   // The creature arrives first and its title card follows once the arrival is over, so the card never covers it coming in.
   // For everyone it plays on every screen (and the creature becomes a boss); a GM preview plays both on this screen only,
   // sending and marking nothing. With the card off a preview is the arrival alone.
   const preview=()=>{const c=previewArrive?.(token.id,{mode:options.move,energy:options.energy});if(c)lastPreview=token.id;return c;};
   const call=raw.everyone?arrival():preview();
-  if(!raw.everyone&&raw.card===false)return !!call;
-  let delay=0;if(call)try{delay=Math.max(0,Number(arrivalLength?.(call))||0)*1000;}catch{delay=0;}
+  if(!raw.everyone&&raw.card===false){lastLength=lasts(call)||null;return !!call;}
+  const delay=lasts(call);lastLength=delay+BOSS_TIMING.duration;
   const data={type:'boss-entrance',action:'play',id:uuid(),tokenId:token.id,sceneId:canvas.scene.id,userId:game.user.id,sender:clientId,options,...(delay?{delay}:{})};
   if(raw.everyone){lastShared=data.id;game.socket.emit(`module.${ID}`,data);}
   return entrance.play({...data,preview:!raw.everyone,onFinish:raw.onFinish});
@@ -126,5 +129,7 @@ export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quali
   movement:id=>{gm();return movement(id);},
   receive:(data,senderId)=>receiveBossEntrance(data,senderId,{isGM:id=>game.users.get(id)?.isGM===true,play:data=>entrance.play(data),stop:id=>{if(entrance.id===id)entrance.stop();}}),
   clear:()=>entrance.stop({restore:false}),get playing(){return entrance.playing;},
+  // How long the last playBoss plays on this screen (ms): its arrival, then its title card when it has one.
+  get length(){return lastLength;},
  };
 }

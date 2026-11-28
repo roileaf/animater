@@ -97,3 +97,24 @@ test('the panel opens on a creature, plays what is chosen for everyone, stops, f
  assert.equal(panel.follow('wall'),false);assert.equal(panel.tokenId,'c2');
  fire('click',{bpClose:''});assert.equal(panel.isOpen,false);assert.equal(closed,1);assert.equal(panel.follow('c1'),false);
 });
+
+// Live run 3: "Playing on every screen" stayed for a fixed 15 s, after the arrival had long ended or the GM had moved on.
+// host.play may answer with how long it plays (ms); the readout says Playing for that long, and no longer than it is true.
+test('Playing lasts as long as what plays, and goes on close, on following another creature and on Stop',async()=>{
+ const {doc,fire}=page(),timers=[],cancelled=[];
+ const creatures={c1:centipede(),c2:{...centipede(),id:'c2',name:'Ogre'}};
+ const panel=createBossPanel({document:doc,floated:el=>{el.isConnected=true;},creature:id=>creatures[id??'c1']??null,facts:()=>({}),
+  play:async()=>11400,stop:()=>{},schedule:(fn,ms)=>{timers.push([fn,ms]);return timers.length;},cancel:id=>cancelled.push(id)});
+ panel.open();
+ fire('click',{bpPlay:''});await Promise.resolve();await Promise.resolve();
+ assert.equal(panel.playing,'everyone');assert.equal(timers.at(-1)[1],11400,'for its real length');
+ timers.at(-1)[0]();assert.equal(panel.playing,false,'then it is over');
+ fire('click',{bpPreview:''});await Promise.resolve();await Promise.resolve();assert.equal(panel.playing,'here');
+ panel.follow('c2');assert.equal(panel.playing,false,'another creature: not playing');
+ fire('click',{bpPlay:''});await Promise.resolve();await Promise.resolve();fire('click',{bpStop:''});assert.equal(panel.playing,false);
+ fire('click',{bpPlay:''});await Promise.resolve();await Promise.resolve();panel.close();assert.equal(panel.playing,false);
+ // A host that answers only true keeps the old fallback.
+ const pg=page(),t2=[],p2=createBossPanel({document:pg.doc,floated:el=>{el.isConnected=true;},creature:()=>centipede(),facts:()=>({}),play:async()=>true,stop:()=>{},playFor:9000,schedule:(fn,ms)=>{t2.push(ms);return 1;},cancel:()=>{}});
+ p2.open();pg.fire('click',{bpPlay:''});await Promise.resolve();await Promise.resolve();
+ assert.deepEqual(t2,[9000]);assert.equal(p2.playing,'everyone');
+});

@@ -178,6 +178,11 @@ test('the boss host plays its sounds from Animater\'s own library, only while so
   assert.match(main, /import \{ BOSS_SOUND_FILES \} from "\.\/engines\/showcase\/boss-sounds\.mjs";/);
 });
 
+// The panel says Playing for the real length: its host answers with what the showcase played (arrival, then card).
+test('the boss panel host answers Play with how long it plays', () => {
+  assert.ok(main.includes('    play:(tokenId,options)=>showcaseTools.playBoss(tokenId,options)?(showcaseTools.length||true):false,\r\n'));
+});
+
 // The showcase's title card waits for the arrival (its length asked of the runtime), and a long sound file stops after its beat.
 test('the showcase learns the arrival length; capped boss sounds fade and stop', () => {
   assert.match(main, /arrivalLength:\(call\)=>bossArrivalLength\(call\)/);
