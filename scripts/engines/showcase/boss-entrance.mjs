@@ -1,15 +1,9 @@
-export const BOSS_STYLES=Object.freeze({dread:'Dread',arcane:'Arcane',primal:'Primal'});
+import {MOVES,ENERGIES} from './boss-presence-model.mjs';
 export const BOSS_TIMING=Object.freeze({impact:1100,duration:6200});
-export function bossEntranceDesign(style){
- const tint={dread:'#ae7ec9',arcane:'#78caff',primal:'#efbd72'}[style]??'#ae7ec9';
- return [
-  {label:'Gather',assets:style==='arcane'?['jb2a.energy_strands.complete.blue.01','jb2a.shimmer.01.blue']:['jb2a.smoke.puff.centered.grey'],tint,scale:2.8,delay:0,duration:2600,opacity:.65},
-  {label:'Arrival',assets:style==='primal'?['jb2a.impact.009.orange']:['jb2a.impact.005.orange','jb2a.impact.004.blue'],tint,scale:3.6,delay:BOSS_TIMING.impact,duration:1800,opacity:.85},
-  {label:'Presence',assets:style==='primal'?['jb2a.smoke.puff.centered.grey']:['jb2a.shimmer.01.blue'],tint,scale:2.2,delay:BOSS_TIMING.impact+250,duration:3500,opacity:.5},
- ];
-}
+// The arrival (boss presence) is the entrance's effect now; move and energy are what it plays, 'auto' leaves them to the creature.
+// An old saved or macro 'style' is still accepted and ignored.
 export function bossEntranceOptions(raw={}){
- return {style:Object.hasOwn(BOSS_STYLES,raw.style)?raw.style:'dread',
+ return {move:Object.hasOwn(MOVES,raw.move)?raw.move:'auto',energy:Object.hasOwn(ENERGIES,raw.energy)?raw.energy:'auto',
   title:String(raw.title??'').trim().slice(0,100),subtitle:String(raw.subtitle??'').trim().slice(0,160),
   camera:raw.camera!==false,sound:raw.sound!==false,volume:Number.isFinite(Number(raw.volume))?Math.min(1,Math.max(0,Number(raw.volume))):.5};
 }
@@ -39,7 +33,6 @@ export function createBossEntrance(host){
     r.panned=true;host.pan({...token.center,scale,duration:700});
    }
    r.cleanup.push(host.overlay({...config,title:config.title||token.name,img:token.document?.texture?.src??'',duration:BOSS_TIMING.duration,impact:BOSS_TIMING.impact,onSkip:()=>finish()}));
-   r.cleanup.push(host.effects?.(token,config,id));
    if(config.sound&&config.volume>0){
     later(BOSS_TIMING.impact,()=>{Promise.resolve().then(()=>running===r?host.sound?.(token,config):null).then(sound=>{
      if(!sound)return;if(running===r)r.cleanup.push(()=>sound.stop?.());else sound.stop?.();

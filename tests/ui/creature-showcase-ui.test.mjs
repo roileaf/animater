@@ -54,3 +54,27 @@ test('boss commands preserve local versus everyone intent and reject player acti
  const f=fixture();await f.ui.action('boss-preview',{});await f.ui.action('boss-play',{});const requests=f.calls.filter(Array.isArray);assert.equal(requests.at(-2)[1].everyone,false);assert.equal(requests.at(-1)[1].everyone,true);
  f.w.host.playerMode=true;await assert.rejects(f.ui.action('boss-play',{}),/Only a GM/);
 });
+test('panel lists modes: Moves by and Its energy replace Style, auto first with its reason',()=>{
+ const f=fixture();Object.assign(f.snapshot.creature,{modes:['walk','fly'],energy:'fire',boss:false});f.w.host.bossMapFacts=()=>({water:false,ceiling:false});
+ const html=f.ui.html();assert.doesNotMatch(html,/data-showcase="style"/);assert.match(html,/Moves by/);assert.match(html,/Its energy/);
+ const move=html.match(/<select data-showcase="move"[^>]*>(.*?)<\/select>/s)[1],options=[...move.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)</g)];
+ assert.equal(options[0][1],'auto');assert.equal(options[0][2],'Auto: Flies in (fly speed)');assert.equal(options.length,11);
+ const energy=html.match(/<select data-showcase="energy"[^>]*>(.*?)<\/select>/s)[1],kinds=[...energy.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)</g)];
+ assert.equal(kinds[0][2],'Auto: Fire (from its strikes)');assert.equal(kinds.length,12);
+ // A climber with no ceiling on the map says why it walks.
+ f.snapshot.creature.modes=['walk','climb'];assert.match(f.ui.html(),/Auto: Walks in \(walks; no ceiling\)/);
+});
+test('the panel move and energy go to the play; a new creature starts on auto',async()=>{
+ const f=fixture();f.ui.change({dataset:{showcase:'move'},value:'swim'});f.ui.change({dataset:{showcase:'energy'},value:'cold'});
+ await f.ui.action('boss-play',{});const sent=f.calls.filter(Array.isArray).at(-1)[1];assert.equal(sent.move,'swim');assert.equal(sent.energy,'cold');assert.equal('style' in sent,false);
+ assert.match(f.ui.html(),/<option value="swim" selected>/);
+ await f.ui.action('showcase-token',{dataset:{id:'other'}});assert.equal(f.ui.options.move,'auto');assert.equal(f.ui.options.energy,'auto');
+});
+test('Boss checkbox shows and writes the token flag, GM only',()=>{
+ const f=fixture(),writes=[];f.w.host.setBossFlag=(id,on)=>{writes.push([id,on]);return Promise.resolve();};
+ assert.match(f.ui.html(),/<input type="checkbox" data-showcase="boss" >/);
+ f.snapshot.creature.boss=true;assert.match(f.ui.html(),/data-showcase="boss" checked/);
+ assert.equal(f.ui.change({dataset:{showcase:'boss'},type:'checkbox',checked:false}),true);assert.deepEqual(writes,[['boss',false]]);assert.equal(f.snapshot.creature.boss,false);
+ f.ui.change({dataset:{showcase:'boss'},type:'checkbox',checked:true});assert.deepEqual(writes.at(-1),['boss',true]);
+ f.w.host.playerMode=true;f.ui.change({dataset:{showcase:'boss'},type:'checkbox',checked:false});assert.equal(writes.length,2);
+});

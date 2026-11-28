@@ -1,13 +1,14 @@
 import {RecipePreview} from '../engines/preview/recipe-preview.mjs';
 import {previewRecipeSounds} from '../engines/sound/spell-sounds.mjs';
-import {BOSS_STYLES,BOSS_TIMING} from '../engines/showcase/boss-entrance.mjs';
+import {BOSS_TIMING} from '../engines/showcase/boss-entrance.mjs';
+import {MOVES,ENERGIES,arrivalMode,arrivalLabel} from '../engines/showcase/boss-presence-model.mjs';
 import {customCopy} from '../core/custom-copy.mjs';
 import {uuid} from '../core/uuid.mjs';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const SHOWCASE_PAGE='creature-showcase';
 
 export class CreatureShowcaseUI{
- constructor(workspace,{Preview=RecipePreview}={}){this.w=workspace;this.Preview=Preview;this.index=0;this.serial=0;this.options={style:'dread',title:'',subtitle:'',camera:true,sound:true,volume:.5};}
+ constructor(workspace,{Preview=RecipePreview}={}){this.w=workspace;this.Preview=Preview;this.index=0;this.serial=0;this.options={move:'auto',energy:'auto',title:'',subtitle:'',camera:true,sound:true,volume:.5};}
  html(){
   this.snapshot=this.w.host.creatureShowcase?.(this.tokenId)??{tokens:[],steps:[]};
   this.tokenId=this.snapshot.selectedId;
@@ -21,8 +22,8 @@ export class CreatureShowcaseUI{
     <div data-showcase-stage>${this.stepHTML()}</div><p class="an-hint" role="status" data-showcase-status>${steps.length?`${steps.length} steps${total>steps.length?` of ${total} available (first ${steps.length})`:''}. Click a step to preview it.`:'No creature selected.'}</p>
     <div class="an-showcase-steps">${steps.map((s,i)=>`<button data-action="showcase-step" data-index="${i}" class="${i===this.index?'is-active':''}"><b>${i+1}. ${esc(s.name)}</b><small>${esc(s.kind)}</small>${this.saved(s)?'<i class="an-showcase-edited">Edited</i>':''}</button>`).join('')}</div>
     ${unavailable.length?`<details class="an-showcase-missing"><summary>${unavailable.length} actions without a playable preview</summary><p>${unavailable.map(a=>esc(a.name)).join(', ')}</p><small>Passive features and spellcasting containers are omitted. Paused custom recipes stay paused.</small></details>`:''}
-   </section><aside class="an-showcase-boss"><div class="an-eyebrow">BOSS ENTRANCE</div><h2>Make an entrance</h2><p>A cinematic creature reveal: portrait, letterbox framing, gathering energy and a timed impact, with optional camera focus. Each viewer returns to their previous view.</p>
-    <label>Style<select data-showcase="style">${Object.entries(BOSS_STYLES).map(([id,name])=>`<option value="${id}" ${id===this.options.style?'selected':''}>${name}</option>`).join('')}</select></label>
+   </section><aside class="an-showcase-boss"><div class="an-eyebrow">BOSS ENTRANCE</div><h2>Make an entrance</h2><p>A cinematic creature reveal: portrait and title, optional camera focus, then the creature arrives the way it moves. Each viewer returns to their previous view.</p>
+${this.arrivalHTML(creature)}
     <label>Public title<input data-showcase="title" maxlength="100" placeholder="${esc(creature?.name??'Creature name')}" value="${esc(this.options.title)}"><small>Blank uses the token's name. Creature names in the picker stay GM-only.</small></label>
     <label>Subtitle<input data-showcase="subtitle" maxlength="160" placeholder="The storm has arrived" value="${esc(this.options.subtitle)}"></label>
     <label class="an-showcase-check"><input type="checkbox" data-showcase="camera" ${this.options.camera?'checked':''}> Focus camera, then return</label>
@@ -31,6 +32,15 @@ export class CreatureShowcaseUI{
     <button data-action="boss-preview" ${bossDisabled?'disabled':''}>▶ Preview on my screen</button><button class="an-primary" data-action="boss-play" ${bossDisabled||creature.hidden?'disabled':''}>Play for everyone</button><button data-action="boss-stop">■ Stop entrance</button>
     <p class="an-hint">${creature?.hidden?'This token is hidden. Local preview is available; make it visible in Foundry before playing for everyone.':'Only viewers on this scene who can see this creature receive its entrance.'} Camera focus respects reduced motion and animation quality. Taking control of the camera cancels its return.</p>
    </aside></div></div>`;
+ }
+ // Moves by and Its energy: auto first, saying what it would pick and why, then every choice. Boss marks the token.
+ arrivalHTML(creature){
+  const facts=this.w.host.bossMapFacts?.()??{},auto=arrivalLabel(arrivalMode({modes:creature?.modes??['walk'],water:!!facts.water,ceiling:!!facts.ceiling}));
+  const energy=String(ENERGIES[creature?.energy]??ENERGIES.none).replace(/ \(.*\)$/,'');
+  const select=(field,autoText,table)=>`<select data-showcase="${field}"><option value="auto" ${this.options[field]==='auto'?'selected':''}>${esc(autoText)}</option>${Object.entries(table).map(([id,name])=>`<option value="${id}" ${id===this.options[field]?'selected':''}>${esc(name)}</option>`).join('')}</select>`;
+  return `<label>Moves by${select('move',`Auto: ${auto}`,MOVES)}</label>
+    <label>Its energy${select('energy',`Auto: ${energy} (from its strikes)`,ENERGIES)}<small>Colours the lights as it arrives.</small></label>
+    <label class="an-showcase-check"><input type="checkbox" data-showcase="boss" ${creature?.boss?'checked':''}${creature?'':' disabled'}> Boss: its defeat plays when it drops to 0 HP</label>`;
  }
  stepHTML(){
   const step=this.snapshot?.steps[this.index];if(!step)return '<div class="an-empty">Select a scene NPC to build its showcase.</div>';
@@ -90,6 +100,10 @@ export class CreatureShowcaseUI{
  change(el){
   const field=el.dataset.showcase;if(!field)return false;
   if(field==='token'){this.stop();this.tokenId=el.value;this.index=0;this.options.title='';this.w.render();}
+  else if(field==='boss'){
+   const creature=this.snapshot?.creature;if(this.w.host.playerMode||!creature)return true;
+   creature.boss=el.checked;void Promise.resolve(this.w.host.setBossFlag?.(this.tokenId,el.checked)).catch(error=>console.warn('Animater | Boss flag:',error?.message??error));
+  }
   else if(Object.hasOwn(this.options,field))this.options[field]=el.type==='checkbox'?el.checked:field==='volume'?Number(el.value):el.value;
   return true;
  }
@@ -106,7 +120,7 @@ export class CreatureShowcaseUI{
   if(action==='showcase-edit-copy'){this.editCopy(b.dataset.blank==='true');return true;}
   if(action==='showcase-movement-sounds'){await this.w.host.openMovementSounds?.(this.tokenId);return true;}
   this.editing=null;
-  if(action==='showcase-token'){this.stop();this.tokenId=b.dataset.id;this.index=0;this.options.title='';this.options.subtitle='';this.w.render();}
+  if(action==='showcase-token'){this.stop();this.tokenId=b.dataset.id;this.index=0;Object.assign(this.options,{title:'',subtitle:'',move:'auto',energy:'auto'});this.w.render();}
   else if(action==='showcase-refresh'){this.stop();this.tokenId=undefined;this.index=0;this.w.render();}
   else if(action==='showcase-stop')this.stop();
   else if(action==='showcase-play'||action==='showcase-step')void this.play(action==='showcase-step'?Number(b.dataset.index):undefined);

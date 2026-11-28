@@ -1,8 +1,8 @@
-import {resolveAsset} from '../core/model.mjs';
 import {qualityRank} from '../core/quality.mjs';
 import {uuid} from '../core/uuid.mjs';
 import {buildCreatureShowcase,isShowcaseCreature} from '../engines/showcase/creature-showcase.mjs';
-import {createBossEntrance,bossEntranceOptions,bossEntranceDesign,receiveBossEntrance} from '../engines/showcase/boss-entrance.mjs';
+import {createBossEntrance,bossEntranceOptions,receiveBossEntrance} from '../engines/showcase/boss-entrance.mjs';
+import {creatureModes,creatureEnergy} from '../systems/creature-moves.mjs';
 import {creatureBulk} from '../engines/motion/creature-gait.mjs';
 import {thudFile,thudLevel,stepWeight} from '../engines/motion/movement-feel.mjs';
 import {npcAbilityPreview} from '../catalogs/pf2e/npc-abilities.mjs';
@@ -14,7 +14,8 @@ const art=token=>{
   spriteWidth:Math.abs(token.mesh?.width??token.w??grid)/grid,spriteHeight:Math.abs(token.mesh?.height??token.h??grid)/grid,
   textureScaleX:doc?.texture?.scaleX??1,textureScaleY:doc?.texture?.scaleY??1,rotation:doc?.rotation??0};
 };
-export function createCreatureShowcaseTools({resolve,sounds,catalog,movement,trace,quality,canFocus,clientId}){
+// arrive(tokenId,{mode,energy}) is the host's boss arrival (it marks the token a boss and plays on every screen).
+export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quality,canFocus,clientId,arrive}){
  let lastShared=null;
  const gm=()=>{if(!game.user.isGM)throw Error('Only a GM can use Creature showcase.');};
  const target=(id,sceneId,{preview=false}={})=>{
@@ -34,7 +35,7 @@ export function createCreatureShowcaseTools({resolve,sounds,catalog,movement,tra
    return ()=>{board?.removeEventListener('pointerdown',interrupt);board?.removeEventListener('wheel',interrupt);};
   },
   overlay:options=>{
-   const root=document.createElement('div');root.className=`animater-boss-entrance is-${options.style}`;root.setAttribute('role','status');root.setAttribute('aria-live','polite');
+   const root=document.createElement('div');root.className='animater-boss-entrance';root.setAttribute('role','status');root.setAttribute('aria-live','polite');
    root.style?.setProperty('--boss-duration',`${options.duration}ms`);root.style?.setProperty('--boss-impact',`${options.impact}ms`);
    const stage=document.createElement('div');stage.className='animater-boss-composition';
    const portrait=document.createElement('div');portrait.className='animater-boss-portrait';
@@ -42,7 +43,7 @@ export function createCreatureShowcaseTools({resolve,sounds,catalog,movement,tra
    if(media.tagName==='VIDEO'){media.muted=true;media.autoplay=true;media.loop=true;media.playsInline=true;}
    portrait.append(media);
    const copy=document.createElement('div');copy.className='animater-boss-copy';
-   const kicker=document.createElement('div');kicker.className='animater-boss-kicker';kicker.textContent={dread:'An ominous presence',arcane:'Arcane power awakens',primal:'The wild awakens'}[options.style];
+   const kicker=document.createElement('div');kicker.className='animater-boss-kicker';kicker.textContent='An ominous presence';
    const title=document.createElement('div');title.className='animater-boss-title';title.textContent=options.title;
    const sub=document.createElement('div');sub.className='animater-boss-subtitle';sub.textContent=options.subtitle;
    copy.append(kicker,title,sub);stage.append(portrait,copy);
@@ -51,18 +52,8 @@ export function createCreatureShowcaseTools({resolve,sounds,catalog,movement,tra
    globalThis.addEventListener?.('keydown',onKey,true);
    root.append(stage,skip);document.body.append(root);return ()=>{globalThis.removeEventListener?.('keydown',onKey,true);media.pause?.();root.remove();};
   },
-  effects:(token,options,id)=>{
-   if(qualityRank(quality())<2)return;
-   const designs=bossEntranceDesign(options.style).map(d=>({...d,asset:resolveAsset({kind:'aura',assets:d.assets},catalog())})).filter(d=>d.asset);if(!designs.length)return;
-   const name=`animater-boss-${id}`;let active=true;
-   const end=()=>{try{void Sequencer.EffectManager.endEffects({name},false);}catch{/* scene cleared */}};
-   const sequence=new Sequence({moduleName:ID});
-   for(const d of designs)sequence.effect().file(d.asset).atLocation(token).scaleToObject(d.scale).tint(d.tint).opacity(d.opacity).delay(d.delay).duration(d.duration).fadeIn(200).fadeOut(700).name(name);
-   void Promise.resolve(sequence.play({local:true})).then(()=>{if(!active)end();}).catch(error=>trace('Blocked',`Boss entrance effect: ${error.message}`));
-   return ()=>{active=false;end();};
-  },
   sound:async(token,options)=>{
-   const recipe=npcAbilityPreview(options.style==='primal'?'fury':options.style==='arcane'?'blink':'fear',{motion:false,soundCatalog:sounds(),soundVolume:options.volume});
+   const recipe=npcAbilityPreview('fear',{motion:false,soundCatalog:sounds(),soundVolume:options.volume});
    const cue=recipe?.stages.find(s=>s.kind==='sound'&&s.soundFile&&!s.skipSound);
    const bulk=creatureBulk({system:game.system.id,actor:token.actor,name:token.name}),weight=stepWeight({size:bulk.size,squares:(token.w||100)/(canvas.grid.size||100),heavy:bulk.heavy});
    const thud=weight>=3?thudFile(weight,0,token.id):null;
@@ -82,7 +73,9 @@ export function createCreatureShowcaseTools({resolve,sounds,catalog,movement,tra
   const actor=selected.actor,owner=actor?.isToken?`Actor.${actor.id}`:actor?.uuid;
   for(const step of plan.steps)if(step.itemId&&owner)step.bindUuid=`${owner}.Item.${step.itemId}`;
   const stand=i=>({id:`showcase-target-${i}`,name:`Target ${i+1}`,img:'icons/svg/target.svg',width:1,height:1});
-  return {...plan,tokens,selectedId:selected.id,creature:{id:selected.id,name:selected.name,actorName:selected.actor?.name??'',hidden:!!selected.document?.hidden},
+  // How it moves and its energy feed the panel's auto labels; boss is the token's own flag.
+  return {...plan,tokens,selectedId:selected.id,creature:{id:selected.id,name:selected.name,actorName:selected.actor?.name??'',hidden:!!selected.document?.hidden,
+   modes:creatureModes(actor,game.system.id),energy:creatureEnergy(actor,game.system.id),boss:selected.document?.flags?.[ID]?.boss===true},
    previewTokens:{source:art(selected),targets:stand(0),targetList:[stand(0),stand(1),stand(2)],targetCount:3,gridDistance:canvas.scene?.grid?.distance??5}};
  }
  function playBoss(tokenId,raw={}){
@@ -91,15 +84,23 @@ export function createCreatureShowcaseTools({resolve,sounds,catalog,movement,tra
   if(!isShowcaseCreature(token?.actor))throw Error('Choose an NPC on this scene.');
   if(raw.everyone&&token.document?.hidden)throw Error('Make the creature visible before playing its entrance for everyone.');
   if(raw.everyone&&game.modules.get(ID)?.socket!==true)throw Error('Restart the Foundry server to register Animater’s broadcast channel, then reload. Local preview is available.');
-  const data={type:'boss-entrance',action:'play',id:uuid(),tokenId:token.id,sceneId:canvas.scene.id,userId:game.user.id,sender:clientId,options:bossEntranceOptions(raw)};
+  const options=bossEntranceOptions(raw),data={type:'boss-entrance',action:'play',id:uuid(),tokenId:token.id,sceneId:canvas.scene.id,userId:game.user.id,sender:clientId,options};
   if(raw.everyone){lastShared=data.id;game.socket.emit(`module.${ID}`,data);}
-  return entrance.play({...data,preview:!raw.everyone,onFinish:raw.onFinish});
+  const played=entrance.play({...data,preview:!raw.everyone,onFinish:raw.onFinish});
+  // For everyone the creature arrives too (and becomes a boss); a GM preview is the title card alone.
+  if(raw.everyone)arrive?.(token.id,{mode:options.move,energy:options.energy});
+  return played;
+ }
+ // The Boss checkbox. Unmarking never lets go of a held defeat: healing does.
+ async function setBoss(tokenId,on){
+  gm();const doc=canvas?.tokens?.get(tokenId)?.document;if(!doc)throw Error('Choose a token on this scene.');
+  return on?doc.setFlag(ID,'boss',true):doc.unsetFlag(ID,'boss');
  }
  function stopBoss({everyone=false}={}){
   gm();if(everyone&&lastShared){game.socket.emit(`module.${ID}`,{type:'boss-entrance',action:'stop',id:lastShared,userId:game.user.id,sender:clientId});lastShared=null;}
   return entrance.stop();
  }
- return {snapshot,playBoss,stopBoss,
+ return {snapshot,playBoss,stopBoss,setBoss,
   movement:id=>{gm();return movement(id);},
   receive:(data,senderId)=>receiveBossEntrance(data,senderId,{isGM:id=>game.users.get(id)?.isGM===true,play:data=>entrance.play(data),stop:id=>{if(entrance.id===id)entrance.stop();}}),
   clear:()=>entrance.stop({restore:false}),get playing(){return entrance.playing;},

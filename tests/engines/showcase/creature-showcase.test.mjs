@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildCreatureShowcase,showcaseMovementRecipe,showcasePreviewArea} from '../../../scripts/engines/showcase/creature-showcase.mjs';
-import {createBossEntrance,receiveBossEntrance,bossEntranceOptions,BOSS_TIMING,bossEntranceDesign} from '../../../scripts/engines/showcase/boss-entrance.mjs';
-import {assetDatabases} from '../../../tools/asset-databases.mjs';
-import {resolveAsset} from '../../../scripts/core/model.mjs';
+import * as bossEntrance from '../../../scripts/engines/showcase/boss-entrance.mjs';
+const {createBossEntrance,receiveBossEntrance,bossEntranceOptions,BOSS_TIMING}=bossEntrance;
 import {samplePath} from '../../../scripts/engines/motion/keyframe-path.mjs';
 
 test('showcase resolves real NPC items and distinct activities without using or changing them',()=>{
@@ -29,7 +28,7 @@ test('preview geometry preserves native line/cone range and D&D activity templat
 function fixture(){
  let now=0,visible=true,scene=true;const timers=new Map(),calls=[];let n=0,interrupt;
  const host={target:()=>visible?{name:'Boss',center:{x:100,y:200},w:200,h:200}:null,sameScene:()=>scene,view:()=>({x:10,y:20,scale:1}),maxZoom:()=>2,canPan:()=>true,
-  pan:p=>calls.push(['pan',p]),overlay:p=>{calls.push(['overlay',p]);return ()=>calls.push(['overlay-stop']);},effects:()=>()=>calls.push(['effect-stop']),
+  pan:p=>calls.push(['pan',p]),overlay:p=>{calls.push(['overlay',p]);return ()=>calls.push(['overlay-stop']);},
   sound:async()=>({stop:()=>calls.push(['sound-stop'])}),watchCamera:fn=>{interrupt=fn;return ()=>calls.push(['unwatch']);},trace:(...v)=>calls.push(v),
   schedule:(fn,ms)=>{const id=++n;timers.set(id,{fn,at:now+ms});return id;},cancel:id=>timers.delete(id)};
  const engine=createBossEntrance(host);
@@ -41,7 +40,7 @@ test('entrance returns camera and cleans title, effects, audio and timers; repla
  const f=fixture();assert.equal(f.engine.play(entrance),true);f.advance(BOSS_TIMING.impact);await settle();
  f.advance(BOSS_TIMING.duration);assert.equal(f.engine.playing,false);assert.equal(f.timers.size,0);
  assert.deepEqual(f.calls.filter(c=>c[0]==='pan').at(-1)[1],{x:10,y:20,scale:1,duration:450});
- assert.ok(f.calls.some(c=>c[0]==='overlay-stop'));assert.ok(f.calls.some(c=>c[0]==='effect-stop'));assert.ok(f.calls.some(c=>c[0]==='sound-stop'));
+ assert.ok(f.calls.some(c=>c[0]==='overlay-stop'));assert.ok(f.calls.some(c=>c[0]==='sound-stop'));
  assert.equal(f.engine.play(entrance),false);
 });
 test('manual camera changes prevent return; hidden token and scene exit remove the entrance',()=>{
@@ -57,18 +56,22 @@ test('a timer cancellation error cannot strand the overlay or camera',()=>{
 test('late audio cannot leak after cancellation; only authenticated GM packets can start or stop entrances',async()=>{
  const f=fixture();let resolve;f.host.sound=()=>new Promise(r=>resolve=r);f.engine.play(entrance);f.advance(BOSS_TIMING.impact);await settle();f.engine.stop();let stopped=0;resolve({stop:()=>stopped++});await settle();assert.equal(stopped,1);
  const calls=[],host={isGM:id=>id==='gm',play:d=>{calls.push(d);return true;},stop:id=>calls.push(id)};
- const packet={...entrance,type:'boss-entrance',action:'play',userId:'gm',options:{title:'<script>',style:'unknown'}};
+ const packet={...entrance,type:'boss-entrance',action:'play',userId:'gm',options:{title:'<script>',move:'unknown'}};
  assert.equal(receiveBossEntrance(packet,undefined,host),false);assert.equal(receiveBossEntrance(packet,'player',host),false);assert.equal(receiveBossEntrance(packet,'gm',host),true);
- assert.equal(calls[0].options.style,'dread');assert.equal(calls[0].preview,false);
+ assert.equal(calls[0].options.move,'auto');assert.equal(calls[0].preview,false);
  receiveBossEntrance({...packet,action:'stop'},'gm',host);assert.equal(calls[1],entrance.id);
  assert.equal(bossEntranceOptions({volume:9,title:'x'.repeat(200)}).title.length,100);assert.equal(bossEntranceOptions({volume:9}).volume,1);
 });
-test('entrances build, impact and linger with installed Free/Patreon media; local Skip cancels delayed audio',async()=>{
- const db=await assetDatabases();
- for(const style of ['dread','arcane','primal']){
-  const design=bossEntranceDesign(style);assert.equal(design.length,3);assert.equal(design[1].delay,BOSS_TIMING.impact);
-  for(const rows of Object.values(db))for(const phase of design)assert.ok(resolveAsset({kind:'aura',assets:phase.assets},rows),`${style} ${phase.label}`);
- }
+test('options carry move and energy; junk and the old style fall back',()=>{
+ const o=bossEntranceOptions({move:'swim',energy:'cold'});assert.equal(o.move,'swim');assert.equal(o.energy,'cold');
+ const junk=bossEntranceOptions({move:'hover',energy:7,style:'arcane'});assert.equal(junk.move,'auto');assert.equal(junk.energy,'auto');assert.equal('style' in junk,false);
+ assert.deepEqual([bossEntranceOptions().move,bossEntranceOptions().energy],['auto','auto']);
+});
+test('entrance has no effects of its own: the arrival replaces them',()=>{
+ assert.ok(!('bossEntranceDesign' in bossEntrance)||bossEntrance.bossEntranceDesign('dread').length===0);
+ const f=fixture();let asked=0;f.host.effects=()=>{asked++;return ()=>{};};f.engine.play(entrance);assert.equal(asked,0);f.engine.stop();
+});
+test('local Skip cancels delayed audio',async()=>{
  const f=fixture();let sounds=0,finished=0;f.host.sound=()=>{sounds++;};f.engine.play({...entrance,onFinish:()=>finished++});
  const overlay=f.calls.find(c=>c[0]==='overlay')[1];overlay.onSkip();f.advance(BOSS_TIMING.duration);await settle();assert.equal(sounds,0);assert.equal(f.engine.playing,false);assert.equal(finished,1);
 });

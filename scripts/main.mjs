@@ -14656,6 +14656,8 @@ function fullWorkspaceHost() {
       previewCreatureMovement: tokenId=>showcaseTools.movement(tokenId),
       openMovementSounds,
       playBossEntrance: (tokenId,options)=>showcaseTools.playBoss(tokenId,options),
+      bossMapFacts: () => ({ water: waterBodies().length > 0, ceiling: undergroundScene() || indoorPolygons().length > 0 }),
+      setBossFlag: (tokenId, on) => showcaseTools.setBoss(tokenId, on),
       stopBossEntrance: options=>{ app?.workspace?.creatureShowcase?.restoreBossWindow();return showcaseTools.stopBoss(options); },
       flashScreens: () => flash?.screens() ?? [],
       saveFlashScreens: (list) => flash.save(list),
@@ -17731,10 +17733,10 @@ Hooks.once("ready", () => {
   showcaseTools=createCreatureShowcaseTools({
     resolve:showcaseRecipe,
     sounds:()=>installedSoundCatalog(game.modules,globalThis.Sequencer?.Database),
-    catalog:()=>runtime.getCatalog(),
     trace:(status,detail)=>runtime.trace(status,detail),
     quality:localQuality,canFocus:()=>!killCam.playing,clientId,
     movement:previewShowcaseMovement,
+    arrive:(tokenId,options)=>bossArrive(tokenId,options),
   });
   game.modules.get(ID).api = {
     // Moments, for a macro or another module: moment({ kind, strength, where, x, y, radius, ids, ms, fade, colour,
