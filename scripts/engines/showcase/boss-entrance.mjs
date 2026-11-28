@@ -1,9 +1,14 @@
 import {MOVES,ENERGIES} from './boss-presence-model.mjs';
 export const BOSS_TIMING=Object.freeze({impact:1100,duration:6200});
+// The title card's looks (tools/fx-gallery/boss-card-designs-mock.html): portrait is the first one, centre stage; the rest
+// leave the boss in view. An unknown or missing one is the banner.
+export const BOSS_CARDS=Object.freeze({banner:'Banner',plate:'Nameplate',brush:'Brushstroke',crest:'Crest',whisper:'Whisper',portrait:'Portrait'});
+// Each energy's colour, for the card's accents and the panel's chips. No energy is a warm old gold.
+export const ENERGY_COLOURS=Object.freeze({none:'#c9a86a',fire:'#ff7a2e',cold:'#8fd8ff',electricity:'#9fb8ff',acid:'#9be04a',poison:'#7bc96f',void:'#8a5cc7',radiant:'#ffe08a',force:'#c9b3ff',sonic:'#7fe0d2',psychic:'#ff7ad1'});
 // The arrival (boss presence) is the entrance's effect now; move and energy are what it plays, 'auto' leaves them to the creature.
 // An old saved or macro 'style' is still accepted and ignored.
 export function bossEntranceOptions(raw={}){
- return {move:Object.hasOwn(MOVES,raw.move)?raw.move:'auto',energy:Object.hasOwn(ENERGIES,raw.energy)?raw.energy:'auto',
+ return {move:Object.hasOwn(MOVES,raw.move)?raw.move:'auto',energy:Object.hasOwn(ENERGIES,raw.energy)?raw.energy:'auto',design:Object.hasOwn(BOSS_CARDS,raw.design)?raw.design:'banner',
   title:String(raw.title??'').trim().slice(0,100),subtitle:String(raw.subtitle??'').trim().slice(0,160),
   camera:raw.camera!==false,sound:raw.sound!==false,volume:Number.isFinite(Number(raw.volume))?Math.min(1,Math.max(0,Number(raw.volume))):.5};
 }
@@ -46,7 +51,7 @@ export function createBossEntrance(host){
     const scale=Math.min(host.maxZoom()||3,r.view.scale*1.35,Math.min(1.6,800/Math.max(token.w||100,token.h||100)));
     r.panned=true;host.pan({...token.center,scale,duration:700});
    }
-   r.cleanup.push(host.overlay({...config,title:config.title||token.name,img:token.document?.texture?.src??'',duration:BOSS_TIMING.duration,impact:BOSS_TIMING.impact,onSkip:()=>finish()}));
+   r.cleanup.push(host.overlay({...config,tokenId,title:config.title||token.name,img:token.document?.texture?.src??'',duration:BOSS_TIMING.duration,impact:BOSS_TIMING.impact,onSkip:()=>finish()}));
    if(config.sound&&config.volume>0){
     later(BOSS_TIMING.impact,()=>{Promise.resolve().then(()=>running===r?host.sound?.(token,config):null).then(sound=>{
      if(!sound)return;if(running===r)r.cleanup.push(()=>sound.stop?.());else sound.stop?.();

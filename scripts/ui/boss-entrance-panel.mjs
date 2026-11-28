@@ -5,6 +5,7 @@
 // The HTML and the readout are pure. createBossPanel hangs the listeners on them; main.mjs hands it what it plays.
 
 import {MOVES,ENERGIES,arrivalMode,arrivalLabel} from '../engines/showcase/boss-presence-model.mjs';
+import {BOSS_CARDS,ENERGY_COLOURS} from '../engines/showcase/boss-entrance.mjs';
 
 // A glyph for each way in: small, single-stroke, about how it arrives.
 export const BOSS_MOVE_GLYPHS=Object.freeze({
@@ -23,10 +24,11 @@ export const BOSS_MOVE_GLYPHS=Object.freeze({
 // One word per tile; the tile's tooltip says it in full (MOVES).
 export const BOSS_MOVE_NAMES=Object.freeze({auto:'Auto',walk:'Walks',fly:'Flies',burrow:'Burrows',swim:'Surfaces',climb:'Drops',incorporeal:'Ghosts',teleport:'Blinks',dormant:'Awakens',amorphous:'Oozes',swarm:'Swarms'});
 // Each energy as a coloured chip: [short name, colour].
-export const BOSS_ENERGY_CHIPS=Object.freeze({auto:['Auto','#9aa6bd'],none:['None','#6b7280'],fire:['Fire','#ff7a2e'],cold:['Cold','#8fd8ff'],electricity:['Shock','#9fb8ff'],acid:['Acid','#9be04a'],
- poison:['Poison','#7bc96f'],void:['Void','#8a5cc7'],radiant:['Radiant','#ffe08a'],force:['Force','#c9b3ff'],sonic:['Sonic','#7fe0d2'],psychic:['Psychic','#ff7ad1']});
+const C=ENERGY_COLOURS;
+export const BOSS_ENERGY_CHIPS=Object.freeze({auto:['Auto','#9aa6bd'],none:['None','#6b7280'],fire:['Fire',C.fire],cold:['Cold',C.cold],electricity:['Shock',C.electricity],acid:['Acid',C.acid],
+ poison:['Poison',C.poison],void:['Void',C.void],radiant:['Radiant',C.radiant],force:['Force',C.force],sonic:['Sonic',C.sonic],psychic:['Psychic',C.psychic]});
 
-export const bossPanelDefaults=()=>({move:'auto',energy:'auto',title:'',subtitle:'',card:true,camera:true,sound:true,volume:.5});
+export const bossPanelDefaults=()=>({move:'auto',energy:'auto',design:'banner',title:'',subtitle:'',card:true,camera:true,sound:true,volume:.5});
 
 const safe=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const shown=c=>/^(unknown|unidentified(?: creature)?)$/i.test(c?.name??'')?c.actorName||c.name:c?.name;
@@ -46,7 +48,7 @@ export function bossPanelReadout({options=bossPanelDefaults(),auto={move:'walk',
  const move=options.move==='auto'?auto.move:options.move,energy=options.energy==='auto'?auto.energy:options.energy;
  const how=`<b>${safe(BOSS_MOVE_NAMES[move]??move).toLowerCase()}</b> in${options.move==='auto'?' (auto)':''}`;
  const light=energy==='none'?'no energy':`<b>${safe(BOSS_ENERGY_CHIPS[energy]?.[0]??energy).toLowerCase()}</b> light`;
- const card=creature.hidden?'hidden until it arrives':options.card?'then its card':'no card';
+ const card=creature.hidden?'hidden until it arrives':options.card?`then its ${safe(BOSS_CARDS[options.design]??BOSS_CARDS.banner).toLowerCase()} card`:'no card';
  // Played for everyone it becomes a boss, so its own defeat plays at 0 HP (no box to tick for it).
  return `${how} · ${light} · ${card} · its defeat at 0 HP`;
 }
@@ -63,6 +65,7 @@ export function bossPanelHtml({creature=null,auto=bossAuto(null),options=bossPan
   <section class="an-group"><h2>Arrives</h2><div class="an-tiles">${['auto',...Object.keys(MOVES)].map(tile).join('')}</div></section>
   <section class="an-group"><h2>Energy</h2><div class="an-boss-chips">${['auto',...Object.keys(ENERGIES)].map(chip).join('')}</div></section>
   <details class="an-boss-more"><summary>Title card and camera</summary><div class="an-fields">
+   <div class="an-field"><span>Look</span><select data-bp="design" title="How the title card looks. Portrait fills the middle of the screen; the others leave the boss in view">${Object.entries(BOSS_CARDS).map(([k,l])=>`<option value="${k}"${k===options.design?' selected':''}>${safe(l)}</option>`).join('')}</select></div>
    <div class="an-field"><span>Title</span><input type="text" data-bp="title" maxlength="100" placeholder="${safe(creature?.name??'Creature name')}" value="${safe(options.title)}" title="Blank uses the token's name"></div>
    <div class="an-field"><span>Line</span><input type="text" data-bp="subtitle" maxlength="160" placeholder="The storm has arrived" value="${safe(options.subtitle)}"></div>
    <div class="an-field"><span>Show</span>${check('card','Card')}${check('camera','Camera')}${check('sound','Sound')}</div>
@@ -90,7 +93,7 @@ export function createBossPanel(host){
  };
  const load=id=>{
   const next=host.creature(id)??null;
-  if(next?.id!==creature?.id)options={...bossPanelDefaults(),volume:options.volume,camera:options.camera,sound:options.sound};
+  if(next?.id!==creature?.id)options={...bossPanelDefaults(),volume:options.volume,camera:options.camera,sound:options.sound,design:options.design,card:options.card};
   creature=next;tokenId=next?.id??null;auto=bossAuto(creature,host.facts?.()??{});
   if(bossMoveBlocked(options.move,auto))options.move='auto';
  };

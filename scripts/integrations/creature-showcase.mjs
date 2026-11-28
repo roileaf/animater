@@ -1,7 +1,8 @@
 import {qualityRank} from '../core/quality.mjs';
 import {uuid} from '../core/uuid.mjs';
 import {buildCreatureShowcase,isShowcaseCreature} from '../engines/showcase/creature-showcase.mjs';
-import {createBossEntrance,bossEntranceOptions,receiveBossEntrance} from '../engines/showcase/boss-entrance.mjs';
+import {createBossEntrance,bossEntranceOptions,receiveBossEntrance,ENERGY_COLOURS} from '../engines/showcase/boss-entrance.mjs';
+import {bossCardHtml,bossCardDesign,bossPlatePlace} from '../ui/boss-card.mjs';
 import {creatureModes,creatureEnergy} from '../systems/creature-moves.mjs';
 import {creatureBulk} from '../engines/motion/creature-gait.mjs';
 import {thudFile,thudLevel,stepWeight} from '../engines/motion/movement-feel.mjs';
@@ -37,23 +38,30 @@ export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quali
    const board=document.getElementById('board');board?.addEventListener('pointerdown',interrupt);board?.addEventListener('wheel',interrupt,{passive:true});
    return ()=>{board?.removeEventListener('pointerdown',interrupt);board?.removeEventListener('wheel',interrupt);};
   },
+  // The title card in its chosen look (ui/boss-card.mjs), coloured by the boss's energy; the nameplate follows the boss
+  // on screen as the camera moves.
   overlay:options=>{
-   const root=document.createElement('div');root.className='animater-boss-entrance';root.setAttribute('role','status');root.setAttribute('aria-live','polite');
-   root.style?.setProperty('--boss-duration',`${options.duration}ms`);root.style?.setProperty('--boss-impact',`${options.impact}ms`);
-   const stage=document.createElement('div');stage.className='animater-boss-composition';
-   const portrait=document.createElement('div');portrait.className='animater-boss-portrait';
-   const media=document.createElement(/\.(webm|mp4)(?:\?|$)/i.test(options.img)?'video':'img');media.src=options.img||'icons/svg/mystery-man.svg';media.alt='Revealed creature';
-   if(media.tagName==='VIDEO'){media.muted=true;media.autoplay=true;media.loop=true;media.playsInline=true;}
-   portrait.append(media);
-   const copy=document.createElement('div');copy.className='animater-boss-copy';
-   const kicker=document.createElement('div');kicker.className='animater-boss-kicker';kicker.textContent='An ominous presence';
-   const title=document.createElement('div');title.className='animater-boss-title';title.textContent=options.title;
-   const sub=document.createElement('div');sub.className='animater-boss-subtitle';sub.textContent=options.subtitle;
-   copy.append(kicker,title,sub);stage.append(portrait,copy);
+   const design=bossCardDesign(options.design),token=canvas?.tokens?.get(options.tokenId);
+   let energy=options.energy;if(!Object.hasOwn(ENERGY_COLOURS,energy)){try{energy=creatureEnergy(token?.actor,game.system.id);}catch{energy='none';}}
+   const root=document.createElement('div');root.className=`animater-boss-entrance is-${design}`;root.setAttribute('role','status');root.setAttribute('aria-live','polite');
+   root.style?.setProperty('--boss-duration',`${options.duration}ms`);root.style?.setProperty('--boss-impact',`${options.impact}ms`);root.style?.setProperty('--boss-color',ENERGY_COLOURS[energy]??ENERGY_COLOURS.none);
+   root.innerHTML=bossCardHtml({design,title:options.title,subtitle:options.subtitle,img:options.img,seed:uuid().slice(0,8)});
    const skip=document.createElement('button');skip.type='button';skip.className='animater-boss-skip';skip.textContent='Skip · Esc';skip.addEventListener('click',options.onSkip);
    const onKey=e=>{if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();options.onSkip();}};
    globalThis.addEventListener?.('keydown',onKey,true);
-   root.append(stage,skip);document.body.append(root);return ()=>{globalThis.removeEventListener?.('keydown',onKey,true);media.pause?.();root.remove();};
+   root.append(skip);document.body.append(root);
+   let frame=null;
+   const ring=root.querySelector?.('[data-bc-ring]'),plate=root.querySelector?.('[data-bc-plate]');
+   if(ring&&plate&&globalThis.requestAnimationFrame){
+    const place=()=>{
+     const t=canvas?.tokens?.get(options.tokenId),m=canvas?.stage?.worldTransform;
+     if(t?.center&&m){const p=m.apply(t.center),s=canvas.stage.scale?.x??1,at=bossPlatePlace({x:p.x,y:p.y,r:Math.max(t.w||100,t.h||100)*s/2});
+      Object.assign(ring.style,{left:`${at.ring.left}px`,top:`${at.ring.top}px`,width:`${at.ring.size}px`,height:`${at.ring.size}px`});Object.assign(plate.style,{left:`${at.plate.left}px`,top:`${at.plate.top}px`});}
+     frame=requestAnimationFrame(place);
+    };
+    place();
+   }
+   return ()=>{if(frame)cancelAnimationFrame(frame);globalThis.removeEventListener?.('keydown',onKey,true);root.querySelectorAll?.('video').forEach(v=>v.pause?.());root.remove();};
   },
   sound:async(token,options)=>{
    const recipe=npcAbilityPreview('fear',{motion:false,soundCatalog:sounds(),soundVolume:options.volume});

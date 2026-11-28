@@ -36,7 +36,12 @@ test('Surfaces needs water and Drops a ceiling; without, the tile is greyed and 
 
 test('the readout says what will play, the card, and a hidden creature',()=>{
  const c=centipede(),auto={move:'walk',energy:'none'};
- assert.equal(bossPanelReadout({options:bossPanelDefaults(),auto,creature:c}),'<b>walks</b> in (auto) · no energy · then its card · its defeat at 0 HP');
+ assert.equal(bossPanelReadout({options:bossPanelDefaults(),auto,creature:c}),'<b>walks</b> in (auto) · no energy · then its banner card · its defeat at 0 HP');
+ assert.match(bossPanelReadout({options:{...bossPanelDefaults(),design:'crest'},auto,creature:c}),/then its crest card/);
+ // The Look choice lists all six, the chosen one selected.
+ const html=bossPanelHtml({creature:c,options:{...bossPanelDefaults(),design:'whisper'}});
+ assert.deepEqual([...html.matchAll(/<option value="([a-z]+)"/g)].map(m=>m[1]),['banner','plate','brush','crest','whisper','portrait']);
+ assert.match(html,/<option value="whisper" selected>/);
  assert.equal(bossPanelReadout({options:{...bossPanelDefaults(),move:'teleport',energy:'fire',card:false},auto,creature:c}),'<b>blinks</b> in · <b>fire</b> light · no card · its defeat at 0 HP');
  assert.match(bossPanelReadout({options:bossPanelDefaults(),auto,creature:{...c,hidden:true}}),/hidden until it arrives/);
  assert.match(bossPanelReadout({options:bossPanelDefaults(),auto,creature:c,playing:true}),/Playing/);

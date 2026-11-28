@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boss Card Designs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=IM+Fell+English:ital@0;1&family=Cormorant+SC:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root{--c:#c58bff;--ink:#f6efe2}
+  html,body{margin:0;height:100%;overflow:hidden;background:#1b2012;font:13px/1.35 system-ui,"Segoe UI",sans-serif;color:#e8ecf3}
+  /* The map under it and the boss standing where the camera put it. */
+  .map{position:fixed;inset:0;background:
+    radial-gradient(ellipse at 78% 35%,#22300f 0,#1a240c 30%,transparent 55%),
+    radial-gradient(circle at 25% 70%,#4a4f22 0,#3a4219 35%,transparent 65%),
+    repeating-linear-gradient(28deg,#3e4a22 0 22px,#384420 22px 44px)}
+  .boss{position:fixed;left:50%;top:50%;width:150px;height:150px;margin:-75px 0 0 -75px;border-radius:50%;
+    background:radial-gradient(circle at 42% 36%,#f0e3b4,#c79a45 50%,#6a4716 78%,#2b1c08);border:4px solid #3a2a10;box-shadow:0 0 0 3px #d9a04a,0 8px 30px #000a}
+  .boss::after{content:'';position:absolute;inset:-14px;border-radius:50%;border:2px dashed #ffffff22}
+
+  .ui{position:fixed;left:12px;top:12px;z-index:50;width:262px;padding:9px 10px;border:1px solid #2b313b;border-radius:9px;background:rgba(18,21,26,.95);box-shadow:0 10px 30px #0009;display:flex;flex-direction:column;gap:7px}
+  .ui h1{margin:0;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:#8d96a4;font-weight:600}
+  .ui p{margin:0;color:#8d96a4;font-size:11px}
+  .designs{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+  .designs button,.row button{height:30px;border:1px solid #2b313b;border-radius:4px;background:#222730;color:#e8ecf3;font:inherit;font-size:11px;cursor:pointer}
+  .designs button.on{border-color:#6f86b8;background:#27304a}
+  .designs button small{display:block;color:#8d96a4;font-size:9px}
+  .designs button{height:40px}
+  .row{display:flex;gap:6px;align-items:center}
+  .row span{flex:0 0 44px;color:#8d96a4}
+  .row input,.row select{flex:1;min-width:0;height:24px;border:1px solid #2b313b;border-radius:4px;background:#191d23;color:#e8ecf3;font:inherit;padding:0 5px}
+  .row button{flex:1}
+  .what{color:#c9d4ff;font-size:11px;min-height:28px}
+
+  .card{position:fixed;inset:0;z-index:20;pointer-events:none}
+  .card[hidden]{display:none}
+
+  /* 1. Portrait — today's card, for comparison: centre stage, darkens the room, portrait beside the name. */
+  .d-portrait{display:grid;place-items:center;background:radial-gradient(ellipse at center,rgba(16,7,22,.15) 10%,rgba(11,5,18,.85) 100%);animation:fade 5s ease both}
+  .d-portrait .in{display:flex;align-items:center;gap:40px;width:min(1000px,86vw)}
+  .d-portrait .pic{width:min(340px,30vw);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 42% 36%,#f0e3b4,#c79a45 50%,#6a4716 78%,#2b1c08);box-shadow:0 0 0 2px var(--c),0 0 40px color-mix(in srgb,var(--c) 40%,transparent);animation:slideL 1s cubic-bezier(.2,.8,.2,1) both}
+  .d-portrait .k{font:700 13px Cinzel,serif;letter-spacing:.45em;color:var(--c);text-transform:uppercase}
+  .d-portrait .n{font:900 clamp(40px,6vw,84px)/1 Cinzel,serif;color:var(--ink);text-shadow:0 3px 18px #000}
+  .d-portrait .s{font:italic 22px 'IM Fell English',serif;color:#d8cfc0}
+  .d-portrait .txt{animation:up .7s 1s ease both}
+
+  /* 2. Banner — a lower-third strip of torn dark cloth with the name in carved capitals; the boss stays in full view. */
+  .d-banner{display:flex;align-items:flex-end;justify-content:center;padding-bottom:9vh;animation:fade 5s ease both}
+  .d-banner .in{position:relative;padding:18px 90px 20px;text-align:center;animation:wipe 1s cubic-bezier(.3,.7,.2,1) both}
+  .d-banner .in::before{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(12,9,6,.88) 14%,rgba(12,9,6,.92) 50%,rgba(12,9,6,.88) 86%,transparent);
+    -webkit-mask:linear-gradient(#000,#000),radial-gradient(circle at 10% 0,transparent 4px,#000 5px);clip-path:polygon(0 8%,6% 0,30% 6%,52% 1%,74% 7%,95% 0,100% 10%,100% 90%,94% 100%,70% 93%,48% 99%,25% 92%,5% 100%,0 88%)}
+  .d-banner .in::after{content:'';position:absolute;left:12%;right:12%;top:8px;height:1px;background:linear-gradient(90deg,transparent,var(--c),transparent);box-shadow:0 calc(100% + 0px) 0 0 transparent}
+  .d-banner .k,.d-banner .n,.d-banner .s{position:relative}
+  .d-banner .k{font:700 11px Cinzel,serif;letter-spacing:.5em;color:var(--c);text-transform:uppercase}
+  .d-banner .n{font:700 clamp(34px,4.6vw,62px)/1.05 'Cormorant SC',serif;color:var(--ink);letter-spacing:.06em;text-shadow:0 2px 10px #000}
+  .d-banner .s{font:italic 18px 'IM Fell English',serif;color:#cfc4b2}
+  .d-banner .rule{position:relative;height:1px;margin:6px auto 4px;width:60%;background:linear-gradient(90deg,transparent,var(--c),transparent)}
+
+  /* 3. Nameplate — a small plate on the map, pinned under the boss like a label, with a thin line up to it. */
+  .d-plate{animation:fade 5s ease both}
+  .d-plate .in{position:fixed;left:50%;top:calc(50% + 112px);transform:translateX(-50%);text-align:center;padding:9px 22px 10px;border:1px solid color-mix(in srgb,var(--c) 70%,#000);
+    background:linear-gradient(#1a1410ee,#0f0b08ee);box-shadow:0 6px 20px #000a,inset 0 0 0 3px #00000066,inset 0 0 0 4px color-mix(in srgb,var(--c) 35%,transparent);border-radius:3px;animation:drop .7s .2s cubic-bezier(.2,.9,.3,1.2) both}
+  .d-plate .in::before{content:'';position:absolute;left:50%;bottom:100%;width:1px;height:26px;background:linear-gradient(transparent,var(--c))}
+  .d-plate .k{font:700 9px Cinzel,serif;letter-spacing:.4em;color:var(--c);text-transform:uppercase}
+  .d-plate .n{font:700 26px/1.05 'Cormorant SC',serif;color:var(--ink);letter-spacing:.05em}
+  .d-plate .s{font:italic 13px 'IM Fell English',serif;color:#cfc4b2}
+  .d-plate .ring{position:fixed;left:50%;top:50%;width:190px;height:190px;margin:-95px 0 0 -95px;border-radius:50%;border:1px solid var(--c);box-shadow:0 0 18px color-mix(in srgb,var(--c) 45%,transparent);animation:ring 1.1s ease-out both}
+
+  /* 4. Brushstroke — one sweep of painted ink across the upper third in the boss's colour, the name written over it. */
+  .d-brush{display:flex;justify-content:center;padding-top:11vh;animation:fade 5s ease both}
+  .d-brush .in{position:relative;width:min(900px,80vw);height:150px;display:grid;place-items:center;text-align:center}
+  .d-brush svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+  .d-brush .stroke{fill:none;stroke:color-mix(in srgb,var(--c) 55%,#120b16);stroke-width:92;stroke-linecap:round;stroke-dasharray:1000;stroke-dashoffset:1000;animation:paint .9s .1s cubic-bezier(.5,.1,.3,1) forwards;filter:url(#rough);opacity:.92}
+  .d-brush .dry{fill:none;stroke:color-mix(in srgb,var(--c) 35%,#000);stroke-width:30;stroke-linecap:round;stroke-dasharray:1000;stroke-dashoffset:1000;animation:paint .9s .25s cubic-bezier(.5,.1,.3,1) forwards;filter:url(#rough);opacity:.6}
+  .d-brush .txt{position:relative;animation:up .6s .8s ease both}
+  .d-brush .k{font:700 11px Cinzel,serif;letter-spacing:.5em;color:#fff8;text-transform:uppercase}
+  .d-brush .n{font:900 clamp(38px,5vw,66px)/1 Cinzel,serif;color:var(--ink);text-shadow:0 3px 0 #0006,0 0 24px #0008}
+  .d-brush .s{font:italic 17px 'IM Fell English',serif;color:#efe6d8}
+
+  /* 5. Crest — a round seal drops in at the top, ringed in its colour, the name arced around it; small, out of the way. */
+  .d-crest{display:flex;justify-content:center;padding-top:3vh;animation:fade 5s ease both}
+  .d-crest .in{position:relative;width:210px;height:210px;margin-top:22px;animation:stamp .6s .1s cubic-bezier(.3,1.6,.5,1) both}
+  .d-crest .disc{position:absolute;inset:44px;border-radius:50%;background:radial-gradient(circle at 42% 36%,#f0e3b4,#c79a45 50%,#6a4716 78%,#2b1c08);box-shadow:0 0 0 3px #120c06,0 0 0 5px var(--c),0 0 0 9px #120c06cc,0 0 30px color-mix(in srgb,var(--c) 50%,transparent)}
+  .d-crest svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+  .d-crest text{font:700 17px 'Cormorant SC',serif;letter-spacing:.1em;fill:var(--ink);paint-order:stroke;stroke:#000;stroke-width:4px}
+  .d-crest .low{font:italic 13px 'IM Fell English',serif;letter-spacing:.04em;fill:#e6dccb}
+  .d-crest .k{position:absolute;left:50%;bottom:100%;margin-bottom:4px;transform:translateX(-50%);white-space:nowrap;font:700 10px Cinzel,serif;letter-spacing:.45em;color:var(--c);text-transform:uppercase;text-shadow:0 1px 6px #000}
+
+  /* 6. Whisper — no box at all: the words rise faintly over the top of the map and fade, the darkness only at the edges. */
+  .d-whisper{animation:fade 5s ease both;background:radial-gradient(ellipse at 50% 50%,transparent 45%,rgba(5,4,8,.55) 100%)}
+  .d-whisper .in{position:fixed;left:0;right:0;top:13vh;text-align:center}
+  .d-whisper .k{font:500 12px Cinzel,serif;letter-spacing:.7em;color:color-mix(in srgb,var(--c) 80%,#fff);text-transform:uppercase;animation:breathe 5s ease both}
+  .d-whisper .n{font:500 clamp(36px,4.6vw,64px)/1.05 'Cormorant SC',serif;letter-spacing:.14em;white-space:nowrap;color:var(--ink);text-shadow:0 0 30px color-mix(in srgb,var(--c) 60%,transparent),0 2px 8px #000;animation:spread 5s cubic-bezier(.2,.7,.2,1) both}
+  .d-whisper .s{font:italic 18px 'IM Fell English',serif;color:#e6dccbcc;animation:breathe 5s .4s ease both}
+
+  @keyframes fade{0%{opacity:0}8%{opacity:1}86%{opacity:1}100%{opacity:0}}
+  @keyframes slideL{0%{opacity:0;transform:translateX(-40px) scale(.85)}100%{opacity:1;transform:none}}
+  @keyframes up{0%{opacity:0;transform:translateY(14px)}100%{opacity:1;transform:none}}
+  @keyframes wipe{0%{clip-path:inset(0 50% 0 50%);opacity:0}100%{clip-path:inset(0 0 0 0);opacity:1}}
+  @keyframes drop{0%{opacity:0;transform:translate(-50%,-14px)}100%{opacity:1;transform:translate(-50%,0)}}
+  @keyframes ring{0%{opacity:0;transform:scale(1.4)}40%{opacity:1}100%{opacity:.85;transform:scale(1)}}
+  @keyframes paint{to{stroke-dashoffset:0}}
+  @keyframes stamp{0%{opacity:0;transform:scale(1.6) rotate(-8deg)}100%{opacity:1;transform:none}}
+  @keyframes spread{0%{opacity:0;letter-spacing:0;filter:blur(6px)}35%{opacity:1;filter:blur(0)}100%{letter-spacing:.14em}}
+  @keyframes breathe{0%{opacity:0}30%{opacity:1}100%{opacity:1}}
+</style>
+</head>
+<body>
+<div class="map"></div><div class="boss" title="The boss, where the camera puts it"></div>
+
+<svg width="0" height="0" style="position:absolute"><filter id="rough" x="-10%" y="-300%" width="120%" height="700%"><feTurbulence type="fractalNoise" baseFrequency=".035 .6" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="16"/></filter></svg>
+
+<div class="card d-portrait" data-d="portrait" hidden><div class="in"><div class="pic"></div><div class="txt"><div class="k" data-k></div><div class="n" data-n></div><div class="s" data-s></div></div></div></div>
+<div class="card d-banner" data-d="banner" hidden><div class="in"><div class="k" data-k></div><div class="rule"></div><div class="n" data-n></div><div class="s" data-s></div></div></div>
+<div class="card d-plate" data-d="plate" hidden><div class="ring"></div><div class="in"><div class="k" data-k></div><div class="n" data-n></div><div class="s" data-s></div></div></div>
+<div class="card d-brush" data-d="brush" hidden><div class="in"><svg viewBox="0 0 900 150" preserveAspectRatio="none"><path class="stroke" d="M60 82 C 260 56, 560 104, 840 70"/><path class="dry" d="M90 112 C 330 96, 600 120, 820 100"/></svg><div class="txt"><div class="k" data-k></div><div class="n" data-n></div><div class="s" data-s></div></div></div></div>
+<div class="card d-crest" data-d="crest" hidden><div class="in"><div class="disc"></div><svg viewBox="0 0 210 210"><defs><path id="top" d="M 12 105 A 93 93 0 0 1 198 105"/><path id="bot" d="M 4 108 A 101 101 0 0 0 206 108"/></defs><text><textPath href="#top" startOffset="50%" text-anchor="middle" data-n></textPath></text><text class="low"><textPath href="#bot" startOffset="50%" text-anchor="middle" data-s></textPath></text></svg><div class="k" data-k></div></div></div>
+<div class="card d-whisper" data-d="whisper" hidden><div class="in"><div class="k" data-k></div><div class="n" data-n></div><div class="s" data-s></div></div></div>
+
+<div class="ui">
+  <h1>Title card designs</h1>
+  <p>The boss stands where the camera puts it, in the middle. Pick a design; it plays as it would once the boss has arrived.</p>
+  <div class="designs" id="designs"></div>
+  <div class="what" id="what"></div>
+  <div class="row"><span>Name</span><input id="name" value="Giant Centipede"></div>
+  <div class="row"><span>Line</span><input id="line" value="The storm has arrived"></div>
+  <div class="row"><span>Energy</span><select id="energy">
+    <option value="#c58bff">Psychic / none</option><option value="#ff7a2e">Fire</option><option value="#8fd8ff">Cold</option><option value="#9fb8ff">Electricity</option>
+    <option value="#9be04a">Acid</option><option value="#8a5cc7">Void</option><option value="#ffe08a">Radiant</option><option value="#7fe0d2">Sonic</option></select></div>
+  <div class="row"><button id="replay">▶ Play again</button></div>
+</div>
+
+<script>
+const D = [
+  ['portrait','Portrait','today\'s card','Centre stage, the room darkens, a big portrait beside the name. Covers the boss — here for comparison.'],
+  ['banner','Banner','lower third','A torn dark strip low on the screen, the name in carved capitals. The boss stays in full view.'],
+  ['plate','Nameplate','on the map','A small plate pinned just under the boss, a ring around it. Reads like a label on the map itself.'],
+  ['brush','Brushstroke','painted','One sweep of ink in its energy colour across the top, the name written over it. Matches the painted maps.'],
+  ['crest','Crest','seal at the top','A round seal stamps in at the top, its name arced around it. Small and out of the way.'],
+  ['whisper','Whisper','no box','Just the words, rising and spreading faintly over the top; only the screen edges darken.'],
+];
+let cur = 'banner';
+const $ = (id) => document.getElementById(id);
+$('designs').innerHTML = D.map(([k,l,s]) => `<button data-k="${k}">${l}<small>${s}</small></button>`).join('');
+function play() {
+  document.documentElement.style.setProperty('--c', $('energy').value);
+  document.querySelectorAll('.card').forEach((c) => { c.hidden = true; });
+  document.querySelectorAll('[data-n]').forEach((e) => e.textContent = $('name').value);
+  document.querySelectorAll('[data-s]').forEach((e) => e.textContent = $('line').value);
+  document.querySelectorAll('[data-k]').forEach((e) => { if (e.tagName !== 'BUTTON') e.textContent = 'An ominous presence'; });
+  const card = document.querySelector(`.card[data-d="${cur}"]`);
+  void card.offsetWidth; card.hidden = false;
+  // restart animations
+  card.querySelectorAll('*').forEach((e) => { e.style.animation = 'none'; void e.offsetWidth; e.style.animation = ''; });
+  card.style.animation = 'none'; void card.offsetWidth; card.style.animation = '';
+  document.querySelectorAll('.designs button').forEach((b) => b.classList.toggle('on', b.dataset.k === cur));
+  $('what').textContent = D.find((d) => d[0] === cur)[3];
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('.designs button'); if (b) { cur = b.dataset.k; play(); } if (e.target.id === 'replay') play(); });
+['name','line','energy'].forEach((id) => $(id).addEventListener('input', play));
+play();
+</script>
+</body>
+</html>
