@@ -1,7 +1,7 @@
 // How a boss arrives follows how it moves: each mode its own entrance, its energy colouring the lights. Pure timelines
 // ported from the approved mock (tools/fx-gallery/boss-presence-mock.html arrival()); everything they touch comes in on ctx.
 // arrivalTimeline(mode, ctx) -> { dur, reveal, events: [[at, fn]] sorted by at, tick(t, dt) }; the runtime fires the events.
-import { arrivalLight } from './boss-presence-model.mjs';
+import { arrivalLight, walkPlan } from './boss-presence-model.mjs';
 import { flyoverCall, flyoverPlace, flyoverLandsAt } from '../motion/flyover.mjs';
 import { WARM, ADD, lerp, seg, sm, mix, noise, unit, rnd, chance, lightAt, look, glints, alive, createDips, placeShadow } from './boss-timeline-util.mjs';
 
@@ -22,16 +22,26 @@ function energyBeat(ctx) {
 
 // Each mode: { reveal, dur?, ev, frame(t, dt, near) -> look, light?(t, i, at) }. `near` collects moving points that dip the lights they pass.
 const MODES = {
+  // Walks in: it comes out of the dark a few body-lengths off and walks to its own square, a footfall under it each step
+  // (dust kicked up; for the big ones a ring and the ground shaking), then plants itself. It is unhidden as it steps out,
+  // so a hidden boss is seen walking; its energy's beat comes when it stops.
   walk(ctx, dips) {
-    const { fx, R } = ctx, { x, y } = ctx.at, w = Number(ctx.weight) || 1, g = unit(ctx), ev = [];
-    const walks = w >= 4, gap = w >= 5 ? 0.85 : 0.7, steps = walks ? (w >= 5 ? 4 : 3) : 0, first = 1.3, from = [x - 330 * g, y - 190 * g];
-    const reveal = walks ? first + steps * gap : 1.8;
-    for (let i = 0; i < steps; i++) {
-      const k = (i + 1) / (steps + 1), px = lerp(from[0], x, k), py = lerp(from[1], y, k);
-      ev.push([first + i * gap, () => { fx.dustRing(px, py, R * 0.9, w >= 5 ? 1.2 : 0.9); ctx.kick(w >= 5 ? 6 : 3.5, 0.35); ctx.flinch(w >= 5 ? 7 : 4); dips.all(0.18); }]);
-    }
-    ev.push([reveal, () => { fx.plume(x, y, R, { tint: 0x7d756a, alpha: 0.42, n: 26, life: 2.8, spread: 0.7 }); if (walks) { fx.dustRing(x, y, R * 1.1, w >= 5 ? 1.5 : 1.1); ctx.kick(w >= 5 ? 9 : 5, 0.45); ctx.flinch(w >= 5 ? 10 : 6); } }]);
-    return { reveal, ev, frame: (t) => { const rv = sm(seg(t, reveal - 0.1, reveal + 0.9)); return { alpha: rv, bright: lerp(0.3, 1, rv), sat: lerp(0.3, 1, rv) }; } };
+    const { fx, R } = ctx, { x, y } = ctx.at, g = unit(ctx), r = rnd(ctx), p = walkPlan(ctx.weight), ev = [];
+    const dist = Math.max(R * 6, 260 * g), dir = { x: -0.867, y: -0.499 }, side = { x: -dir.y, y: dir.x };
+    const away = (t) => 1 - seg(t, p.start, p.arrive), at = (t) => ({ x: x + dir.x * dist * away(t), y: y + dir.y * dist * away(t) });
+    p.at.forEach((t, i) => {
+      ev.push([t, () => {
+        const b = at(t), s = i % 2 ? 1 : -1, fx0 = b.x + side.x * R * 0.4 * s, fy0 = b.y + side.y * R * 0.4 * s;
+        if (p.heavy) { fx.dustRing(fx0, fy0, R * 0.9, p.huge ? 1.2 : 0.9); ctx.kick(p.huge ? 6 : 3.5, 0.35); ctx.flinch(p.huge ? 7 : 4); dips.all(0.18); }
+        else for (let k = 0; k < 3; k++) { const a = r() * 6.283; fx.puff({ x: fx0, y: fy0, vx: Math.cos(a) * R * 0.6, vy: Math.sin(a) * R * 0.6, size: R * 0.32, grow: 2, life: 1.1, alpha: 0.32, tint: 0xa8987e, drag: 2.2, layer: 'dust' }); }
+      }]);
+    });
+    ev.push([p.arrive, () => { fx.dustRing(x, y, R * 1.1, p.huge ? 1.5 : p.heavy ? 1.1 : 0.7); if (p.heavy) { ctx.kick(p.huge ? 9 : 5, 0.45); ctx.flinch(p.huge ? 10 : 6); } else ctx.flinch(3); }]);
+    return { reveal: p.arrive, unhide: p.start, dur: p.arrive + 2.6, ev, frame: (t) => {
+      const b = at(t), phase = (t - p.start) / p.gap, walking = t > p.start && t < p.arrive, out = sm(seg(t, p.start, p.start + 0.7));
+      return { alpha: out, dx: b.x - x, dy: b.y - y, scale: walking ? 1 + 0.035 * Math.abs(Math.sin(Math.PI * phase)) : 1, rotation: walking ? Math.sin(Math.PI * phase) * 0.03 : 0,
+        bright: lerp(0.35, 1, sm(seg(t, p.start, p.arrive))), sat: lerp(0.4, 1, sm(seg(t, p.start, p.arrive))) };
+    } };
   },
   // The flyover engine draws its shadow, its gust and its wings; this adds the dust it drags low and the downdraft as it lands.
   fly(ctx, dips) {
@@ -172,10 +182,11 @@ const MODES = {
 
 export function arrivalTimeline(mode, ctx) {
   const dips = createDips(), m = (MODES[mode] ?? MODES.walk)(ctx, dips), en = ctx.energy ?? 'none';
-  const reveal = m.reveal, dur = m.dur || reveal + 3.2;
-  // Stable sort: at the reveal the boss is unhidden first, then the mode's beat, then its energy's.
-  const events = [[reveal, () => ctx.unhide()], ...m.ev, [reveal, () => energyBeat(ctx)]].sort((a, b) => a[0] - b[0]);
-  return { dur, reveal, events, tick(t, dt = 0) {
+  const reveal = m.reveal, dur = m.dur || reveal + 3.2, unhide = m.unhide ?? reveal;
+  // Stable sort: at the reveal the boss is unhidden first, then the mode's beat, then its energy's. A walker is unhidden
+  // earlier (`unhide`), as it steps out, so it is seen walking.
+  const events = [[unhide, () => ctx.unhide()], ...m.ev, [reveal, () => energyBeat(ctx)]].sort((a, b) => a[0] - b[0]);
+  return { dur, reveal, unhide, events, tick(t, dt = 0) {
     const near = [], state = m.frame(t, dt, near);
     // The room hushes as it comes and breathes out after.
     const hush = sm(seg(t, 0, 1.2)) * (1 - sm(seg(t, reveal + 0.4, reveal + 2.6)));

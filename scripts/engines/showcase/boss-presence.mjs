@@ -185,7 +185,8 @@ export function createBossPresence(host) {
     return arrivalTimeline(call.mode, ctx);
   }
   function revealAt(call) {
-    const at = arrivalTimes(call)?.reveal;
+    // The unhide: the reveal, or earlier for a walker, which is seen as it steps out.
+    const t = arrivalTimes(call), at = t?.unhide ?? t?.reveal;
     return Number.isFinite(at) ? at : null;
   }
   // When the whole arrival is over, seconds in: the title card waits for it, so it never covers the boss coming in.

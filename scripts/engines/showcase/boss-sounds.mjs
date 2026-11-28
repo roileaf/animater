@@ -1,6 +1,7 @@
 // What a boss arrival or defeat sounds like: [at, cue, {volume, rate}] lists ported from the approved mock's sound layer
 // (tools/fx-gallery/boss-presence-mock.html), played from files Animater already bundles. The creature's own cries are the
 // cues 'roar' (its attack cry) and 'death'; the host picks those from its voice. Pure: the runtime schedules, main plays.
+import { walkPlan } from './boss-presence-model.mjs';
 const SND = 'modules/animater/assets/sounds/';
 const THUD = (i) => `thud${i % 5}`;
 const FILES = {
@@ -20,6 +21,8 @@ const FILES = {
   slice: 'surfaces/kenney/knifeSlice.ogg', slice2: 'surfaces/kenney/knifeSlice2.ogg', chop: 'surfaces/kenney/chop.ogg',
   // A blink: a crystal shimmer as space bends, then the snap of it arriving (no wind).
   shimmer: 'surfaces/freesound/ward-chime-707618-9.ogg', snap: 'surfaces/freesound/ward-chime-570853-0.ogg',
+  // A smaller walker's footfalls.
+  step0: 'surfaces/freesound/dirt-step-353799-0.ogg', step1: 'surfaces/freesound/dirt-step-353799-1.ogg', step2: 'surfaces/freesound/dirt-step-353799-2.ogg',
 };
 // Long files are cut short (seconds, then faded): the door wind is 15 s and the flies 22 s, far longer than their beat.
 const CAP = { gust: 1.8, flies: 2.8, rumble: 3 };
@@ -34,11 +37,16 @@ const lister = () => { const L = []; return [L, (t, cue, volume = 1, rate = 1) =
 export function arrivalSounds({ mode = 'walk', weight = 1, energy = 'none', landsAt } = {}) {
   const w = Number(weight) || 1, [L, at] = lister();
   let reveal = 1.8;
+  // A walker's footfalls on its steps (walkPlan, as the picture takes them): heavy thuds for the big ones, dirt steps for
+  // the rest; it roars once it has stopped.
   if (mode === 'walk') {
-    const walks = w >= 4, gap = w >= 5 ? 0.85 : 0.7, steps = walks ? (w >= 5 ? 4 : 3) : 0;
-    for (let i = 0; i < steps; i++) { at(1.3 + i * gap, THUD(i), 0.95, 0.55); if (w >= 5) at(1.3 + i * gap, 'boom2', 0.18, 0.6); }
-    reveal = walks ? 1.3 + steps * gap : 1.8;
-    if (walks) at(reveal, 'boom', 0.35, 0.7);
+    const p = walkPlan(w);
+    p.at.forEach((t, i) => {
+      if (p.heavy) { at(t, THUD(i), 0.95, 0.55); if (p.huge) at(t, 'boom2', 0.18, 0.6); }
+      else at(t, `step${i % 3}`, 0.4, w >= 3 ? 0.85 : 1);
+    });
+    reveal = p.arrive;
+    if (p.heavy) at(reveal, 'boom', 0.35, 0.7); else at(reveal, THUD(1), 0.5, 0.9);
   }
   if (mode === 'fly') reveal = Number(landsAt) > 0 ? Number(landsAt) : 3.4;
   if (mode === 'burrow') { reveal = 3.1; at(0.7, 'rumble', 0.55, 0.7); [1.3, 1.9, 2.5].forEach((t, i) => at(t, `pebble${i % 3}`, 0.45, 1)); at(3.0, 'crumble', 0.9, 1); at(3.0, 'stoneCrumble', 0.7, 0.8); at(3.0, THUD(2), 0.9, 0.5); }

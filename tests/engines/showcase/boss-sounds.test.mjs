@@ -10,12 +10,13 @@ const cues = (list, name) => list.filter((c) => c[1] === name);
 const thuds = (list) => list.filter((c) => /^thud\d$/.test(c[1]));
 const ENERGY_CUES = ['fire', 'cold', 'coldShatter', 'electricity', 'spark', 'acid', 'acid2', 'hiss', 'gust'];
 
+// A walker is heard on the same steps it is seen taking (walkPlan): four heavy thuds for a Huge one, then its boom and roar.
 test('walk footfalls', () => {
   const L = arrivalSounds({ mode: 'walk', weight: 4.75, energy: 'none' }), steps = thuds(L);
-  assert.equal(steps.length, 3);
-  [1.3, 2.0, 2.7].forEach((t, i) => { assert.ok(near(steps[i][0], t), `step ${i} at ${steps[i][0]}`); assert.equal(steps[i][2].rate, 0.55); });
-  assert.ok(cues(L, 'boom').some((c) => near(c[0], 3.4)));
-  assert.ok(cues(L, 'roar').some((c) => near(c[0], 3.7)));
+  assert.equal(steps.length, 4);
+  [0.75, 1.45, 2.15, 2.85].forEach((t, i) => { assert.ok(near(steps[i][0], t), `step ${i} at ${steps[i][0]}`); assert.equal(steps[i][2].rate, 0.55); });
+  assert.ok(cues(L, 'boom').some((c) => near(c[0], 3.2)));
+  assert.ok(cues(L, 'roar').some((c) => near(c[0], 3.5)));
   assert.equal(cues(L, 'boom2').length, 0);
   const H = arrivalSounds({ mode: 'walk', weight: 5.75, energy: 'none' }), big = thuds(H), b2 = cues(H, 'boom2');
   assert.equal(big.length, 4);
@@ -24,10 +25,16 @@ test('walk footfalls', () => {
   big.forEach((s, i) => { assert.ok(near(b2[i][0], s[0])); assert.equal(b2[i][2].volume, 0.18); });
 });
 
-test('small walker roars only', () => {
-  const L = arrivalSounds({ mode: 'walk', weight: 3, energy: 'none' });
-  assert.equal(thuds(L).length, 0);
-  assert.deepEqual(cues(L, 'roar').map((c) => c[0]), [2.1]);
+// A smaller walker (Roi: "walks doesn't really make the boss walk") is heard stepping too: soft dirt steps, one plant as it
+// stops, then its roar.
+test('a smaller walker steps softly, plants itself, then roars', () => {
+  const L = arrivalSounds({ mode: 'walk', weight: 3, energy: 'none' }), steps = L.filter((c) => /^step\d$/.test(c[1]));
+  assert.equal(steps.length, 5);
+  for (let i = 1; i < 5; i++) assert.ok(near(steps[i][0] - steps[i - 1][0], 0.48));
+  assert.equal(thuds(L).length, 1, 'only the plant');
+  assert.ok(near(thuds(L)[0][0], 2.8));
+  assert.equal(cues(L, 'roar').length, 1);assert.ok(near(cues(L, 'roar')[0][0], 3.1));
+  assert.equal(arrivalSounds({ mode: 'walk', weight: 2 }).filter((c) => /^step\d$/.test(c[1])).length, 6);
 });
 
 test('fly leaves wings to the flyover', () => {

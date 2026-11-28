@@ -300,7 +300,7 @@ test('an arrival schedules its cues too', () => {
   const { calls, bp, go } = heard();
   bp.play(arrival({ mode: 'walk', weight: 4.75 }));
   go(8);
-  assert.equal(calls.filter((c) => /^thud/.test(c.cue)).length, 3);
+  assert.equal(calls.filter((c) => /^thud/.test(c.cue)).length, 4);
   assert.equal(calls.filter((c) => c.cue === 'roar').length, 1);
 });
 

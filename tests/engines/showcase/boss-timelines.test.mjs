@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MOVES, KILL_KINDS } from '../../../scripts/engines/showcase/boss-presence-model.mjs';
+import { MOVES, KILL_KINDS, walkPlan } from '../../../scripts/engines/showcase/boss-presence-model.mjs';
 import { arrivalTimeline } from '../../../scripts/engines/showcase/boss-arrivals.mjs';
 import { defeatTimeline } from '../../../scripts/engines/showcase/boss-defeats.mjs';
 
@@ -131,15 +131,17 @@ test('an arrival ticks on after its stains and shadow are gone', () => {
   }
 });
 
-test('unhide at reveal', () => {
+// Unhidden at the reveal, but a walker as it steps out (it is seen walking), so `unhide` is the time to trust.
+test('unhide at reveal, a walker as it steps out', () => {
   for (const mode of Object.keys(MOVES)) {
     const { ctx, log, clock } = rig();
     const tl = arrivalTimeline(mode, ctx);
     play(tl, clock);
     const un = log.filter((e) => e[0] === 'unhide');
     assert.equal(un.length, 1, mode);
-    assert.ok(Math.abs(un[0][2] - tl.reveal) < 1 / 30 + 1e-9, `${mode} unhides at ${tl.reveal}, got ${un[0][2]}`);
-    assert.ok(tl.events.some(([at]) => at === tl.reveal), mode);
+    assert.ok(Math.abs(un[0][2] - tl.unhide) < 1 / 30 + 1e-9, `${mode} unhides at ${tl.unhide}, got ${un[0][2]}`);
+    assert.ok(tl.events.some(([at]) => at === tl.unhide), mode);
+    if (mode === 'walk') assert.ok(tl.unhide < tl.reveal, 'a walker is seen before it stops'); else assert.equal(tl.unhide, tl.reveal, mode);
   }
 });
 
@@ -155,6 +157,19 @@ test('fly sends a landing flyover and lands with the downdraft', () => {
   assert.ok(tl.reveal > 3 && tl.reveal < 4, `reveal ${tl.reveal}`);
   assert.ok(log.some((e) => e[0] === 'fx.dustRing' && Math.abs(e[2] - tl.reveal) < 0.05), 'downdraft at touchdown');
   assert.ok(!log.some((e) => e[0] === 'fx.shadow'), 'the flyover draws the shadow');
+});
+
+// It really walks: unhidden as it steps out, offset a few body-lengths along its path at first, closing in step by step,
+// on its own square when it stops; a footfall each step, dust for the small, rings for the big.
+test('a walker walks in from off its square and stops on it', () => {
+  const p = walkPlan(3), small = rig({ weight: 3 }), tl = arrivalTimeline('walk', small.ctx);
+  assert.equal(tl.unhide, p.start);assert.equal(tl.reveal, p.arrive);assert.ok(tl.dur > p.arrive);
+  assert.ok(tl.events.some(([t]) => t === p.start), 'the unhide as it steps out');
+  const offAt = (t) => { small.log.length = 0; tl.tick(t, 0.016); const l = small.log.filter((e) => e[0] === 'look').at(-1)?.[1]?.[0]; return Math.hypot(l?.dx ?? 0, l?.dy ?? 0); };
+  const start = offAt(p.start + 0.05), mid = offAt((p.start + p.arrive) / 2), end = offAt(p.arrive + 0.1);
+  assert.ok(start > mid && mid > end, `${start} > ${mid} > ${end}`);assert.ok(start > 200, 'a few body-lengths off');assert.ok(end < 1, 'on its own square');
+  const run = rig({ weight: 3 }); play(arrivalTimeline('walk', run.ctx), run.clock);
+  assert.ok(run.log.filter((e) => e[0] === 'fx.puff').length >= p.steps * 3, 'dust at every footfall');
 });
 
 test('heavy walk kicks per footfall', () => {

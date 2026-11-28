@@ -14,6 +14,15 @@ export function killKind(type){
  const k=String(type??'').trim().toLowerCase(),a=ALIASES[k]??k;
  return KILL_KINDS.includes(a)?a:'bludgeoning';
 }
+// A walker's steps (pure; the picture and the sound both follow them): it comes out of the dark at `start`, takes `steps`
+// steps `gap` seconds apart (one footfall each, at `at`), and stops on its own square at `arrive`. The bigger it is, the
+// fewer, slower and heavier its steps.
+export function walkPlan(weight){
+ const w=Number(weight)||1,heavy=w>=4,huge=w>=5;
+ const steps=heavy?4:w>=3?5:6,gap=huge?.85:heavy?.7:w>=3?.48:.34,start=.4;
+ return {heavy,huge,start,steps,gap,at:Array.from({length:steps},(_,i)=>start+(i+.5)*gap),arrive:start+steps*gap};
+}
+
 export function arrivalMode({modes=[],water=false,ceiling=false}={}){
  const skipped=[],has=Array.isArray(modes)?modes:[];
  for(const m of PRIORITY){
