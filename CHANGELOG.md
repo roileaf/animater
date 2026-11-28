@@ -1,5 +1,34 @@
 # Changelog
 
+## 4.15.0
+
+- **Boss arrivals.** A boss now arrives the way it moves, on every screen. Each way has its own look and its own sounds:
+  - **Walks in:** it steps out of the dark a few squares off and walks to its square, a footfall under each step.
+  - **Flies in:** its shadow sweeps over and it lands.
+  - **Burrows up:** a trail of churned earth climbs to its square and bursts open.
+  - **Surfaces:** it rises from the nearest water and wades out.
+  - **Drops from above:** its shadow prowls overhead, then it lands.
+  - **Seeps through a wall:** the lights fail and it glides out of a nearby wall.
+  - **Blinks in:** the lights stutter, cut out, and it is simply there.
+  - **Awakens:** a grey statue that was there all along shakes off its dust.
+  - **Seeps up:** a slick pool spreads and heaps up into it.
+  - **Gathers:** dark ribbons of the swarm sweep in and coil into it.
+
+  Auto picks how it moves from the creature (its speeds and traits) and what the map allows: water to surface from, a ceiling to drop from, open sky to fly in. Its energy (fire, cold, void, radiant…) colours the room's lights. A hidden boss is unhidden the moment any of it shows, so players see it arrive whole.
+- **Boss defeats.** A boss's death plays out the way it was killed, with 13 killing blows: fire, cold, electricity, acid, poison, void, radiant, force, sonic, psychic, slashing, piercing and bludgeoning. It cries out in its own voice, and keeps its death pose until it is healed, even across reloads.
+- **The Boss entrance panel.** A small panel over the map opens from the crown in Animater's controls (below Moments), from the crown on a creature's token HUD, or from Creature showcase. It has drawn tiles for how it arrives (Auto's pick marked), energy chips, and a line saying what will play. It follows the creature you select. Preview plays the whole entrance on your screen only; Play for everyone plays it on every screen and makes it a boss, so its defeat plays when it drops to 0 HP. Surfaces and Drops are greyed out where the map has no water or ceiling, and Flies underground. New setting: Show the Boss entrance button.
+- **Six title cards.** The boss's name card comes after it has arrived, never over it, in one of six looks:
+  - **Banner** (the default): a strip low on the screen.
+  - **Nameplate:** a plate pinned under the boss.
+  - **Brushstroke:** a sweep of paint in its energy's colour.
+  - **Crest:** a seal of its token art, its name arced around it.
+  - **Whisper:** just the words.
+  - **Portrait:** the old centre-stage card.
+- **Boss sounds from Animater's own library.** Footfalls, rumbles, splashes, claws, slime and shimmers follow what is drawn, beat for beat. Cries use the creature's voice, never a comic one. With PF2e Creature Sounds, the roar uses that module's attack sound for the creature, and its death cry is left to that module, so there is never a second one. A construct with no voice grinds stone as it roars.
+- **A flyover landing in the open no longer plays a cave-in rumble.**
+- **Teleport below tokens.** A recipe's teleport has a Below tokens box: its departure and arrival effects play under the tokens, so the creature shows over them.
+- Creature showcase's boss column is gone; its Boss entrance button opens the panel. A boss arrival can be played from a macro: `game.modules.get('animater').api.bossArrival(tokenId, { mode, energy })`, and the panel opened with `api.bossEntrancePanel(tokenId)`.
+
 ## 4.14.3
 
 - **Lamps and lanterns are drawn as lanterns, whatever their name.** A D&D Lamp or Hooded Lantern lit through the Light Sources module was drawn as a torch: only items marked as equipped were looked at, and a lamp is a consumable. The item that is actually burning is now taken first, known by its D&D id (lamp, lantern-hooded, candle, torch) in any language, so a French "Lanterne à capote" hangs as a lantern. A Lamp used from the sheet was a torch too ("lamp" was not counted as a lantern); it now hangs as the lantern. There is no separate lamp or candle look: a lamp hangs as the lantern and a candle burns as a small torch flame.
