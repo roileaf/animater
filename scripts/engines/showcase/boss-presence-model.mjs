@@ -45,7 +45,9 @@ export function walkFrom({at,R=50,grid=100,rect=null,blocked=()=>false}={}){
 // `within` squares of the token, never a segment lying on the scene's own edge (`rect`), which players cannot see as a
 // wall. Null for none.
 export function ghostWall({at,walls=[],rect=null,grid=100,within=12}={}){
- const g=Number(grid)>0?grid:100,far=p=>Math.hypot(p.x-at.x,p.y-at.y),on=(a,b,v)=>Math.abs(a-v)<=2&&Math.abs(b-v)<=2;
+ // The scene's border walls are often drawn a few pixels inside its edge (live run 4: 5 px): within a quarter square of
+ // an edge, along it, is that edge.
+ const g=Number(grid)>0?grid:100,tol=g*.25,far=p=>Math.hypot(p.x-at.x,p.y-at.y),on=(a,b,v)=>Math.abs(a-v)<=tol&&Math.abs(b-v)<=tol;
  const edge=c=>!!rect&&(on(c[0],c[2],rect.x)||on(c[0],c[2],rect.x+rect.width)||on(c[1],c[3],rect.y)||on(c[1],c[3],rect.y+rect.height));
  let best=null;
  for(const c of walls){

@@ -104,6 +104,9 @@ test('ghostWall: the nearest real wall within 12 squares, never the scene edge',
  assert.deepEqual(ghostWall({at,walls:[[2100,900,2100,1100]],rect,grid:100}),{x:2100,y:1000},'11 squares: near enough');
  assert.equal(ghostWall({at,walls:[],rect,grid:100}),null);
  assert.deepEqual(ghostWall({at,walls:[[0,500,3000,500],[0,2000,3000,2000]],rect,grid:100}),{x:1000,y:500},'a wall along the map is fine; only the edge itself is not');
+ // Live run 4: the Boss Room's border walls sit 5 px inside the scene edge; the ghost rose out of the bottom border.
+ assert.equal(ghostWall({at,walls:[[5,1995,2995,1995],[5,5,5,1995]],rect,grid:100}),null,'a border wall a few pixels in is still the edge');
+ assert.deepEqual(ghostWall({at,walls:[[0,1960,3000,1960]],rect,grid:100}),{x:1000,y:1960},'two fifths of a square in is a real wall');
 });
 
 // Live run 3: a Huge walker started 900 px off along a fixed line, outside the scene and through a walled room. Its start
