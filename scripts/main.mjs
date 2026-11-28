@@ -249,6 +249,7 @@ import { PF2E_ACTION_CATALOG, PF2E_FEATURE_CATALOG, isFeatureItem, riderRecipes 
 // PF2e ability catalogs beside feats: setting key → catalog.
 import { findCatalogSpell as findSpellEntry } from "./catalogs/pf2e/spells/spell-catalog.mjs";
 import { teleportPlan, teleportVisuals, playTeleport, itemRangeFeet, pickTeleportSpot, streakToken, holdHidden, previewSpot, teleportDissolve, arrivalDissolve, shouldFormIn } from "./engines/motion/teleport.mjs";
+import { onGroundBelow } from "./engines/playback/ground-elevation.mjs";
 import { fetchLandings } from "./engines/motion/fetch-path.mjs";
 import { isMoveStage, playMoveStage, previewMotion, allowedSpot, movePrompt, moveCone, ASK_TIMEOUT } from "./engines/motion/move-targets.mjs";
 import { findCatalogFeat as findFeatEntry } from "./catalogs/pf2e/feats/feat-catalog.mjs";
@@ -11511,10 +11512,12 @@ function teleportHost({ local = false } = {}) {
     mapDistortion,
     gridSize: () => canvas.grid?.size ?? 100,
     // `data` (the departure's vanish, the arrival's afterimage streak, either end's warp) rides on the effect to
-    // every client; the streak only while the world has trails on.
-    effect: (asset, point, size, tint, data = null) => {
+    // every client; the streak only while the world has trails on. `look.below` (the recipe's Below tokens): under
+    // the tokens, on the ground under the mover.
+    effect: (asset, point, size, tint, data = null, look = null) => {
       const effect = new Sequence({ moduleName: ID }).effect().file(asset).atLocation(point).size(size);
       if (tint) effect.tint(tint);
+      if (look?.below) onGroundBelow(effect, look.token ?? null);
       const { animaterTrail, ...rest } = data ?? {};
       const tags = { ...rest, ...(animaterTrail && !local && hotSetting("afterimages") !== false ? { animaterTrail } : {}) };
       if (Object.keys(tags).length) effect.addOverride(async (_, effectData) => ({ ...effectData, ...tags }));

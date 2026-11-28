@@ -192,6 +192,8 @@ export function validateRecipe(input) {
     ...(input.teleportIn ? { teleportIn: input.teleportIn } : {}),
     ...(/^#[\da-f]{6}$/i.test(input.teleportTint ?? '') ? { teleportTint: input.teleportTint } : {}),
     ...(Number(input.teleportScale) > 0 ? { teleportScale: number(input.teleportScale, .1, 5, 1.8) } : {}),
+    // Below tokens: its departure and arrival effects play under the tokens (off, the default: over them).
+    ...(input.teleportBelow === true ? { teleportBelow: true } : {}),
     ...(['pf2e','sf2e','dnd5e','daggerheart','draw-steel'].includes(input.systemId)?{systemId:input.systemId}:/^Compendium\.(pf2e|sf2e|dnd5e|daggerheart|draw-steel)\./.test(input.itemUuid??'')?{systemId:input.itemUuid.split('.')[1]}:{}),
     ...(!wideScope&&text(input.catalogEntry,100)?{catalogEntry:text(input.catalogEntry,100)}:{}),
     ...(!wideScope&&text(input.activityId,100)?{activityId:text(input.activityId,100)}:{}),

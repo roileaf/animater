@@ -57,6 +57,8 @@ export function teleportVisuals(recipe, catalog) {
     in: asset(recipe.teleportIn, 'jb2a.misty_step.02.blue'),
     scale: recipe.teleportScale ?? 1.8,
     tint: recipe.teleportTint ?? '',
+    // "Below tokens": both cues play under the tokens, as a stage's Below tokens does (off: over them, as always).
+    ...(recipe.teleportBelow === true ? { below: true } : {}),
   };
 }
 
@@ -131,13 +133,15 @@ export async function playTeleport({ mover, x, y, visuals, element }, host, { ou
   if (outAt > 0) await host.wait(outAt);
   // A preview holds its copy at the spot for host.holdMs: the token stays hidden until that is over.
   const hidden = goneMs + (host.holdMs > 0 ? host.holdMs : 0);
-  if (visuals.out) host.effect(visuals.out, from, size, visuals.tint, id && goneMs > 0 ? { animaterVanish: { tokenId: id, ms: hidden, ...origin, ...grace, ...(element ? { element } : {}) }, ...warp(from) } : warp(from));
+  // Below tokens: each cue goes under the tokens, on the ground under the mover (host.effect's `look`).
+  const look = visuals.below === true ? { below: true, token: mover } : null;
+  if (visuals.out) host.effect(visuals.out, from, size, visuals.tint, id && goneMs > 0 ? { animaterVanish: { tokenId: id, ms: hidden, ...origin, ...grace, ...(element ? { element } : {}) }, ...warp(from) } : warp(from), look);
   else await host.move(mover, x, y);
   if (goneMs > 0) await host.wait(goneMs);
   if (visuals.out) await host.move(mover, x, y);
   if (!visuals.in) return;
   const tint = lightColor({ tint: visuals.tint, asset: visuals.in }, { element, fallback: '' });
-  host.effect(visuals.in, to, size, visuals.tint, { animaterTrail: { from, to, tint, tokenId: id }, ...warp(to) });
+  host.effect(visuals.in, to, size, visuals.tint, { animaterTrail: { from, to, tint, tokenId: id }, ...warp(to) }, look);
 }
 
 // Where a preview shows its jump landing (the token never moves there): `squares` away toward `toward` (a
