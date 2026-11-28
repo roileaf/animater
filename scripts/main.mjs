@@ -5763,13 +5763,16 @@ const bossPresence = createBossPresence({
     if (BOSS_SOUND_FILES[cue]) void playUnder(cue, at, { file: BOSS_SOUND_FILES[cue], volume, rate, reach: 20, gmAlways: true });
   },
 });
+// What a heard defeat must match before the active GM writes the fallen mark (anyone may send one): a boss token,
+// shown, its creature down.
+const bossTrulyFallen = (doc) => { try { return doc.flags?.[ID]?.boss === true && !doc.hidden && hpState(doc.actor, game.system.id)?.down === true; } catch { return false; } };
 // Plays a boss call on this screen; a defeat that plays is held on its token until it is healed or deleted.
 const bossPlay = (call) => {
   let played = false;
   bossAsked = call;
   try { played = bossPresence.play(call); } catch (error) { console.warn("Animater | boss moment failed", error); } finally { bossAsked = null; }
   // It stays down across a redraw or reload: the active GM marks the token fallen, whether or not this screen showed it.
-  if (call.kind === "defeat" && game.users.activeGM?.isSelf) { const doc = game.scenes?.get(call.sceneId)?.tokens?.get(call.tokenId); if (doc) void Promise.resolve(doc.setFlag(ID, "bossFallen", call.killKind)).catch((e) => console.warn("Animater boss fallen:", e?.message ?? e)); }
+  if (call.kind === "defeat" && game.users.activeGM?.isSelf) { const doc = game.scenes?.get(call.sceneId)?.tokens?.get(call.tokenId); if (doc && bossTrulyFallen(doc)) void Promise.resolve(doc.setFlag(ID, "bossFallen", call.killKind)).catch((e) => console.warn("Animater boss fallen:", e?.message ?? e)); }
   if (!played) return false;
   // A breath it let out just before would hang where the unseen boss appears: gone at once.
   try { breathVapor.clearFrom(call.tokenId); } catch { /* no vapor here */ }

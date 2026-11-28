@@ -101,6 +101,10 @@ test('a defeat marks the boss fallen, written by the active GM only', () => {
   assert.ok(play.includes('game.users.activeGM?.isSelf'), 'the active GM writes it');
   assert.match(play, /if \(call\.kind === "defeat" && game\.users\.activeGM\?\.isSelf\) \{[^\n]*setFlag\(ID, "bossFallen", call\.killKind\)/);
   assert.ok(play.indexOf('setFlag(') < play.indexOf('if (!played) return false;'), 'whether or not this screen could play it');
+  // Anyone may send a defeat: the mark goes only on a boss token, shown, whose creature is down.
+  assert.ok(play.includes('if (doc && bossTrulyFallen(doc)) void Promise.resolve(doc.setFlag('));
+  const truly = slice('const bossTrulyFallen = (doc) =>', '\r\n');
+  for (const s of ['doc.flags?.[ID]?.boss === true', '!doc.hidden', 'hpState(doc.actor, game.system.id)?.down === true']) assert.ok(truly.includes(s), s);
 });
 test('healing a fallen boss clears the mark (active GM), where its hold is let go', () => {
   const heal = slice('// A held boss defeat', 'Hooks.on("deleteToken"');

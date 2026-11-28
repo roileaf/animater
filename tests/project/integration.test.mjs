@@ -925,6 +925,31 @@ test("GM on quality Off: a hidden boss's arrival still unhides it at the reveal"
   assert.equal(f.target.document.hidden, false);
   await f.api.stop();
 });
+// The active GM marks a boss fallen on hearing its defeat, but only a real one: a boss token, shown, and down.
+test("a defeat packet for a non-boss, hidden or living token writes no fallen flag; a downed boss's does", async () => {
+  const f = await boot("pf2e");
+  f.settings.set("quality", "off");
+  game.users.activeGM = { id: "u", isSelf: true };
+  game.users.set("p", { id: "p", isGM: false });
+  const flags = [], doc = f.target.document;
+  const npc = { id: "npc", type: "npc", system: { attributes: { hp: { value: 0, max: 20 } } }, getActiveTokens: () => [f.target] };
+  Object.assign(doc, { parent: { id: "s" }, hidden: false, actor: npc, flags: {}, setFlag: async (...a) => { flags.push(a); return doc; } });
+  Object.assign(f.target, { actor: npc, name: "Orc", w: 100, h: 100 });
+  game.scenes = new Map([["s", { id: "s", tokens: new Map([["target", doc]]) }]]);
+  globalThis.Scene ??= { updateDocuments: async () => [] };
+  const socket = f.sockets.get("module.animater");
+  let n = 0;
+  const defeat = () => socket({ type: "boss-presence", kind: "defeat", id: `d${n++}`, sceneId: "s", tokenId: "target", killKind: "fire", userId: "p", sender: "x" }, "p");
+  defeat();
+  assert.deepEqual(flags, [], "not a boss");
+  doc.flags = { animater: { boss: true } }; doc.hidden = true; defeat();
+  assert.deepEqual(flags, [], "a hidden boss");
+  doc.hidden = false; npc.system.attributes.hp.value = 7; defeat();
+  assert.deepEqual(flags, [], "still standing");
+  npc.system.attributes.hp.value = 0; defeat();
+  assert.deepEqual(flags, [["animater", "bossFallen", "fire"]], "a downed, shown boss is marked");
+  await f.api.stop();
+});
 // "Stop entrance" stops the boss arrival on every screen: a stop packet (a GM act, like the arrival); a hidden boss
 // stopped before its reveal stays hidden.
 test("Stop entrance for everyone stops a hidden boss's arrival on every screen, and it stays hidden", async () => {
