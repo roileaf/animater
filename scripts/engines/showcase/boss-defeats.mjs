@@ -3,7 +3,7 @@
 // (tools/fx-gallery/boss-presence-mock.html defeat()); everything they touch comes in on ctx.
 // defeatTimeline(kind, ctx) -> { dur, events: [[at, fn]] sorted by at, tick(t, dt) }; the runtime fires the events.
 import { defeatLight, KILL_KINDS } from './boss-presence-model.mjs';
-import { WARM, lerp, seg, sm, unit, rnd, chance, lightAt, look, glints, createDips } from './boss-timeline-util.mjs';
+import { WARM, LOOK, lerp, seg, sm, unit, rnd, chance, lightAt, look, glints, createDips, alive } from './boss-timeline-util.mjs';
 
 const PHYSICAL = new Set(['slashing', 'piercing', 'bludgeoning']);
 // Kinds whose own fall already turns or slumps the body; the rest topple a little when heavy.
@@ -17,7 +17,7 @@ export function defeatTimeline(kind, ctx) {
   const burst = (n, make) => glints(ctx, Array.from({ length: n }, make));
   const bloodPool = (size, at) => { pool = fx.stain(x, y, 1, 0, blood); grow = { size, at }; };
   // A spray of blood: elongated splashes along a path (an arc for a cut, a line behind it for a thrust).
-  const spray = (points) => points.forEach(([px, py, rot, len]) => { const s = fx.stain(px, py, 1, 0, blood); if (!s) return; s.width = R * len; s.height = R * len * 0.32; s.rotation = rot; s.alpha = 0.85; });
+  const spray = (points) => points.forEach(([px, py, rot, len]) => { const s = fx.stain(px, py, 1, 0, blood); if (!alive(s)) return; s.width = R * len; s.height = R * len * 0.32; s.rotation = rot; s.alpha = 0.85; });
   const ev = [[0, () => { ctx.kick(phys ? 4 : 3, 0.25); if (phys) dips.all(0.18); }]];
   if (!phys) ev.push([0, () => ctx.blast(k, R * 1.5)]);
   if (k === 'fire') ev.push([0.1, () => ctx.react('burn', 4)], [2.4, () => fx.plume(x, y, R * 0.9, { tint: 0x4a4540, alpha: 0.35, n: 24, life: 3.6, rise: 10, spread: 0.25 })]);
@@ -58,7 +58,7 @@ export function defeatTimeline(kind, ctx) {
     });
   }
   function grows(t, dt) {
-    if (!pool) return;
+    if (!alive(pool)) return;
     if (grow) { const p = sm(seg(t, grow.at, grow.at + 2.5)); pool.width = pool.height = grow.size * p + 1; pool.alpha = 0.75 * Math.min(1, p * 3); return; }
     const p = sm(seg(t, 0.4, 3)); pool.width = pool.height = R * 2.6 * p + 1; pool.alpha = 0.7 * Math.min(1, p * 3);
     if (t > 0.6 && t < 4 && chance(ctx, 0.3, dt)) { const a = r() * 6.283, d = R * 1.1 * p * r(); fx.ripple(x + Math.cos(a) * d, y + Math.sin(a) * d, 2, R * 0.2, 0.5, 0.4, 0xd6f08a, 1.5); }
@@ -84,12 +84,13 @@ export function defeatTimeline(kind, ctx) {
     if (k === 'piercing') { const s1 = sm(seg(t, 0, 0.3)) * (1 - sm(seg(t, 0.3, 0.9))), d = sm(seg(t, 0.6, 1.8)); Object.assign(s, { dx: -R * 0.08 * s1, scale: 1 - 0.05 * d, rotation: -0.1 * sm(seg(t, 0.7, 1.3)), bright: lerp(1, 0.55, d), sat: 1 - 0.55 * d }); }
     if (k === 'bludgeoning') { const q = sm(seg(t, 0, 0.2)) * (1 - sm(seg(t, 0.2, 0.6))), d = sm(seg(t, 0.6, 2)); Object.assign(s, { scaleX: 1 + 0.08 * q, scaleY: 1 - 0.1 * q, rotation: 0.15 * sm(seg(t, 0.6, 1.0)), bright: lerp(1, 0.55, d), sat: 1 - 0.55 * d }); }
     if (heavy && !OWN_FALL.has(k)) s.rotation = 0.12 * sm(seg(t, 0.6, 1.25));
-    // The last frame hands the token back where it stands and at its own size; its fade and its slump stay.
-    if (t >= DUR) Object.assign(s, { dx: 0, dy: 0, scale: 1, scaleX: 1, scaleY: 1 });
     return s;
   }
 
-  return { dur: DUR, events, tick(t, dt = 0) {
+  // The body stays as the blow left it (burned away, shattered, thrown, slumped) until it is healed or gone: the runtime
+  // keeps this look on the token after the moment. Taken at the end, where nothing random is left to roll.
+  const hold = { ...LOOK, ...body(DUR, 0) };
+  return { dur: DUR, hold, events, tick(t, dt = 0) {
     lights(t);
     grows(t, dt);
     if (k === 'fire') fx.embers(t >= DUR ? 0 : sm(seg(t, 2.2, 3.2)) * lerp(1, 0.4, sm(seg(t, 3.5, 6))), { x, y, R });

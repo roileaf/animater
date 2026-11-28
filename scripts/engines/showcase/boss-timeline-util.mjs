@@ -12,6 +12,8 @@ export const unit = (ctx) => (Number(ctx.grid) > 0 ? ctx.grid : MOCK_GRID) / MOC
 export const rnd = (ctx) => (typeof ctx.random === 'function' ? ctx.random : Math.random);
 // The mock rolled its odds once a frame at 60 fps; scaled by time so the frame rate does not change how often.
 export const chance = (ctx, p, dt) => rnd(ctx)() < Math.min(1, p * dt * 60);
+// A kit sprite the timeline keeps may be faded out or cleared under it: write to it only while it lives.
+export const alive = (s) => !!s && !s.destroyed;
 export const lightAt = (s) => ({ x: s?.data?.x ?? s?.x ?? 0, y: s?.data?.y ?? s?.y ?? 0 });
 // The look the token returns to: every field sent each frame so nothing lingers from the frame before.
 export const LOOK = Object.freeze({ alpha: 1, bright: 1, sat: 1, tint: null, amount: 0, dx: 0, dy: 0, scale: 1, scaleX: 1, scaleY: 1, rotation: 0 });
@@ -32,7 +34,7 @@ export function createDips() {
 
 // Places a kit shadow (fx.shadow) as the mock placed its own: `size` its width on the map, `blur` in pixels.
 export function placeShadow(sh, { x, y, rotation = 0, size, blur, alpha }) {
-  if (!sh) return;
+  if (!alive(sh)) return;
   sh.position?.set?.(x, y); sh.rotation = rotation;
   const tw = sh.texture?.width || size; sh.scale?.set?.(size / tw);
   if (sh.blur) sh.blur.blur = blur;

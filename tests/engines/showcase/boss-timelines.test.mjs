@@ -5,11 +5,18 @@ import { arrivalTimeline } from '../../../scripts/engines/showcase/boss-arrivals
 import { defeatTimeline } from '../../../scripts/engines/showcase/boss-defeats.mjs';
 
 const PHYSICAL = ['slashing', 'piercing', 'bludgeoning'];
+const FADES = ['fire', 'cold', 'void', 'acid', 'radiant'];
 const BLOOD = 0x7a0a0a;
 
 // A seeded random so runs repeat.
 const seeded = (seed = 1) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 // A sprite the kit would hand back: enough surface for the timelines to move it about.
+// Destroyed as PIXI destroys a sprite: its transform is gone, so sizing or moving it throws.
+const kill = (s) => {
+  if (s.destroyed) return;
+  s.destroyed = true; s.position = null; s.scale = null;
+  for (const k of ['width', 'height', 'alpha', 'rotation']) Object.defineProperty(s, k, { get: () => { throw new TypeError(`${k} of destroyed sprite`); }, set: () => { throw new TypeError(`${k} of destroyed sprite`); } });
+};
 const sprite = () => ({ alpha: 1, width: 1, height: 1, rotation: 0, texture: { width: 100, height: 100 }, blur: { blur: 0 }, position: { set() {} }, scale: { set() {} } });
 
 // A fake ctx where every call, fx calls too, is logged as [name, args, t].
@@ -73,7 +80,53 @@ test('every kind runs', () => {
       assert.doesNotThrow(() => play(tl, clock), kind);
       const looks = log.filter((e) => e[0] === 'look');
       assert.ok(looks.length > 10, kind);
-      assert.notEqual(looks.at(-1)[1][0].alpha, undefined, kind);
+      // The body keeps its death: burned, frozen, rotted, melted or lit away to nothing; the rest left lying as they fell.
+      const last = looks.at(-1)[1][0];
+      if (FADES.includes(kind)) assert.equal(last.alpha, 0, `${kind} fades away`);
+      else assert.ok(last.alpha > 0, `${kind} leaves a body`);
+      assert.deepEqual(tl.hold, last, `${kind}/${weight} hold is the final look`);
+    }
+  }
+});
+
+test('defeats keep the death pose', () => {
+  const end = (kind, weight = 3) => { const { ctx, log, clock } = rig({ weight }); play(defeatTimeline(kind, ctx), clock); return log.filter((e) => e[0] === 'look').at(-1)[1][0]; };
+  assert.ok(end('force').dx > 0, 'thrown back and left there');
+  assert.ok(end('bludgeoning').rotation > 0, 'slumped');
+  assert.ok(end('psychic').bright < 1, 'darkened');
+  assert.ok(end('fire', 4.75).rotation > 0, 'heavy topples');
+});
+
+test('a defeat ticks on after its stains are gone', () => {
+  for (const kind of ['slashing', 'piercing', 'acid', 'force']) {
+    const made = [];
+    const { ctx, clock } = rig();
+    ctx.fx.stain = (...a) => { const s = sprite(); made.push(s); return s; };
+    const tl = defeatTimeline(kind, ctx), due = tl.events.map((e) => [...e]);
+    let t = 0;
+    while (t < tl.dur) {
+      t = Math.min(tl.dur, t + 1 / 30); clock.t = t;
+      while (due.length && due[0][0] <= t) due.shift()[1]();
+      // A fadeStains or clear halfway through destroys them under the timeline, as PIXI does: no position, no scale.
+      if (t > 1.5) made.forEach(kill);
+      assert.doesNotThrow(() => tl.tick(t, 1 / 30), kind);
+    }
+  }
+});
+
+test('an arrival ticks on after its stains and shadow are gone', () => {
+  for (const mode of ['amorphous', 'incorporeal', 'swim', 'climb', 'burrow']) {
+    const made = [];
+    const { ctx, clock } = rig();
+    const keep = () => { const s = sprite(); made.push(s); return s; };
+    ctx.fx.stain = keep; ctx.fx.shadow = keep;
+    const tl = arrivalTimeline(mode, ctx), due = tl.events.map((e) => [...e]);
+    let t = 0;
+    while (t < tl.dur) {
+      t = Math.min(tl.dur, t + 1 / 30); clock.t = t;
+      while (due.length && due[0][0] <= t) due.shift()[1]();
+      if (t > 1.5) made.forEach(kill);
+      assert.doesNotThrow(() => tl.tick(t, 1 / 30), mode);
     }
   }
 });

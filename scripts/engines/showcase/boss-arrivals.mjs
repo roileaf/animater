@@ -3,7 +3,7 @@
 // arrivalTimeline(mode, ctx) -> { dur, reveal, events: [[at, fn]] sorted by at, tick(t, dt) }; the runtime fires the events.
 import { arrivalLight } from './boss-presence-model.mjs';
 import { flyoverCall, flyoverPlace, flyoverLandsAt } from '../motion/flyover.mjs';
-import { WARM, ADD, lerp, seg, sm, mix, noise, unit, rnd, chance, lightAt, look, glints, createDips, placeShadow } from './boss-timeline-util.mjs';
+import { WARM, ADD, lerp, seg, sm, mix, noise, unit, rnd, chance, lightAt, look, glints, alive, createDips, placeShadow } from './boss-timeline-util.mjs';
 
 // The beat of its energy as it is revealed.
 function energyBeat(ctx) {
@@ -94,14 +94,14 @@ const MODES = {
   incorporeal(ctx) {
     const { fx, R } = ctx, { x, y } = ctx.at, r = rnd(ctx), g = unit(ctx), W = ctx.wall ?? { x: x - 370 * g, y: y - 38 * g };
     const run = Math.hypot(x - W.x, y - W.y) || 1, drift = { x: ((x - W.x) / run) * 30 * g, y: ((y - W.y) / run) * 30 * g };
-    let nextMist = 0.3, glow = null;
+    let nextMist = 0.3, glow = null, glowMade = false;
     return { reveal: 3.4, dur: 6, ev: [],
       light(t, i, p) { const at = 0.3 + (Math.hypot(p.x - W.x, p.y - W.y) / (700 * g)) * 1.6, out = sm(seg(t, at, at + 0.5)) * (1 - sm(seg(t, 3.6, 5.4))); return { mul: 1 - 0.88 * out, color: mix(WARM, [170, 190, 220], out), out: false }; },
       frame(t) {
         if (t >= nextMist && t < 3.6) { nextMist = t + 0.12; const k = seg(t, 0.3, 3.4), mx = lerp(W.x, x, k * 0.9), my = lerp(W.y, y, k * 0.9); fx.puff({ x: mx + (r() * 2 - 1) * R * 0.4, y: my + (r() * 2 - 1) * R * 0.4, vx: drift.x, vy: drift.y, size: R * 0.7, grow: 2, life: 2.4, alpha: 0.22, tint: 0x4a5a6c, drag: 0.6 }); }
         const gl = sm(seg(t, 1.0, 3.4)), solid = sm(seg(t, 3.4, 4.4)), dx = lerp(W.x - x, 0, gl), dy = lerp(W.y - y, 0, gl);
-        if (!glow) { glow = fx.stain(x + dx, y + dy, R * 4, 0, 0x9fc4ff); if (glow) glow.blendMode = ADD; }
-        if (glow) { glow.position?.set?.(x + dx, y + dy); glow.width = glow.height = R * 4; glow.alpha = (t < 1 ? 0 : 0.3 * seg(t, 1, 1.6)) * (1 - 0.7 * solid) * (1 + 0.15 * noise(t * 2, 3)); }
+        if (!glowMade) { glowMade = true; glow = fx.stain(x + dx, y + dy, R * 4, 0, 0x9fc4ff); if (glow) glow.blendMode = ADD; }
+        if (alive(glow)) { glow.position?.set?.(x + dx, y + dy); glow.width = glow.height = R * 4; glow.alpha = (t < 1 ? 0 : 0.3 * seg(t, 1, 1.6)) * (1 - 0.7 * solid) * (1 + 0.15 * noise(t * 2, 3)); }
         return { alpha: t < 1 ? 0 : lerp(0.42, 1, solid) * (t < 1.4 ? seg(t, 1, 1.4) : 1), dx, dy, rotation: Math.sin(t * 2.3) * 0.06 * (1 - solid), bright: lerp(1.35, 1, solid), sat: lerp(0.15, 1, solid), tint: [0.75, 0.85, 1], amount: 0.45 * (1 - solid) };
       } };
   },
@@ -140,9 +140,9 @@ const MODES = {
     return { reveal: 2.6, dur: 5.2, ev: [], frame(t, dt) {
       if (!made) { made = true; pool = fx.stain(x, y, 1, 0, 0x0b0907); sheen = glowing(0xffb070); gloss = [0, 1, 2].map((i) => glowing(i ? 0xffc890 : 0xd8e0c8)); }
       const sp = sm(seg(t, 0.3, 2.4));
-      if (pool) { pool.width = pool.height = R * 3.4 * sp + 1; pool.alpha = 0.92 * seg(t, 0.3, 0.8) * (1 - 0.35 * seg(t, 3.2, 5)); }
-      if (sheen) { sheen.position?.set?.(x + Math.sin(t * 1.3) * R * 0.3, y + Math.cos(t * 1.1) * R * 0.25); sheen.width = sheen.height = R * 2 * sp; sheen.alpha = 0.22 * sp * (1 + 0.3 * Math.sin(t * 3)); }
-      gloss.forEach((s, i) => { if (!s) return; s.position?.set?.(x + Math.cos(t * 0.7 + i * 2.1) * R * 0.7 * sp, y + Math.sin(t * 0.9 + i * 2.1) * R * 0.5 * sp); s.width = R * 0.9 * sp; s.height = R * 0.35 * sp; s.rotation = t * 0.3 + i; s.alpha = 0.45 * sp; });
+      if (alive(pool)) { pool.width = pool.height = R * 3.4 * sp + 1; pool.alpha = 0.92 * seg(t, 0.3, 0.8) * (1 - 0.35 * seg(t, 3.2, 5)); }
+      if (alive(sheen)) { sheen.position?.set?.(x + Math.sin(t * 1.3) * R * 0.3, y + Math.cos(t * 1.1) * R * 0.25); sheen.width = sheen.height = R * 2 * sp; sheen.alpha = 0.22 * sp * (1 + 0.3 * Math.sin(t * 3)); }
+      gloss.forEach((s, i) => { if (!alive(s)) return; s.position?.set?.(x + Math.cos(t * 0.7 + i * 2.1) * R * 0.7 * sp, y + Math.sin(t * 0.9 + i * 2.1) * R * 0.5 * sp); s.width = R * 0.9 * sp; s.height = R * 0.35 * sp; s.rotation = t * 0.3 + i; s.alpha = 0.45 * sp; });
       if (t > 0.6 && t < 2.6 && chance(ctx, 0.25, dt)) { const a = r() * 6.283, d = R * 1.2 * sp * r(); fx.ripple(x + Math.cos(a) * d, y + Math.sin(a) * d, 2, R * 0.25, 0.6, 0.35, 0xa9b894, 1.5); }
       const up = sm(seg(t, 2.0, 3.2)), wob = Math.sin(t * 9) * 0.06 * (1 - seg(t, 3, 3.8));
       return { alpha: up, scaleX: lerp(0.5, 1, up) * (1 + wob), scaleY: lerp(0.35, 1, up) * (1 - wob), bright: lerp(0.45, 1, up), sat: lerp(0.5, 1, up) };
