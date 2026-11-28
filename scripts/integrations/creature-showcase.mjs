@@ -7,6 +7,7 @@ import {creatureModes,creatureEnergy} from '../systems/creature-moves.mjs';
 import {creatureBulk} from '../engines/motion/creature-gait.mjs';
 import {thudFile,thudLevel,stepWeight} from '../engines/motion/movement-feel.mjs';
 import {npcAbilityPreview} from '../catalogs/pf2e/npc-abilities.mjs';
+import {BOSS_SOUND_FILES} from '../engines/showcase/boss-sounds.mjs';
 
 const ID='animater';
 const art=token=>{
@@ -68,7 +69,11 @@ export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quali
    const cue=recipe?.stages.find(s=>s.kind==='sound'&&s.soundFile&&!s.skipSound);
    const bulk=creatureBulk({system:game.system.id,actor:token.actor,name:token.name}),weight=stepWeight({size:bulk.size,squares:(token.w||100)/(canvas.grid.size||100),heavy:bulk.heavy});
    const thud=weight>=3?thudFile(weight,0,token.id):null;
-   const requests=[...(cue?[game.audio.play(cue.soundFile,{volume:cue.volume*.8,context:game.audio.interface})]:[]),...(thud?[game.audio.play(thud,{volume:Math.min(1,thudLevel(weight).gain*options.volume*.5),context:game.audio.interface})]:[])];
+   // Its sting: the catalog's fear cue, else Animater's own low boom (a world with no outside sound catalog heard nothing):
+   // slowed to 0.55, about 0.4 at the panel's default half volume.
+   const sting=cue?game.audio.play(cue.soundFile,{volume:cue.volume*.8,context:game.audio.interface})
+    :Promise.resolve(game.audio.play(BOSS_SOUND_FILES.boom2,{volume:Math.min(1,.8*options.volume),context:game.audio.interface})).then(s=>{const n=s?.sourceNode?.playbackRate;if(n)n.value=.55;return s;});
+   const requests=[sting,...(thud?[game.audio.play(thud,{volume:Math.min(1,thudLevel(weight).gain*options.volume*.5),context:game.audio.interface})]:[])];
    const playing=(await Promise.allSettled(requests)).filter(r=>r.status==='fulfilled'&&r.value).map(r=>r.value);
    return {stop:()=>{for(const sound of playing)sound.stop?.();}};
   },

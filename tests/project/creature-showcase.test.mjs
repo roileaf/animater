@@ -136,6 +136,37 @@ test('the title card waits for the arrival to finish, here and on every screen; 
  t.mock.timers.tick(4000);assert.equal(shown.length,3,'stopped while waiting');
 });
 
+// Live run 3: the title card's own "fear" cue comes from an outside sound catalog, so a world without one heard nothing.
+// The card always has a sting: Animater's own low boom when the catalog has none, and the heavy thud for weight 3 and up.
+test('the title card always has a sting: a low boom from Animater\'s own library when the catalog has none',async t=>{
+ const names=['game','canvas','CONFIG','document'],before=Object.fromEntries(names.map(k=>[k,globalThis[k]]));
+ t.after(()=>{for(const k of names)if(before[k]===undefined)delete globalThis[k];else globalThis[k]=before[k];});
+ t.mock.timers.enable({apis:['setTimeout']});
+ const played=[];
+ const doc={hidden:false,texture:{src:'statue.webp'},flags:{}};
+ const token={id:'boss',name:'Statue',visible:true,controlled:true,w:100,h:100,center:{x:500,y:400},actor:{type:'npc',name:'Animated Statue',items:[],system:{attributes:{},traits:{value:['construct'],size:{value:'med'}}}},document:doc};
+ globalThis.game={user:{id:'gm',isGM:true},users:new Map([['gm',{isGM:true}]]),system:{id:'pf2e'},modules:new Map([['animater',{socket:true}]]),socket:{emit:()=>{}},
+  audio:{interface:'ui',play:(src,o)=>{const s={src,o,sourceNode:{playbackRate:{value:1}},stop(){}};played.push(s);return Promise.resolve(s);}}};
+ globalThis.canvas={ready:true,scene:{id:'scene',grid:{distance:5}},grid:{size:100},tokens:{get:id=>id==='boss'?token:null,placeables:[token],controlled:[token]},stage:{pivot:{x:0,y:0},scale:{x:1}},animatePan:()=>Promise.resolve()};
+ globalThis.CONFIG={Canvas:{maxZoom:3}};
+ globalThis.document={getElementById:()=>null,createElement:()=>({append(){},setAttribute(){},addEventListener(){},remove(){}}),body:{append(){}}};
+ const tools=createCreatureShowcaseTools({resolve:()=>null,sounds:()=>null,catalog:()=>[],movement:()=>()=>{},trace:()=>{},quality:()=>'full',canFocus:()=>false,clientId:'client'});
+ t.after(()=>tools.clear());
+ const flush=async()=>{for(let i=0;i<6;i++)await new Promise(r=>setImmediate(r));};
+ assert.equal(tools.playBoss('boss',{camera:false,volume:.5}),true);
+ t.mock.timers.tick(1100);await flush();
+ assert.equal(played.length,1,'a Medium statue: the boom alone, no thud');
+ assert.match(played[0].src,/props\/explosion\/tannerite-tree-530163\.ogg$/);
+ assert.ok(Math.abs(played[0].o.volume-.4)<1e-9,`about 0.4 at the panel's default volume: ${played[0].o.volume}`);
+ assert.ok(Math.abs(played[0].sourceNode.playbackRate.value-.55)<1e-9,'slowed low');
+ tools.stopBoss();
+ // A Huge one adds the heavy thud, as before.
+ token.w=token.h=300;token.actor.system.traits.size.value='huge';played.length=0;
+ tools.playBoss('boss',{camera:false,volume:.5});t.mock.timers.tick(1100);await flush();
+ assert.equal(played.length,2);assert.ok(played.some(s=>/tannerite-tree/.test(s.src))&&played.some(s=>/impactSoft_heavy|thud|kenney/i.test(s.src)),played.map(s=>s.src).join());
+ tools.stopBoss();
+});
+
 // Live run 3: the panel said "Playing" for a fixed 15 s. playBoss keeps how long what it started runs on this screen: the
 // arrival, plus the title card's own length when there is one.
 test('playBoss knows how long it plays: the arrival, then the card when there is one',async t=>{
