@@ -73,3 +73,16 @@ test('the GM arrival: one entry point, the API calls it, and only the GM who sta
   assert.ok(unhide.includes('game.user.id'), 'the client that started it');
   assert.ok(unhide.includes('update({ hidden: false })'));
 });
+
+test('the boss host plays its sounds from Animater\'s own library, only while sounds are on', () => {
+  const host = slice('const bossPresence = createBossPresence({', '\r\n});\r\n');
+  assert.ok(host.includes('sound: (cue, at,'), 'a sound member');
+  const sound = host.slice(host.indexOf('sound: (cue, at,'));
+  assert.ok(sound.includes('soundsOn()'));
+  assert.ok(sound.includes('playUnder(cue, at, { file: BOSS_SOUND_FILES[cue]'));
+  assert.ok(sound.includes('reach: 20, gmAlways: true'));
+  // The cries are the boss's own voice, gated as every creature voice is.
+  const cry = slice('const bossCry = (', '\r\n};\r\n');
+  for (const s of ['voiceDeferred(', 'tokenVoice(', 'voiceFile(', 'voiceShape(', 'voiceGain(', 'creatureVoicesLocal', 'soundsOn()']) assert.ok(cry.includes(s), s);
+  assert.match(main, /import \{ BOSS_SOUND_FILES \} from "\.\/engines\/showcase\/boss-sounds\.mjs";/);
+});

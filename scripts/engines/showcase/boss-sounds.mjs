@@ -1,0 +1,74 @@
+// What a boss arrival or defeat sounds like: [at, cue, {volume, rate}] lists ported from the approved mock's sound layer
+// (tools/fx-gallery/boss-presence-mock.html), played from files Animater already bundles. The creature's own cries are the
+// cues 'roar' (its attack cry) and 'death'; the host picks those from its voice. Pure: the runtime schedules, main plays.
+const SND = 'modules/animater/assets/sounds/';
+const THUD = (i) => `thud${i % 5}`;
+const FILES = {
+  thud0: 'surfaces/kenney/impactSoft_heavy_000.ogg', thud1: 'surfaces/kenney/impactSoft_heavy_001.ogg', thud2: 'surfaces/kenney/impactSoft_heavy_002.ogg',
+  thud3: 'surfaces/kenney/impactSoft_heavy_003.ogg', thud4: 'surfaces/kenney/impactSoft_heavy_004.ogg',
+  fire: 'surfaces/freesound/fire-burst-260554-0.ogg', cold: 'surfaces/freesound/frost-crack-114253-0.ogg', coldShatter: 'surfaces/freesound/frost-crack-422619-0.ogg',
+  electricity: 'surfaces/freesound/electric-arc-403253-0.ogg', spark: 'surfaces/freesound/electric-arc-189630-0.ogg',
+  acid: 'surfaces/freesound/acid-fizz-713705-0.ogg', acid2: 'surfaces/freesound/acid-fizz-771957-0.ogg', hiss: 'surfaces/freesound/steam-hiss-438640-0.ogg',
+  gust: 'underground/door-wind/door-wind-575272-0.ogg', boom: 'props/explosion/tannerite-forest-530162.ogg', boom2: 'props/explosion/tannerite-tree-530163.ogg',
+  rumble: 'underground/cave-in/cave-in-336023-0.ogg',
+  pebble0: 'underground/pebbles/pebble-364711-0.ogg', pebble1: 'underground/pebbles/pebble-475287-1.ogg', pebble2: 'underground/pebbles/pebble-569510-0.ogg',
+  crumble: 'props/stone/rock-crumble-391919.ogg', stoneCrumble: 'props/stone/stone-crumble-521956.ogg', smallRocks: 'props/stone/small-rocks-576108.ogg',
+  stoneHit: 'props/stone/stone-impact-513694.ogg', splash: 'props/splash/water-splash-186748.ogg',
+  plop0: 'wildlife/splash/plop-272392-0.ogg', plop1: 'wildlife/splash/plop-692839-0.ogg', plop2: 'wildlife/splash/plop-692839-1.ogg',
+  wings: 'wildlife/wings/wings-19295-0.ogg', bat0: 'underground/bats/bat-wing-546823-0.ogg', bat1: 'underground/bats/bat-wing-546823-1.ogg',
+  flies: 'places/flies-198278-0.ogg', glass: 'props/glass/bottle-shatter-202093.ogg',
+  slice: 'surfaces/kenney/knifeSlice.ogg', slice2: 'surfaces/kenney/knifeSlice2.ogg', chop: 'surfaces/kenney/chop.ogg',
+};
+export const BOSS_SOUND_FILES = Object.freeze(Object.fromEntries(Object.entries(FILES).map(([k, f]) => [k, SND + f])));
+
+// The energy's own beat at the reveal (the blasts' choices, quieter).
+const ENERGY = { fire: ['fire', 0.45, 1], cold: ['cold', 0.45, 1], electricity: ['electricity', 0.45, 1], acid: ['acid', 0.45, 1], poison: ['hiss', 0.4, 1], void: ['gust', 0.45, 0.45], radiant: ['gust', 0.45, 1.25], force: ['gust', 0.45, 0.6], sonic: ['gust', 0.45, 0.85], psychic: ['gust', 0.3, 0.5] };
+const lister = () => { const L = []; return [L, (t, cue, volume = 1, rate = 1) => L.push([t, cue, { volume, rate }])]; };
+
+// `landsAt` is when a flyer touches down (the flyover's own landing time); the mock's 3.4 when not given. The flyover plays
+// its own wingbeats and landing boom, so a flyer only roars and gives its energy's beat here.
+export function arrivalSounds({ mode = 'walk', weight = 1, energy = 'none', landsAt } = {}) {
+  const w = Number(weight) || 1, [L, at] = lister();
+  let reveal = 1.8;
+  if (mode === 'walk') {
+    const walks = w >= 4, gap = w >= 5 ? 0.85 : 0.7, steps = walks ? (w >= 5 ? 4 : 3) : 0;
+    for (let i = 0; i < steps; i++) { at(1.3 + i * gap, THUD(i), 0.95, 0.55); if (w >= 5) at(1.3 + i * gap, 'boom2', 0.18, 0.6); }
+    reveal = walks ? 1.3 + steps * gap : 1.8;
+    if (walks) at(reveal, 'boom', 0.35, 0.7);
+  }
+  if (mode === 'fly') reveal = Number(landsAt) > 0 ? Number(landsAt) : 3.4;
+  if (mode === 'burrow') { reveal = 3.1; at(0.7, 'rumble', 0.55, 0.7); [1.3, 1.9, 2.5].forEach((t, i) => at(t, `pebble${i % 3}`, 0.45, 1)); at(3.0, 'crumble', 0.9, 1); at(3.0, 'stoneCrumble', 0.7, 0.8); at(3.0, THUD(2), 0.9, 0.5); }
+  if (mode === 'swim') { reveal = 3.0; [1.0, 1.7, 2.4].forEach((t, i) => at(t, `plop${i % 3}`, 0.4, 0.8)); at(3.0, 'splash', 0.95, 0.9); at(4.3, 'plop1', 0.35, 1.2); at(5.3, THUD(3), 0.7, 0.6); }
+  if (mode === 'climb') { reveal = 2.95; [0.6, 1.3, 2.0].forEach((t, i) => at(t, `pebble${i % 3}`, 0.4, 1.1)); at(2.95, 'stoneHit', 0.9, 0.9); at(2.95, THUD(4), 0.95, 0.5); }
+  if (mode === 'incorporeal') { reveal = 3.4; at(0.3, 'gust', 0.55, 0.6); at(1.4, 'roar', 0.55, 0.85); at(2.6, 'gust', 0.4, 0.5); }
+  if (mode === 'teleport') { reveal = 1.6; at(1.15, 'gust', 0.5, 0.4); at(1.6, 'gust', 0.6, 1.6); at(1.6, THUD(0), 0.8, 0.7); }
+  if (mode === 'dormant') { reveal = 2.6; at(0.5, 'crumble', 0.45, 0.6); at(1.4, 'smallRocks', 0.5, 1); at(2.3, 'stoneCrumble', 0.85, 0.85); }
+  if (mode === 'amorphous') { reveal = 2.6; at(0.5, 'roar', 0.4, 0.6); at(1.2, 'plop0', 0.4, 0.5); at(1.8, 'plop2', 0.4, 0.5); }
+  if (mode === 'swarm') { reveal = 3.1; [0.4, 0.9, 1.4, 1.9, 2.4].forEach((t, i) => at(t, `bat${i % 2}`, 0.25 + 0.08 * i, 1)); at(0.6, 'flies', 0.45, 1); }
+  if (mode !== 'incorporeal') at(reveal + 0.3, 'roar', 0.9, 1);
+  const e = ENERGY[energy];
+  if (e) at(reveal, ...e);
+  return L;
+}
+
+const OWN = { fire: 'fire', cold: 'cold', electricity: 'electricity', acid: 'acid', poison: 'hiss' };
+const WINDY = { void: 0.45, radiant: 1.25, force: 0.6, sonic: 0.85, psychic: 0.5 };
+const NO_FALL = new Set(['poison', 'psychic', 'slashing', 'piercing', 'bludgeoning']);
+export function defeatSounds({ kind = 'bludgeoning', weight = 1 } = {}) {
+  const k = kind, heavy = (Number(weight) || 1) >= 4, [L, at] = lister();
+  if (OWN[k]) at(0, OWN[k], 0.95, 1);
+  if (WINDY[k]) at(0, 'gust', k === 'psychic' ? 0.45 : 0.75, WINDY[k]);
+  if (!NO_FALL.has(k)) { at(0, THUD(0), 0.85, 0.7); if (heavy) at(0.32, THUD(1), 0.85, 0.6); }
+  if (k === 'cold') { at(1.8, 'coldShatter', 0.9, 1); at(1.8, 'glass', 0.45, 0.7); }
+  if (k === 'electricity') [0, 1, 2, 3].forEach((i) => at(1.0 + i * 0.5, 'spark', 0.4, 1.3));
+  if (k === 'fire') at(2.4, 'hiss', 0.3, 0.7);
+  if (k === 'acid') { at(0.6, 'acid2', 0.6, 1); at(2.2, 'hiss', 0.3, 0.8); }
+  if (k === 'sonic') [0, 0.35, 0.7, 1.05, 1.4].forEach((t) => at(t, THUD(2), 0.5, 1.2));
+  if (k === 'force') at(0, THUD(3), 1, 0.6);
+  if (k === 'slashing') { at(0, 'slice', 0.95, 1); at(0.05, 'chop', 0.7, 0.9); }
+  if (k === 'piercing') at(0, 'slice2', 0.9, 1.3);
+  if (k === 'bludgeoning') { at(0, THUD(2), 1, 0.8); at(0, 'stoneHit', 0.55, 1); at(1.0, THUD(4), 0.6, 0.7); }
+  at(0.4, 'death', 0.9, 1);
+  if (heavy) { at(1.25, 'boom2', 0.5, 0.7); at(1.25, THUD(3), 0.9, 0.5); }
+  return L;
+}

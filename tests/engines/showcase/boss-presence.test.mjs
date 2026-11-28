@@ -263,3 +263,43 @@ test('refreshed is a no-op for tokens we are not running or holding', () => {
   assert.doesNotThrow(() => bp.refreshed('boss'));
   assert.equal(meshes.boss.alpha, 0.5); assert.deepEqual(meshes.boss.filters, ['a']);
 });
+
+// The boss's sounds are events of the run: each reaches host.sound with the boss's spot, timed by the same tick.
+const heard = () => {
+  const calls = [];
+  let t = 0;
+  const { host } = rig({ sound: (cue, at, opts, tokenId) => calls.push({ t, cue, at, opts, tokenId }) });
+  const bp = createBossPresence(host);
+  const go = (seconds, step = 1 / 30) => { for (let s = 0; s < seconds; s += step) { t += step; bp.tick(step); } };
+  return { calls, bp, go };
+};
+
+test('cues reach the host', () => {
+  const { calls, bp, go } = heard();
+  bp.play(defeat({ killKind: 'slashing' }));
+  go(8);
+  const death = calls.filter((c) => c.cue === 'death');
+  assert.equal(death.length, 1);
+  assert.ok(death[0].t >= 0.4 - 1e-9, `death at ${death[0].t}`);
+  assert.deepEqual(death[0].at, { x: 500, y: 400 });
+  assert.equal(death[0].tokenId, 'boss');
+  assert.deepEqual(death[0].opts, { volume: 0.9, rate: 1 });
+  // The blow lands on the first frame.
+  assert.ok(calls.some((c) => c.cue === 'slice' && c.t === 0));
+});
+
+test('stop drops future cues', () => {
+  const { calls, bp, go } = heard();
+  bp.play(defeat({ killKind: 'fire' }));
+  go(0.2); bp.stop(); go(3);
+  assert.equal(calls.filter((c) => c.cue === 'death').length, 0);
+  assert.ok(calls.some((c) => c.cue === 'fire'), 'the blow itself was heard');
+});
+
+test('an arrival schedules its cues too', () => {
+  const { calls, bp, go } = heard();
+  bp.play(arrival({ mode: 'walk', weight: 4.75 }));
+  go(8);
+  assert.equal(calls.filter((c) => /^thud/.test(c.cue)).length, 3);
+  assert.equal(calls.filter((c) => c.cue === 'roar').length, 1);
+});

@@ -11,6 +11,7 @@ import { BOSS_MESSAGE, bossCall, receiveBoss, killKind, arrivalMode } from "./en
 import { createBossFx } from "./engines/showcase/boss-fx.mjs";
 import { createLightOverride } from "./engines/showcase/boss-lights.mjs";
 import { createBossPresence } from "./engines/showcase/boss-presence.mjs";
+import { BOSS_SOUND_FILES } from "./engines/showcase/boss-sounds.mjs";
 import { creatureModes, creatureEnergy } from "./systems/creature-moves.mjs";
 import { setHidePrivateResults } from "./core/privacy.mjs";
 import { ID, validateRecipe, clone, matchRecipe, resolveAsset, FINISHER_ENDINGS } from "./core/model.mjs";
@@ -5695,6 +5696,29 @@ const tickBossFlinches = (seconds) => {
     if (f.t >= 0.35) bossFlinches.delete(mesh);
   }
 };
+// The boss's roar ('roar', its attack cry) and death cry in its own creature voice, gated as every creature voice is (the
+// voice settings, PF2e Creature Sounds voicing it instead). Every screen plays it from the same call, so the same take.
+const bossCry = (cue, at, { volume = 1, rate = 1 } = {}, tokenId) => {
+  try {
+    if (game.audio?.locked || !canvas?.ready || !movementFeelSettingOn("creatureVoices") || !movementFeelSettingOn("creatureVoicesLocal")) return;
+    const token = canvas.tokens?.get(tokenId), d = token?.document, actor = token?.actor;
+    if (!actor || actor.system?.attributes?.emitsSound === false) return;
+    const flags = { voice: d.flags?.[ID]?.voice, speaker: d.flags?.[ID]?.voiceSpeaker };
+    if (voiceDeferred({ ...pf2eSoundsState(), ...flags })) return;
+    const own = tokenVoice(actor, flags), event = cue === "death" ? "death" : "attack";
+    if (!own.creature) return;
+    const seed = `boss:${bossNow()?.id ?? tokenId}:${cue}`, file = voiceFile(own.creature, event, { seed, voiceSeed: actor.uuid, voiceId: own.voiceId, bank: voiceBank() });
+    if (!file) return;
+    const borrowed = voiceBorrows(voiceOf(own.creature, { voiceSeed: actor.uuid, voiceId: own.voiceId, bank: voiceBank() }), event);
+    const shape = voiceShape(sizeOf(actor, token), actor.id, { hitSeed: seed, event, borrowed }), speed = Math.max(0.25, Math.min(2, shape.rate * rate));
+    const where = { x: at.x, y: at.y, elevation: d.elevation ?? 0 };
+    const room = movementFeelSettingOn("footstepAcoustics") ? { at: { ...where, sceneId: canvas.scene?.id, level: canvas.level?.id }, roomShare: 0.8 } : {};
+    if (!soundsOn()) return;
+    Hooks.callAll("animater.shapeSound", { file, rate: speed, ...room });
+    void Promise.resolve(canvas.sounds?.playAtPosition?.(file, where, 20 * (canvas.dimensions?.distance ?? 5), { volume: Math.min(1, shape.volume * voiceGain(file) * volume), walls: false, gmAlways: true }))
+      .then((sound) => { const node = sound?.sourceNode?.playbackRate; if (node && node.value !== speed) node.value = speed; }).catch(() => {});
+  } catch { /* its voice is optional */ }
+};
 const bossPresence = createBossPresence({
   get PIXI() { return globalThis.PIXI; },
   fx: bossFx, lights: bossLights,
@@ -5712,6 +5736,13 @@ const bossPresence = createBossPresence({
   // Only the GM's screen that started the arrival writes the reveal.
   unhide: (tokenId) => { const run = bossNow(), doc = canvas.tokens?.get(tokenId)?.document; if (run?.tokenId === tokenId && run.userId === game.user.id && game.user.isGM && doc?.hidden) void Promise.resolve(doc.update({ hidden: false })).catch((e) => console.warn("Animater boss reveal:", e?.message ?? e)); },
   mapPoints: bossMapPoints,
+  // Its sounds, heard where it stands on every screen (each plays its own moment): its cries in its voice, the rest from
+  // Animater's own library.
+  sound: (cue, at, { volume = 1, rate = 1 } = {}, tokenId) => {
+    if (!soundsOn()) return;
+    if (cue === "roar" || cue === "death") return bossCry(cue, at, { volume, rate }, tokenId);
+    if (BOSS_SOUND_FILES[cue]) void playUnder(cue, at, { file: BOSS_SOUND_FILES[cue], volume, rate, reach: 20, gmAlways: true });
+  },
 });
 // Plays a boss call on this screen; a defeat that plays is held on its token until it is healed or deleted.
 const bossPlay = (call) => {

@@ -3,6 +3,7 @@
 // A defeat that finishes keeps its final look on the token (burned away, slumped) until release(tokenId): healed or deleted.
 import { arrivalTimeline } from './boss-arrivals.mjs';
 import { defeatTimeline } from './boss-defeats.mjs';
+import { arrivalSounds, defeatSounds } from './boss-sounds.mjs';
 
 const gone = (m) => !m || m.destroyed;
 
@@ -116,17 +117,24 @@ export function createBossPresence(host) {
       unhide: () => host.unhide(tokenId),
     };
     const tl = call.kind === 'defeat' ? defeatTimeline(call.killKind, ctx) : arrivalTimeline(call.mode, ctx);
-    run = { kind: call.kind, tokenId, grip, tl, t: 0, next: 0 };
+    // Its sounds are events of the same run, so they keep time with what is drawn and stop with it. A flyer roars when
+    // its flyover actually lands.
+    const cues = call.kind === 'defeat' ? defeatSounds({ kind: call.killKind, weight: ctx.weight })
+      : arrivalSounds({ mode: call.mode, weight: ctx.weight, energy: call.energy, landsAt: call.mode === 'fly' ? tl.reveal : undefined });
+    const heard = cues.map(([t, cue, opts]) => [t, () => host.sound?.(cue, { x: at.x, y: at.y }, opts, tokenId)]);
+    // Stable: at the same moment the timeline's own events go first.
+    const events = [...tl.events, ...heard].sort((a, b) => a[0] - b[0]);
+    run = { kind: call.kind, tokenId, grip, tl, events, t: 0, next: 0 };
     // The first frame now, so the token never shows a frame of itself before the moment takes it.
     step(0);
     return true;
   }
 
   function step(dt) {
-    const r = run, { tl } = r;
+    const r = run, { tl, events } = r;
     r.t = Math.min(tl.dur, r.t + dt);
     try {
-      while (r.next < tl.events.length && tl.events[r.next][0] <= r.t + 1e-9) tl.events[r.next++][1]();
+      while (r.next < events.length && events[r.next][0] <= r.t + 1e-9) events[r.next++][1]();
       tl.tick(r.t, dt);
     } catch (err) { if (run === r) stop(); throw err; }
     if (run === r && r.t >= tl.dur) finish();
