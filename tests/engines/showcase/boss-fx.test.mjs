@@ -120,3 +120,23 @@ test('missing containers make every call a no-op', () => {
   assert.doesNotThrow(() => { r.fx.puff({ x: 0, y: 0, layer: 'glow' }); r.fx.glints([{ x: 0, y: 0 }]); r.fx.embers(1, { x: 0, y: 0, R: 50 }); r.fx.tick(1); });
   assert.equal(r.fx.glintCount, 0);
 });
+
+// Live run 3: the ooze's pool read as a soft vignette. The kit has a pool stain with a defined edge and a thin rim.
+test('a pool stain has a hard edge and a rim stain is a thin ring; both fade as stains do', () => {
+  const stops = [];
+  class Sprite { constructor(t) { this.texture = t; this.anchor = { set() {} }; this.position = { set() {} }; } destroy() { this.destroyed = true; } }
+  const ground = { children: [], addChild(c) { this.children.push(c); } };
+  const makeCanvas = () => { const mine = []; stops.push(mine); return { getContext: () => ({ createRadialGradient: () => ({ addColorStop: (at, c) => mine.push([at, Number(/,\s*([\d.]+)\)$/.exec(c)[1])]) }), fillRect() {}, set fillStyle(v) {} }) }; };
+  const fx = createBossFx({ PIXI: { Sprite, Texture: { from: (c) => ({ c }) }, BLEND_MODES: { ADD: 1 } }, makeCanvas, ground: () => ground, smoke: () => null, glow: () => null });
+  const soft = fx.stain(0, 0, 100, 0.5), pool = fx.stain(0, 0, 100, 0.9, 0x0b0907, 'pool'), rim = fx.stain(0, 0, 100, 0.3, 0xd8e0c8, 'rim');
+  assert.ok(soft.texture !== pool.texture && pool.texture !== rim.texture && soft.texture !== rim.texture, 'three textures');
+  assert.equal(fx.stain(0, 0, 50, 0.5, 0, 'pool').texture, pool.texture, 'made once');
+  const [, poolStops, rimStops] = stops, alphaAt = (list, at) => list.find((s) => Math.abs(s[0] - at) < 1e-9)?.[1];
+  assert.ok(poolStops.filter((s) => s[1] === 1).some((s) => s[0] >= 0.75), 'solid out to three quarters of its radius');
+  assert.equal(alphaAt(poolStops, 1), 0);
+  assert.ok(poolStops.every(([a, v]) => a < 0.75 || a >= 0.9 || v >= 0.8), 'then a short, hard falloff');
+  assert.equal(alphaAt(rimStops, 0), 0, 'a rim is hollow');
+  const peak = rimStops.reduce((m, s) => (s[1] > m[1] ? s : m));
+  assert.ok(peak[0] >= 0.8 && peak[0] <= 0.95 && peak[1] === 1, 'bright in a thin band near the edge');
+  assert.equal(fx.stainCount, 4);fx.fadeStains(1);fx.tick(2);assert.equal(fx.stainCount, 0, 'they fade with the rest');
+});

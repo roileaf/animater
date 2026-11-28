@@ -43,13 +43,20 @@ export function createBossFx({ PIXI, ground, smoke, glow, makeCanvas = defaultCa
       return PIXI.Texture.from(c);
     }));
   }
-  function glowTexture() {
-    if (glowTex) return glowTex;
+  // A radial picture from [at, alpha] stops, white, made once per shape.
+  const radial = (stops) => {
     const n = 128, c = makeCanvas(n, n), g = c.getContext('2d'), gr = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
-    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    for (const [at, a] of stops) gr.addColorStop(at, `rgba(255,255,255,${a})`);
     g.fillStyle = gr; g.fillRect(0, 0, n, n);
-    return (glowTex = PIXI.Texture.from(c));
+    return PIXI.Texture.from(c);
+  };
+  function glowTexture() {
+    return (glowTex ??= radial([[0, 1], [0.35, 0.45], [1, 0]]));
   }
+  // A puddle with a defined edge (the soft glow read as a vignette: live run 3), and the thin ring of its glossy rim.
+  const shapes = {};
+  const SHAPES = { pool: [[0, 1], [0.78, 1], [0.86, 0.85], [0.95, 0.25], [1, 0]], rim: [[0, 0], [0.8, 0], [0.88, 1], [0.95, 0.15], [1, 0]] };
+  const stainTexture = (shape) => (SHAPES[shape] ? (shapes[shape] ??= radial(SHAPES[shape])) : glowTexture());
 
   const attach = (g, layer) => { if (layer && g.parent !== layer) layer.addChild(g); };
   function puff({ x, y, vx = 0, vy = 0, size = 40, grow = 1.8, life = 2, alpha = 0.4, tint = 0x9a8b74, layer = 'smoke', drag = 1.2, delay = 0, rise = 0 }) {
@@ -103,9 +110,10 @@ export function createBossFx({ PIXI, ground, smoke, glow, makeCanvas = defaultCa
     rings = rings.filter((g) => g.t < g.life);
   }
 
-  function stain(x, y, size, alpha, tint = 0x000000) {
+  // `shape`: 'soft' (a glow, the default), 'pool' (a hard-edged puddle) or 'rim' (a thin ring round one).
+  function stain(x, y, size, alpha, tint = 0x000000, shape = 'soft') {
     const host = ground(); if (!host) return null;
-    const s = new PIXI.Sprite(glowTexture());
+    const s = new PIXI.Sprite(stainTexture(shape));
     s.anchor.set(0.5); s.position.set(x, y); s.width = s.height = size; s.tint = tint; s.alpha = alpha; s.baseAlpha = alpha;
     host.addChild(s); stains.push(s);
     while (stains.length > MOST_STAINS) stains.shift().destroy();

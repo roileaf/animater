@@ -154,12 +154,14 @@ const MODES = {
   // Seeps up: a wet stain spreads from a crack in the floor and heaps up into it.
   amorphous(ctx) {
     const { fx, R } = ctx, { x, y } = ctx.at, r = rnd(ctx);
-    let pool = null, sheen = null, gloss = [], made = false;
-    const glowing = (tint) => { const s = fx.stain(x, y, 1, 0, tint); if (s) s.blendMode = ADD; return s; };
+    let pool = null, rim = null, sheen = null, gloss = [], made = false;
+    const glowing = (tint, shape) => { const s = fx.stain(x, y, 1, 0, tint, shape); if (s) s.blendMode = ADD; return s; };
     return { reveal: 2.6, unhide: 2.0, dur: 5.2, ev: [], frame(t, dt) {
-      if (!made) { made = true; pool = fx.stain(x, y, 1, 0, 0x0b0907); sheen = glowing(0xffb070); gloss = [0, 1, 2].map((i) => glowing(i ? 0xffc890 : 0xd8e0c8)); }
-      const sp = sm(seg(t, 0.3, 2.4));
-      if (alive(pool)) { pool.width = pool.height = R * 3.4 * sp + 1; pool.alpha = 0.92 * seg(t, 0.3, 0.8) * (1 - 0.35 * seg(t, 3.2, 5)); }
+      // The pool is a puddle with a defined edge and a thin glossy rim (a soft stain read as a vignette: live run 3).
+      if (!made) { made = true; pool = fx.stain(x, y, 1, 0, 0x0b0907, 'pool'); rim = glowing(0xd8e0c8, 'rim'); sheen = glowing(0xffb070); gloss = [0, 1, 2].map((i) => glowing(i ? 0xffc890 : 0xd8e0c8)); }
+      const sp = sm(seg(t, 0.3, 2.4)), fade = 1 - 0.35 * seg(t, 3.2, 5);
+      if (alive(pool)) { pool.width = pool.height = R * 3.4 * sp + 1; pool.alpha = 0.92 * seg(t, 0.3, 0.8) * fade; }
+      if (alive(rim)) { rim.width = rim.height = R * 3.4 * sp + 1; rim.alpha = 0.28 * seg(t, 0.3, 0.8) * fade; }
       if (alive(sheen)) { sheen.position?.set?.(x + Math.sin(t * 1.3) * R * 0.3, y + Math.cos(t * 1.1) * R * 0.25); sheen.width = sheen.height = R * 2 * sp; sheen.alpha = 0.22 * sp * (1 + 0.3 * Math.sin(t * 3)); }
       gloss.forEach((s, i) => { if (!alive(s)) return; s.position?.set?.(x + Math.cos(t * 0.7 + i * 2.1) * R * 0.7 * sp, y + Math.sin(t * 0.9 + i * 2.1) * R * 0.5 * sp); s.width = R * 0.9 * sp; s.height = R * 0.35 * sp; s.rotation = t * 0.3 + i; s.alpha = 0.45 * sp; });
       if (t > 0.6 && t < 2.6 && chance(ctx, 0.25, dt)) { const a = r() * 6.283, d = R * 1.2 * sp * r(); fx.ripple(x + Math.cos(a) * d, y + Math.sin(a) * d, 2, R * 0.25, 0.6, 0.35, 0xa9b894, 1.5); }

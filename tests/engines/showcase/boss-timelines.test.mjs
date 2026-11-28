@@ -284,6 +284,19 @@ test('after a blink the lights come back gently: peak 1.15, plain a second later
   }
 });
 
+// The ooze's pool asks the kit for its hard-edged pool and a thin glossy rim (additive) of the same size, under the
+// creature and fading as before.
+test('the ooze pool has a defined edge and a glossy rim', () => {
+  const made = [], run = rig();
+  run.ctx.fx.stain = (...a) => { const s = { ...sprite(), args: a }; made.push(s); return s; };
+  const tl = arrivalTimeline('amorphous', run.ctx); play(tl, run.clock);
+  const pool = made.find((s) => s.args[5] === 'pool'), rim = made.find((s) => s.args[5] === 'rim');
+  assert.ok(pool && rim, 'a pool and a rim');
+  assert.equal(pool.args[4], 0x0b0907);assert.equal(rim.blendMode, 1, 'the rim is additive gloss');
+  assert.equal(rim.width, pool.width, 'the rim rings the pool');
+  assert.ok(rim.alpha > 0 && rim.alpha <= 0.35, `a thin gloss: ${rim.alpha}`);
+});
+
 test('heavy walk kicks per footfall', () => {
   const heavy = rig({ weight: 4 }); play(arrivalTimeline('walk', heavy.ctx), heavy.clock);
   assert.ok(heavy.log.filter((e) => e[0] === 'kick').length >= 4, 'three steps and the arrival');
