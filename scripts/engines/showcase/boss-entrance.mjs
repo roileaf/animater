@@ -10,9 +10,11 @@ export function bossEntranceOptions(raw={}){
 // Every client plays locally after authorizing the GM request. No token flags,
 // visibility, combat state or document positions change.
 export function createBossEntrance(host){
- let running=null;
+ let running=null,waiting=null;
  const seen=new Set();
  function finish({restore=true}={}){
+  // A title card still waiting for its boss to arrive is called off.
+  if(waiting){const w=waiting;waiting=null;try{host.cancel(w.timer);}catch{/* already fired */}if(!running){try{w.onFinish?.();}catch{/* caller closed its workspace */}return true;}}
   const r=running;if(!r)return false;running=null;
   for(const timer of r.timers){try{host.cancel(timer);}catch{/* cleanup must continue */}}
   for(const clean of r.cleanup.reverse()){try{clean?.();}catch{/* effect already ended */}}
@@ -20,10 +22,22 @@ export function createBossEntrance(host){
   try{r.onFinish?.();}catch{/* caller closed its workspace */}
   return true;
  }
- function play({id,tokenId,sceneId,options={},preview=false,onFinish}={}){
+ // delay (ms): the boss's arrival plays first and the card follows once it is over, so the card never covers it coming in.
+ function play({id,tokenId,sceneId,options={},preview=false,onFinish,delay=0}={}){
   if(typeof id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(id)||seen.has(id))return false;
-  const token=host.target(tokenId,sceneId,{preview});if(!token)return false;
+  if(!host.target(tokenId,sceneId,{preview}))return false;
   finish();seen.add(id);if(seen.size>100)seen.delete(seen.values().next().value);
+  const wait=Math.min(20000,Math.max(0,Number(delay)||0));
+  if(wait>0){
+   const w=waiting={id,onFinish:typeof onFinish==='function'?onFinish:null};
+   w.timer=host.schedule(()=>{if(waiting!==w)return;waiting=null;if(!start({id,tokenId,sceneId,options,preview,onFinish}))try{w.onFinish?.();}catch{/* caller closed its workspace */}},wait);
+   return true;
+  }
+  return start({id,tokenId,sceneId,options,preview,onFinish});
+ }
+ function start({id,tokenId,sceneId,options,preview,onFinish}){
+  const token=host.target(tokenId,sceneId,{preview});if(!token)return false;
+  if(running)finish();
   const config=bossEntranceOptions(options),r=running={id,sceneId,tokenId,preview,cleanup:[],timers:[],panned:false,interrupted:false,view:host.view(),onFinish:typeof onFinish==='function'?onFinish:null};
   const later=(ms,fn)=>r.timers.push(host.schedule(()=>{if(running===r)fn();},ms));
   try{
@@ -45,7 +59,7 @@ export function createBossEntrance(host){
    return true;
   }catch(error){finish();host.trace?.('Blocked',`Boss entrance: ${error.message}`);return false;}
  }
- return {play,stop:finish,get playing(){return running!==null;},get id(){return running?.id??null;}};
+ return {play,stop:finish,get playing(){return running!==null||waiting!==null;},get id(){return running?.id??waiting?.id??null;}};
 }
 
 export function receiveBossEntrance(data,senderId,{isGM,play,stop}={}){

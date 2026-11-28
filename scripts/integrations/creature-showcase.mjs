@@ -15,8 +15,9 @@ const art=token=>{
   textureScaleX:doc?.texture?.scaleX??1,textureScaleY:doc?.texture?.scaleY??1,rotation:doc?.rotation??0};
 };
 // arrive(tokenId,{mode,energy}) is the host's boss arrival (it marks the token a boss and plays on every screen);
-// stopArrival(tokenId) stops it on every screen (a hidden boss not yet revealed stays hidden).
-export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quality,canFocus,clientId,arrive,stopArrival}){
+// stopArrival(tokenId) stops it on every screen (a hidden boss not yet revealed stays hidden);
+// arrivalLength(call) is how long that arrival lasts, in seconds (the title card waits for it).
+export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quality,canFocus,clientId,arrive,stopArrival,arrivalLength}){
  let lastShared=null,lastArrival=null;
  const gm=()=>{if(!game.user.isGM)throw Error('Only a GM can use Creature showcase.');};
  const target=(id,sceneId,{preview=false}={})=>{
@@ -87,12 +88,13 @@ export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quali
   const options=bossEntranceOptions(raw),arrival=()=>{const call=arrive?.(token.id,{mode:options.move,energy:options.energy});if(call)lastArrival=token.id;return call;};
   // A hidden creature has no title card (players' screens would drop it): it only arrives, and the arrival unhides it at the reveal.
   if(raw.everyone&&token.document?.hidden)return !!arrival();
-  const data={type:'boss-entrance',action:'play',id:uuid(),tokenId:token.id,sceneId:canvas.scene.id,userId:game.user.id,sender:clientId,options};
+  // For everyone the creature arrives first (and becomes a boss) and its title card follows once the arrival is over, on
+  // every screen, so the card never covers it coming in; a GM preview is the title card alone, at once.
+  const call=raw.everyone?arrival():null;
+  let delay=0;if(call)try{delay=Math.max(0,Number(arrivalLength?.(call))||0)*1000;}catch{delay=0;}
+  const data={type:'boss-entrance',action:'play',id:uuid(),tokenId:token.id,sceneId:canvas.scene.id,userId:game.user.id,sender:clientId,options,...(delay?{delay}:{})};
   if(raw.everyone){lastShared=data.id;game.socket.emit(`module.${ID}`,data);}
-  const played=entrance.play({...data,preview:!raw.everyone,onFinish:raw.onFinish});
-  // For everyone the creature arrives too (and becomes a boss); a GM preview is the title card alone.
-  if(raw.everyone)arrival();
-  return played;
+  return entrance.play({...data,preview:!raw.everyone,onFinish:raw.onFinish});
  }
  // The Boss checkbox. Unmarking never lets go of a held defeat: healing does.
  async function setBoss(tokenId,on){

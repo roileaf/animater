@@ -160,3 +160,13 @@ test('the boss host plays its sounds from Animater\'s own library, only while so
   assert.ok(cry.includes('if (!actor || (cue !== "death" && actor.system?.attributes?.emitsSound === false)) return;'), 'emitsSound gates the roar only');
   assert.match(main, /import \{ BOSS_SOUND_FILES \} from "\.\/engines\/showcase\/boss-sounds\.mjs";/);
 });
+
+// The showcase's title card waits for the arrival (its length asked of the runtime), and a long sound file stops after its beat.
+test('the showcase learns the arrival length; capped boss sounds fade and stop', () => {
+  assert.match(main, /arrivalLength:\(call\)=>bossArrivalLength\(call\)/);
+  assert.match(slice('const bossArrivalLength', 'Hooks.on'), /bossPresence\.doneAt\(call\)/);
+  const host = slice('sound: (cue, at, { volume = 1, rate = 1, len }', '\n  },');
+  assert.match(host, /Number\(len\) > 0/);
+  assert.match(host, /sound\.fade\?\.\(0/);
+  assert.match(host, /sound\.stop\?\.\(\)/);
+});

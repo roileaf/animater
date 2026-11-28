@@ -90,3 +90,15 @@ test('files exist', () => {
     assert.ok(existsSync(root + file.slice('modules/animater/'.length)), `${cue}: ${file}`);
   }
 });
+
+// A blink is a shimmer and a snap, never wind; long files carry a cut (seconds) so they last only their beat.
+test('teleport blinks in without wind, and long files are cut short', () => {
+  const tp = arrivalSounds({ mode: 'teleport', weight: 4, energy: 'none' });
+  assert.equal(cues(tp, 'gust').length, 0);
+  assert.ok(cues(tp, 'shimmer').length === 1 && cues(tp, 'snap').length === 1, JSON.stringify(tp));
+  const lists = [...Object.keys(MOVES).map((mode) => arrivalSounds({ mode, weight: 5, energy: 'void' })), ...KILL_KINDS.map((k) => defeatSounds({ kind: k.id ?? k, weight: 5 }))];
+  for (const list of lists) for (const [, cue, o] of list) {
+    if (['gust', 'flies', 'rumble'].includes(cue)) assert.ok(o.len > 0 && o.len <= 3, `${cue} ${JSON.stringify(o)}`);
+    else assert.equal(o.len, undefined, cue);
+  }
+});

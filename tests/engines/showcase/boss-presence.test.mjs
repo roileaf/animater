@@ -367,6 +367,20 @@ test('revealAt(call): the arrival\'s reveal time, drawn or not, with nothing dra
   assert.equal(bp.playing(), false);
 });
 
+// The showcase's title card waits for the whole arrival, so it never covers the boss coming in.
+test('doneAt(call): when the whole arrival is over, after its reveal, with nothing drawn, heard or lit', () => {
+  const { host, log } = rig(), bp = createBossPresence(host);
+  assert.equal(bp.doneAt(arrival({ mode: 'swim' })), 6.8);
+  for (const mode of ['walk', 'fly', 'burrow', 'climb', 'teleport', 'incorporeal']) {
+    const done = bp.doneAt(arrival({ mode })), reveal = bp.revealAt(arrival({ mode }));
+    assert.ok(Number.isFinite(done) && done >= reveal, `${mode}: ${done} vs ${reveal}`);
+  }
+  assert.equal(bp.doneAt(arrival({ tokenId: 'nobody' })), null);
+  assert.equal(bp.doneAt(defeat()), null);
+  assert.deepEqual(log, [], JSON.stringify(log));
+  assert.equal(bp.playing(), false);
+});
+
 // A player on quality Off sees no boss moment, so no death pose either (a burned-away boss would just vanish for them).
 test('holdNow at quality 0 does nothing', () => {
   const { host, log, meshes } = rig({ quality: () => 0 }), bp = createBossPresence(host);

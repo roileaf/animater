@@ -75,3 +75,37 @@ test('stopBoss for everyone stops the arrival it started, once; a local stop lea
  tools.stopBoss({everyone:true});assert.deepEqual(stops,['boss','boss'],'a hidden boss\'s arrival is stopped too');
  tools.playBoss('boss',{sound:false,camera:false});tools.stopBoss({everyone:true});assert.deepEqual(stops,['boss','boss'],'a GM preview has no arrival');
 });
+
+// The title card covered the boss as it came in: for everyone it now waits for the whole arrival, on every screen
+// (the packet carries the wait), and a Stop before then calls it off. A GM preview still shows at once.
+test('the title card waits for the arrival to finish, here and on every screen; Stop calls it off',async t=>{
+ const names=['game','canvas','CONFIG','document'],before=Object.fromEntries(names.map(k=>[k,globalThis[k]]));
+ t.after(()=>{for(const k of names)if(before[k]===undefined)delete globalThis[k];else globalThis[k]=before[k];});
+ t.mock.timers.enable({apis:['setTimeout']});
+ const sent=[],shown=[];
+ const doc={hidden:false,texture:{src:'dragon.webp'},flags:{}};
+ const token={id:'boss',name:'Dragon',visible:true,controlled:true,w:300,h:300,center:{x:500,y:400},actor:{type:'npc',name:'Young Red Dragon',items:[],system:{attributes:{}}},document:doc};
+ globalThis.game={user:{id:'gm',isGM:true},users:new Map([['gm',{isGM:true}]]),system:{id:'pf2e'},modules:new Map([['animater',{socket:true}]]),socket:{emit:(channel,data)=>sent.push(data)}};
+ globalThis.canvas={ready:true,scene:{id:'scene',grid:{distance:5}},grid:{size:100},tokens:{get:id=>id==='boss'?token:null,placeables:[token],controlled:[token]},stage:{pivot:{x:0,y:0},scale:{x:1}},animatePan:()=>Promise.resolve()};
+ globalThis.CONFIG={Canvas:{maxZoom:3}};
+ globalThis.document={getElementById:()=>null,createElement:()=>({append(){},setAttribute(){},addEventListener(){},remove(){}}),body:{append:n=>shown.push(n)}};
+ const tools=createCreatureShowcaseTools({resolve:()=>null,sounds:()=>null,catalog:()=>[],movement:()=>()=>{},trace:()=>{},quality:()=>'full',canFocus:()=>false,clientId:'client',arrive:()=>({kind:'arrival'}),stopArrival:()=>true,arrivalLength:()=>5.2});
+ t.after(()=>tools.clear());
+ assert.equal(tools.playBoss('boss',{everyone:true,sound:false,camera:false}),true);
+ assert.equal(sent.find(d=>d.type==='boss-entrance').delay,5200,'every screen waits the same');
+ assert.equal(shown.length,0,'no card while the boss arrives');assert.equal(tools.playing,true);
+ t.mock.timers.tick(5199);assert.equal(shown.length,0);
+ t.mock.timers.tick(1);assert.equal(shown.length,1,'the card once it has arrived');
+ tools.stopBoss({everyone:true});
+ tools.playBoss('boss',{everyone:true,sound:false,camera:false});tools.stopBoss({everyone:true});
+ t.mock.timers.tick(6000);assert.equal(shown.length,1,'stopped before it came: no card');assert.equal(tools.playing,false);
+ tools.playBoss('boss',{sound:false,camera:false});assert.equal(shown.length,2,'a GM preview shows at once');tools.stopBoss();
+ // A player's screen hears the packet and waits too; the GM's stop calls it off there.
+ game.user={id:'player',isGM:false};
+ tools.receive({type:'boss-entrance',action:'play',id:'remote-wait',userId:'gm',tokenId:'boss',sceneId:'scene',delay:3000,options:{camera:false,sound:false}},'gm');
+ assert.equal(shown.length,2);t.mock.timers.tick(3000);assert.equal(shown.length,3);
+ tools.receive({type:'boss-entrance',action:'stop',id:'remote-wait',userId:'gm'},'gm');
+ tools.receive({type:'boss-entrance',action:'play',id:'remote-wait-2',userId:'gm',tokenId:'boss',sceneId:'scene',delay:3000,options:{camera:false,sound:false}},'gm');
+ tools.receive({type:'boss-entrance',action:'stop',id:'remote-wait-2',userId:'gm'},'gm');
+ t.mock.timers.tick(4000);assert.equal(shown.length,3,'stopped while waiting');
+});

@@ -5757,10 +5757,13 @@ const bossPresence = createBossPresence({
   mapPoints: bossMapPoints,
   // Its sounds, heard where it stands on every screen (each plays its own moment): its cries in its voice, the rest from
   // Animater's own library.
-  sound: (cue, at, { volume = 1, rate = 1 } = {}, tokenId) => {
+  sound: (cue, at, { volume = 1, rate = 1, len } = {}, tokenId) => {
     if (!soundsOn()) return;
     if (cue === "roar" || cue === "death") return bossCry(cue, at, { volume, rate }, tokenId);
-    if (BOSS_SOUND_FILES[cue]) void playUnder(cue, at, { file: BOSS_SOUND_FILES[cue], volume, rate, reach: 20, gmAlways: true });
+    if (!BOSS_SOUND_FILES[cue]) return;
+    const playing = playUnder(cue, at, { file: BOSS_SOUND_FILES[cue], volume, rate, reach: 20, gmAlways: true });
+    // A long file heard only for its beat: faded out and stopped after `len` seconds.
+    if (Number(len) > 0) void playing.then((sound) => { if (sound) setTimeout(() => { try { sound.fade?.(0, { duration: 350 }); } catch { /* already ended */ } setTimeout(() => { try { sound.stop?.(); } catch { /* already ended */ } }, 400); }, len * 1000); });
   },
 });
 // What a heard defeat must match before the active GM writes the fallen mark (anyone may send one): a boss token,
@@ -5809,6 +5812,11 @@ const bossStopArrival = (tokenId) => {
   try { game.socket?.emit(`module.${ID}`, { type: BOSS_MESSAGE, ...call }); } catch { /* stopped here at least */ }
   bossStopHere(call);
   return true;
+};
+// How long an arrival lasts, in seconds: the showcase's title card waits for it, so the card never covers the boss coming in.
+const bossArrivalLength = (call) => {
+  bossAsked = call;
+  try { return bossPresence.doneAt(call); } catch { return null; } finally { bossAsked = null; }
 };
 Hooks.on("canvasTearDown", () => { bossPresence.clear(); bossFx.clear(); bossLights.restore(); });
 Hooks.on("canvasTearDown", () => { bossAsked = bossRun = null; bossDowned.clear(); bossFlinches.clear(); });
@@ -17829,6 +17837,7 @@ Hooks.once("ready", () => {
     movement:previewShowcaseMovement,
     arrive:(tokenId,options)=>bossArrive(tokenId,options),
     stopArrival:(tokenId)=>bossStopArrival(tokenId),
+    arrivalLength:(call)=>bossArrivalLength(call),
   });
   game.modules.get(ID).api = {
     // Moments, for a macro or another module: moment({ kind, strength, where, x, y, radius, ids, ms, fade, colour,

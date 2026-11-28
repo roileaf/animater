@@ -18,12 +18,16 @@ const FILES = {
   wings: 'wildlife/wings/wings-19295-0.ogg', bat0: 'underground/bats/bat-wing-546823-0.ogg', bat1: 'underground/bats/bat-wing-546823-1.ogg',
   flies: 'places/flies-198278-0.ogg', glass: 'props/glass/bottle-shatter-202093.ogg',
   slice: 'surfaces/kenney/knifeSlice.ogg', slice2: 'surfaces/kenney/knifeSlice2.ogg', chop: 'surfaces/kenney/chop.ogg',
+  // A blink: a crystal shimmer as space bends, then the snap of it arriving (no wind).
+  shimmer: 'surfaces/freesound/ward-chime-707618-9.ogg', snap: 'surfaces/freesound/ward-chime-570853-0.ogg',
 };
+// Long files are cut short (seconds, then faded): the door wind is 15 s and the flies 22 s, far longer than their beat.
+const CAP = { gust: 1.8, flies: 2.8, rumble: 3 };
 export const BOSS_SOUND_FILES = Object.freeze(Object.fromEntries(Object.entries(FILES).map(([k, f]) => [k, SND + f])));
 
 // The energy's own beat at the reveal (the blasts' choices, quieter).
 const ENERGY = { fire: ['fire', 0.45, 1], cold: ['cold', 0.45, 1], electricity: ['electricity', 0.45, 1], acid: ['acid', 0.45, 1], poison: ['hiss', 0.4, 1], void: ['gust', 0.45, 0.45], radiant: ['gust', 0.45, 1.25], force: ['gust', 0.45, 0.6], sonic: ['gust', 0.45, 0.85], psychic: ['gust', 0.3, 0.5] };
-const lister = () => { const L = []; return [L, (t, cue, volume = 1, rate = 1) => L.push([t, cue, { volume, rate }])]; };
+const lister = () => { const L = []; return [L, (t, cue, volume = 1, rate = 1) => L.push([t, cue, CAP[cue] ? { volume, rate, len: CAP[cue] } : { volume, rate }])]; };
 
 // `landsAt` is when a flyer touches down (the flyover's own landing time); the mock's 3.4 when not given. The flyover plays
 // its own wingbeats and landing boom, so a flyer only roars and gives its energy's beat here.
@@ -41,7 +45,7 @@ export function arrivalSounds({ mode = 'walk', weight = 1, energy = 'none', land
   if (mode === 'swim') { reveal = 3.0; [1.0, 1.7, 2.4].forEach((t, i) => at(t, `plop${i % 3}`, 0.4, 0.8)); at(3.0, 'splash', 0.95, 0.9); at(4.3, 'plop1', 0.35, 1.2); at(5.3, THUD(3), 0.7, 0.6); }
   if (mode === 'climb') { reveal = 2.95; [0.6, 1.3, 2.0].forEach((t, i) => at(t, `pebble${i % 3}`, 0.4, 1.1)); at(2.95, 'stoneHit', 0.9, 0.9); at(2.95, THUD(4), 0.95, 0.5); }
   if (mode === 'incorporeal') { reveal = 3.4; at(0.3, 'gust', 0.55, 0.6); at(1.4, 'roar', 0.55, 0.85); at(2.6, 'gust', 0.4, 0.5); }
-  if (mode === 'teleport') { reveal = 1.6; at(1.15, 'gust', 0.5, 0.4); at(1.6, 'gust', 0.6, 1.6); at(1.6, THUD(0), 0.8, 0.7); }
+  if (mode === 'teleport') { reveal = 1.6; at(1.15, 'shimmer', 0.4, 0.75); at(1.6, 'snap', 0.6, 0.9); at(1.6, 'spark', 0.2, 0.7); at(1.6, THUD(0), 0.7, 0.7); }
   if (mode === 'dormant') { reveal = 2.6; at(0.5, 'crumble', 0.45, 0.6); at(1.4, 'smallRocks', 0.5, 1); at(2.3, 'stoneCrumble', 0.85, 0.85); }
   if (mode === 'amorphous') { reveal = 2.6; at(0.5, 'roar', 0.4, 0.6); at(1.2, 'plop0', 0.4, 0.5); at(1.8, 'plop2', 0.4, 0.5); }
   if (mode === 'swarm') { reveal = 3.1; [0.4, 0.9, 1.4, 1.9, 2.4].forEach((t, i) => at(t, `bat${i % 2}`, 0.25 + 0.08 * i, 1)); at(0.6, 'flies', 0.45, 1); }
