@@ -16,7 +16,8 @@ export function createBossPresence(host) {
     const Filter = host.PIXI.ColorMatrixFilter ?? host.PIXI.filters?.ColorMatrixFilter, filter = new Filter();
     const snap = base(mesh, { filters: mesh.filters });
     mesh.filters = [...(mesh.filters ?? []), filter];
-    return { mesh, snap, filter, state: null };
+    // `wrote` is what we last put in each field; until the first look that is the mesh's own value.
+    return { mesh, snap, filter, state: null, wrote: base(mesh) };
   }
   // Removes only our filter (others may have added theirs meanwhile) and writes every field back.
   function putBack({ mesh, snap, filter }) {
@@ -37,19 +38,25 @@ export function createBossPresence(host) {
       const m = filter.matrix;
       for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) m[i * 5 + j] *= 1 - s.amount; m[i * 5 + 4] += s.tint[i] * s.amount; }
     }
-    mesh.alpha = s.alpha;
+    // Alpha multiplies the token's own (a GM's hidden token stays see-through), so a neutral look writes the base exactly
+    // and refreshed() can tell Foundry's writes from ours.
+    mesh.alpha = snap.alpha * s.alpha;
     // Rotation is added, so a token turned on the map keeps its facing.
     mesh.rotation = snap.rotation + s.rotation;
     mesh.position.set(snap.x + s.dx, snap.y + s.dy);
     mesh.scale.set(snap.sx * s.scale * s.scaleX, snap.sy * s.scale * s.scaleY);
+    base(mesh, grip.wrote);
   }
 
   // Foundry's token refresh rewrote the mesh (an unhide, a move, a resize, a hover): take that as the new base and put the
   // current look (or the held death pose) straight back on top, so it neither pops back nor restores stale values later.
+  // Per field: one still holding what we last wrote was not touched by this refresh (a refreshPosition alone, say), so its
+  // base stays; taking it would carry our offset into the base.
   function refreshed(tokenId) {
     const grip = run?.tokenId === tokenId ? run.grip : held.get(tokenId);
     if (!grip || gone(grip.mesh)) return;
-    base(grip.mesh, grip.snap);
+    const now = base(grip.mesh);
+    for (const k of Object.keys(now)) if (now[k] !== grip.wrote[k]) grip.snap[k] = now[k];
     if (grip.state) look(grip, grip.state);
   }
 

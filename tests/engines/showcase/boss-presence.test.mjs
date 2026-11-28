@@ -242,6 +242,21 @@ test('move while held is kept on release', () => {
   assert.deepEqual(meshes.boss.filters, ['a']);
 });
 
+test('partial refresh keeps the other bases', () => {
+  const { host, meshes } = rig(), bp = createBossPresence(host);
+  // Burrow grows the boss from small, so mid-run its scale and alpha are both ours, not its own.
+  bp.play(arrival({ mode: 'burrow' })); run(bp, 3.2);
+  const ours = { alpha: meshes.boss.alpha, sx: meshes.boss.scale.x };
+  assert.ok(ours.alpha < 0.8 && ours.sx < 1.2, 'mid-run the look is on the mesh');
+  // A refreshPosition alone: Foundry moves it and touches nothing else.
+  meshes.boss.position.set(700, 650);
+  bp.refreshed('boss');
+  run(bp, 10);
+  assert.equal(bp.playing(), false);
+  assert.equal(meshes.boss.position.x, 700); assert.equal(meshes.boss.position.y, 650);
+  assert.equal(meshes.boss.alpha, 0.8); assert.equal(meshes.boss.scale.x, 1.2); assert.equal(meshes.boss.scale.y, 1.2); assert.equal(meshes.boss.rotation, 0.3);
+});
+
 test('refreshed is a no-op for tokens we are not running or holding', () => {
   const { host, meshes } = rig(), bp = createBossPresence(host);
   meshes.boss.alpha = 0.5;
