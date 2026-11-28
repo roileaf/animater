@@ -893,6 +893,23 @@ test("low quality keeps finisher: a boss on a screen at quality rank 0 gets the 
   assert.equal(entries.length, 1, JSON.stringify(f.api.activity()));
   await f.api.stop();
 });
+test("hidden boss: its death is not shown on every screen; the old hidden-safe path runs", async () => {
+  const f = await boot("pf2e");
+  f.target.document.flags = { animater: { boss: true } };
+  // killTarget writes hidden: false onto the document; keep these tokens hidden.
+  const hide = (g) => Object.defineProperty(g.target.document, "hidden", { get: () => true, set: () => {}, configurable: true });
+  hide(f);
+  const entries = await killTarget(f, { finishers: [killFin("burn", "Burn up", "Ignition")] });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(bossPackets(f).length, 0, "no boss packet leaks a hidden creature");
+  // The old path: exactly what a hidden creature that is not a boss gets.
+  const plain = await boot("pf2e"); hide(plain);
+  const plainEntries = await killTarget(plain, { finishers: [killFin("burn", "Burn up", "Ignition")] });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.deepEqual(entries.map((e) => e.detail), plainEntries.map((e) => e.detail), "the same finisher outcome as a hidden non-boss");
+  assert.equal(f.target.mesh.rotation, plain.target.mesh.rotation, "the same body treatment as a hidden non-boss");
+  await f.api.stop(); await plain.api.stop();
+});
 test("boss setting off: a boss token gets the finisher, no boss packet", async () => {
   const f = await boot("pf2e");
   f.target.document.flags = { animater: { boss: true } };

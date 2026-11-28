@@ -53,7 +53,8 @@ test('a held defeat is let go when the boss is healed or its token deleted, on e
 
 test('the kill path plays a boss defeat in place of the finisher, only where it may', () => {
   const kill = slice('Hooks.on("updateActor", (actor, changes, options, userId) => {', 'else playDamageMoment(actor, token, dropped);');
-  assert.match(kill, /if \(dropped && hotSetting\("bossPresence"\) && token\.document\?\.flags\?\.animater\?\.boss === true && qualityRank\(localQuality\(\)\) > 0\) \{/);
+  assert.match(kill, /if \(dropped && hotSetting\("bossPresence"\) && token\.document\?\.flags\?\.animater\?\.boss === true && !token\.document\?\.hidden && qualityRank\(localQuality\(\)\) > 0\) \{/);
+  assert.match(kill, /const start = \(\) => \{ if \(hpState\(actor, game\.system\.id\)\?\.down !== true\) return;/, 'still down after the kill-cam');
   assert.ok(kill.includes('killKind(recallDamage(damageLog, { actorId: actor.id, tokenId: token.id })?.type)'));
   assert.ok(kill.indexOf('bossPresence') < kill.indexOf('const kill = dropped ? killFinisherFor('), 'before the finisher is looked for');
 });

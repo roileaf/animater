@@ -18221,11 +18221,13 @@ Hooks.once("ready", () => {
         killCam.play(cam);
       }
       // A boss dies its own way on every screen, by the killing blow's kind, in place of the finisher and the death; after the kill-cam.
-      if (dropped && hotSetting("bossPresence") && token.document?.flags?.animater?.boss === true && qualityRank(localQuality()) > 0) {
+      // A hidden one takes the old path: its death shown everywhere would tell the players where it was.
+      if (dropped && hotSetting("bossPresence") && token.document?.flags?.animater?.boss === true && !token.document?.hidden && qualityRank(localQuality()) > 0) {
         const defeat = bossCall({ kind: "defeat", id: uuid(), sceneId: token.document.parent?.id, tokenId: token.id, killKind: killKind(recallDamage(damageLog, { actorId: actor.id, tokenId: token.id })?.type), weight: bossTokenInfo(token.id)?.weight, userId: game.user.id, sender: clientId });
         const run = new Promise((resolve) => {
           if (!defeat) return resolve();
-          const start = () => { try { game.socket.emit(`module.${ID}`, { type: BOSS_MESSAGE, ...defeat }); } catch (error) { runtime.trace("Blocked", `Boss defeat: ${error.message}`); } bossPlay(defeat); };
+          // (Healed during the kill-cam: no defeat on a living creature.)
+          const start = () => { if (hpState(actor, game.system.id)?.down !== true) return; try { game.socket.emit(`module.${ID}`, { type: BOSS_MESSAGE, ...defeat }); } catch (error) { runtime.trace("Blocked", `Boss defeat: ${error.message}`); } bossPlay(defeat); };
           // Kept while it plays, as a finisher is (the drop's flash screen waits for it); a few seconds at most.
           const wait = (left) => { if (left > 0 && bossPresence.playing() && bossRun?.id === defeat.id) setTimeout(() => wait(left - 200), 200); else resolve(); };
           if (camMs) setTimeout(() => { start(); wait(12000); }, camMs); else { start(); wait(12000); }
