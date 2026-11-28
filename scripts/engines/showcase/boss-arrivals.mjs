@@ -27,7 +27,10 @@ const MODES = {
   // so a hidden boss is seen walking; its energy's beat comes when it stops.
   walk(ctx, dips) {
     const { fx, R } = ctx, { x, y } = ctx.at, g = unit(ctx), r = rnd(ctx), p = walkPlan(ctx.weight), ev = [];
-    const dist = Math.max(R * 6, 260 * g), dir = { x: -0.867, y: -0.499 }, side = { x: -dir.y, y: dir.x };
+    // From where the runtime says (walkFrom: on the map, clear of walls), else the mock's line up-left.
+    const from = ctx.walkFrom, run = from ? Math.hypot(from.x - x, from.y - y) : 0;
+    const dist = from ? run : Math.max(R * 6, 260 * g), dir = from ? (run > 0 ? { x: (from.x - x) / run, y: (from.y - y) / run } : { x: 0, y: 0 }) : { x: -0.867, y: -0.499 };
+    const side = run > 0 || !from ? { x: -dir.y, y: dir.x } : { x: 1, y: 0 };
     const away = (t) => 1 - seg(t, p.start, p.arrive), at = (t) => ({ x: x + dir.x * dist * away(t), y: y + dir.y * dist * away(t) });
     p.at.forEach((t, i) => {
       ev.push([t, () => {

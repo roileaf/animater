@@ -48,6 +48,15 @@ test('ignores another scene', () => {
   assert.equal(bp.playing(), false); assert.deepEqual(meshes.boss.filters, ['a']);
 });
 
+// The walker's start (main's walkFrom: on the map, clear of walls) reaches the timeline, and the timing reads it too.
+test('a walker starts from the map point walkFrom', () => {
+  const { host, meshes } = rig({ mapPoints: () => ({ walkFrom: { x: 900, y: 400 }, edges: [] }) }), bp = createBossPresence(host);
+  bp.play(arrival({ mode: 'walk' }));
+  assert.equal(meshes.boss.position.x, 700, 'drawn 400 px to the right of its square');
+  assert.equal(meshes.boss.position.y, 200);
+  assert.ok(Number.isFinite(bp.revealAt(arrival({ mode: 'walk' }))) && Number.isFinite(bp.doneAt(arrival({ mode: 'walk' }))));
+});
+
 test('ignores an unknown token', () => {
   const { host } = rig(), bp = createBossPresence(host);
   bp.play(arrival({ tokenId: 'nobody' }));

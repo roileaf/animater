@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {BOSS_MESSAGE,MOVES,PRIORITY,ENERGIES,KILL_KINDS,killKind,arrivalMode,arrivalLabel,bossCall,receiveBoss,arrivalLight,defeatLight} from '../../../scripts/engines/showcase/boss-presence-model.mjs';
+import {BOSS_MESSAGE,MOVES,PRIORITY,ENERGIES,KILL_KINDS,killKind,arrivalMode,arrivalLabel,bossCall,receiveBoss,arrivalLight,defeatLight,walkFrom} from '../../../scripts/engines/showcase/boss-presence-model.mjs';
 
 const good=(o={})=>({type:BOSS_MESSAGE,kind:'arrival',id:'a_1-x',sceneId:'s1',tokenId:'t1',mode:'fly',energy:'fire',weight:4,userId:'gm',sender:'Roi',...o});
 
@@ -82,4 +82,37 @@ test('defeatLight electricity puts lights out',()=>{
 test('defeatLight void goes dark by distance',()=>{
  const near=defeatLight('void',.9,0,0),far=defeatLight('void',.9,0,600);
  assert.ok(near.mul<far.mul);
+});
+
+// Live run 3: a Huge walker started 900 px off along a fixed line, outside the scene and through a walled room. Its start
+// is on the map (the scene rectangle, inset by its radius), with a clear straight walk to its square.
+const off=(p,at)=>Math.hypot(p.x-at.x,p.y-at.y);
+test('walkFrom: about four body-lengths up-left, clamped to 3-6 squares, on the map and clear of walls',()=>{
+ const rect={x:0,y:0,width:2000,height:2000},free=()=>false,at={x:1000,y:1000};
+ const p=walkFrom({at,R:50,grid:100,rect,blocked:free});
+ assert.ok(Math.abs(off(p,at)-400)<1,`4 body-lengths of a Medium: ${off(p,at)}`);assert.ok(p.x<at.x&&p.y<at.y,'up-left first');
+ assert.ok(Math.abs(off(walkFrom({at,R:150,grid:100,rect,blocked:free}),at)-600)<1,'a Huge one: at most 6 squares');
+ assert.ok(Math.abs(off(walkFrom({at,R:20,grid:100,rect,blocked:free}),at)-300)<1,'a Tiny one: at least 3 squares');
+});
+test('walkFrom: another direction when up-left leaves the map or crosses a wall',()=>{
+ const rect={x:0,y:0,width:2000,height:2000};
+ // Near the top-left corner: up-left would start off the map.
+ const corner={x:300,y:300},p=walkFrom({at:corner,R:50,grid:100,rect,blocked:()=>false});
+ assert.ok(p.x>=50&&p.y>=50&&p.x<=1950&&p.y<=1950,'inside the inset rectangle');assert.ok(Math.abs(off(p,corner)-400)<1,'still the full walk');
+ // A wall everywhere to its left: it comes from elsewhere.
+ const at={x:1000,y:1000},wall=(a,b)=>Math.min(a.x,b.x)<at.x-1;
+ const q=walkFrom({at,R:50,grid:100,rect,blocked:wall});
+ assert.equal(wall(q,at),false,'not through the wall');assert.ok(off(q,at)>399);
+});
+test('walkFrom: boxed in, the longest clear walk, else from its own square',()=>{
+ const rect={x:0,y:0,width:2000,height:2000},at={x:1000,y:1000};
+ // Walls 2 squares off on every side: shrunk toward the token to fit.
+ const near=(a,b)=>off(a,b)>200;
+ const d=off(walkFrom({at,R:50,grid:100,rect,blocked:near}),at);
+ assert.ok(d>0&&d<=200,`shrunk to fit: ${d}`);
+ assert.deepEqual(walkFrom({at,R:50,grid:100,rect,blocked:()=>true}),{x:1000,y:1000},'nowhere clear: it steps out where it stands');
+ // A collision test that throws counts as clear (Foundry's own test is optional).
+ assert.ok(off(walkFrom({at,R:50,grid:100,rect,blocked:()=>{throw Error('x');}}),at)>399);
+ // No scene rectangle: only the walls decide.
+ assert.ok(off(walkFrom({at,R:50,grid:100,blocked:()=>false}),at)>399);
 });

@@ -107,7 +107,7 @@ export function createBossPresence(host) {
     const grip = grab(host.meshOf(tokenId));
     const ctx = {
       fx: host.fx, at, R: info.R, weight: call.weight ?? info.weight, energy: call.energy, blood: info.blood, texture: info.texture,
-      grid: host.grid?.(), water: map.water, wall: map.wall, edges: map.edges, reach: map.reach, random: Math.random,
+      grid: host.grid?.(), water: map.water, wall: map.wall, edges: map.edges, reach: map.reach, walkFrom: map.walkFrom, random: Math.random,
       look: (s) => look(grip, s),
       kick: (amp, seconds) => host.kick(amp, seconds),
       flinch: (power) => host.flinchNear(at, power),
@@ -180,7 +180,7 @@ export function createBossPresence(host) {
     const info = host.tokenInfo(call.tokenId); if (!info) return null;
     const map = host.mapPoints() ?? {};
     const ctx = { fx: INERT, at: { x: info.x, y: info.y }, R: info.R, weight: call.weight ?? info.weight, energy: call.energy, texture: info.texture,
-      grid: host.grid?.(), water: map.water, wall: map.wall, edges: map.edges, reach: map.reach, random: Math.random };
+      grid: host.grid?.(), water: map.water, wall: map.wall, edges: map.edges, reach: map.reach, walkFrom: map.walkFrom, random: Math.random };
     for (const k of ['look', 'kick', 'flinch', 'lightsFor', 'blast', 'react', 'flyover', 'unhide']) ctx[k] = () => null;
     return arrivalTimeline(call.mode, ctx);
   }

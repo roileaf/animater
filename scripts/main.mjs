@@ -9,7 +9,7 @@ import * as dndNpcAbilities from './catalogs/dnd5e/dnd5e-npc-actions.mjs';
 import {createCreatureShowcaseTools} from './integrations/creature-showcase.mjs';
 import {createBossPanel} from './ui/boss-entrance-panel.mjs';
 import {isShowcaseCreature} from './engines/showcase/creature-showcase.mjs';
-import { BOSS_MESSAGE, bossCall, receiveBoss, killKind, arrivalMode } from "./engines/showcase/boss-presence-model.mjs";
+import { BOSS_MESSAGE, bossCall, receiveBoss, killKind, arrivalMode, walkFrom } from "./engines/showcase/boss-presence-model.mjs";
 import { createBossFx } from "./engines/showcase/boss-fx.mjs";
 import { createLightOverride } from "./engines/showcase/boss-lights.mjs";
 import { createBossPresence } from "./engines/showcase/boss-presence.mjs";
@@ -5649,10 +5649,13 @@ const bossTokenInfo = (id) => {
   try { const own = tokenBlood(t); if (typeof own?.color === "number") blood = own.color; } catch { /* the default red */ }
   return { x: t.center.x, y: t.center.y, R: wide / 2, weight, blood, texture: mesh.texture };
 };
-// Where the boss's entrances come from: the nearest water, the nearest wall (else the scene's nearest edge), the corners.
+// Where the boss's entrances come from: the nearest water, the nearest wall (else the scene's nearest edge), the corners,
+// and where a walker steps out from (walkFrom: on the map, its straight walk crossing no wall that blocks movement).
+const bossWalkBlocked = (from, to) => { try { return !!CONFIG.Canvas.polygonBackends?.move?.testCollision?.(from, to, { type: "move", mode: "any" }); } catch { return false; } };
 const bossMapPoints = () => {
   const grid = canvas.grid?.size || 100, rect = canvas.dimensions?.sceneRect ?? { x: 0, y: 0, width: 0, height: 0 };
-  const at = canvas.tokens?.get(bossNow()?.tokenId)?.center; if (!at) return null;
+  const token = canvas.tokens?.get(bossNow()?.tokenId), at = token?.center; if (!at) return null;
+  const walk = walkFrom({ at, R: (token.w || grid) / 2, grid, rect: canvas.dimensions?.sceneRect ?? null, blocked: bossWalkBlocked });
   const far = (p) => Math.hypot(p.x - at.x, p.y - at.y);
   let water = null;
   try { for (const w of waterBodies()) if (!water || far(w) < far(water)) water = { x: w.x, y: w.y }; } catch { /* no water */ }
@@ -5664,7 +5667,7 @@ const bossMapPoints = () => {
   }
   const x0 = rect.x, y0 = rect.y, x1 = rect.x + rect.width, y1 = rect.y + rect.height;
   if (!wall) wall = [{ x: x0, y: at.y }, { x: x1, y: at.y }, { x: at.x, y: y0 }, { x: at.x, y: y1 }].reduce((a, b) => (far(b) < far(a) ? b : a));
-  return { water, wall, edges: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], reach: flyoverReach(rect, grid) };
+  return { water, wall, edges: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], reach: flyoverReach(rect, grid), walkFrom: walk };
 };
 // The boss's jolts: a footfall's tremor for a light one (amp ~3), a blast's shake for a slam (amp ~10). This screen only.
 const bossKick = (amp) => {

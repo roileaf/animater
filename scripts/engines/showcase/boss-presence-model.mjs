@@ -24,6 +24,23 @@ export function walkPlan(weight){
  return {heavy,huge,start,steps,gap,at:Array.from({length:steps},(_,i)=>start+(i+.5)*gap),arrive:start+steps*gap};
 }
 
+// Where a walker steps out from (pure): about four body-lengths off (3 to 6 squares), up-left first as before, then the
+// directions nearest it. The start must lie on the map (`rect`, the scene rectangle, inset by R) and its straight walk to
+// the token must not cross a wall (`blocked(from, to)`: true when it does; one that throws counts as clear). Boxed in,
+// the longest walk that fits, shrunk toward the token; nowhere at all, it steps out where it stands.
+const WALK_DIR=-2.62; // atan2(-0.499, -0.867): up-left
+export function walkFrom({at,R=50,grid=100,rect=null,blocked=()=>false}={}){
+ const g=Number(grid)>0?grid:100,r=Number(R)>0?R:g/2,far=Math.min(6*g,Math.max(3*g,8*r));
+ const inside=p=>!rect||(p.x>=rect.x+r&&p.y>=rect.y+r&&p.x<=rect.x+rect.width-r&&p.y<=rect.y+rect.height-r);
+ const clear=p=>{try{return !blocked(p,at);}catch{return true;}};
+ const dirs=[0,1,-1,2,-2,3,-3,4].map(k=>WALK_DIR+k*Math.PI/4);
+ for(let s=0;s<8;s++){
+  const d=far*(1-s/8);
+  for(const a of dirs){const p={x:at.x+Math.cos(a)*d,y:at.y+Math.sin(a)*d};if(inside(p)&&clear(p))return p;}
+ }
+ return {x:at.x,y:at.y};
+}
+
 export function arrivalMode({modes=[],water=false,ceiling=false,sky=true}={}){
  const skipped=[],has=Array.isArray(modes)?modes:[];
  for(const m of PRIORITY){

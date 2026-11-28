@@ -189,6 +189,17 @@ test('a walker walks in from off its square and stops on it', () => {
   assert.ok(run.log.filter((e) => e[0] === 'fx.puff').length >= p.steps * 3, 'dust at every footfall');
 });
 
+// The runtime hands it where to start from (walkFrom: on the map, clear of walls); it walks from there in a straight line.
+test('a walker starts from ctx.walkFrom when given', () => {
+  const p = walkPlan(5), run = rig({ weight: 5, walkFrom: { x: 900, y: 400 } }), tl = arrivalTimeline('walk', run.ctx);
+  const lookAt = (t) => { run.log.length = 0; tl.tick(t, 0.016); return run.log.filter((e) => e[0] === 'look').at(-1)[1][0]; };
+  const s = lookAt(p.start), m = lookAt((p.start + p.arrive) / 2);
+  assert.ok(Math.abs(s.dx - 400) < 1 && Math.abs(s.dy) < 1, `starts at walkFrom: ${s.dx},${s.dy}`);
+  assert.ok(m.dx > 0 && m.dx < 400 && Math.abs(m.dy) < 1, 'along the straight line to its square');
+  const still = rig({ walkFrom: { x: 500, y: 400 } }), t2 = arrivalTimeline('walk', still.ctx);
+  assert.doesNotThrow(() => play(t2, still.clock), 'walkFrom on its own square: it steps out where it stands');
+});
+
 test('heavy walk kicks per footfall', () => {
   const heavy = rig({ weight: 4 }); play(arrivalTimeline('walk', heavy.ctx), heavy.clock);
   assert.ok(heavy.log.filter((e) => e[0] === 'kick').length >= 4, 'three steps and the arrival');

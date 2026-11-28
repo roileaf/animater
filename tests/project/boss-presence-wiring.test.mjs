@@ -152,6 +152,17 @@ test('a boss kill plays one death cry: the generic one skips a token that gets a
   assert.ok(kill.includes('hotSetting("bossPresence") && token.document?.flags?.animater?.boss === true && !token.document?.hidden'));
 });
 
+// Live run 3: a Huge walker started off the map and walked through a walled room. main picks its start on the scene
+// rectangle with a clear move to its square (walkFrom), and hands it out with the other map points.
+test('a walker\'s start is a map point: on the scene, its walk clear of movement walls', () => {
+  const points = slice('const bossMapPoints = () => {', '\r\n};\r\n');
+  assert.ok(points.includes('walkFrom({ at, R: (token.w || grid) / 2, grid, rect: canvas.dimensions?.sceneRect ?? null, blocked: bossWalkBlocked })'));
+  assert.ok(points.includes('walkFrom: walk'));
+  const blocked = slice('const bossWalkBlocked = (from, to) =>', '\r\n');
+  assert.ok(blocked.includes('CONFIG.Canvas.polygonBackends?.move?.testCollision?.(from, to, { type: "move", mode: "any" })'));
+  assert.ok(blocked.includes('try {') && blocked.includes('catch { return false; }'), 'guarded');
+});
+
 test('the boss host plays its sounds from Animater\'s own library, only while sounds are on', () => {
   const host = slice('const bossPresence = createBossPresence({', '\r\n});\r\n');
   assert.ok(host.includes('sound: (cue, at,'), 'a sound member');
