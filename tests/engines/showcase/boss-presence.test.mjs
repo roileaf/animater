@@ -367,6 +367,15 @@ test('revealAt(call): the arrival\'s reveal time, drawn or not, with nothing dra
   assert.equal(bp.playing(), false);
 });
 
+// A player on quality Off sees no boss moment, so no death pose either (a burned-away boss would just vanish for them).
+test('holdNow at quality 0 does nothing', () => {
+  const { host, log, meshes } = rig({ quality: () => 0 }), bp = createBossPresence(host);
+  assert.equal(bp.holdNow('boss', 'fire'), false);
+  original(meshes.boss);
+  assert.equal(bp.owns('boss'), false);
+  assert.deepEqual(log, []);
+});
+
 // stop() fades what was drawn but never took the swim/climb shadow away: it stayed on the ground after a Stop or delete.
 test('a climb arrival stopped mid-run leaves no shadow; one that ends leaves none either', () => {
   const made = [], { host, log } = rig(), bp = createBossPresence(host);

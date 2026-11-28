@@ -5810,7 +5810,7 @@ Hooks.on("updateActor", (actor) => {
   } catch { /* never break an actor update */ }
 });
 // A fallen boss drawn again (a redraw, a reload, a scene switch back) while still down: its death pose at once, nothing replayed.
-Hooks.on("refreshToken", (token) => { const fallen = token.document?.flags?.[ID]?.bossFallen; if (!fallen || bossPresence.owns(token.id)) return; try { if (hpState(token.actor, game.system.id)?.down === true && bossPresence.holdNow(token.id, fallen)) { bossDowned.add(token.id); breathVapor.clearFrom(token.id); } } catch { /* never break a refresh */ } });
+Hooks.on("refreshToken", (token) => { const fallen = token.document?.flags?.[ID]?.bossFallen; if (!fallen || !hotSetting("bossPresence") || bossPresence.owns(token.id)) return; try { if (hpState(token.actor, game.system.id)?.down === true && bossPresence.holdNow(token.id, fallen)) { bossDowned.add(token.id); breathVapor.clearFrom(token.id); } } catch { /* never break a refresh */ } });
 Hooks.on("deleteToken", (doc) => { bossDowned.delete(doc.id); bossPresence.release(doc.id); });
 Hooks.on("deleteToken", (doc) => { bossRevealCancel(doc.id); });
 // A light the GM edits mid-moment keeps the edit: its snapshot is dropped, so the restore never puts the old values back.

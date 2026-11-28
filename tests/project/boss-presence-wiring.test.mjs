@@ -101,6 +101,8 @@ test('a token drawn again still flagged fallen and still down is held at once, n
   assert.ok(hold.includes('hpState(token.actor, game.system.id)?.down === true'), 'only while still down');
   assert.ok(hold.includes('bossPresence.holdNow(token.id, fallen)'));
   assert.ok(hold.includes('bossDowned.add(token.id)'), 'so a heal lets it go');
+  // The same gates as a played moment: the world setting here, the screen's quality in holdNow.
+  assert.ok(hold.includes('!hotSetting("bossPresence")'), 'boss moments turned off: no re-hold');
 });
 
 // The live test's white cloud: underground scenes count as cold, so the room's breath vapor puffed from the boss's token

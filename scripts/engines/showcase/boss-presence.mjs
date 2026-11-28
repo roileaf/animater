@@ -160,7 +160,8 @@ export function createBossPresence(host) {
   // the fresh mesh, held as a finished defeat is. Nothing drawn, heard or lit; a moment playing on it is left alone.
   const INERT = new Proxy({}, { get: () => () => null });
   function holdNow(tokenId, kind) {
-    if (run?.tokenId === tokenId) return false;
+    // The same gate as play(): a screen on quality Off shows no boss moment, so no death pose either.
+    if (run?.tokenId === tokenId || !(host.quality() > 0)) return false;
     if (held.has(tokenId)) return true;
     const info = host.tokenInfo(tokenId), mesh = host.meshOf(tokenId);
     if (!info || gone(mesh)) return false;
