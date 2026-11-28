@@ -1,14 +1,12 @@
 import {RecipePreview} from '../engines/preview/recipe-preview.mjs';
 import {previewRecipeSounds} from '../engines/sound/spell-sounds.mjs';
-import {BOSS_TIMING} from '../engines/showcase/boss-entrance.mjs';
-import {MOVES,ENERGIES,arrivalMode,arrivalLabel} from '../engines/showcase/boss-presence-model.mjs';
 import {customCopy} from '../core/custom-copy.mjs';
 import {uuid} from '../core/uuid.mjs';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const SHOWCASE_PAGE='creature-showcase';
 
 export class CreatureShowcaseUI{
- constructor(workspace,{Preview=RecipePreview}={}){this.w=workspace;this.Preview=Preview;this.index=0;this.serial=0;this.options={move:'auto',energy:'auto',title:'',subtitle:'',camera:true,sound:true,volume:.5};}
+ constructor(workspace,{Preview=RecipePreview}={}){this.w=workspace;this.Preview=Preview;this.index=0;this.serial=0;}
  html(){
   this.snapshot=this.w.host.creatureShowcase?.(this.tokenId)??{tokens:[],steps:[]};
   this.tokenId=this.snapshot.selectedId;
@@ -18,29 +16,11 @@ export class CreatureShowcaseUI{
   const creatureName=/^(unknown|unidentified(?: creature)?)$/i.test(creature?.name??'')?creature.actorName||creature.name:creature?.name;
   return `<div class="an-showcase"><section class="an-showcase-select"><div class="an-showcase-picker-head"><div><b>Choose a creature</b><small>Scene tokens · actual creature names shown to the GM</small></div><button data-action="showcase-refresh">↻ Refresh from scene</button></div><div class="an-showcase-token-grid" role="group" aria-label="Scene creatures">${tokens.map(t=>{const unknown=/^(unknown|unidentified(?: creature)?)$/i.test(t.name),name=unknown&&t.actorName?t.actorName:t.name,src=t.img||'icons/svg/mystery-man.svg';return `<button type="button" class="an-showcase-token${t.id===this.tokenId?' is-selected':''}" data-action="showcase-token" data-id="${esc(t.id)}" aria-pressed="${t.id===this.tokenId}" title="${esc(`${t.name}${t.actorName&&t.actorName!==t.name?` · ${t.actorName}`:''} · ${t.id}`)}">${/\.(webm|mp4)(?:\?|$)/i.test(src)?`<video src="${esc(src)}" muted autoplay loop playsinline aria-label="${esc(name)}"></video>`:`<img src="${esc(src)}" alt="${esc(name)}" loading="lazy">`}<span><b>${esc(name)}</b><small>${esc(t.actorName&&t.actorName!==name?t.actorName:`Token ${t.id.slice(-4)}`)}${t.hidden?' · Hidden':''}</small></span>${t.id===this.tokenId?'<i aria-hidden="true">✓</i>':''}</button>`;}).join('')||'<p class="an-hint">No NPC tokens on this scene.</p>'}</div></section>
    <div class="an-showcase-columns"><section class="an-showcase-choreography"><div class="an-eyebrow">COMBAT CHOREOGRAPHY · LOCAL PREVIEW</div><h2>${esc(creatureName??'Choose a creature')}</h2><p>Movement, attacks and abilities against stand-in targets. No rolls or changes to creatures. Shows available designs even when automatic playback is off.</p>
-    <div class="an-catalog-controls"><button class="an-primary" data-action="showcase-play" ${disabled?'disabled':''}>▶ Play choreography</button><button data-action="showcase-stop">■ Stop preview</button></div>
+    <div class="an-catalog-controls"><button class="an-primary" data-action="showcase-play" ${disabled?'disabled':''}>▶ Play choreography</button><button data-action="showcase-stop">■ Stop preview</button><button data-action="boss-panel" ${bossDisabled?'disabled':''} title="${creature?.hidden?'It stays hidden until it arrives. ':''}A small panel over the map: how it arrives, its energy, then its title card for everyone">♛ Boss entrance…</button></div>
     <div data-showcase-stage>${this.stepHTML()}</div><p class="an-hint" role="status" data-showcase-status>${steps.length?`${steps.length} steps${total>steps.length?` of ${total} available (first ${steps.length})`:''}. Click a step to preview it.`:'No creature selected.'}</p>
     <div class="an-showcase-steps">${steps.map((s,i)=>`<button data-action="showcase-step" data-index="${i}" class="${i===this.index?'is-active':''}"><b>${i+1}. ${esc(s.name)}</b><small>${esc(s.kind)}</small>${this.saved(s)?'<i class="an-showcase-edited">Edited</i>':''}</button>`).join('')}</div>
     ${unavailable.length?`<details class="an-showcase-missing"><summary>${unavailable.length} actions without a playable preview</summary><p>${unavailable.map(a=>esc(a.name)).join(', ')}</p><small>Passive features and spellcasting containers are omitted. Paused custom recipes stay paused.</small></details>`:''}
-   </section><aside class="an-showcase-boss"><div class="an-eyebrow">BOSS ENTRANCE</div><h2>Make an entrance</h2><p>A cinematic creature reveal: portrait and title, optional camera focus, then the creature arrives the way it moves. Each viewer returns to their previous view.</p>
-${this.arrivalHTML(creature)}
-    <label>Public title<input data-showcase="title" maxlength="100" placeholder="${esc(creature?.name??'Creature name')}" value="${esc(this.options.title)}"><small>Blank uses the token's name. Creature names in the picker stay GM-only.</small></label>
-    <label>Subtitle<input data-showcase="subtitle" maxlength="160" placeholder="The storm has arrived" value="${esc(this.options.subtitle)}"></label>
-    <label class="an-showcase-check"><input type="checkbox" data-showcase="camera" ${this.options.camera?'checked':''}> Focus camera, then return</label>
-    <label class="an-showcase-check"><input type="checkbox" data-showcase="sound" ${this.options.sound?'checked':''}> Play entrance sound</label>
-    <label>Volume<input type="range" min="0" max="1" step=".05" data-showcase="volume" value="${this.options.volume}" aria-label="Boss entrance volume"></label>
-    <button data-action="boss-preview" ${bossDisabled?'disabled':''}>▶ Preview on my screen</button><button class="an-primary" data-action="boss-play" ${bossDisabled?'disabled':''}>Play for everyone</button><button data-action="boss-stop">■ Stop entrance</button>
-    <p class="an-hint">${creature?.hidden?'It stays hidden until it arrives.':'Only viewers on this scene who can see this creature receive its entrance.'} Camera focus respects reduced motion and animation quality. Taking control of the camera cancels its return.</p>
-   </aside></div></div>`;
- }
- // Moves by and Its energy: auto first, saying what it would pick and why, then every choice. Boss marks the token.
- arrivalHTML(creature){
-  const facts=this.w.host.bossMapFacts?.()??{},auto=arrivalLabel(arrivalMode({modes:creature?.modes??['walk'],water:!!facts.water,ceiling:!!facts.ceiling}));
-  const energy=String(ENERGIES[creature?.energy]??ENERGIES.none).replace(/ \(.*\)$/,'');
-  const select=(field,autoText,table)=>`<select data-showcase="${field}"><option value="auto" ${this.options[field]==='auto'?'selected':''}>${esc(autoText)}</option>${Object.entries(table).map(([id,name])=>`<option value="${id}" ${id===this.options[field]?'selected':''}>${esc(name)}</option>`).join('')}</select>`;
-  return `<label>Moves by${select('move',`Auto: ${auto}`,MOVES)}</label>
-    <label>Its energy${select('energy',`Auto: ${energy} (from its strikes)`,ENERGIES)}<small>Colours the lights as it arrives.</small></label>
-    <label class="an-showcase-check"><input type="checkbox" data-showcase="boss" ${creature?.boss?'checked':''}${creature?'':' disabled'}> Boss: its defeat plays when it drops to 0 HP</label>`;
+   </section></div></div>`;
  }
  stepHTML(){
   const step=this.snapshot?.steps[this.index];if(!step)return '<div class="an-empty">Select a scene NPC to build its showcase.</div>';
@@ -99,16 +79,11 @@ ${this.arrivalHTML(creature)}
  }
  change(el){
   const field=el.dataset.showcase;if(!field)return false;
-  if(field==='token'){this.stop();this.tokenId=el.value;this.index=0;this.options.title='';this.w.render();}
-  else if(field==='boss'){
-   const creature=this.snapshot?.creature;if(this.w.host.playerMode||!creature)return true;
-   creature.boss=el.checked;void Promise.resolve(this.w.host.setBossFlag?.(this.tokenId,el.checked)).catch(error=>console.warn('Animater | Boss flag:',error?.message??error));
-  }
-  else if(Object.hasOwn(this.options,field))this.options[field]=el.type==='checkbox'?el.checked:field==='volume'?Number(el.value):el.value;
+  if(field==='token'){this.stop();this.tokenId=el.value;this.index=0;this.w.render();}
   return true;
  }
  async action(action,b){
-  if(!['showcase-token','showcase-refresh','showcase-play','showcase-step','showcase-stop','boss-preview','boss-play','boss-stop','showcase-edit','showcase-edit-copy','showcase-edit-cancel','showcase-movement-sounds'].includes(action))return false;
+  if(!['showcase-token','showcase-refresh','showcase-play','showcase-step','showcase-stop','boss-panel','showcase-edit','showcase-edit-copy','showcase-edit-cancel','showcase-movement-sounds'].includes(action))return false;
   if(this.w.host.playerMode)throw Error('Only a GM can use Creature showcase.');
   const step=this.snapshot?.steps[this.index];
   if(action==='showcase-edit'){
@@ -120,15 +95,15 @@ ${this.arrivalHTML(creature)}
   if(action==='showcase-edit-copy'){this.editCopy(b.dataset.blank==='true');return true;}
   if(action==='showcase-movement-sounds'){await this.w.host.openMovementSounds?.(this.tokenId);return true;}
   this.editing=null;
-  if(action==='showcase-token'){this.stop();this.tokenId=b.dataset.id;this.index=0;Object.assign(this.options,{title:'',subtitle:'',move:'auto',energy:'auto'});this.w.render();}
+  if(action==='showcase-token'){this.stop();this.tokenId=b.dataset.id;this.index=0;this.w.render();}
   else if(action==='showcase-refresh'){this.stop();this.tokenId=undefined;this.index=0;this.w.render();}
   else if(action==='showcase-stop')this.stop();
   else if(action==='showcase-play'||action==='showcase-step')void this.play(action==='showcase-step'?Number(b.dataset.index):undefined);
-  else if(action==='boss-stop'){this.w.host.stopBossEntrance({everyone:true});this.restoreBossWindow();}
   else {
-   this.stop();this.restoreBossWindow();this.restoreWindow=await this.w.host.tuckWindow?.();
-   try{const played=await this.w.host.playBossEntrance(this.tokenId,{...this.options,everyone:action==='boss-play',onFinish:()=>this.restoreBossWindow()});if(played)this.restoreTimer=setTimeout(()=>this.restoreBossWindow(),BOSS_TIMING.duration+500);else this.restoreBossWindow();}
-   catch(error){this.restoreBossWindow();throw error;}
+   // The Boss entrance panel floats over the map, so this window tucks away until the panel is closed.
+   this.stop();this.restoreBossWindow();
+   if(!this.w.host.openBossPanel?.(this.tokenId))return true;
+   this.restoreWindow=await this.w.host.tuckWindow?.();
   }
   return true;
  }

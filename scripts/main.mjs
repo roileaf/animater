@@ -7,6 +7,8 @@ import * as npcAbilities from './catalogs/pf2e/npc-abilities.mjs';
 import * as sfNpcAbilities from './catalogs/sf2e/sf2e-npc-actions.mjs';
 import * as dndNpcAbilities from './catalogs/dnd5e/dnd5e-npc-actions.mjs';
 import {createCreatureShowcaseTools} from './integrations/creature-showcase.mjs';
+import {createBossPanel} from './ui/boss-entrance-panel.mjs';
+import {isShowcaseCreature} from './engines/showcase/creature-showcase.mjs';
 import { BOSS_MESSAGE, bossCall, receiveBoss, killKind, arrivalMode } from "./engines/showcase/boss-presence-model.mjs";
 import { createBossFx } from "./engines/showcase/boss-fx.mjs";
 import { createLightOverride } from "./engines/showcase/boss-lights.mjs";
@@ -410,7 +412,7 @@ const localQuality=()=>{try{return hotSetting('quality');}catch{return 'full';}}
 // Mirror this client's choice so the client that starts an animation can route optional layers.
 const syncQuality=()=>{const value=localQuality(),user=game.user;if(typeof user?.getFlag==='function'&&typeof user.setFlag==='function'&&user.getFlag('animater','quality')!==value)void Promise.resolve(user.setFlag('animater','quality',value)).catch(()=>{});};
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
-let runtime, app, showcaseTools;
+let runtime, app, showcaseTools, bossPanel;
 registerTriggerEngine();
 const mediaLibraryLoader=new MediaLibraryLoader(()=>({modules:game.modules,database:globalThis.Sequencer?.Database,
   folderSources:libraryPreferences(hotSetting('mediaLibrary')).sources,
@@ -14756,6 +14758,7 @@ function fullWorkspaceHost() {
       playBossEntrance: (tokenId,options)=>showcaseTools.playBoss(tokenId,options),
       bossMapFacts,
       setBossFlag: (tokenId, on) => showcaseTools.setBoss(tokenId, on),
+      openBossPanel: (tokenId) => bossPanel?.open(tokenId) ?? false,
       stopBossEntrance: options=>{ app?.workspace?.creatureShowcase?.restoreBossWindow();return showcaseTools.stopBoss(options); },
       flashScreens: () => flash?.screens() ?? [],
       saveFlashScreens: (list) => flash.save(list),
@@ -17839,6 +17842,31 @@ Hooks.once("ready", () => {
     stopArrival:(tokenId)=>bossStopArrival(tokenId),
     arrivalLength:(call)=>bossArrivalLength(call),
   });
+  // The Boss entrance panel over the map (Creature showcase's button, the token HUD, or the API): the GM's only.
+  bossPanel=createBossPanel({
+    document:globalThis.document,floated:(el)=>floated(el,"panel"),
+    creature:(tokenId)=>{ if(!game.user?.isGM||!canvas?.ready)return null; const s=showcaseTools.snapshot(tokenId); if(!s.creature)return null; return {...s.creature,img:s.tokens.find((t)=>t.id===s.selectedId)?.img}; },
+    facts:()=>bossMapFacts(),
+    setBoss:(tokenId,on)=>showcaseTools.setBoss(tokenId,on),
+    play:(tokenId,options)=>showcaseTools.playBoss(tokenId,options),
+    stop:()=>showcaseTools.stopBoss({everyone:true}),
+    warn:(error)=>ui.notifications?.warn(`Animater: ${error?.message??error}`),
+    // Closing it brings back the Creature showcase window it tucked away.
+    onClose:()=>app?.workspace?.creatureShowcase?.restoreBossWindow(),
+  });
+  Hooks.on("controlToken",(token,on)=>{ if(on&&bossPanel?.isOpen)bossPanel.follow(token?.id); });
+  Hooks.on("canvasTearDown",()=>bossPanel?.close());
+  // On a creature's token HUD, for the GM: its Boss entrance panel.
+  Hooks.on("renderTokenHUD",(hud,html)=>{
+    const token=hud?.object,root=html instanceof HTMLElement?html:html?.[0];
+    if(!game.user?.isGM||!token||!root||!isShowcaseCreature(token.actor)||root.querySelector(`[data-action="${ID}-boss"]`))return;
+    const button=document.createElement("button");
+    button.type="button";button.className="control-icon";button.dataset.action=`${ID}-boss`;
+    button.dataset.tooltip="Boss entrance";button.setAttribute("aria-label","Boss entrance");
+    button.innerHTML='<i class="fa-solid fa-crown" inert></i>';
+    button.addEventListener("click",(event)=>{event.preventDefault();event.stopPropagation();bossPanel.open(token.id);});
+    (root.querySelector(".col.right")??root.querySelector(".right")??root).append(button);
+  });
   game.modules.get(ID).api = {
     // Moments, for a macro or another module: moment({ kind, strength, where, x, y, radius, ids, ms, fade, colour,
     // audience }). A GM's to call, as the panel's buttons are; it changes nothing in the world and stopMoments()
@@ -17869,6 +17897,8 @@ Hooks.once("ready", () => {
     moments: () => clone(MOMENTS),
     creatureShowcase:tokenId=>clone(showcaseTools.snapshot(tokenId)),
     bossEntrance:(tokenId,options)=>showcaseTools.playBoss(tokenId,options),
+    // The Boss entrance panel for a token (GM only), or the selected one.
+    bossEntrancePanel:(tokenId)=>{ if(!game.user?.isGM)return false; return bossPanel?.open(tokenId)??false; },
     stopBossEntrance:options=>{ app?.workspace?.creatureShowcase?.restoreBossWindow();return showcaseTools.stopBoss(options); },
     open,
     recipes,

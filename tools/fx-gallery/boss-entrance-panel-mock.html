@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boss Entrance Panel</title>
+<style>
+  html,body{margin:0;height:100%;background:#2a3320;font:12px/1.25 system-ui,"Segoe UI",sans-serif}
+  /* A stand-in for the map under it. */
+  .map{position:fixed;inset:0;background:
+    radial-gradient(circle at 30% 40%,#4d5a2c 0,#36401f 40%,transparent 70%),
+    radial-gradient(circle at 75% 30%,#2f3a1a 0,#222a14 50%,transparent 80%),
+    repeating-linear-gradient(35deg,#3b4624 0 18px,#36411f 18px 36px)}
+  .tok{position:fixed;left:38%;top:42%;width:84px;height:84px;border-radius:50%;border:3px solid #6f86b8;
+    background:radial-gradient(circle at 40% 35%,#e3d6a8,#b38a3a 55%,#5b3d14);box-shadow:0 0 0 2px #0008}
+  .tok::after{content:'Giant Centipede';position:absolute;top:92px;left:50%;transform:translateX(-50%);white-space:nowrap;color:#fff;text-shadow:0 1px 3px #000;font-size:13px}
+  .note{position:fixed;left:16px;top:14px;max-width:420px;color:#e8ecf3;background:#12151af0;border:1px solid #2b313b;border-radius:8px;padding:10px 12px;font-size:12px;line-height:1.45}
+  .note b{color:#c9d4ff}
+
+  .animater-moments-panel{--an-m-line:#2b313b;--an-m-sunk:#191d23;--an-m-raised:#222730;--an-m-live:#6f86b8;--an-m-dim:#8d96a4;--an-m-row:24px;
+    position:fixed;right:18px;bottom:18px;z-index:71;display:flex;flex-direction:column;gap:6px;width:268px;max-width:calc(100vw - 24px);max-height:84vh;overflow:auto;
+    padding:8px 10px 10px;border:1px solid var(--an-m-line);border-radius:9px;background:rgba(18,21,26,.97);color:#e8ecf3;box-shadow:0 10px 30px rgba(0,0,0,.6);font-size:12px;line-height:1.25;box-sizing:border-box}
+  .animater-moments-panel *{box-sizing:border-box}
+  .animater-moments-panel input,.animater-moments-panel select,.animater-moments-panel button{height:var(--an-m-row);min-height:0;margin:0;padding:0 5px;border:1px solid var(--an-m-line);border-radius:4px;background:var(--an-m-sunk);color:#e8ecf3;font:inherit;line-height:calc(var(--an-m-row) - 2px)}
+  .animater-moments-panel button{background:var(--an-m-raised);cursor:pointer}
+  .animater-moments-panel button:hover{background:#2b313c}
+  .animater-moments-panel input[type=range]{padding:0;border:0;background:none}
+  .animater-moments-panel input[type=checkbox]{width:13px;height:13px;padding:0;flex:0 0 auto}
+  .animater-moments-panel header{display:flex;justify-content:space-between;align-items:center;cursor:move;user-select:none;font-weight:600;letter-spacing:.12em;text-transform:uppercase;font-size:10px;color:var(--an-m-dim)}
+  .animater-moments-panel header button{width:18px;height:18px;padding:0;border:0;background:none;color:var(--an-m-dim);line-height:1}
+  .animater-moments-panel .an-readout{min-height:20px;padding:3px 6px;border:1px dashed var(--an-m-line);border-radius:4px;color:var(--an-m-dim);font-size:11px}
+  .animater-moments-panel .an-readout b{color:#e8ecf3;font-weight:600}
+  .animater-moments-panel h2{margin:2px 0 0;font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--an-m-dim);font-weight:600}
+  .animater-moments-panel .an-group{display:flex;flex-direction:column;gap:4px}
+  .animater-moments-panel .an-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+  .animater-moments-panel .an-tile{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;height:42px;padding:0 2px;font-size:9px}
+  .animater-moments-panel .an-tile svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.6;fill:none;stroke-linecap:round;stroke-linejoin:round}
+  .animater-moments-panel .an-tile.is-on{border-color:var(--an-m-live);background:#27304a}
+  .animater-moments-panel .an-tile.is-on::after{content:"";position:absolute;top:3px;right:3px;width:4px;height:4px;border-radius:50%;background:var(--an-m-live);box-shadow:0 0 4px var(--an-m-live)}
+  /* What Auto would pick, marked faintly so the GM sees it before choosing. */
+  .animater-moments-panel .an-tile.is-auto:not(.is-on){border-style:dashed;border-color:#4a5670}
+  .animater-moments-panel .an-fields{display:flex;flex-direction:column;gap:4px;margin-top:2px}
+  .animater-moments-panel .an-field{display:flex;align-items:center;gap:6px}
+  .animater-moments-panel .an-field>span{flex:0 0 46px;color:var(--an-m-dim)}
+  .animater-moments-panel .an-field>input[type=text],.animater-moments-panel .an-field>input[type=range]{flex:1 1 auto;min-width:0}
+  .animater-moments-panel .an-check{display:flex;align-items:center;gap:5px;color:var(--an-m-dim);cursor:pointer}
+  .animater-moments-panel .an-val{min-width:30px;text-align:right;font-variant-numeric:tabular-nums}
+  .animater-moments-panel .an-feet{display:flex;gap:4px}
+  .animater-moments-panel .an-feet button{flex:1 1 0;padding:0 4px}
+  .animater-moments-panel .an-go{border-color:#5a6ea0;background:#2f3950}
+  .animater-moments-panel .an-go:hover{background:#38446a}
+  .animater-moments-panel .an-stop{width:100%;margin-top:2px;border-color:#6b2b2b;background:#3a1d1d;color:#f3dada}
+  .animater-moments-panel .an-stop[disabled]{opacity:.45;cursor:default}
+
+  /* New here: the creature it is about, and the energy as colour chips. */
+  .an-who{display:flex;align-items:center;gap:7px;padding:4px 5px;border:1px solid var(--an-m-line);border-radius:5px;background:var(--an-m-sunk)}
+  .an-who i{width:26px;height:26px;border-radius:50%;flex:0 0 auto;background:radial-gradient(circle at 40% 35%,#e3d6a8,#b38a3a 55%,#5b3d14);border:1px solid #0009}
+  .an-who b{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+  .an-who .an-check{font-size:11px}
+  .an-chips{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+  .an-chip{position:relative;height:30px!important;padding:0!important;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:8.5px!important;line-height:1!important}
+  .an-chip i{width:10px;height:10px;border-radius:50%;background:var(--c);box-shadow:0 0 6px var(--c)}
+  .an-chip.is-on{border-color:var(--an-m-live);background:#27304a}
+  .an-chip.is-auto:not(.is-on){border-style:dashed;border-color:#4a5670}
+  .an-more{display:none}
+  .an-more.open{display:flex}
+  .an-toggle{background:none!important;border:0!important;color:var(--an-m-dim)!important;padding:0!important;height:auto!important;line-height:1.4!important;text-align:left;font-size:11px}
+</style>
+</head>
+<body>
+<div class="map"></div><div class="tok"></div>
+<div class="note"><b>Boss entrance, compact</b>: replaces the whole right column of Creature showcase. It opens from a <b>Boss entrance…</b> button there (and from the token), floats over the map like Moments, and follows the selected token.<br>Click the tiles; the top line says what will play. Dashed = what Auto picks for this creature.</div>
+
+<div class="animater-moments-panel" id="panel">
+  <header><span>Boss entrance</span><button type="button" title="Close">×</button></header>
+  <div class="an-who"><i></i><b id="name">Giant Centipede</b><label class="an-check" title="Its own defeat plays when it drops to 0 HP"><input type="checkbox" id="boss" checked> Boss</label></div>
+  <div class="an-readout" id="readout"></div>
+
+  <section class="an-group"><h2>Arrives</h2><div class="an-tiles" id="moves"></div></section>
+
+  <section class="an-group"><h2>Energy</h2><div class="an-chips" id="energy"></div></section>
+
+  <button type="button" class="an-toggle" id="moreBtn">▸ Title card and camera</button>
+  <div class="an-fields an-more" id="more">
+    <div class="an-field"><span>Title</span><input type="text" id="title" placeholder="Giant Centipede"></div>
+    <div class="an-field"><span>Line</span><input type="text" id="sub" placeholder="The storm has arrived"></div>
+    <div class="an-field"><span>Show</span>
+      <label class="an-check"><input type="checkbox" id="card" checked> Card</label>
+      <label class="an-check"><input type="checkbox" id="cam" checked> Camera</label>
+      <label class="an-check"><input type="checkbox" id="snd" checked> Sound</label></div>
+    <div class="an-field"><span>Volume</span><input type="range" id="vol" min="0" max="1" step="0.05" value="0.5"><b class="an-val" id="volv">50%</b></div>
+  </div>
+
+  <div class="an-feet">
+    <button type="button" id="preview" title="Only on your screen; nothing is marked">▶ Preview</button>
+    <button type="button" class="an-go" id="play" title="Every screen: it arrives, then its title card">Play for everyone</button>
+  </div>
+  <button type="button" class="an-stop" id="stop" disabled>Stop entrance</button>
+</div>
+
+<script>
+const G = {
+  auto:'<path d="M12 3l2.2 5.3L20 9l-4.4 3.8L17 19l-5-3-5 3 1.4-6.2L4 9l5.8-.7z"/>',
+  walk:'<path d="M8 20l1-5M15 20l-1-5"/><path d="M6 11c0-4 12-4 12 0v2H6z"/><path d="M4 21h16" opacity=".5"/>',
+  fly:'<path d="M2 12c4-5 7-5 10 0 3-5 6-5 10 0"/><path d="M8 18q4 2 8 0" opacity=".5"/>',
+  burrow:'<path d="M3 15h18" /><path d="M7 15q5-9 10 0"/><path d="M5 19l1-2M12 20v-2M19 19l-1-2" opacity=".6"/>',
+  swim:'<path d="M3 15q3-3 6 0t6 0 6 0"/><path d="M3 19q3-3 6 0t6 0 6 0" opacity=".5"/><path d="M9 11q3-7 6 0" />',
+  climb:'<path d="M5 3v18M19 3v18" opacity=".5"/><path d="M12 5v8M9 8l3-3 3 3M10 17l2-4 2 4"/>',
+  incorporeal:'<path d="M7 20V10a5 5 0 0 1 10 0v10l-2.5-2-2.5 2-2.5-2z"/><circle cx="10" cy="10" r=".8"/><circle cx="14" cy="10" r=".8"/>',
+  teleport:'<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" opacity=".7"/>',
+  dormant:'<path d="M5 20l2-9 5-5 5 5 2 9z"/><path d="M10 13l2 2 2-2" opacity=".6"/>',
+  amorphous:'<path d="M5 17c-2-4 1-9 5-8 1-3 6-3 7 1 3 1 3 6 0 7-3 2-9 2-12 0z"/>',
+  swarm:'<circle cx="7" cy="8" r="1.4"/><circle cx="14" cy="6" r="1.4"/><circle cx="18" cy="11" r="1.4"/><circle cx="10" cy="13" r="1.4"/><circle cx="6" cy="17" r="1.4"/><circle cx="15" cy="17" r="1.4"/>',
+};
+const MOVES = [['auto','Auto'],['walk','Walks'],['fly','Flies'],['burrow','Burrows'],['swim','Surfaces'],['climb','Drops'],['incorporeal','Ghosts'],['teleport','Blinks'],['dormant','Awakens'],['amorphous','Oozes'],['swarm','Swarms']];
+const ENERGIES = [['auto','Auto','#9aa6bd'],['none','None','#6b7280'],['fire','Fire','#ff7a2e'],['cold','Cold','#8fd8ff'],['electricity','Shock','#9fb8ff'],['acid','Acid','#9be04a'],
+  ['poison','Poison','#7bc96f'],['void','Void','#8a5cc7'],['radiant','Radiant','#ffe08a'],['force','Force','#c9b3ff'],['sonic','Sonic','#7fe0d2'],['psychic','Psychic','#ff7ad1']];
+const AUTO = { move:'walk', energy:'none' };   // what this creature would get
+const state = { move:'auto', energy:'auto', playing:false };
+const $ = (id) => document.getElementById(id);
+$('moves').innerHTML = MOVES.map(([k,l]) => `<button type="button" class="an-tile" data-m="${k}"><svg viewBox="0 0 24 24">${G[k]}</svg><span>${l}</span></button>`).join('');
+$('energy').innerHTML = ENERGIES.map(([k,l,c]) => `<button type="button" class="an-chip" data-e="${k}" style="--c:${c}"><i></i>${l}</button>`).join('');
+const label = (list, k) => list.find((x) => x[0] === k)[1];
+function draw() {
+  document.querySelectorAll('[data-m]').forEach((b) => { b.classList.toggle('is-on', b.dataset.m === state.move); b.classList.toggle('is-auto', b.dataset.m === AUTO.move); });
+  document.querySelectorAll('[data-e]').forEach((b) => { b.classList.toggle('is-on', b.dataset.e === state.energy); b.classList.toggle('is-auto', b.dataset.e === AUTO.energy); });
+  const m = state.move === 'auto' ? AUTO.move : state.move, e = state.energy === 'auto' ? AUTO.energy : state.energy;
+  const how = `<b>${label(MOVES, m).toLowerCase()}</b> in${state.move === 'auto' ? ' (auto)' : ''}`;
+  const en = e === 'none' ? 'no energy' : `<b>${label(ENERGIES, e).toLowerCase()}</b> light`;
+  $('readout').innerHTML = state.playing ? `<b>Playing</b> on every screen · card after it lands` : `${how} · ${en}${$('card')?.checked === false ? ' · no card' : ' · then its card'}`;
+  $('stop').disabled = !state.playing;
+}
+document.addEventListener('click', (ev) => {
+  const t = ev.target.closest('button'); if (!t) return;
+  if (t.dataset.m) state.move = t.dataset.m;
+  if (t.dataset.e) state.energy = t.dataset.e;
+  if (t.id === 'moreBtn') { const o = $('more').classList.toggle('open'); t.textContent = (o ? '▾' : '▸') + ' Title card and camera'; }
+  if (t.id === 'play' || t.id === 'preview') { state.playing = true; setTimeout(() => { state.playing = false; draw(); }, 4000); }
+  if (t.id === 'stop') state.playing = false;
+  draw();
+});
+document.addEventListener('input', (ev) => { if (ev.target.id === 'vol') $('volv').textContent = Math.round(ev.target.value * 100) + '%'; draw(); });
+draw();
+</script>
+</body>
+</html>

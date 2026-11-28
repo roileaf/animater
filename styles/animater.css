@@ -3307,7 +3307,7 @@ body.an-scrubbing, body.an-scrubbing * { cursor: ew-resize !important; user-sele
 .animater .an-showcase{padding:20px;overflow:auto;min-height:0;height:100%}
 .animater .an-showcase-select{display:flex;align-items:end;gap:12px;flex-wrap:wrap;padding-bottom:18px;border-bottom:1px solid var(--an-border,#34343f)}
 .animater .an-showcase-select label{min-width:260px;flex:1}
-.animater .an-showcase-columns{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:24px;padding-top:20px}
+.animater .an-showcase-columns{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;padding-top:20px}
 .animater .an-showcase label{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
 .animater .an-showcase-boss{border-left:1px solid var(--an-border,#34343f);padding-left:22px}
 .animater .an-showcase-boss>button{width:100%;margin:4px 0}
@@ -4692,6 +4692,23 @@ body.animater-aiming #board {
   opacity: 0.45;
   cursor: default;
 }
+/* The Boss entrance panel wears the Moments look; these are its own few: the creature, the energy chips, Auto marked dashed. */
+.animater-boss-panel .an-boss-who{display:flex;align-items:center;gap:7px;padding:4px 5px;border:1px solid var(--an-m-line);border-radius:5px;background:var(--an-m-sunk)}
+.animater-boss-panel .an-boss-who img,.animater-boss-panel .an-boss-who i{width:26px;height:26px;flex:0 0 auto;border:0;border-radius:50%;object-fit:cover;background:var(--an-m-raised)}
+.animater-boss-panel .an-boss-who b{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.animater-boss-panel .an-boss-who .an-check{font-size:11px}
+.animater-boss-panel .an-tile.is-auto:not(.is-on),.animater-boss-panel .an-chip.is-auto:not(.is-on){border-style:dashed;border-color:#4a5670}
+.animater-boss-panel .an-tile[disabled],.animater-boss-panel .an-chip[disabled]{opacity:.4;cursor:default}
+.animater-boss-panel .an-boss-chips{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
+.animater-boss-panel .an-chip{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:30px;padding:0;font-size:8.5px;line-height:1}
+.animater-boss-panel .an-chip i{width:10px;height:10px;border-radius:50%;background:var(--c);box-shadow:0 0 6px var(--c)}
+.animater-boss-panel .an-chip.is-on{border-color:var(--an-m-live);background:#27304a}
+.animater-boss-panel .an-boss-more summary{cursor:pointer;color:var(--an-m-dim);font-size:11px;list-style-position:inside}
+.animater-boss-panel .an-boss-more .an-fields{margin-top:4px}
+.animater-boss-panel .an-field .an-check{margin-left:0}
+.animater-boss-panel .an-go{border-color:#5a6ea0;background:#2f3950}
+.animater-boss-panel .an-go:hover:not([disabled]){background:#38446a}
+.animater-boss-panel .an-feet button[disabled]{opacity:.45;cursor:default}
 
 /* The tethers, drawn over the map as one piece of SVG. */
 .animater-moments .an-links {

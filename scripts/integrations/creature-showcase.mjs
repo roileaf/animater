@@ -87,7 +87,8 @@ export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quali
   if(raw.everyone&&game.modules.get(ID)?.socket!==true)throw Error('Restart the Foundry server to register Animater’s broadcast channel, then reload. Local preview is available.');
   const options=bossEntranceOptions(raw),arrival=()=>{const call=arrive?.(token.id,{mode:options.move,energy:options.energy});if(call)lastArrival=token.id;return call;};
   // A hidden creature has no title card (players' screens would drop it): it only arrives, and the arrival unhides it at the reveal.
-  if(raw.everyone&&token.document?.hidden)return !!arrival();
+  // With the card turned off it only arrives too.
+  if(raw.everyone&&(token.document?.hidden||raw.card===false))return !!arrival();
   // For everyone the creature arrives first (and becomes a boss) and its title card follows once the arrival is over, on
   // every screen, so the card never covers it coming in; a GM preview is the title card alone, at once.
   const call=raw.everyone?arrival():null;

@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {bossPanelHtml,bossPanelReadout,bossAuto,bossPanelDefaults,createBossPanel,BOSS_MOVE_GLYPHS,BOSS_MOVE_NAMES,BOSS_ENERGY_CHIPS} from '../../scripts/ui/boss-entrance-panel.mjs';
+import {MOVES,ENERGIES} from '../../scripts/engines/showcase/boss-presence-model.mjs';
+
+const centipede=()=>({id:'c1',name:'<Giant Centipede>',actorName:'Giant Centipede',hidden:false,modes:['walk','climb'],energy:'none',boss:true,img:'centipede.webp'});
+
+test('every way in and every energy has its tile, glyph and chip; Auto first',()=>{
+ for(const k of ['auto',...Object.keys(MOVES)]){assert.ok(BOSS_MOVE_GLYPHS[k],k);assert.ok(BOSS_MOVE_NAMES[k],k);}
+ for(const k of ['auto',...Object.keys(ENERGIES)])assert.ok(BOSS_ENERGY_CHIPS[k],k);
+ const html=bossPanelHtml({creature:centipede(),auto:bossAuto(centipede(),{}),options:bossPanelDefaults()});
+ const moves=[...html.matchAll(/data-bp-move="([^"]+)"/g)].map(m=>m[1]),energies=[...html.matchAll(/data-bp-energy="([^"]+)"/g)].map(m=>m[1]);
+ assert.deepEqual(moves,['auto',...Object.keys(MOVES)]);assert.deepEqual(energies,['auto',...Object.keys(ENERGIES)]);
+ assert.match(html,/&lt;Giant Centipede&gt;/);assert.doesNotMatch(html,/<Giant Centipede>/);
+ assert.match(html,/class="animater-moments-panel|<header><span>Boss entrance/);
+});
+
+test('Auto is marked on what it would pick, with the reason in its tooltip; the chosen tile is on',()=>{
+ const c=centipede(),auto=bossAuto(c,{ceiling:false});
+ assert.deepEqual([auto.move,auto.energy],['walk','none']);
+ const html=bossPanelHtml({creature:c,auto,options:{...bossPanelDefaults(),move:'teleport'}});
+ assert.match(html,/class="an-tile is-auto" data-bp-move="walk"/);assert.match(html,/class="an-tile is-on" data-bp-move="teleport"/);
+ assert.match(html,/title="Auto: Walks in \(walks; no ceiling\)"/);
+ assert.equal(bossAuto(c,{ceiling:true}).move,'climb');
+});
+
+test('the readout says what will play, the card, and a hidden creature',()=>{
+ const c=centipede(),auto={move:'walk',energy:'none'};
+ assert.equal(bossPanelReadout({options:bossPanelDefaults(),auto,creature:c}),'<b>walks</b> in (auto) · no energy · then its card');
+ assert.equal(bossPanelReadout({options:{...bossPanelDefaults(),move:'teleport',energy:'fire',card:false},auto,creature:c}),'<b>blinks</b> in · <b>fire</b> light · no card');
+ assert.match(bossPanelReadout({options:bossPanelDefaults(),auto,creature:{...c,hidden:true}}),/hidden until it arrives/);
+ assert.match(bossPanelReadout({options:bossPanelDefaults(),auto,creature:c,playing:true}),/Playing/);
+ assert.equal(bossPanelReadout({creature:null}),'Select a creature on the map.');
+});
+
+test('no creature: nothing to press; card off: no preview',()=>{
+ const empty=bossPanelHtml({creature:null});
+ assert.match(empty,/data-bp-play="?[^>]*disabled|data-bp-play title="[^"]*" disabled/);assert.match(empty,/No creature selected/);
+ const off=bossPanelHtml({creature:centipede(),options:{...bossPanelDefaults(),card:false}});
+ assert.match(off,/data-bp-preview title="[^"]*" disabled/);assert.doesNotMatch(off,/data-bp-play title="[^"]*" disabled/);
+});
+
+// A small stand-in page: the box keeps its HTML; events carry a target whose closest() answers by data attribute.
+function page(){
+ const listeners={},box={className:'',innerHTML:'',isConnected:false,style:{},addEventListener:(t,fn)=>{listeners[t]=fn;},querySelector:()=>null,remove(){box.isConnected=false;}};
+ const doc={createElement:()=>box,defaultView:globalThis};
+ const target=(data,extra={})=>({...extra,dataset:data,closest:s=>{const k=s.match(/\[data-([a-z-]+)/)?.[1];const key=k?.replace(/-([a-z])/g,(_,c)=>c.toUpperCase());return key&&key in data?{dataset:data}:null;}});
+ const fire=(type,data,extra)=>listeners[type]?.({type,target:target(data,extra)});
+ return {box,doc,fire};
+}
+
+test('the panel opens on a creature, plays what is chosen for everyone, stops, follows the selection and closes',async()=>{
+ const {box,doc,fire}=page(),plays=[],flags=[],timers=[];let stops=0,closed=0;
+ const creatures={c1:centipede(),c2:{...centipede(),id:'c2',name:'Ogre',modes:['walk'],boss:false}};
+ const panel=createBossPanel({document:doc,floated:el=>{el.isConnected=true;},creature:id=>creatures[id??'c1']??null,facts:()=>({}),
+  setBoss:(id,on)=>flags.push([id,on]),play:async(id,o)=>{plays.push([id,o]);return true;},stop:()=>{stops++;},onClose:()=>{closed++;},
+  schedule:(fn,ms)=>{timers.push([fn,ms]);return timers.length;},cancel:()=>{}});
+ assert.equal(panel.open(),true);assert.equal(panel.isOpen,true);assert.equal(panel.tokenId,'c1');assert.match(box.innerHTML,/Giant Centipede/);
+ fire('click',{bpMove:'swarm'});fire('click',{bpEnergy:'void'});
+ assert.match(box.innerHTML,/class="an-tile is-on" data-bp-move="swarm"/);
+ fire('change',{bp:'card'},{type:'checkbox',checked:false});fire('input',{bp:'title'},{type:'text',value:'The Hunger'});
+ fire('click',{bpPlay:''});await Promise.resolve();
+ assert.deepEqual(plays[0][0],'c1');assert.equal(plays[0][1].everyone,true);assert.equal(plays[0][1].move,'swarm');assert.equal(plays[0][1].energy,'void');
+ assert.equal(plays[0][1].card,false);assert.equal(plays[0][1].title,'The Hunger');assert.equal(panel.playing,true);
+ fire('click',{bpStop:''});assert.equal(stops,1);assert.equal(panel.playing,false);
+ fire('click',{bpPreview:''});await Promise.resolve();assert.equal(plays[1][1].everyone,false);
+ // The Boss box writes once, though a box fires both input and change.
+ fire('input',{bp:'boss'},{type:'checkbox',checked:false});fire('change',{bp:'boss'},{type:'checkbox',checked:false});
+ assert.deepEqual(flags,[['c1',false]]);
+ // Selecting another creature moves the panel to it, starting from Auto again; a token that is no creature leaves it.
+ assert.equal(panel.follow('c2'),true);assert.equal(panel.tokenId,'c2');assert.equal(panel.options.move,'auto');assert.equal(panel.options.title,'');
+ assert.equal(panel.follow('wall'),false);assert.equal(panel.tokenId,'c2');
+ fire('click',{bpClose:''});assert.equal(panel.isOpen,false);assert.equal(closed,1);assert.equal(panel.follow('c1'),false);
+});
