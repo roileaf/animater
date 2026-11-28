@@ -36,7 +36,8 @@ const MODES = {
       ev.push([t, () => {
         const b = at(t), s = i % 2 ? 1 : -1, fx0 = b.x + side.x * R * 0.4 * s, fy0 = b.y + side.y * R * 0.4 * s;
         if (p.heavy) { fx.dustRing(fx0, fy0, R * 0.9, p.huge ? 1.2 : 0.9); ctx.kick(p.huge ? 6 : 3.5, 0.35); ctx.flinch(p.huge ? 7 : 4); dips.all(0.18); }
-        else for (let k = 0; k < 3; k++) { const a = r() * 6.283; fx.puff({ x: fx0, y: fy0, vx: Math.cos(a) * R * 0.6, vy: Math.sin(a) * R * 0.6, size: R * 0.32, grow: 2, life: 1.1, alpha: 0.32, tint: 0xa8987e, drag: 2.2, layer: 'dust' }); }
+        // A lighter one's dust, darker and stronger than the mock's so it reads on a painted floor, and a faint footprint.
+        else { for (let k = 0; k < 3; k++) { const a = r() * 6.283; fx.puff({ x: fx0, y: fy0, vx: Math.cos(a) * R * 0.6, vy: Math.sin(a) * R * 0.6, size: R * 0.4, grow: 2, life: 1.1, alpha: 0.55, tint: 0x8a7a60, drag: 2.2, layer: 'dust' }); } fx.stain(fx0, fy0, R * 0.3, 0.25, 0x2a2016); }
       }]);
     });
     ev.push([p.arrive, () => { fx.dustRing(x, y, R * 1.1, p.huge ? 1.5 : p.heavy ? 1.1 : 0.7); if (p.heavy) { ctx.kick(p.huge ? 9 : 5, 0.45); ctx.flinch(p.huge ? 10 : 6); } else ctx.flinch(3); }]);

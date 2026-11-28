@@ -200,6 +200,18 @@ test('a walker starts from ctx.walkFrom when given', () => {
   assert.doesNotThrow(() => play(t2, still.clock), 'walkFrom on its own square: it steps out where it stands');
 });
 
+// Live run 3: a small walker's footfall dust (alpha 0.32, tan) barely showed on a painted floor. Darker, bigger, stronger
+// puffs, and a faint footprint each step (a stain, faded with the rest when the arrival ends).
+test('a small walker\'s footfalls show: stronger dust and a faint footprint each step', () => {
+  const p = walkPlan(2), run = rig({ weight: 2, R: 50 }); play(arrivalTimeline('walk', run.ctx), run.clock);
+  const puffs = run.log.filter((e) => e[0] === 'fx.puff' && e[2] < p.arrive).map((e) => e[1][0]);
+  assert.ok(puffs.length >= p.steps * 3);
+  for (const q of puffs) { assert.equal(q.alpha, 0.55); assert.equal(q.size, 50 * 0.4); assert.equal(q.tint, 0x8a7a60); }
+  const prints = run.log.filter((e) => e[0] === 'fx.stain' && e[2] < p.arrive);
+  assert.equal(prints.length, p.steps, 'a footprint each step');
+  for (const [, [, , size, alpha]] of prints) { assert.equal(size, 50 * 0.3); assert.equal(alpha, 0.25); }
+});
+
 test('heavy walk kicks per footfall', () => {
   const heavy = rig({ weight: 4 }); play(arrivalTimeline('walk', heavy.ctx), heavy.clock);
   assert.ok(heavy.log.filter((e) => e[0] === 'kick').length >= 4, 'three steps and the arrival');
