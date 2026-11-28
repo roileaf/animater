@@ -171,12 +171,14 @@ const MODES = {
     const ctrl = edges.map((s) => ({ x: lerp(s.x, x, 0.5) + (r() * 2 - 1) * 160 * g, y: lerp(s.y, y, 0.5) + (r() * 2 - 1) * 120 * g }));
     let nextEmit = 0.3;
     return { reveal: 3.1, unhide: 2.9, dur: 5.6, ev: [], frame(t, dt, near) {
+      // Denser (two puffs a stream each beat, whatever the frame rate), larger, darker and stronger than the mock's
+      // streams, so they read on a darkened map (live run 3); a shorter life keeps them under the kit's puff cap.
       if (t >= nextEmit && t < 3.0) {
         nextEmit = t + 0.05;
         edges.forEach((s, i) => {
           const k = sm(seg(t, 0.3 + i * 0.15, 2.8 + i * 0.05)); if (k <= 0 || k >= 1) return;
           const u = 1 - k, px = u * u * s.x + 2 * u * k * ctrl[i].x + k * k * x, py = u * u * s.y + 2 * u * k * ctrl[i].y + k * k * y;
-          fx.puff({ x: px + (r() * 2 - 1) * R * 0.3, y: py + (r() * 2 - 1) * R * 0.3, vx: (x - px) * 0.3, vy: (y - py) * 0.3, size: R * 0.8, grow: 1.6, life: 1.4, alpha: 0.42, tint: 0x6e6358, drag: 1.2 });
+          for (let j = 0; j < 2; j++) fx.puff({ x: px + (r() * 2 - 1) * R * 0.3, y: py + (r() * 2 - 1) * R * 0.3, vx: (x - px) * 0.3, vy: (y - py) * 0.3, size: R, grow: 1.6, life: 1.1, alpha: 0.6, tint: 0x3e362e, drag: 1.2 });
           near.push({ x: px, y: py, r: R * 1.4 });
         });
       }
