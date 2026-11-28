@@ -50,7 +50,7 @@ const MODES = {
     const opts = { grid: grid ?? 100, reach: Number(ctx.reach) > 0 ? ctx.reach : 2000 }, reveal = flyoverLandsAt(call, opts);
     let nextPuff = 0;
     const ev = [[0, () => ctx.flyover(ask)], [reveal, () => { fx.dustRing(x, y, R * 1.5, 1.7); ctx.kick(6, 0.4); ctx.flinch(11); dips.all(0.18); }]];
-    return { reveal, ev, frame(t, dt, near) {
+    return { reveal, unhide: Math.max(0, reveal - 0.3), ev, frame(t, dt, near) {
       if (t < reveal) {
         const p = flyoverPlace(call, t, opts); near.push({ x: p.x, y: p.y, r: R * 1.8 });
         if (p.down > 0 && t >= nextPuff) { nextPuff = t + 1 / 30; fx.puff({ x: p.x + (r() * 2 - 1) * R, y: p.y + (r() * 2 - 1) * R * 0.6, vx: Math.cos(p.heading) * R * 3.2, vy: Math.sin(p.heading) * R * 3.2, size: R * 0.55, grow: 2, life: 1.4, alpha: 0.18, tint: 0x9c8d76, drag: 1.5, layer: 'dust' }); }
@@ -62,7 +62,7 @@ const MODES = {
     const { fx, R } = ctx, { x, y } = ctx.at, r = rnd(ctx), g = unit(ctx), from = { x: x - 100 * g, y: y + 275 * g };
     let nextPuff = 0, nextRumble = 0;
     const ev = [[3.0, () => { fx.plume(x, y, R * 1.1, { tint: 0x6b5a45, alpha: 0.55, n: 32, life: 3, spread: 0.9 }); fx.dustRing(x, y, R * 1.2, 1.6); ctx.kick(9, 0.5); ctx.flinch(10); fx.stain(x, y, R * 2.6, 0.6, 0x0c0806); }]];
-    return { reveal: 3.1, ev, frame(t, dt, near) {
+    return { reveal: 3.1, unhide: 3.0, ev, frame(t, dt, near) {
       if (t >= 0.7 && t < 3.0) {
         const k = sm(seg(t, 0.7, 3.0)), px = lerp(from.x, x, k) + Math.sin(k * 9) * 14 * g, py = lerp(from.y, y, k);
         if (t >= nextPuff) { nextPuff = t + 0.08; const a = r() * 6.283; fx.puff({ x: px, y: py, vx: Math.cos(a) * R * 0.5, vy: Math.sin(a) * R * 0.5, size: R * 0.5, grow: 2.2, life: 2, alpha: 0.62, tint: 0xb3a185, drag: 2.4, layer: 'dust' }); fx.stain(px, py, R * 0.7, 0.4, 0x140d08); }
@@ -93,7 +93,7 @@ const MODES = {
     const { fx, R } = ctx, { x, y } = ctx.at, r = rnd(ctx), sh = fx.shadow(ctx.texture);
     let nextSift = 0.3;
     const ev = [[2.95, () => { fx.dustRing(x, y, R * 1.2, 1.5); ctx.kick(8, 0.45); ctx.flinch(9); dips.all(0.18); }]];
-    return { reveal: 2.95, ev, frame(t) {
+    return { reveal: 2.95, unhide: 2.6, ev, frame(t) {
       if (t >= nextSift && t < 2.7) { nextSift = t + 0.16; const a = r() * 6.283, d = R * 1.8 * Math.sqrt(r()); fx.puff({ x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, size: R * 0.5, grow: 1.7, life: 1.6, alpha: 0.28, tint: 0xb8aa92, drag: 1, layer: 'dust' }); }
       const k = sm(seg(t, 0.4, 2.6)), wan = 1 - k;
       placeShadow(sh, { x: x + Math.sin(t * 1.7) * R * 0.9 * wan, y: y + Math.cos(t * 1.3) * R * 0.6 * wan, rotation: t * 0.4 * wan, size: R * 2 * lerp(1.9, 1.15, k) * (t > 2.6 ? lerp(1.15, 1, seg(t, 2.6, 2.95)) / 1.15 : 1), blur: lerp(18, 3, k), alpha: lerp(0.3, 0.78, k) * (1 - seg(t, 2.9, 3.1)) });
@@ -105,7 +105,7 @@ const MODES = {
     const { fx, R } = ctx, { x, y } = ctx.at, r = rnd(ctx), g = unit(ctx), W = ctx.wall ?? { x: x - 370 * g, y: y - 38 * g };
     const run = Math.hypot(x - W.x, y - W.y) || 1, drift = { x: ((x - W.x) / run) * 30 * g, y: ((y - W.y) / run) * 30 * g };
     let nextMist = 0.3, glow = null, glowMade = false;
-    return { reveal: 3.4, dur: 6, ev: [],
+    return { reveal: 3.4, unhide: 1.0, dur: 6, ev: [],
       light(t, i, p) { const at = 0.3 + (Math.hypot(p.x - W.x, p.y - W.y) / (700 * g)) * 1.6, out = sm(seg(t, at, at + 0.5)) * (1 - sm(seg(t, 3.6, 5.4))); return { mul: 1 - 0.88 * out, color: mix(WARM, [170, 190, 220], out), out: false }; },
       frame(t) {
         if (t >= nextMist && t < 3.6) { nextMist = t + 0.12; const k = seg(t, 0.3, 3.4), mx = lerp(W.x, x, k * 0.9), my = lerp(W.y, y, k * 0.9); fx.puff({ x: mx + (r() * 2 - 1) * R * 0.4, y: my + (r() * 2 - 1) * R * 0.4, vx: drift.x, vy: drift.y, size: R * 0.7, grow: 2, life: 2.4, alpha: 0.22, tint: 0x4a5a6c, drag: 0.6 }); }
@@ -134,7 +134,7 @@ const MODES = {
     const { fx, R } = ctx, { x, y } = ctx.at, r = rnd(ctx);
     let nextShed = 0.4, nextTremor = 0.4, rot = 0;
     const ev = [[2.4, () => { fx.dustRing(x, y, R, 1.1); ctx.kick(4, 0.35); ctx.flinch(5); }]];
-    return { reveal: 2.6, dur: 5, ev, frame(t) {
+    return { reveal: 2.6, unhide: 0, dur: 5, ev, frame(t) {
       const wake = sm(seg(t, 2.2, 3.1));
       if (t >= nextTremor && t < 2.3) { nextTremor = t + lerp(0.6, 0.18, seg(t, 0.4, 2.3)); ctx.kick(0.8 + 2 * seg(t, 0.4, 2.3), 0.15); rot = (r() * 2 - 1) * 0.012; }
       if (t >= nextShed && t < 3) { nextShed = t + lerp(0.3, 0.07, seg(t, 0.4, 2.4)); const a = r() * 6.283; fx.puff({ x: x + Math.cos(a) * R * 0.75, y: y + Math.sin(a) * R * 0.75, vx: Math.cos(a) * R * 0.25, vy: Math.sin(a) * R * 0.25, size: R * 0.35, grow: 2, life: 1.5, alpha: 0.35, tint: 0xb8b2a6, drag: 1.5, layer: 'dust' }); }
@@ -147,7 +147,7 @@ const MODES = {
     const { fx, R } = ctx, { x, y } = ctx.at, r = rnd(ctx);
     let pool = null, sheen = null, gloss = [], made = false;
     const glowing = (tint) => { const s = fx.stain(x, y, 1, 0, tint); if (s) s.blendMode = ADD; return s; };
-    return { reveal: 2.6, dur: 5.2, ev: [], frame(t, dt) {
+    return { reveal: 2.6, unhide: 2.0, dur: 5.2, ev: [], frame(t, dt) {
       if (!made) { made = true; pool = fx.stain(x, y, 1, 0, 0x0b0907); sheen = glowing(0xffb070); gloss = [0, 1, 2].map((i) => glowing(i ? 0xffc890 : 0xd8e0c8)); }
       const sp = sm(seg(t, 0.3, 2.4));
       if (alive(pool)) { pool.width = pool.height = R * 3.4 * sp + 1; pool.alpha = 0.92 * seg(t, 0.3, 0.8) * (1 - 0.35 * seg(t, 3.2, 5)); }
@@ -164,7 +164,7 @@ const MODES = {
     const edges = Array.isArray(ctx.edges) && ctx.edges.length >= 4 ? ctx.edges.slice(0, 4) : [[-460, -180], [620, -210], [600, 340], [-280, 360]].map(([ox, oy]) => ({ x: x + ox * g, y: y + oy * g }));
     const ctrl = edges.map((s) => ({ x: lerp(s.x, x, 0.5) + (r() * 2 - 1) * 160 * g, y: lerp(s.y, y, 0.5) + (r() * 2 - 1) * 120 * g }));
     let nextEmit = 0.3;
-    return { reveal: 3.1, dur: 5.6, ev: [], frame(t, dt, near) {
+    return { reveal: 3.1, unhide: 2.9, dur: 5.6, ev: [], frame(t, dt, near) {
       if (t >= nextEmit && t < 3.0) {
         nextEmit = t + 0.05;
         edges.forEach((s, i) => {
@@ -183,8 +183,9 @@ const MODES = {
 export function arrivalTimeline(mode, ctx) {
   const dips = createDips(), m = (MODES[mode] ?? MODES.walk)(ctx, dips), en = ctx.energy ?? 'none';
   const reveal = m.reveal, dur = m.dur || reveal + 3.2, unhide = m.unhide ?? reveal;
-  // Stable sort: at the reveal the boss is unhidden first, then the mode's beat, then its energy's. A walker is unhidden
-  // earlier (`unhide`), as it steps out, so it is seen walking.
+  // Stable sort: the boss is unhidden first, then the mode's beat, then its energy's. It is unhidden (`unhide`) the moment
+  // any of it shows, often before the reveal (a walker stepping out, a ghost gliding in, a statue that was there all along),
+  // so a hidden boss is seen arriving whole.
   const events = [[unhide, () => ctx.unhide()], ...m.ev, [reveal, () => energyBeat(ctx)]].sort((a, b) => a[0] - b[0]);
   return { dur, reveal, unhide, events, tick(t, dt = 0) {
     const near = [], state = m.frame(t, dt, near);

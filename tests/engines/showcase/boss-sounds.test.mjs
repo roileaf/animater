@@ -109,3 +109,44 @@ test('teleport blinks in without wind, and long files are cut short', () => {
     else assert.equal(o.len, undefined, cue);
   }
 });
+
+// Audit (Roi: "make sure they match"): the sound side's reveal is the picture's, mode by mode, so the roar and the energy
+// beat land on the same frame as the visible beat; and each mode's sound follows what is drawn.
+import { arrivalTimeline } from '../../../scripts/engines/showcase/boss-arrivals.mjs';
+const inert = () => {
+  const fx = new Proxy({}, { get: () => () => ({ alpha: 0, width: 1, height: 1, position: { set() {} }, scale: { set() {} } }) });
+  const ctx = { fx, at: { x: 500, y: 400 }, R: 150, weight: 3, energy: 'none', grid: 100, texture: { width: 100, height: 100 }, water: { x: 800, y: 150 }, wall: { x: 30, y: 400 }, random: Math.random };
+  for (const k of ['look', 'kick', 'flinch', 'lightsFor', 'blast', 'react', 'flyover', 'unhide']) ctx[k] = () => null;
+  return ctx;
+};
+test('every arrival roars and gives its energy beat on the picture\'s own reveal', () => {
+  for (const mode of Object.keys(MOVES)) {
+    const tl = arrivalTimeline(mode, inert()), L = arrivalSounds({ mode, weight: 3, energy: 'fire', landsAt: mode === 'fly' ? tl.reveal : undefined });
+    assert.ok(cues(L, 'fire').some((c) => near(c[0], tl.reveal)), `${mode}: energy beat at ${tl.reveal}`);
+    if (mode !== 'incorporeal') assert.ok(cues(L, 'roar').some((c) => near(c[0], tl.reveal + 0.3)), `${mode}: roar just after ${tl.reveal}`);
+  }
+});
+
+test('energy beats match what is drawn: no wind for radiant, force, sonic or psychic; sonic beats three times', () => {
+  const beat = (energy) => arrivalSounds({ mode: 'teleport', energy }).filter((c) => c[0] >= 1.6 && !['snap', 'spark', 'thud0', 'roar'].includes(c[1]) || (energy === 'force' && c[1] === 'snap' && c[2].rate === 0.7));
+  for (const e of ['radiant', 'force', 'sonic', 'psychic']) assert.ok(!beat(e).some((c) => c[1] === 'gust'), e);
+  assert.ok(cues(arrivalSounds({ mode: 'walk', weight: 3, energy: 'radiant' }), 'shimmer').length >= 1);
+  assert.ok(cues(arrivalSounds({ mode: 'walk', weight: 3, energy: 'psychic' }), 'bowl').length === 1);
+  const s = arrivalSounds({ mode: 'walk', weight: 3, energy: 'sonic' }), r = 2.8, hits = thuds(s).filter((c) => c[2].rate === 1.4).map((c) => c[0]);
+  assert.equal(hits.length, 3);[0, 0.25, 0.5].forEach((d, i) => assert.ok(near(hits[i], r + d), `${hits[i]} vs ${r + d}`));
+});
+
+test('each arrival is heard doing what it is seen doing', () => {
+  const swim = arrivalSounds({ mode: 'swim' });
+  assert.equal(swim.filter((c) => /^wade\d$/.test(c[1]) && c[0] > 3.8 && c[0] < 5.3).length, 3, 'a water step each stride of the wade');
+  const climb = arrivalSounds({ mode: 'climb' });
+  assert.ok(climb.filter((c) => /^scrape\d$/.test(c[1]) && c[0] > 0.4 && c[0] < 2.6).length >= 2, 'claws overhead while the shadow prowls');
+  const tp = arrivalSounds({ mode: 'teleport' });
+  assert.ok(cues(tp, 'spark').filter((c) => c[0] > 0.2 && c[0] < 1.2).length >= 3, 'the failing lights crackle');
+  const ooze = arrivalSounds({ mode: 'amorphous' });
+  assert.ok(!ooze.some((c) => c[1] === 'roar' && c[0] < 2.6), 'no cry before it is there');
+  assert.ok(!ooze.some((c) => /^plop\d$/.test(c[1])), 'slime, not water');
+  assert.ok(['squish', 'ooze0', 'ooze1', 'heap'].every((k) => cues(ooze, k).length === 1));
+  assert.ok(cues(arrivalSounds({ mode: 'incorporeal' }), 'bowl').some((c) => near(c[0], 3.4)), 'a ring as it turns solid');
+  assert.ok(arrivalSounds({ mode: 'dormant' }).filter((c) => /^pebble\d$/.test(c[1]) && c[0] > 1.5 && c[0] < 2.3).length >= 2, 'grit with the quickest tremors');
+});

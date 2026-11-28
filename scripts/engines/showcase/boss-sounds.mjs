@@ -23,13 +23,22 @@ const FILES = {
   shimmer: 'surfaces/freesound/ward-chime-707618-9.ogg', snap: 'surfaces/freesound/ward-chime-570853-0.ogg',
   // A smaller walker's footfalls.
   step0: 'surfaces/freesound/dirt-step-353799-0.ogg', step1: 'surfaces/freesound/dirt-step-353799-1.ogg', step2: 'surfaces/freesound/dirt-step-353799-2.ogg',
+  // A surfacer wading out; a dropper's claws on the ceiling; an ooze's pool; a ghost turning solid.
+  wade0: 'surfaces/freesound/water-step-861369-0.ogg', wade1: 'surfaces/freesound/water-step-861369-1.ogg', wade2: 'surfaces/freesound/water-step-861369-2.ogg',
+  scrape0: 'surfaces/freesound/climb-816743-0.ogg', scrape1: 'surfaces/freesound/climb-816743-1.ogg',
+  squish: 'surfaces/freesound/squish-802616-0.ogg', heap: 'surfaces/freesound/squish-680447-0.ogg', ooze0: 'surfaces/freesound/ooze-step-837146-0.ogg', ooze1: 'surfaces/freesound/ooze-step-837146-1.ogg',
+  bowl: 'surfaces/freesound/ward-chime-150453-0.ogg',
 };
 // Long files are cut short (seconds, then faded): the door wind is 15 s and the flies 22 s, far longer than their beat.
 const CAP = { gust: 1.8, flies: 2.8, rumble: 3 };
 export const BOSS_SOUND_FILES = Object.freeze(Object.fromEntries(Object.entries(FILES).map(([k, f]) => [k, SND + f])));
 
 // The energy's own beat at the reveal (the blasts' choices, quieter).
-const ENERGY = { fire: ['fire', 0.45, 1], cold: ['cold', 0.45, 1], electricity: ['electricity', 0.45, 1], acid: ['acid', 0.45, 1], poison: ['hiss', 0.4, 1], void: ['gust', 0.45, 0.45], radiant: ['gust', 0.45, 1.25], force: ['gust', 0.45, 0.6], sonic: ['gust', 0.45, 0.85], psychic: ['gust', 0.3, 0.5] };
+// Each matches what is drawn for it (boss-arrivals.mjs energyBeat): radiant's glints a crystal shimmer, force's shockwave a
+// hard snap, psychic's tremble a low ringing bowl, void's dark smoke a low wind; sonic's three ripples are three beats.
+const ENERGY = { fire: [['fire', 0.45, 1]], cold: [['cold', 0.45, 1]], electricity: [['electricity', 0.45, 1]], acid: [['acid', 0.45, 1]], poison: [['hiss', 0.4, 1]],
+  void: [['gust', 0.45, 0.45]], radiant: [['shimmer', 0.45, 0.9]], force: [['snap', 0.55, 0.7]], psychic: [['bowl', 0.3, 0.6]],
+  sonic: [0, 0.25, 0.5].map((d) => [THUD(d * 4), 0.45, 1.4, d]) };
 const lister = () => { const L = []; return [L, (t, cue, volume = 1, rate = 1) => L.push([t, cue, CAP[cue] ? { volume, rate, len: CAP[cue] } : { volume, rate }])]; };
 
 // `landsAt` is when a flyer touches down (the flyover's own landing time); the mock's 3.4 when not given. The flyover plays
@@ -50,16 +59,21 @@ export function arrivalSounds({ mode = 'walk', weight = 1, energy = 'none', land
   }
   if (mode === 'fly') reveal = Number(landsAt) > 0 ? Number(landsAt) : 3.4;
   if (mode === 'burrow') { reveal = 3.1; at(0.7, 'rumble', 0.55, 0.7); [1.3, 1.9, 2.5].forEach((t, i) => at(t, `pebble${i % 3}`, 0.45, 1)); at(3.0, 'crumble', 0.9, 1); at(3.0, 'stoneCrumble', 0.7, 0.8); at(3.0, THUD(2), 0.9, 0.5); }
-  if (mode === 'swim') { reveal = 3.0; [1.0, 1.7, 2.4].forEach((t, i) => at(t, `plop${i % 3}`, 0.4, 0.8)); at(3.0, 'splash', 0.95, 0.9); at(4.3, 'plop1', 0.35, 1.2); at(5.3, THUD(3), 0.7, 0.6); }
-  if (mode === 'climb') { reveal = 2.95; [0.6, 1.3, 2.0].forEach((t, i) => at(t, `pebble${i % 3}`, 0.4, 1.1)); at(2.95, 'stoneHit', 0.9, 0.9); at(2.95, THUD(4), 0.95, 0.5); }
-  if (mode === 'incorporeal') { reveal = 3.4; at(0.3, 'gust', 0.55, 0.6); at(1.4, 'roar', 0.55, 0.85); at(2.6, 'gust', 0.4, 0.5); }
-  if (mode === 'teleport') { reveal = 1.6; at(1.15, 'shimmer', 0.4, 0.75); at(1.6, 'snap', 0.6, 0.9); at(1.6, 'spark', 0.2, 0.7); at(1.6, THUD(0), 0.7, 0.7); }
-  if (mode === 'dormant') { reveal = 2.6; at(0.5, 'crumble', 0.45, 0.6); at(1.4, 'smallRocks', 0.5, 1); at(2.3, 'stoneCrumble', 0.85, 0.85); }
-  if (mode === 'amorphous') { reveal = 2.6; at(0.5, 'roar', 0.4, 0.6); at(1.2, 'plop0', 0.4, 0.5); at(1.8, 'plop2', 0.4, 0.5); }
+  // Bubbles while its shadow rises, the splash as it breaks the surface, then a water step each stride as it wades out.
+  if (mode === 'swim') { reveal = 3.0; [1.0, 1.7, 2.4].forEach((t, i) => at(t, `plop${i % 3}`, 0.4, 0.8)); at(3.0, 'splash', 0.95, 0.9); [3.95, 4.45, 4.95].forEach((t, i) => at(t, `wade${i}`, 0.45, 0.85)); at(5.3, THUD(3), 0.7, 0.6); }
+  // Grit sifting down and its claws scraping overhead while its shadow prowls, then the landing.
+  if (mode === 'climb') { reveal = 2.95; [0.6, 1.3, 2.0].forEach((t, i) => at(t, `pebble${i % 3}`, 0.4, 1.1)); at(1.0, 'scrape0', 0.3, 0.8); at(1.75, 'scrape1', 0.35, 0.75); at(2.95, 'stoneHit', 0.9, 0.9); at(2.95, THUD(4), 0.95, 0.5); }
+  // A cold wind as the lights fail, its cry as it glides out of the wall, a low ringing as it turns solid.
+  if (mode === 'incorporeal') { reveal = 3.4; at(0.3, 'gust', 0.55, 0.6); at(1.4, 'roar', 0.55, 0.85); at(2.6, 'gust', 0.4, 0.5); at(3.4, 'bowl', 0.3, 0.5); }
+  // The failing lights crackle as they stutter, a shimmer before the dark beat, the snap of it arriving.
+  if (mode === 'teleport') { reveal = 1.6; [0.45, 0.8, 1.0].forEach((t, i) => at(t, 'spark', 0.1 + 0.04 * i, 0.6 + 0.15 * i)); at(1.15, 'shimmer', 0.4, 0.75); at(1.6, 'snap', 0.6, 0.9); at(1.6, 'spark', 0.2, 0.7); at(1.6, THUD(0), 0.7, 0.7); }
+  // Stone grinding as the tremors build (grit with the quickest ones), the crack as it wakes.
+  if (mode === 'dormant') { reveal = 2.6; at(0.5, 'crumble', 0.45, 0.6); at(1.4, 'smallRocks', 0.5, 1); at(1.8, 'pebble1', 0.35, 1); at(2.05, 'pebble2', 0.4, 1.1); at(2.3, 'stoneCrumble', 0.85, 0.85); }
+  // A wet squelch as the pool spreads, slime working as it swells, a heavy squish as it heaps up; then its roar.
+  if (mode === 'amorphous') { reveal = 2.6; at(0.4, 'squish', 0.4, 0.7); at(1.1, 'ooze0', 0.4, 0.8); at(1.7, 'ooze1', 0.45, 0.75); at(2.2, 'heap', 0.6, 0.7); }
   if (mode === 'swarm') { reveal = 3.1; [0.4, 0.9, 1.4, 1.9, 2.4].forEach((t, i) => at(t, `bat${i % 2}`, 0.25 + 0.08 * i, 1)); at(0.6, 'flies', 0.45, 1); }
   if (mode !== 'incorporeal') at(reveal + 0.3, 'roar', 0.9, 1);
-  const e = ENERGY[energy];
-  if (e) at(reveal, ...e);
+  for (const [cue, volume, rate, delay = 0] of ENERGY[energy] ?? []) at(reveal + delay, cue, volume, rate);
   return L;
 }
 

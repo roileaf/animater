@@ -357,7 +357,9 @@ test('holdNow: a slumped kind keeps the token shown, turned; unknown token or a 
 // shell asks the runtime when the arrival's reveal falls without playing it.
 test('revealAt(call): the arrival\'s reveal time, drawn or not, with nothing drawn, heard or lit', () => {
   const { host, log } = rig({ quality: () => 0 }), bp = createBossPresence(host);
-  assert.equal(bp.revealAt(arrival({ mode: 'climb' })), 2.95);
+  // The unhide: as soon as any of it shows (a dropper's body appears at 2.6, before it lands at 2.95).
+  assert.equal(bp.revealAt(arrival({ mode: 'climb' })), 2.6);
+  assert.equal(bp.revealAt(arrival({ mode: 'dormant' })), 0, 'a statue that was there all along');
   assert.equal(bp.revealAt(arrival({ mode: 'swim' })), 3.0);
   const fly = bp.revealAt(arrival({ mode: 'fly' }));
   assert.ok(fly > 1 && Number.isFinite(fly), String(fly));

@@ -141,7 +141,24 @@ test('unhide at reveal, a walker as it steps out', () => {
     assert.equal(un.length, 1, mode);
     assert.ok(Math.abs(un[0][2] - tl.unhide) < 1 / 30 + 1e-9, `${mode} unhides at ${tl.unhide}, got ${un[0][2]}`);
     assert.ok(tl.events.some(([at]) => at === tl.unhide), mode);
-    if (mode === 'walk') assert.ok(tl.unhide < tl.reveal, 'a walker is seen before it stops'); else assert.equal(tl.unhide, tl.reveal, mode);
+    assert.ok(tl.unhide <= tl.reveal, mode);
+  }
+});
+
+// Audit: a hidden boss is unhidden the moment any of it shows, never after (players saw it pop in partway), and not long
+// before either (nothing drawn while it is already unhidden but still invisible).
+test('every arrival is unhidden exactly when it first shows', () => {
+  for (const mode of Object.keys(MOVES)) {
+    const { ctx, log } = rig({ weight: 3 }), tl = arrivalTimeline(mode, ctx);
+    let first = null;
+    for (let t = 0; t <= tl.dur && first === null; t += 1 / 60) {
+      log.length = 0; tl.tick(t, 1 / 60);
+      const l = log.filter((e) => e[0] === 'look').at(-1)?.[1]?.[0];
+      if ((l?.alpha ?? 0) > 0.01) first = t;
+    }
+    assert.ok(first !== null, `${mode} shows`);
+    assert.ok(first >= tl.unhide - 1e-9, `${mode}: drawn at ${first.toFixed(2)} before its unhide at ${tl.unhide}`);
+    assert.ok(first - tl.unhide < 0.25, `${mode}: unhidden at ${tl.unhide} but first drawn at ${first.toFixed(2)}`);
   }
 });
 
