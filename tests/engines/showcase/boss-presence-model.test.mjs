@@ -43,6 +43,18 @@ test('receiveBoss gates senders',()=>{
  assert.equal(receiveBoss(good({id:'g4'}),'gm',{isGM:id=>id==='gm',play,seen}),true);
  assert.equal(n,2);
 });
+// The GM's Stop ends the arrival on every screen: a stop packet, a GM act like an arrival, handed to stop(), never to play().
+test('a stop packet: GM only, to stop() alone',()=>{
+ const stop=good({kind:'stop',id:'s1'}),c=bossCall(stop);
+ assert.deepEqual(c,{kind:'stop',id:'s1',sceneId:'s1',tokenId:'t1',weight:4,userId:'gm',sender:'Roi'});
+ const played=[],stopped=[],seen=new Set(),o={isGM:id=>id==='gm',play:x=>played.push(x),stop:x=>stopped.push(x),seen};
+ assert.equal(receiveBoss(good({kind:'stop',id:'s2',userId:'p1'}),'p1',o),false,'a player cannot stop it');
+ assert.equal(receiveBoss(good({kind:'stop',id:'s3'}),'p1',o),false,'nor send as the GM');
+ assert.equal(receiveBoss(stop,'gm',o),true);
+ assert.deepEqual(stopped.map(x=>x.id),['s1']);assert.equal(played.length,0);
+ assert.equal(receiveBoss(good({kind:'stop',id:'s4'}),'gm',{isGM:()=>true,play:x=>played.push(x),seen}),false,'no stop handler: dropped, never played');
+ assert.equal(played.length,0);
+});
 test('receiveBoss dedupes ids',()=>{
  let n=0;const seen=new Set(),o={isGM:()=>true,play:()=>{n++;},seen};
  assert.equal(receiveBoss(good(),'gm',o),true);

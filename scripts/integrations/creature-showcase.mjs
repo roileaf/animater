@@ -14,9 +14,10 @@ const art=token=>{
   spriteWidth:Math.abs(token.mesh?.width??token.w??grid)/grid,spriteHeight:Math.abs(token.mesh?.height??token.h??grid)/grid,
   textureScaleX:doc?.texture?.scaleX??1,textureScaleY:doc?.texture?.scaleY??1,rotation:doc?.rotation??0};
 };
-// arrive(tokenId,{mode,energy}) is the host's boss arrival (it marks the token a boss and plays on every screen).
-export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quality,canFocus,clientId,arrive}){
- let lastShared=null;
+// arrive(tokenId,{mode,energy}) is the host's boss arrival (it marks the token a boss and plays on every screen);
+// stopArrival(tokenId) stops it on every screen (a hidden boss not yet revealed stays hidden).
+export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quality,canFocus,clientId,arrive,stopArrival}){
+ let lastShared=null,lastArrival=null;
  const gm=()=>{if(!game.user.isGM)throw Error('Only a GM can use Creature showcase.');};
  const target=(id,sceneId,{preview=false}={})=>{
   const token=canvas?.ready&&canvas.scene?.id===sceneId?canvas.tokens?.get(id):null;
@@ -83,7 +84,7 @@ export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quali
   const token=canvas.tokens.get(tokenId??canvas.tokens.controlled?.[0]?.id);
   if(!isShowcaseCreature(token?.actor))throw Error('Choose an NPC on this scene.');
   if(raw.everyone&&game.modules.get(ID)?.socket!==true)throw Error('Restart the Foundry server to register Animater’s broadcast channel, then reload. Local preview is available.');
-  const options=bossEntranceOptions(raw),arrival=()=>arrive?.(token.id,{mode:options.move,energy:options.energy});
+  const options=bossEntranceOptions(raw),arrival=()=>{const call=arrive?.(token.id,{mode:options.move,energy:options.energy});if(call)lastArrival=token.id;return call;};
   // A hidden creature has no title card (players' screens would drop it): it only arrives, and the arrival unhides it at the reveal.
   if(raw.everyone&&token.document?.hidden)return !!arrival();
   const data={type:'boss-entrance',action:'play',id:uuid(),tokenId:token.id,sceneId:canvas.scene.id,userId:game.user.id,sender:clientId,options};
@@ -100,6 +101,8 @@ export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quali
  }
  function stopBoss({everyone=false}={}){
   gm();if(everyone&&lastShared){game.socket.emit(`module.${ID}`,{type:'boss-entrance',action:'stop',id:lastShared,userId:game.user.id,sender:clientId});lastShared=null;}
+  // The arrival under the title card stops with it, on every screen.
+  if(everyone&&lastArrival){stopArrival?.(lastArrival);lastArrival=null;}
   return entrance.stop();
  }
  return {snapshot,playBoss,stopBoss,setBoss,

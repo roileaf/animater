@@ -5793,6 +5793,20 @@ const bossArrive = (tokenId, { mode = "auto", energy = "auto" } = {}) => {
   bossPlay(call);
   return call;
 };
+// The GM's Stop on an arrival, here or heard: its reveal is cancelled (a hidden boss stays hidden) and its moment ends.
+const bossStopHere = (call) => {
+  bossRevealCancel(call.tokenId);
+  if (bossPresence.playing() && bossRun?.kind === "arrival" && bossRun.tokenId === call.tokenId) bossPresence.stop();
+};
+// "Stop entrance" for everyone: the arrival stops on every screen.
+const bossStopArrival = (tokenId) => {
+  if (!game.user?.isGM || !canvas?.ready) return false;
+  const call = bossCall({ kind: "stop", id: uuid(), sceneId: canvas.scene?.id, tokenId, userId: game.user.id, sender: clientId });
+  if (!call) return false;
+  try { game.socket?.emit(`module.${ID}`, { type: BOSS_MESSAGE, ...call }); } catch { /* stopped here at least */ }
+  bossStopHere(call);
+  return true;
+};
 Hooks.on("canvasTearDown", () => { bossPresence.clear(); bossFx.clear(); bossLights.restore(); });
 Hooks.on("canvasTearDown", () => { bossAsked = bossRun = null; bossDowned.clear(); bossFlinches.clear(); });
 Hooks.on("refreshToken", (token) => { bossPresence.refreshed(token.id); });
@@ -17433,6 +17447,7 @@ Hooks.once("ready", () => {
     if (data?.type === DECOR_BREAK_MESSAGE) { void receiveDecorBreak(data, senderId).catch((e) => console.warn("Animater props (decoration):", e?.message ?? e)); return; }
     if (data?.type === WALL_BREAK_MESSAGE) { void receiveWallBreak(data, senderId).catch((e) => console.warn("Animater props (door):", e?.message ?? e)); return; }
     if (data?.type === BLAST_MESSAGE) { if (data.blast?.sceneId === canvas?.scene?.id && game.users.get(senderId)?.isGM) playBlast(data.blast); return; }
+    if (data?.type === BOSS_MESSAGE && data.kind === "stop") { receiveBoss(data, senderId, { isGM: (id) => game.users.get(id)?.isGM, play: () => false, stop: (c) => bossStopHere(c) }); return; }
     if (data?.type === BOSS_MESSAGE) { receiveBoss(data, senderId, { isGM: (id) => game.users.get(id)?.isGM, play: (c) => bossPlay(c) }); return; }
     if (data?.type === MOMENT_MESSAGE) { if (data.sender !== clientId) momentHeard(data, senderId); return; }
     if (data?.type === WEATHER_BURST_MESSAGE) { if (data.sender !== clientId) weatherBurstHeard(data, senderId); return; }
@@ -17810,6 +17825,7 @@ Hooks.once("ready", () => {
     quality:localQuality,canFocus:()=>!killCam.playing,clientId,
     movement:previewShowcaseMovement,
     arrive:(tokenId,options)=>bossArrive(tokenId,options),
+    stopArrival:(tokenId)=>bossStopArrival(tokenId),
   });
   game.modules.get(ID).api = {
     // Moments, for a macro or another module: moment({ kind, strength, where, x, y, radius, ids, ms, fade, colour,

@@ -31,21 +31,22 @@ export function arrivalLabel({mode='walk',skipped=[]}={}){
 const text=(v,n=100)=>String(v??'').slice(0,n);
 export function bossCall(raw){
  if(!raw||typeof raw!=='object')return null;
- if(raw.kind!=='arrival'&&raw.kind!=='defeat')return null;
+ if(raw.kind!=='arrival'&&raw.kind!=='defeat'&&raw.kind!=='stop')return null;
  if(typeof raw.id!=='string'||!ID.test(raw.id)||!raw.tokenId||!raw.sceneId)return null;
  const w=Number(raw.weight),out={kind:raw.kind,id:raw.id,sceneId:text(raw.sceneId),tokenId:text(raw.tokenId),weight:Number.isFinite(w)?Math.min(10,Math.max(.1,w)):1,userId:text(raw.userId),sender:text(raw.sender)};
  if(raw.kind==='arrival'){out.mode=Object.hasOwn(MOVES,raw.mode)?raw.mode:'walk';out.energy=Object.hasOwn(ENERGIES,raw.energy)?raw.energy:'none';}
- else out.killKind=killKind(raw.killKind);
+ else if(raw.kind==='defeat')out.killKind=killKind(raw.killKind);
  return out;
 }
 const defaultSeen=new Set();
-// An arrival is a GM act; a defeat may come from whoever landed the blow, as long as they sent it as themselves.
-export function receiveBoss(data,senderId,{isGM,play,seen=defaultSeen}={}){
+// An arrival is a GM act, and so is its stop (handed to stop(), never to play()); a defeat may come from whoever landed
+// the blow, as long as they sent it as themselves.
+export function receiveBoss(data,senderId,{isGM,play,stop,seen=defaultSeen}={}){
  if(data?.type!==BOSS_MESSAGE||!senderId)return false;
- const call=bossCall(data);if(!call||seen.has(call.id))return false;
- if(call.kind==='arrival'?(call.userId!==senderId||!isGM(senderId)):call.userId!==senderId)return false;
+ const call=bossCall(data);if(!call||seen.has(call.id)||(call.kind==='stop'&&!stop))return false;
+ if(call.kind!=='defeat'?(call.userId!==senderId||!isGM(senderId)):call.userId!==senderId)return false;
  seen.add(call.id);if(seen.size>100)seen.delete(seen.values().next().value);
- play(call);return true;
+ (call.kind==='stop'?stop:play)(call);return true;
 }
 
 const WARM=[255,176,96];

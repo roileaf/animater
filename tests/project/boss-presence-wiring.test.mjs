@@ -19,6 +19,19 @@ test('the socket hands a boss packet to receiveBoss, which gates it, and plays i
   assert.match(main, /if \(data\?\.type === BOSS_MESSAGE\) \{ receiveBoss\(data, senderId, \{ isGM: \(id\) => game\.users\.get\(id\)\?\.isGM, play: /);
 });
 
+// "Stop entrance" stops the arrival on every screen: a GM-only stop packet, gated by receiveBoss, ending the moment here.
+test('a boss stop packet ends the arrival on every screen, its reveal cancelled', () => {
+  assert.ok(main.includes('if (data?.type === BOSS_MESSAGE && data.kind === "stop") { receiveBoss(data, senderId, { isGM: (id) => game.users.get(id)?.isGM, play: () => false, stop: (c) => bossStopHere(c) }); return; }'));
+  assert.ok(main.indexOf('data.kind === "stop") { receiveBoss(') < main.indexOf('if (data?.type === BOSS_MESSAGE) { receiveBoss('), 'before the play line');
+  const here = slice('const bossStopHere = (call) => {', '\r\n};\r\n');
+  assert.ok(here.includes('bossRevealCancel(call.tokenId)'), 'a hidden boss stays hidden');
+  assert.ok(here.includes('bossRun?.kind === "arrival" && bossRun.tokenId === call.tokenId) bossPresence.stop()'), 'only that arrival');
+  const stop = slice('const bossStopArrival = (tokenId) => {', '\r\n};\r\n');
+  assert.ok(stop.includes('if (!game.user?.isGM'), 'GM only');
+  assert.ok(stop.includes('kind: "stop"') && stop.includes('game.socket?.emit(') && stop.includes('bossStopHere(call)'));
+  assert.ok(main.includes('    stopArrival:(tokenId)=>bossStopArrival(tokenId),\r\n'), 'the showcase\'s Stop reaches it');
+});
+
 test('a world setting, on by default, with its row in the settings window', () => {
   const block = slice('registerSetting("bossPresence"', '});');
   assert.ok(block.includes('name: "Boss arrivals and defeats"'));

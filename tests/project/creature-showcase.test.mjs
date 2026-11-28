@@ -52,3 +52,26 @@ test('playBoss sends an arrival: the entrance packet once and one arrival with t
  await tools.setBoss('boss',false);await tools.setBoss('boss',true);assert.deepEqual(flags,[['unset','animater','boss'],['set','animater','boss',true]]);
  game.user.isGM=false;await assert.rejects(async()=>tools.setBoss('boss',true),/Only a GM/);
 });
+// "Stop entrance" for everyone stops the boss arrival too, on every screen (the host's stopArrival sends the stop and
+// stops it here); a hidden boss's arrival, which has no title card, is stopped the same way.
+test('stopBoss for everyone stops the arrival it started, once; a local stop leaves it',async t=>{
+ const names=['game','canvas','CONFIG','document'],before=Object.fromEntries(names.map(k=>[k,globalThis[k]]));
+ t.after(()=>{for(const k of names)if(before[k]===undefined)delete globalThis[k];else globalThis[k]=before[k];});
+ const sent=[],stops=[];
+ const doc={hidden:false,texture:{src:'dragon.webp'},flags:{}};
+ const token={id:'boss',name:'Dragon',visible:true,controlled:true,w:300,h:300,center:{x:500,y:400},actor:{type:'npc',name:'Young Red Dragon',items:[],system:{attributes:{}}},document:doc};
+ globalThis.game={user:{id:'gm',isGM:true},users:new Map([['gm',{isGM:true}]]),system:{id:'pf2e'},modules:new Map([['animater',{socket:true}]]),socket:{emit:(channel,data)=>sent.push(data)}};
+ globalThis.canvas={ready:true,scene:{id:'scene',grid:{distance:5}},grid:{size:100},tokens:{get:id=>id==='boss'?token:null,placeables:[token],controlled:[token]},stage:{pivot:{x:0,y:0},scale:{x:1}},animatePan:()=>Promise.resolve()};
+ globalThis.CONFIG={Canvas:{maxZoom:3}};
+ globalThis.document={getElementById:()=>null,createElement:()=>({append(){},setAttribute(){},addEventListener(){},remove(){}}),body:{append(){}}};
+ const tools=createCreatureShowcaseTools({resolve:()=>null,sounds:()=>null,catalog:()=>[],movement:()=>()=>{},trace:()=>{},quality:()=>'full',canFocus:()=>false,clientId:'client',arrive:()=>({kind:'arrival'}),stopArrival:id=>{stops.push(id);return true;}});
+ t.after(()=>tools.clear());
+ tools.playBoss('boss',{everyone:true,sound:false,camera:false});
+ tools.stopBoss();assert.deepEqual(stops,[],'a local stop is the title card alone');
+ tools.stopBoss({everyone:true});assert.deepEqual(stops,['boss']);
+ assert.equal(sent.filter(d=>d.type==='boss-entrance'&&d.action==='stop').length,1,'the title card stops everywhere too');
+ tools.stopBoss({everyone:true});assert.deepEqual(stops,['boss'],'nothing left to stop');
+ doc.hidden=true;tools.playBoss('boss',{everyone:true,sound:false,camera:false});
+ tools.stopBoss({everyone:true});assert.deepEqual(stops,['boss','boss'],'a hidden boss\'s arrival is stopped too');
+ tools.playBoss('boss',{sound:false,camera:false});tools.stopBoss({everyone:true});assert.deepEqual(stops,['boss','boss'],'a GM preview has no arrival');
+});

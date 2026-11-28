@@ -925,6 +925,45 @@ test("GM on quality Off: a hidden boss's arrival still unhides it at the reveal"
   assert.equal(f.target.document.hidden, false);
   await f.api.stop();
 });
+// "Stop entrance" stops the boss arrival on every screen: a stop packet (a GM act, like the arrival); a hidden boss
+// stopped before its reveal stays hidden.
+test("Stop entrance for everyone stops a hidden boss's arrival on every screen, and it stays hidden", async () => {
+  const f = await boot("pf2e");
+  f.settings.set("quality", "off");
+  const updates = hiddenBoss(f);
+  f.target.actor = { type: "npc", name: "Orc", items: [], system: { attributes: {} } };
+  assert.equal(f.api.bossEntrance("target", { everyone: true, move: "walk", energy: "none", sound: false, camera: false }), true);
+  f.api.stopBossEntrance({ everyone: true });
+  const stop = bossPackets(f).filter((p) => p.kind === "stop");
+  assert.equal(stop.length, 1, JSON.stringify(bossPackets(f)));
+  assert.equal(stop[0].tokenId, "target"); assert.equal(stop[0].sceneId, "s"); assert.equal(stop[0].userId, "u");
+  await new Promise((resolve) => setTimeout(resolve, 2200));
+  assert.equal(updates.filter((u) => "hidden" in u).length, 0, "never unhidden");
+  assert.equal(f.target.document.hidden, true);
+  await f.api.stop();
+});
+test("a received boss stop from the GM stops the arrival here; one from a player is ignored", async () => {
+  const f = await boot("pf2e");
+  f.settings.set("quality", "off");
+  const updates = hiddenBoss(f);
+  game.users.set("p", { id: "p", isGM: false });
+  const socket = f.sockets.get("module.animater");
+  f.api.bossArrival("target", { mode: "walk", energy: "none" });
+  socket({ type: "boss-presence", kind: "stop", id: "stop-p", sceneId: "s", tokenId: "target", userId: "p", sender: "x" }, "p");
+  socket({ type: "boss-presence", kind: "stop", id: "stop-gm", sceneId: "s", tokenId: "target", userId: "u", sender: "x" }, "u");
+  await new Promise((resolve) => setTimeout(resolve, 2200));
+  assert.equal(updates.filter((u) => "hidden" in u).length, 0, "the GM's stop cancelled the reveal");
+  // A player's stop alone leaves it.
+  const g = await boot("pf2e");
+  g.settings.set("quality", "off");
+  const more = hiddenBoss(g);
+  game.users.set("p", { id: "p", isGM: false });
+  g.api.bossArrival("target", { mode: "walk", energy: "none" });
+  g.sockets.get("module.animater")({ type: "boss-presence", kind: "stop", id: "stop-p2", sceneId: "s", tokenId: "target", userId: "p", sender: "x" }, "p");
+  await new Promise((resolve) => setTimeout(resolve, 2200));
+  assert.deepEqual(more.filter((u) => "hidden" in u), [{ hidden: false }]);
+  await f.api.stop(); await g.api.stop();
+});
 test("hidden boss: its death is not shown on every screen; the old hidden-safe path runs", async () => {
   const f = await boot("pf2e");
   f.target.document.flags = { animater: { boss: true } };
