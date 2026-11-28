@@ -14,6 +14,7 @@ import { REGION_LOOK_FLAG } from '../engines/playback/region-looks.mjs';
 import { choice } from './region-steps-ui.mjs';
 import { ROOM_DRESSING, kindFlags } from './region-panel-model.mjs';
 import { DECOR_DEFAULT_KINDS, freshDecor } from '../engines/motion/decor-regions.mjs';
+import { DECOR_KINDS } from '../engines/motion/decor-paint.mjs';
 import { decorPropRows, DECOR_PROP_SHORT } from './decor-prop-options.mjs';
 import { readHeight, readRamp, CROSSING_KINDS, HEIGHT_MAX, heightName } from '../engines/regions/heights.mjs';
 import { thinIceOn, iceHoldsOf, SIZES } from '../engines/regions/thin-ice.mjs';
@@ -119,6 +120,14 @@ const propControl = (r, save) => {
   input.setAttribute('aria-label', r.label); input.addEventListener('change', () => save(Math.min(r.max, Math.max(r.min, Math.round(Number(input.value) || r.value)))));
   return input;
 };
+/** The kinds a region's Kinds row offers, as [kind, ticked] (pure): the usual ones for its place first, then any other it
+ *  lists that fits the place. A kind it never listed shows unticked. */
+export const decorTicks = (decor) => {
+  const where = decor?.where === 'cave' ? 'cave' : 'surface', listed = decor?.kinds ?? {};
+  const fits = (id) => DECOR_KINDS[id] && (DECOR_KINDS[id].set === 'both' || DECOR_KINDS[id].set === where);
+  const ids = [...new Set([...DECOR_DEFAULT_KINDS[where], ...Object.keys(listed)])].filter(fits);
+  return ids.map((id) => [id, !!listed[id] && listed[id].off !== true]);
+};
 const decorSection = (c) => {
   const { own, act, doc } = c, decor = own.decor, on = decor?.on === true, parts = [];
   parts.push(toggle('Decorations', on, (now) => act({ decor: now ? (decor?.kinds ? { on: true } : freshDecor(c.kind === 'cave' ? 'cave' : 'surface', Math.floor(Math.random() * 1e6))) : { on: false } }), 'Scatters painted rocks, trees, bushes, puddles and more over this region, the same on every screen. They cast shadows from the sun, moon and lights, change with the seasons and the weather, and trees open as a creature walks under them.'));
@@ -132,6 +141,17 @@ const decorSection = (c) => {
   parts.push(range('How dense', DECOR_RANGE.density, Number(decor.density ?? 0.6), times, (v) => act({ decor: { density: v } }), 0.05, 'How many decorations the region holds, all kinds together.'));
   parts.push(range('Size', DECOR_RANGE.scale, Number(decor.scale ?? 1), times, (v) => act({ decor: { scale: v } }), 0.05, 'Every decoration bigger or smaller.'));
   parts.push(range('Height', DECOR_TALL, Number(decor.height ?? 1), percent, (v) => act({ decor: { height: v } }), 0.05, 'How tall every decoration here stands against its size, times its own Decoration height from the brush: taller ones throw longer shadows from the sun, the moon and nearby lights.'));
+  // Which kinds it scatters: one chip each, lit while on. Off, a kind keeps its size and amount for when it comes back,
+  // and what was painted of it by hand hides meanwhile (decorSettings).
+  const chips = element('div', 'an-rp-chips an-rp-decor-ticks'); chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', 'Kinds it scatters');
+  for (const [id, ticked] of decorTicks(decor)) {
+    const k = decor.kinds?.[id], b = button(DECOR_KINDS[id].label, ticked ? 'an-rp-on' : '', () => act({ decor: { kinds: { [id]: { size: k?.size ?? 1, amount: k?.amount ?? 1, off: ticked } } } }));
+    b.setAttribute('data-decor-kind', id); b.setAttribute('aria-pressed', String(ticked)); chips.append(tip(b, ticked ? `${DECOR_KINDS[id].label}: scattered here. Click to leave it out.` : `${DECOR_KINDS[id].label}: left out. Click to scatter it here again.`));
+  }
+  parts.push(row('Kinds', chips, 'Which kinds this region scatters. Click one to leave it out, or to bring it back.', true));
+  // This region's own brush: drag lays the kind picked from its ticked ones, Shift-drag rubs out what stands there, the
+  // scattered ones too, one spot at a time.
+  if (c.brush) { const brush = element('div', 'an-rp-buttons'); brush.append(tip(button('Paint or rub out here', '', () => c.brush(doc)), 'Opens the Decorations brush on this region only. Drag on the map to paint one of its ticked kinds; Shift-drag to rub out single decorations, scattered ones too. Ctrl+Z takes a stroke back. Esc or right-click to stop.')); parts.push(brush); }
   }
   if (lifted) parts.push(element('div', 'an-rp-note', `${lifted} ${lifted === 1 ? 'thing lifted from the map stands' : 'things lifted from the map stand'} here: Decorations can break covers ${lifted === 1 ? 'it' : 'them'} too.`));
   parts.push(toggle('Decorations can break', decor?.canBreak === true, (now) => act({ decor: { canBreak: now } }), (lifted ? 'A thing lifted from the map breaks as wood unless Material says otherwise, a bush or a tree by burning; one given a material of its own (the brush\'s Breaks, or its Tile configuration) keeps it, and the scene\'s Repair mends it. ' : '') + 'Crates, barrels, crystals, bushes, ferns, spiky plants, reeds, cobwebs, stalagmites and rock columns here break like breakable props, and so do town and dungeon things: sacks, urns, carts, fences, benches, tables, market stalls, braziers, candles, street lamps, gravestones, coffins and more, and indoor and water things: bookshelves, beds, desks, chests, thrones, statues, altars, potted plants, rugs, bathtubs, rowboats, mooring posts and cattails. They break from area damage, missed swings beside the target, shoves and blasts. Needs the scene\'s Breakable props on.'));
