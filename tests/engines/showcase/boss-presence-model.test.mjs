@@ -73,6 +73,15 @@ test('arrivalLight keeps warm light when there is no hush',()=>{
  assert.deepEqual(arrivalLight('cold',1,1,0).color,[190,220,255]);
  assert.ok(Math.abs(arrivalLight('cold',1,1,0).mul-.55)<1e-9);
 });
+// Live run 3: radiant's after-glow (x1.35) washed the boss's art pale for about 2 s. It peaks near 1.15 and is gone about
+// a second after the reveal.
+test('arrivalLight radiant: a gentle glow, peak 1.15, gone a second after the reveal',()=>{
+ const reveal=1.6,muls=[];for(let t=0;t<=5;t+=.02){const hush=Math.min(1,t/1.2);muls.push([t,arrivalLight('radiant',t,hush,0,reveal).mul]);}
+ const peak=Math.max(...muls.map(m=>m[1]));
+ assert.ok(peak<=1.15+1e-9&&peak>1.1,`peak ${peak}`);
+ for(const [t,m] of muls)if(t>=reveal+1.02)assert.equal(m,1,`back to plain at ${t}`);
+ assert.ok(arrivalLight('radiant',1,1,0).mul<=1.15+1e-9,'no reveal given: still gentle');
+});
 test('defeatLight electricity puts lights out',()=>{
  assert.equal(defeatLight('electricity',2.0,0,100).out,true);
  assert.equal(defeatLight('electricity',.5,0,100).out,false);

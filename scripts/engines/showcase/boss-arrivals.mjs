@@ -132,7 +132,8 @@ const MODES = {
         const cut = t >= 1.2 && t < 1.6; let m = 1;
         if (t < 1.2) { const k = seg(t, 0.2, 1.2); m = Math.sin(t * (18 + 12 * k) + i * 2.1) > 0.55 - 0.9 * k ? 1 : lerp(1, 0.15, k); }
         if (cut) m = 0;
-        if (t >= 1.6) m = 1 + 0.35 * (1 - seg(t, 1.6, 2.2));
+        // They come back with a gentle glow, gone within a second (x1.35 washed the boss's art pale: live run 3).
+        if (t >= 1.6) m = 1 + 0.15 * (1 - seg(t, 1.6, 2.6));
         return { mul: m, color: WARM, out: cut };
       },
       frame: (t) => ({ alpha: t >= 1.6 ? 1 : 0 }) };
@@ -205,7 +206,7 @@ export function arrivalTimeline(mode, ctx) {
       const p = lightAt(s);
       if (m.light) return m.light(t, i, p);
       for (const n of near) if (Math.hypot(p.x - n.x, p.y - n.y) < n.r) dips.near(i, 0.18);
-      let { mul, color } = arrivalLight(en, t, hush, i); const d = dips.get(i);
+      let { mul, color } = arrivalLight(en, t, hush, i, reveal); const d = dips.get(i);
       if (d > 0) mul *= lerp(1, 0.45, d / 0.18);
       return { mul: Math.max(0, mul), color, out: false };
     });

@@ -272,6 +272,18 @@ test('a ghost comes out of its wall; with none it drifts in and the lights fail 
   const b = lightsAt(open, 0.6); assert.ok(b[2] < b[0], `around the token: ${b}`);
 });
 
+// Live run 3: as the lights came back after the blink they glowed x1.35, washing the boss's art pale. A gentle 1.15 that
+// is gone within a second.
+test('after a blink the lights come back gently: peak 1.15, plain a second later', () => {
+  for (const energy of ['none', 'radiant']) {
+    const run = rig({ energy }); play(arrivalTimeline('teleport', run.ctx), run.clock);
+    const after = run.log.filter((e) => e[0] === 'lightsFor' && e[2] >= 1.6).map((e) => [e[2], Math.max(...e[1][0].map((l) => l.mul))]);
+    const peak = Math.max(...after.map((a) => a[1]));
+    assert.ok(peak <= 1.15 + 1e-9 && peak > 1.1, `${energy} peak ${peak}`);
+    for (const [t, m] of after) if (t >= 2.62) assert.equal(m, 1, `${energy} plain at ${t}`);
+  }
+});
+
 test('heavy walk kicks per footfall', () => {
   const heavy = rig({ weight: 4 }); play(arrivalTimeline('walk', heavy.ctx), heavy.clock);
   assert.ok(heavy.log.filter((e) => e[0] === 'kick').length >= 4, 'three steps and the arrival');

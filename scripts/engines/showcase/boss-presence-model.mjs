@@ -97,7 +97,8 @@ const mix=(a,b,t)=>a.map((v,i)=>Math.round(lerp(v,b[i],t)));
 const noise=(t,s)=>Math.sin(t*7.3+s*13)*.5+Math.sin(t*13.1+s*7)*.3+Math.sin(t*23.7+s*3)*.2;
 
 // How light i looks at time t of the arrival, with the room hushed by `hush` (0..1). The runtime adds the dip on top.
-export function arrivalLight(energy,t,hush,i){
+// `reveal`: when the boss is revealed, which ends radiant's after-glow a second later.
+export function arrivalLight(energy,t,hush,i,reveal){
  let mul=1,color=WARM;
  if(energy==='fire'){mul=1+.9*Math.sin(seg(t,0,.8)*Math.PI)-.45*hush+.35*hush*noise(t*1.6,i);color=mix(WARM,[255,128,50],hush);}
  else if(energy==='cold'){mul=1-.45*hush;color=mix(WARM,[190,220,255],hush);}
@@ -105,7 +106,8 @@ export function arrivalLight(energy,t,hush,i){
  else if(energy==='electricity'){const st=(Math.floor(t*11+i*3.7)%5===0)?1.3:.35;mul=lerp(1,st,hush);color=mix(WARM,[205,220,255],hush);}
  else if(energy==='acid'){mul=1-.35*hush+.12*hush*noise(t*2.4,i);color=mix(WARM,[205,235,120],hush);}
  else if(energy==='poison'){mul=1-.5*hush;color=mix(WARM,[165,205,105],hush);}
- else if(energy==='radiant'){mul=1+.45*hush;color=mix(WARM,[255,238,195],hush);}
+ // A gentle glow (x1.45, then x1.35 washed the boss's art pale: live run 3), gone a second after the reveal.
+ else if(energy==='radiant'){const glow=Number.isFinite(reveal)&&t>=reveal?1-seg(t,reveal,reveal+1):hush;mul=1+.15*glow;color=mix(WARM,[255,238,195],glow);}
  else if(energy==='force'){mul=1-.15*hush-.35*hush*(Math.sin(t*5)>.85?1:0);color=mix(WARM,[215,210,255],.5*hush);}
  else if(energy==='sonic'){mul=1-.2*hush+.3*hush*Math.sin(t*50+i);}
  else if(energy==='psychic'){mul=1-.3*hush+.3*hush*Math.sin(t*3.5+i*1.3);color=mix(WARM,[230,150,230],hush);}
