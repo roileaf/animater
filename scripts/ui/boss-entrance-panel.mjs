@@ -93,9 +93,16 @@ export function createBossPanel(host){
   if(open){const d=q('details');if(d)d.open=true;}
   readout();
  };
+ // What the GM picked for each creature, kept while the panel moves between them: back on one, its own picks again.
+ // One it has not seen starts from Auto, with the last card look, camera, sound and volume carried over.
+ const picked=new Map();
  const load=id=>{
   const next=host.creature(id)??null;
-  if(next?.id!==creature?.id)options={...bossPanelDefaults(),volume:options.volume,camera:options.camera,sound:options.sound,design:options.design,card:options.card};
+  if(next?.id!==creature?.id){
+   if(creature?.id)picked.set(creature.id,{...options});
+   const kept=next?.id?picked.get(next.id):null;
+   options=kept?{...kept}:{...bossPanelDefaults(),volume:options.volume,camera:options.camera,sound:options.sound,design:options.design,card:options.card};
+  }
   creature=next;tokenId=next?.id??null;auto=bossAuto(creature,host.facts?.()??{});
   if(bossMoveBlocked(options.move,auto))options.move='auto';
  };
