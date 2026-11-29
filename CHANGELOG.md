@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.16.0
+
+- **A tidier Animater tab in Scene configuration.** Its options are now in six groups, in Foundry's own boxes: The place, Arriving here, Sun and shadows, Weather, Life and tracks, and Breaking, fire and ice. Options that only matter while another is on sit indented under it and stay hidden while it is off. Untick Breakable props and its eight options fold away, untick Weather on this scene and its rain and storm options do too. Each option has a one-line hint, with the full explanation behind its ⓘ.
+- **Clearer switches in the scene tab.** "No weather on this scene", "No shadows on this map" and "Storms leave the darkness alone" are now "Weather on this scene", "Shadows from sun and moon" and "Storms darken the scene", ticked when on. Your scenes keep exactly what they had. Options that follow a world setting say what it is now, for example "World setting (on)", and Storms darken the scene says when the world setting is off, so it does nothing. Animals is a button that opens the Animals panel.
+- **Corrected hints.** Cold freezes water no longer says it needs Breakable props (it never did). Fire spreads and Ask me what a success does sit under Breakable props, which they need, and the miss chance says it breaks windows too.
+- **A tidier Animater settings window.** The long Floor & world tab is split into Ground & tracks, Light & shadow, Weather & seasons, Water, Caves & indoors and Life. The tabs are grouped under Creatures, The map, Spells & sound and Table. New Combat and Blood tabs gather what was spread over three tabs: wounded and defeated looks, boss arrivals, the kill-cam, the damage lens (now one row with all its options under it) and every blood option, which used to hide under Movement effects.
+- **Less to scroll in the settings window.** A feature's extra options fold away while it is off. Movement effects splits into Dust and splashes, Footprints, Swimming and Burrowing, each folded until you open it. Each row shows a one-line hint with the rest behind its ⓘ, and the search still finds words anywhere in it.
+- **One checklist for the Animater control buttons.** The fifteen "Show the … button" rows are one grid of ticks under Interface & performance.
+- **Every setting is in the window.** Painted walls, Carrier sounds and the Breach wall, Animals and Weather buttons were only in Foundry's own Configure Settings; they are in the Animater settings window now. A Volumes row in Sound shows every Animater volume in one place.
+
 ## 4.15.2
 
 - **Psychic and void arrivals stay on the token.** The mind's tremble that shakes a boss arriving (or falling) with psychic or void energy measured itself against the wrong size, so its ripples centred off to one side and the token art slid out of its square and got cut off, at every token size. It now stays centred on the art at any size, art scale or grid.
