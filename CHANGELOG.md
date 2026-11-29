@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.15.2
+
+- **Psychic and void arrivals stay on the token.** The mind's tremble that shakes a boss arriving (or falling) with psychic or void energy measured itself against the wrong size, so its ripples centred off to one side and the token art slid out of its square and got cut off, at every token size. It now stays centred on the art at any size, art scale or grid.
+
 ## 4.15.1
 
 - **The Boss entrance panel keeps each boss's picks.** Choosing how a boss arrives, its energy, title or line, then selecting another boss and coming back, reset the first one to Auto. Each creature now keeps its own picks while you switch between them (until the page reloads); one you haven't set up yet still starts from Auto.
