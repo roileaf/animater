@@ -9,7 +9,8 @@ const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url),
 
 test('a map can do without the sun\'s shadows and keep its light', () => {
   for (const gate of [/wallShadowsOn = \(\) => \{ try \{ return !shadowsOffHere\(\)/, /treeShade: canopyOn\(\) && !shadowsOffHere\(\)/, /roofLightOn\(\) && !shadowsOffHere\(\) \? roof/, /sun: \(\) => \(shadowsOffHere\(\) \? null : flashSun \?\? sunNow\)/, /sun = shadowsOffHere\(\) \? null : sunNow/]) assert.match(main, gate);
-  assert.match(main, /name="flags\.\$\{ID\}\.noShadows"/);
+  // Shown as "Shadows from sun and moon" (ticked = shadows), still saved as noShadows.
+  assert.match(main, /invertedCheckHTML\(`flags\.\$\{ID\}\.noShadows`, flags\.noShadows === true\)/);
 });
 
 test('a creature in the water bobs, flying first and down not at all', () => {

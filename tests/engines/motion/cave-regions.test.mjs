@@ -68,7 +68,7 @@ test('the floor list says Cavern, for a region only', async () => {
   assert.match(FLOOR_CHOICES.find(([v]) => v === 'lava')[1], /^Cavern/);
   assert.ok(!FLOOR_CHOICES.some(([, l]) => l === 'Lava'));
   const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
-  assert.match(main, /FLOOR_CHOICES\.filter\(\(\[v\]\) => cavern \|\| v !== "lava" \|\| value === "lava"\)/);
+  assert.match(main, /FLOOR_CHOICES\.filter\(\(\[v\]\) => v !== "lava" \|\| flags\.floor === "lava"\)/, 'the scene form leaves Cavern out unless the scene already has it');
 });
 
 test('a room fades the weather in at its edge, half a square unless told', async () => {

@@ -64,10 +64,10 @@ test('the world audio is left alone', () => {
 });
 
 test('the scene says for itself, and says what the card reads', () => {
-  const tab = slice('<label>Arriving on this scene</label>', 'tab.append(arriveCard);');
-  assert.match(tab, new RegExp(`name="flags\\.\\$\\{ID\\}\\.arrival"`));
-  assert.match(tab, /\["", "From the module"\], \.\.\.Object\.entries\(ARRIVALS\)/, 'the menu is the engine\'s own list');
-  assert.match(tab, new RegExp(`name="flags\\.\\$\\{ID\\}\\.arrivalCard"`));
+  const tab = slice('key: "arrival"', 'key: "handout"');
+  assert.match(tab, /sceneSelect\("arrival", /);
+  assert.match(tab, /worldChoice\("sceneArrival", ARRIVALS\) \|\| "none"\}\)`\], \.\.\.Object\.entries\(ARRIVALS\)/, 'the menu is the engine\'s own list, after the world setting');
+  assert.match(tab, /sceneSelect\("arrivalCard", /);
   assert.match(tab, new RegExp(`name="flags\\.\\$\\{ID\\}\\.arrivalSays"`));
   assert.match(main, /own: scene\?\.flags\?\.\[ID\]\?\.arrivalSays \?\? ""/);
 });

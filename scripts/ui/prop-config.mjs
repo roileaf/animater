@@ -4,6 +4,7 @@ import { CONTENTS, STYLE_CHOICES, propGuesses, burstOf } from "../engines/props/
 import { defaultForceDC, ownForceDC, forceOpenWording } from "../engines/props/force-open.mjs";
 import { LOCKS, LOCK_QUALITIES, lockQualityOf, ownLockDC, ownLockSuccesses, lockDCOf, lockSuccessesNeeded, pickLockWording } from "../engines/props/pick-lock.mjs";
 import { wallMaterialOf, wallHurt, GLASS_PANES, WALL_MATERIALS } from "../engines/props/wall-break.mjs";
+import { sceneRowHTML } from "./scene-tab.mjs";
 import { DOOR_ATTACK_SYSTEMS, DOOR_STAT_KEYS, defaultDoorStats, ownDoorStat, doorStats, doorHp, defaultWallStats } from "../engines/props/door-attack.mjs";
 
 const ID = "animater";
@@ -126,25 +127,51 @@ export function smokeLightFieldHTML({ on = false } = {}) {
   return `<div class="form-group"><label data-tooltip="${esc(tip)}">Fills the room with smoke</label><div class="form-fields"><input type="checkbox" name="flags.${ID}.${SMOKE_LIGHT_FLAG}"${on === true ? " checked" : ""}></div></div>`;
 }
 
+// The scene's Breakable props block for the Animater tab: the master switch, the rows under it (ui/scene-tab.mjs
+// nests and hides them), Cold freezes water (its own switch: it works without Breakable props), and the GM's actions.
+// Each row has a one-line hint and the whole explanation behind its (i).
 export function propSceneFieldsHTML({ on = false, chance = 25, breakWalls, rubble = false, fireSpreads = false, burnRounds = null, smokeFills = false, askSuccess = false, wearDoors = false, wearSystem = false, coldFreezes = false } = {}) {
   // Empty until the GM sets one: a blank is "as long as a fire usually burns", never a number the form made up.
   const burn = Math.floor(Number(burnRounds)), burnValue = burnRounds !== null && burnRounds !== "" && Number.isFinite(burn) && burn > 0 ? burn : "";
-  const wear = wearSystem
-    ? `<div class="form-group"><label>Spells wear doors down</label><div class="form-fields"><input type="checkbox" name="flags.${ID}.wearDoors"${wearDoors === true ? " checked" : ""}></div><p class="hint">A spell's area stops blowing a door open on the strength of its damage type alone. Instead it waits for the damage to be rolled, takes the door's Hardness off that, and the rest off its HP (Wall Configuration → Breakable): at the Broken Threshold it cracks, and only at 0 does it break. Breakable plain walls go the same way; windows still shatter, and so does everything else a spell breaks. A spell nobody ever rolls damage for now leaves a door standing. Off by default, because it changes what a fireball already does to a door.</p></div>`
-    : "";
   const n = Number(chance), pct = Number.isFinite(n) && n >= 0 && n <= 100 ? n : 25;
-  return `<div class="form-group"><label>Breakable props</label><div class="form-fields"><input type="checkbox" name="flags.${ID}.breakableProps"${on === true ? " checked" : ""}></div><p class="hint">Prop tiles (barrels, crates, pots) break from spells, shoves and missed swings and leave wreckage.</p></div>
-    <div class="form-group"><label>Fire spreads</label><div class="form-fields"><input type="checkbox" name="flags.${ID}.fireSpreads"${fireSpreads === true ? " checked" : ""}></div><p class="hint">A burning prop sets fire to what is next to it, round by round.</p></div>
-    <div class="form-group"><label>Fires burn for (rounds)</label><div class="form-fields"><input type="number" min="0" max="600" step="1" placeholder="3" name="flags.${ID}.fireBurnRounds" value="${burnValue}"></div><p class="hint">How many rounds a fire goes on burning, and making smoke, before it chars what it is burning. A round is six seconds out of combat, so 10 is a minute and 600, the most, an hour. Left empty, a prop burns 3 rounds and grass 2, as always. A longer fire burns where it is: it spreads no further than a usual one, and open doors and windows let its smoke out but do not put it out.</p></div>
-    <div class="form-group"><label>Fires fill rooms with smoke</label><div class="form-fields"><input type="checkbox" name="flags.${ID}.smokeFills"${smokeFills === true ? " checked" : ""}></div><p class="hint">With Fire spreads on, a fire indoors fills its room with smoke, round by round, and the smoke drains out of open doors and windows. Thick smoke blocks sight; thin smoke conceals a creature standing in it (with PF2e Visioner). Only rooms: a fire out of doors fills nothing. Off by default, because it suits a closed inn or a mine far better than an open market.</p></div>
-    <div class="form-group"><label>Cold freezes water</label><div class="form-fields"><input type="checkbox" name="flags.${ID}.coldFreezes"${coldFreezes === true ? " checked" : ""}></div><p class="hint">A cold spell's area freezes the part of a still pond or lake it covers: a sheet of thin ice in the shape of the spell, which holds a Medium creature and breaks under a heavier one, while the rest stays open water. Not a river, a waterfall or the sea. Fire melts its own shape out of it and Repair takes the ice away again. Needs Breakable props on. Cold already mends the holes in a region you set to Thin ice yourself, with this off. Off by default, because a pond that freezes changes where creatures can walk.</p></div>
-    <div class="form-group"><label>Chance a miss breaks a prop (%)</label><div class="form-fields"><input type="number" min="0" max="100" step="1" name="flags.${ID}.propMissChance" value="${pct}"></div></div>
-    <div class="form-group"><label>Doors and windows break</label><div class="form-fields"><input type="checkbox" name="flags.${ID}.breakWalls"${breakWalls === false ? "" : " checked"}></div><p class="hint">With Breakable props on, doors (and windows the GM marks breakable) can be smashed open by hits, Force Open and heavy shoves, and walls the GM marks breakable can be breached by powder kegs, some spells and huge creatures slammed into them.</p></div>
-    ${wear}
-    <div class="form-group"><label>Ask me what a success does</label><div class="form-fields"><input type="checkbox" name="flags.${ID}.askSuccess"${askSuccess === true ? " checked" : ""}></div><p class="hint">A won Force Open or lockpicking roll waits for you before anything moves, so you can say what happens first and let the door go when you are ready. You can break it open, let it hold while you take HP off it, or rule that it does not open at all; a critical Force Open can also push it open without wrecking it. Off by default: with it off a success does what the rules say at once, as it always has.</p></div>
-    <div class="form-group"><label>Rubble is difficult terrain</label><div class="form-fields"><input type="checkbox" name="flags.${ID}.rubbleDifficult"${rubble === true ? " checked" : ""}></div><p class="hint">A statue or pillar that topples leaves rubble that costs double to walk through. Each tile can override this. Read when it topples: changing it later does not change rubble already there.</p></div>
-    <div class="form-group"><label>Repair</label><div class="form-fields"><button type="button" data-action="animater-repair-props"><i class="fa-solid fa-hammer"></i> Repair broken props</button></div><p class="hint">Puts back every broken prop, door, window, breached wall and decoration on this scene.</p></div>
-    <div class="form-group"><label>Doors and windows</label><div class="form-fields"><button type="button" data-action="animater-breakable-all"><i class="fa-solid fa-door-open"></i> Make all doors and windows breakable</button><button type="button" data-action="animater-breakable-none"><i class="fa-solid fa-ban"></i> Make none breakable</button></div><p class="hint">Set every door and window on this scene at once (GM only): all breakable, or none. Doors and windows already broken are left alone.</p></div>`;
+  const check = (name, checked) => `<input type="checkbox" name="flags.${ID}.${name}"${checked ? " checked" : ""}>`;
+  const rows = [
+    sceneRowHTML({ key: "breakableProps", label: "Breakable props", control: check("breakableProps", on === true),
+      hint: "Barrels, crates and pots break from spells, shoves and missed swings.",
+      tip: "Prop tiles (barrels, crates, pots) break from spells, shoves and missed swings and leave wreckage. Everything under it needs it on." }),
+    sceneRowHTML({ key: "propMissChance", label: "Chance a miss breaks a prop or window", control: `<input type="number" min="0" max="100" step="1" name="flags.${ID}.propMissChance" value="${pct}"><span>%</span>`,
+      hint: "A missed ranged attack can break what it passes.",
+      tip: "The chance that a missed ranged attack breaks a prop or a window it passes. A strike made through a window, hit or miss, always breaks it." }),
+    sceneRowHTML({ key: "rubbleDifficult", label: "Rubble is difficult terrain", control: check("rubbleDifficult", rubble === true),
+      hint: "Toppled statues and pillars leave rubble. Each tile can override this.",
+      tip: "A statue or pillar that topples leaves rubble that costs double to walk through. Each tile can override this. Read when it topples: changing it later does not change rubble already there." }),
+    sceneRowHTML({ key: "breakWalls", label: "Doors and windows break", control: check("breakWalls", breakWalls !== false),
+      hint: "Smashed by hits, Force Open and shoves; marked walls can be breached.",
+      tip: "Doors (and windows the GM marks breakable) can be smashed open by hits, Force Open and heavy shoves, and walls the GM marks breakable can be breached by powder kegs, some spells and huge creatures slammed into them." }),
+    wearSystem ? sceneRowHTML({ key: "wearDoors", label: "Spells wear doors down", control: check("wearDoors", wearDoors === true),
+      hint: "A spell takes Hardness and HP off a door instead of blowing it open.",
+      tip: "A spell's area stops blowing a door open on the strength of its damage type alone. Instead it waits for the damage to be rolled, takes the door's Hardness off that, and the rest off its HP (Wall Configuration → Breakable): at the Broken Threshold it cracks, and only at 0 does it break. Breakable plain walls go the same way; windows still shatter, and so does everything else a spell breaks. A spell nobody ever rolls damage for now leaves a door standing. Off by default, because it changes what a fireball already does to a door." }) : "",
+    sceneRowHTML({ key: "askSuccess", label: "Ask me what a success does", control: check("askSuccess", askSuccess === true),
+      hint: "A won Force Open or lockpicking roll waits for your call.",
+      tip: "A won Force Open or lockpicking roll waits for you before anything moves, so you can say what happens first and let the door go when you are ready. You can break it open, let it hold while you take HP off it, or rule that it does not open at all; a critical Force Open can also push it open without wrecking it. Off by default: with it off a success does what the rules say at once, as it always has." }),
+    sceneRowHTML({ key: "fireSpreads", label: "Fire spreads", control: check("fireSpreads", fireSpreads === true),
+      hint: "A burning prop sets fire to what is next to it, round by round.",
+      tip: "A burning prop sets fire to what is next to it, round by round, and a fire spell lights the grass it lands on." }),
+    sceneRowHTML({ key: "fireBurnRounds", label: "Fires burn for", control: `<input type="number" min="0" max="600" step="1" placeholder="3" name="flags.${ID}.fireBurnRounds" value="${burnValue}"><span>rounds</span>`,
+      hint: "Empty: a prop burns 3 rounds and grass 2. 10 rounds is a minute.",
+      tip: "How many rounds a fire goes on burning, and making smoke, before it chars what it is burning. A round is six seconds out of combat, so 10 is a minute and 600, the most, an hour. Left empty, a prop burns 3 rounds and grass 2, as always. A longer fire burns where it is: it spreads no further than a usual one, and open doors and windows let its smoke out but do not put it out." }),
+    sceneRowHTML({ key: "smokeFills", label: "Fires fill rooms with smoke", control: check("smokeFills", smokeFills === true),
+      hint: "Indoors only; the smoke drains out of open doors and windows.",
+      tip: "A fire indoors fills its room with smoke, round by round, and the smoke drains out of open doors and windows. Thick smoke blocks sight; thin smoke conceals a creature standing in it (with PF2e Visioner). Only rooms: a fire out of doors fills nothing. Off by default, because it suits a closed inn or a mine far better than an open market." }),
+    sceneRowHTML({ key: "coldFreezes", label: "Cold freezes water", control: check("coldFreezes", coldFreezes === true),
+      hint: "A cold spell lays thin ice on the still ponds and lakes it covers.",
+      tip: "A cold spell's area freezes the part of a still pond or lake it covers: a sheet of thin ice in the shape of the spell, which holds a Medium creature and breaks under a heavier one, while the rest stays open water. Not a river, a waterfall or the sea. Fire melts its own shape out of it and Repair takes the ice away again. Works without Breakable props. Cold already mends the holes in a region you set to Thin ice yourself, with this off. Off by default, because a pond that freezes changes where creatures can walk." }),
+    `<div class="form-group animater-scene-actions" data-scene-row="propActions"><label>On this scene</label><div class="form-fields">`
+      + `<button type="button" data-action="animater-repair-props" data-tooltip="Puts back every broken prop, door, window, breached wall and decoration on this scene."><i class="fa-solid fa-hammer"></i> Repair broken props</button>`
+      + `<button type="button" data-action="animater-breakable-all" data-tooltip="Every door and window on this scene at once. Ones already broken are left alone."><i class="fa-solid fa-door-open"></i> Make all doors and windows breakable</button>`
+      + `<button type="button" data-action="animater-breakable-none"><i class="fa-solid fa-ban"></i> Make none breakable</button></div></div>`,
+  ];
+  return rows.filter(Boolean).join("\n    ");
 }
 
 const WALL_LABELS = { wood: "Wood (palisade, plank wall)", brick: "Brick", stone: "Stone (masonry)", metal: "Metal (iron plate)" };

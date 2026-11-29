@@ -8,6 +8,6 @@ const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url),
 // Each scene can turn the season's colour off (Scene configuration → Animater → Season colours on the ground).
 test('a scene can keep its own colours', () => {
   assert.match(main, /seasonGroundOn = \(\) => outdoorOn\("seasonGround"\) && canvas\?\.scene\?\.flags\?\.\[ID\]\?\.seasonGround !== "off"/);
-  assert.match(main, /name="flags\.\$\{ID\}\.seasonGround"/, 'the scene configuration offers it');
-  assert.match(main, /\["off", "Off \(the map keeps its own colours\)"\]/);
+  assert.match(main, /sceneSelect\("seasonGround", /, 'the scene configuration offers it');
+  assert.match(main, /\["off", "Off here: the map keeps its own colours"\]/);
 });

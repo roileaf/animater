@@ -71,6 +71,7 @@ import { rubbleRegionData } from "./engines/props/prop-topple.mjs";
 import { DECOR_BREAK_MESSAGE, DECOR_NAMES, burningDecorIds, decorPlaceOf, decorSourceView, decorIdParts, decorNamedLights, decorSpilled, decorIgnites, createDecorIndex, decorTargets, readDecorBroken, liveBroken, validDecorBreakRequest, decorBrokenAfter, decorRubbleId, decorRepairUpdates, decorRegionRepair, carryDecorBroken, decorWreckChanges, createDecorQueue, decorPrunedRubble, decorOnlySave, decorDrawn, decorToppledPrune, keptWebCorners, decorCaveBreakable, createDecorRedraw } from "./engines/props/decor-break.mjs";
 import { blastTargets, energyBlastTargets, ignitableInArea } from "./engines/props/prop-blast.mjs";
 import { propTileFieldsHTML, propSceneFieldsHTML, wallBreakFieldsHTML, smokeLightFieldHTML, SMOKE_LIGHT_FLAG } from "./ui/prop-config.mjs";
+import { arrangeSceneTab, sceneRowHTML, invertedCheckHTML } from "./ui/scene-tab.mjs";
 import { bulkBreakableUpdates, windowLike } from "./engines/props/wall-break-bulk.mjs";
 import { damageTypesOfItem, areaIdOf, areaOriginRefOf, placedRecordOf, typesBreaking, rollDamageTypes, spellDamageTypes } from "./engines/props/area-damage.mjs";
 import { isEarthSpell, quakeSpots, QUAKE, QUAKE_DUST, QUAKE_DUST_AFTER, QUAKE_ROUND_MS, quakeDustGoesOn } from "./engines/motion/earth-spell.mjs";
@@ -16537,161 +16538,161 @@ async function loadDndBooks() {
     console.warn("Animater | official book catalog unavailable", error);
   }
 }
-// Scene configuration has an Animater tab of its own, in three parts. The window redraws its row of tabs now and then, so the
-// link is put back each time; what is in the tab stays. A window with no row of tabs keeps the old place, its Environment tab.
-const SCENE_PARTS = [["place", "This place"], ["sun", ""], ["life", "Creatures"]];
-const scenePart = (app, root, part) => {
+// Scene configuration has an Animater tab of its own. The window redraws its row of tabs now and then, so the link is
+// put back each time; what is in the tab stays. A window with no row of tabs keeps the old place, its Environment tab.
+// The rows are written here (and in prop-config.mjs for the breakable ones, scene-sun-config.mjs for the sun dial);
+// ui/scene-tab.mjs says which group each goes in, in what order, and which rows sit under which switch.
+const sceneTab = (app, root) => {
   const nav = root.querySelector("nav.sheet-tabs"), last = [...root.querySelectorAll('.tab[data-group="sheet"]:not(a)')].at(-1);
   if (!nav || !last) return root.querySelector('.tab[data-tab="environment"]') ?? root.querySelector('.tab[data-tab="basics"]') ?? root.querySelector(".tab");
   const open = app.tabGroups?.sheet === "animater";
   if (!nav.querySelector('[data-tab="animater"]')) nav.insertAdjacentHTML("beforeend", `<a data-action="tab" data-group="sheet" data-tab="animater"${open ? ' class="active"' : ""}><i class="fa-solid fa-wand-magic-sparkles" inert></i><span>Animater</span></a>`);
   let tab = root.querySelector('div.tab[data-tab="animater"]');
   if (!tab) {
-    tab = document.createElement("div"); tab.className = `tab scrollable${open ? " active" : ""}`; tab.dataset.group = "sheet"; tab.dataset.tab = "animater";
-    tab.innerHTML = SCENE_PARTS.map(([id, label]) => (label ? `<fieldset data-animater-part="${id}"><legend>${label}</legend></fieldset>` : `<div data-animater-part="${id}"></div>`)).join("");
+    tab = document.createElement("div"); tab.className = `tab scrollable animater-scene-tab${open ? " active" : ""}`; tab.dataset.group = "sheet"; tab.dataset.tab = "animater";
     last.after(tab);
   }
-  return tab.querySelector(`[data-animater-part="${part}"]`);
+  return tab;
 };
-// Scene configuration: how Animater's sounds ring in this scene.
+// A world setting's state for a row's first option: "World setting (on)". Read safely: a form drawn before the
+// settings are ready says "on", which is every one of these settings' default.
+const worldSwitch = (key) => { try { return hotSetting(key) !== false ? "on" : "off"; } catch { return "on"; } };
+const worldChoice = (key, labels) => { try { return String(labels[hotSetting(key)] ?? "").split(":")[0].toLowerCase(); } catch { return ""; } };
+const sceneSelect = (name, value, options) => `<select name="flags.${ID}.${name}">${options.map(([v, l]) => `<option value="${v}"${v === (value ?? "") ? " selected" : ""}>${foundry.utils.escapeHTML?.(l) ?? l}</option>`).join("")}</select>`;
 Hooks.on("renderSceneConfig", (app, html) => {
   const root = html instanceof HTMLElement ? html : html?.[0];
   if (!root) return;
-  const tab = scenePart(app, root, "place");
-  if (!tab || root.querySelector(`[name="flags.${ID}.acoustics"]`)) return;
-  const life = scenePart(app, root, "life");
-  const value = app.document?.getFlag?.(ID, "acoustics") ?? "";
-  const group = document.createElement("div");
-  group.className = "form-group";
-  const under = document.createElement("div");
-  under.className = "form-group";
-  under.innerHTML = `<label>Underground</label><div class="form-fields"><input type="checkbox" name="flags.${ID}.underground"${app.document?.getFlag?.(ID, "underground") ? " checked" : ""}></div><p class="hint">A ceiling overhead everywhere in this scene (a dungeon, a cave, a crypt): a heavy creature's step shakes dust down from it. Cave or hall acoustics count as underground too; rooms under a roof region always do. In a scene with levels, each level can say otherwise in its own settings: a cellar under a farmyard.</p>`;
-  tab.append(under);
-  // Arriving on this scene: the scene's own choice, and what the card says while it happens.
-  const arrive = document.createElement("div"), arriveNow = String(app.document?.getFlag?.(ID, "arrival") ?? "");
-  arrive.className = "form-group";
-  arrive.innerHTML = `<label>Arriving on this scene</label><div class="form-fields"><select name="flags.${ID}.arrival">${[["", "From the module"], ...Object.entries(ARRIVALS)].map(([v, l]) => `<option value="${v}"${v === arriveNow ? " selected" : ""}>${l}</option>`).join("")}</select></div><p class="hint">What the party sees in the first seconds when you pull them here. A beat that suits a reveal is tiresome on a corridor they cross four times a session, so most maps are best left as they are. A click or a key ends one early.</p>`;
-  tab.append(arrive);
-  const arriveCard = document.createElement("div"), cardNow = String(app.document?.getFlag?.(ID, "arrivalCard") ?? "");
-  arriveCard.className = "form-group";
-  arriveCard.innerHTML = `<label>Name the place</label><div class="form-fields"><select name="flags.${ID}.arrivalCard">${[["", "Name it as they arrive"], ["off", "Say nothing"]].map(([v, l]) => `<option value="${v}"${v === cardNow ? " selected" : ""}>${l}</option>`).join("")}</select><input type="text" name="flags.${ID}.arrivalSays" value="${foundry.utils.escapeHTML?.(String(app.document?.getFlag?.(ID, "arrivalSays") ?? "")) ?? ""}" placeholder="(the hour and the weather)"></div><p class="hint">Under the scene's name, the hour from the calendar and the weather Animater is drawing. Write a line of your own here and that is said instead, on this map only.</p>`;
-  tab.append(arriveCard);
-  // How a handout reaches the players while they are on this map: the scene's own choice over the module's.
-  const handout = document.createElement("div"), handoutNow = String(app.document?.getFlag?.(ID, "handout") ?? "");
-  handout.className = "form-group";
-  handout.innerHTML = `<label>Handouts arriving here</label><div class="form-fields"><select name="flags.${ID}.handout">${[["", "From the module"], ...Object.entries(HANDOUT_ARRIVALS)].map(([v, l]) => `<option value="${v}"${v === handoutNow ? " selected" : ""}>${l}</option>`).join("")}</select></div><p class="hint">How a handout you show the players reaches their screens while they are on this map. However it arrives it is lit by this scene: warm and unsteady by torchlight, cold under rain, dark below ground. Foundry's own window is underneath it, with its buttons and its close.</p>`;
-  tab.append(handout);
-  const eyes = document.createElement("div"), eyesNow = String(app.document?.getFlag?.(ID, "eyes") ?? "");
-  eyes.className = "form-group";
-  eyes.innerHTML = `<label>Eyes in the dark</label><div class="form-fields"><select name="flags.${ID}.eyes">${[["", "Now and then (one pair, long quiet between)"], ["often", "Often (something is watching)"], ["never", "Never"]].map(([v, l]) => `<option value="${v}"${v === eyesNow ? " selected" : ""}>${l}</option>`).join("")}</select></div><p class="hint">In an underground scene, a pair of eyes glints back from a dark corner for a few seconds and is gone when light or a creature comes near ("Eyes in the dark").</p>`;
-  life.append(eyes);
-  const night = document.createElement("div"), nightNow = String(app.document?.getFlag?.(ID, "nightSounds") ?? "");
-  night.className = "form-group";
-  night.innerHTML = `<label>Night sounds</label><div class="form-fields"><select name="flags.${ID}.nightSounds">${[["", "On"], ["off", "Off (a quiet night on this map)"]].map(([v, l]) => `<option value="${v}"${v === nightNow ? " selected" : ""}>${l}</option>`).join("")}</select></div><p class="hint">The constant bed of crickets out of doors after dark ("Wildlife sounds"). Off leaves this map's nights quiet; its other animals still call now and then.</p>`;
-  life.append(night);
-  const mirror = document.createElement("div"), mirrorNow = String(app.document?.getFlag?.(ID, "reflections") ?? "");
-  mirror.className = "form-group";
-  mirror.innerHTML = `<label>Reflections on still water</label><div class="form-fields"><select name="flags.${ID}.reflections">${[["", "On"], ["off", "Off (no reflections on this map)"]].map(([v, l]) => `<option value="${v}"${v === mirrorNow ? " selected" : ""}>${l}</option>`).join("")}</select></div><p class="hint">Creatures, tiles, fires and the moon mirrored in this map's still water and dripping pools. For a map that paints its own water.</p>`;
-  life.append(mirror);
-  // The season's colour on the ground: a map painted all over (its dirt and trees under a Grass floor) can keep its own.
-  const seasons = document.createElement("div"), seasonsNow = String(app.document?.getFlag?.(ID, "seasonGround") ?? "");
-  seasons.className = "form-group";
-  seasons.innerHTML = `<label>Season colours on the ground</label><div class="form-fields"><select name="flags.${ID}.seasonGround">${[["", "On"], ["off", "Off (the map keeps its own colours)"]].map(([v, l]) => `<option value="${v}"${v === seasonsNow ? " selected" : ""}>${l}</option>`).join("")}</select></div><p class="hint">The season's colour over this map's grass, and fallen leaves in autumn ("The ground through the seasons"). With the scene's floor on Grass it covers the whole map, its painted paths and trees too: Off keeps the map as painted.</p>`;
-  life.append(seasons);
-  const painted = document.createElement("div"), paintedNow = String(app.document?.getFlag?.(ID, "floorTextures") ?? "");
-  painted.className = "form-group";
-  painted.innerHTML = `<label>Region floor textures</label><div class="form-fields"><select name="flags.${ID}.floorTextures">${[["", "Off (the map is already painted)"], ["on", "On (regions paint their floors)"]].map(([v, l]) => `<option value="${v}"${v === paintedNow ? " selected" : ""}>${l}</option>`).join("")}</select></div><p class="hint">Whether regions with a floor paint it over the map: grass, stone, water and the rest ("Region steps"). For a bare or blank map. A region can choose for itself from its right-click menu or its steps.</p>`;
-  life.append(painted);
-  // (Outdoor life and the town's animals are switched in the Animals panel, kind by kind.)
-  // Old tracks: the GM's for each scene, and off until asked for.
-  const tracks = document.createElement("div"), tracksNow = trackMode(app.document?.getFlag?.(ID, "oldTracks")), hoursNow = trackHours(app.document?.getFlag?.(ID, "oldTrackHours")), kept = app.document?.getFlag?.(ID, "tracks")?.length ?? 0;
-  tracks.className = "form-group";
-  tracks.innerHTML = `<label>Old tracks</label><div class="form-fields"><select name="flags.${ID}.oldTracks">${[["off", "Off"], ["gm", "The GM sees them"], ["everyone", "Everyone sees them"]].map(([v, l]) => `<option value="${v}"${v === tracksNow ? " selected" : ""}>${l}</option>`).join("")}</select><input type="number" min="1" step="1" name="flags.${ID}.oldTrackHours" value="${hoursNow}" aria-label="Hours they last" style="max-width:5em"><span>game hours</span><button type="button" data-animater-clear-tracks${kept ? "" : " disabled"}>Clear ${kept}</button></div><p class="hint">Prints stay here and age by the game's clock ("Old tracks"), so someone can read who passed and how long ago. The GM sees them: for you to describe, or to switch on for everyone when a character finds the trail. Everyone sees them: except those of creatures that were hidden or sneaking, which only the GM sees. Off keeps none. Clear wipes this scene's tracks at once.</p>`;
-  tracks.querySelector("[data-animater-clear-tracks]").addEventListener("click", async (event) => { event.preventDefault(); event.currentTarget.disabled = true; event.currentTarget.textContent = "Clear 0"; await app.document?.unsetFlag?.(ID, "tracks"); });
-  life.append(tracks);
-  // How many of each animal and how big: the Animals panel's (exact counts, which a drop-down of amounts here could not
-  // show: it fell back to None, and saving this form wrote that over the count).
-  const creatures = document.createElement("div");
-  creatures.className = "form-group";
-  creatures.innerHTML = `<label>Animals</label><p class="hint">How many of each animal this scene has, and how big, are set in the Animals panel (the paw button in the scene controls), kind by kind.</p>`;
-  life.prepend(creatures);
-  life.prepend(life.querySelector("legend"));
-  group.innerHTML = `<label>Acoustics</label><div class="form-fields"><select name="flags.${ID}.acoustics">${[["", "From the walls"], ["outdoors", "Open air: little echo"], ["hall", "Hall or temple: longer echo"], ["cave", "Cave or dungeon: long, dark echo"]].map(([v, l]) => `<option value="${v}"${v === value ? " selected" : ""}>${l}</option>`).join("")}</select></div><p class="hint">How Animater's sounds ring in this scene. From the walls: each sound gets reverb to fit the space where it happens (with Room acoustics from walls on; else as recorded). A choice here applies everywhere in the scene.</p>`;
-  tab.append(group);
-});
-// Scene and Region configuration: the floor Animater's movement effects read (dust, ripples or a scuff).
-// (A cavern is a region's: a whole scene isn't offered one, unless it already is.)
-const floorSelect = (value, first, hint, label = "Animater floor", { cavern = false } = {}) => {
-  const group = document.createElement("div");
-  group.className = "form-group";
-  const options = FLOOR_CHOICES.filter(([v]) => cavern || v !== "lava" || value === "lava").map(([v, l]) => [v, v ? l : first]);
-  group.innerHTML = `<label>${label}</label><div class="form-fields"><select name="flags.${ID}.floor">${options.map(([v, l]) => `<option value="${v}"${v === (value ?? "") ? " selected" : ""}>${l}</option>`).join("")}</select></div><p class="hint">${hint}</p>`;
-  return group;
-};
-Hooks.on("renderSceneConfig", (app, html) => {
-  const root = html instanceof HTMLElement ? html : html?.[0];
-  if (!root || root.querySelector(`[name="flags.${ID}.floor"]`)) return;
-  const tab = scenePart(app, root, "place");
+  const tab = sceneTab(app, root);
   if (!tab) return;
-  // Whether the scene is cold enough for breath to show (Breath shows in the cold).
-  if (!root.querySelector(`[name="flags.${ID}.cold"]`)) {
-    const raw = app.document?.flags?.[ID]?.cold, value = raw === true || raw === "cold" ? "cold" : raw === false || raw === "warm" ? "warm" : "";
-    const climate = document.createElement("div");
-    climate.className = "form-group";
-    climate.innerHTML = `<label>Climate</label><div class="form-fields"><select name="flags.${ID}.cold">${[["", "From the weather and floor"], ["cold", "Cold: breath shows"], ["warm", "Warm: no breath"]].map(([v, l]) => `<option value="${v}"${v === value ? " selected" : ""}>${l}</option>`).join("")}</select></div><p class="hint">Whether creatures' breath shows as vapor here (Breath shows in the cold). From the weather and floor: cold in snow or a blizzard, or standing on snow or ice.</p>`;
-    tab.append(climate);
-  }
-  // Breakable props: the GM's switch for this scene, the miss chance, and Repair (GM only).
-  if (!root.querySelector(`[name="flags.${ID}.breakableProps"]`)) {
-    const flags = app.document?.flags?.[ID] ?? {}, props = document.createElement("div");
-    props.innerHTML = propSceneFieldsHTML({ on: flags.breakableProps === true, chance: flags.propMissChance, breakWalls: flags.breakWalls, rubble: flags.rubbleDifficult === true, fireSpreads: flags.fireSpreads === true, burnRounds: flags.fireBurnRounds, smokeFills: flags.smokeFills === true, askSuccess: flags.askSuccess === true, wearDoors: flags.wearDoors === true, coldFreezes: flags.coldFreezes === true, wearSystem: DOOR_ATTACK_SYSTEMS.has(game.system.id) });
-    const repair = props.querySelector('[data-action="animater-repair-props"]');
-    repair.disabled = !game.user?.isGM;
-    repair.addEventListener("click", async (event) => {
+  const scene = app.document, flags = scene?.flags?.[ID] ?? {}, severalLevels = (scene?.levels?.size ?? 1) > 1;
+  if (root.querySelector(`[name="flags.${ID}.acoustics"]`)) return void arrangeSceneTab(tab, { severalLevels });
+  const rows = [];
+  const add = (row) => rows.push(row);
+  const str = (key) => String(flags[key] ?? "");
+
+  // The place
+  add(sceneRowHTML({ key: "underground", label: "Underground", control: `<input type="checkbox" name="flags.${ID}.underground"${flags.underground ? " checked" : ""}>`,
+    hint: "A ceiling everywhere: no sun, sky or weather; cave sounds and life.",
+    tip: "A ceiling overhead everywhere in this scene (a dungeon, a cave, a crypt): a heavy creature's step shakes dust down from it. Cave or hall acoustics count as underground too; rooms under a roof region always do. In a scene with levels, each level can say otherwise in its own settings: a cellar under a farmyard." }));
+  add(sceneRowHTML({ key: "eyes", label: "Eyes in the dark", control: sceneSelect("eyes", str("eyes"), [["", "Now and then"], ["often", "Often (something is watching)"], ["never", "Never"]]),
+    hint: `A pair of eyes glints from a dark corner (world setting ${worldSwitch("caveEyes")}).`,
+    tip: "In an underground scene, a pair of eyes glints back from a dark corner for a few seconds and is gone when light or a creature comes near (\"Eyes in the dark\"). Now and then: one pair, long quiet between." }));
+  add(sceneRowHTML({ key: "roofedBuildings", label: "Buildings are roofed", control: `<input type="checkbox" name="flags.${ID}.roofedBuildings"${flags.roofedBuildings === true ? " checked" : ""}>`,
+    hint: "Rooms the walls close in count as under cover from sun and weather.",
+    tip: "Any room the walls close in counts as under cover: the sun does not fall in it and the weather does not land in it, so the furniture and the creatures inside stop throwing sun shadows across the floor. Light still comes in through the windows, the open doors and anything open to the sky, and lamps light the room as they always did. Leave it off for a map of walled yards, pens or cloisters that really are open above." }));
+  // (A cavern is a region's: a whole scene isn't offered lava, unless it already is.)
+  add(sceneRowHTML({ key: "floor", label: "Floor", control: sceneSelect("floor", str("floor"), FLOOR_CHOICES.filter(([v]) => v !== "lava" || flags.floor === "lava").map(([v, l]) => [v, v ? l : "From the scene (auto)"])),
+    hint: "What moving tokens walk on: dust, ripples or a scuff.",
+    tip: "What moving tokens walk on here: dust on dirt, grass, sand and snow, ripples on water, a faint scuff on stone and wood. From the scene: dirt when the scene has global illumination or its name or background sounds outdoors, else stone. Regions named for water (river, lake, pond, sea, stream, swamp) are water inside. A snow or ice floor sparkles in the sun everywhere, and a sand floor shimmers at a hot midday." }));
+  add(sceneRowHTML({ key: "floorTextures", label: "Regions paint their floors", control: sceneSelect("floorTextures", str("floorTextures"), [["", "No: the map is already painted"], ["on", "Yes: for a bare map"]]),
+    hint: "Regions with a floor paint grass, stone, water and the rest over the map.",
+    tip: "Whether regions with a floor paint it over the map: grass, stone, water and the rest (\"Region steps\"). For a bare or blank map. A region can choose for itself from its right-click menu or its steps." }));
+  add(sceneRowHTML({ key: "acoustics", label: "Acoustics", control: sceneSelect("acoustics", str("acoustics"), [["", "From the walls"], ["outdoors", "Open air: little echo"], ["hall", "Hall or temple: longer echo"], ["cave", "Cave or dungeon: long, dark echo"]]),
+    hint: "How Animater's sounds echo here.",
+    tip: "How Animater's sounds ring in this scene. From the walls: each sound gets reverb to fit the space where it happens (with Room acoustics from walls on; else as recorded). A choice here applies everywhere in the scene." }));
+
+  // Arriving here
+  add(sceneRowHTML({ key: "arrival", label: "Arrival", control: sceneSelect("arrival", str("arrival"), [["", `World setting (${worldChoice("sceneArrival", ARRIVALS) || "none"})`], ...Object.entries(ARRIVALS)]),
+    hint: "What the party sees in the first seconds when you pull them here.",
+    tip: "What the party sees in the first seconds when you pull them here. A beat that suits a reveal is tiresome on a corridor they cross four times a session, so most maps are best left as they are. A click or a key ends one early." }));
+  add(sceneRowHTML({ key: "arrivalCard", label: "Name card", control: `${sceneSelect("arrivalCard", str("arrivalCard"), [["", "Name it as they arrive"], ["off", "Say nothing"]])}<input type="text" name="flags.${ID}.arrivalSays" value="${foundry.utils.escapeHTML?.(str("arrivalSays")) ?? ""}" placeholder="(the hour and the weather)">`,
+    hint: "The scene's name, then the hour and the weather, or a line of your own.",
+    tip: "Under the scene's name, the hour from the calendar and the weather Animater is drawing. Write a line of your own here and that is said instead, on this map only." }));
+  add(sceneRowHTML({ key: "handout", label: "Handouts", control: sceneSelect("handout", str("handout"), [["", `World setting (${worldChoice("handoutArrival", HANDOUT_ARRIVALS) || "none"})`], ...Object.entries(HANDOUT_ARRIVALS)]),
+    hint: "How a handout you show reaches the players' screens on this map.",
+    tip: "How a handout you show the players reaches their screens while they are on this map. However it arrives it is lit by this scene: warm and unsteady by torchlight, cold under rain, dark below ground. Foundry's own window is underneath it, with its buttons and its close." }));
+
+  // Sun and shadows (the dial is the group's own fieldset)
+  add(sceneRowHTML({ key: "noShadows", label: "Shadows from sun and moon", control: invertedCheckHTML(`flags.${ID}.noShadows`, flags.noShadows === true),
+    hint: "Untick for a map that paints its own shadows.",
+    tip: "Walls, roofs, trees, creatures and animals cast shadows from the sun and moon. Unticked, the sun and moon still light this map but nothing casts a shadow from them: for a map that paints its own shadows. \"No sun\" above takes the light away as well. Shadows from lamps and a raised floor's own stay." }));
+  add(sceneRowHTML({ key: "tileProps", label: "Tiles stand as objects", control: `<input type="checkbox" name="flags.${ID}.tileProps"${flags.tileProps !== false ? " checked" : ""}>`,
+    hint: "Tiled barrels, carts and bushes get sun and torch shadows.",
+    tip: "For a map dressed with tiles (barrels, carts, bushes from an asset pack, placed with any tool): each one that is a thing gets a shadow from the sun or moon that turns with the hour, one from every torch near it, the dark at its foot, and the ground's snow and rain. Floors, rugs, stains, roofs and trees are left alone. One tile can be set either way in its own configuration (Animater → Sunlight). If the tiles already carry a drawn drop shadow from their placing tool, turn that off there, or there will be two." }));
+  add(sceneRowHTML({ key: "tileRelief", label: "Object relief", control: `<input type="range" min="0" max="1" step="0.05" name="flags.${ID}.tileRelief" value="${Math.max(0, Math.min(1, Number(flags.tileRelief) || 0))}">`,
+    hint: "How strongly light shades those tiles' shape. At 0 they stay as painted.",
+    tip: "How strongly the sun and torches shade the shape of the tiles that stand as objects (their sides toward the light paler, away from it darker). At nothing, the default, a tile is drawn as it was painted and only its metal glints toward the light. Art with its own light painted in looks swollen with much of this." }));
+  add(sceneRowHTML({ key: "skyColour", label: "Sunrise and sunset colour", control: sceneSelect("skyColour", str("skyColour"), [["", "World setting"], ["off", "Off here"], ["soft", "Subtle here"], ["full", "Strong here"]]),
+    hint: "Only shows where the sun follows the time of day.",
+    tip: "This scene's say over the module's Sunrise and sunset colour, for a map it doesn't suit or one that wants more of it. It only shows where the sun follows the time of day." }));
+
+  // Weather
+  add(sceneRowHTML({ key: "weatherOff", label: "Weather on this scene", control: invertedCheckHTML(`flags.${ID}.weatherOff`, flags.weatherOff === true),
+    hint: "Untick for no rain, snow, clouds, wind sounds or lightning here.",
+    tip: "Unticked, whatever the calendar says: no rain, snow, clouds, wind sounds or lightning here, and what lay on the ground goes. The sun still follows the time of day. The Weather button in the Animater controls sets this too." }));
+  add(sceneRowHTML({ key: "wind", label: "Wind", control: `${sceneSelect("wind", flags.wind, [["", "From the weather"], ["sheltered", "Sheltered: half the weather's"], ["calm", "Calm"], ["breeze", "Breeze"], ["windy", "Windy"], ["gale", "Gale"]])}${sceneSelect("windFrom", flags.windFrom, [["", "From the weather's direction"], ["n", "From the north"], ["ne", "From the north-east"], ["e", "From the east"], ["se", "From the south-east"], ["s", "From the south"], ["sw", "From the south-west"], ["w", "From the west"], ["nw", "From the north-west"]])}`,
+    hint: "How hard it blows and where from (north up the map).",
+    tip: "How hard the wind blows here and where it comes from (north up the map), for the clouds, the grass, the falling leaves, the mist and the water. From the weather: Calendaria's wind, else the scene's weather (a storm strong, rain or snow moderate, else light; from the north-west). Sheltered: a valley or a walled garden, half of it." }));
+  add(sceneRowHTML({ key: "fallsDown", label: "Rain and snow fall", control: sceneSelect("fallsDown", flags.fallsDown === true ? "on" : flags.fallsDown, [["", "World setting"], ["on", "Straight down the map"], ["off", "With the wind"], ["top", "Seen from straight above"]]),
+    hint: "Down the map, with the wind, or away from the eye on a top-down map.",
+    tip: "Straight down the map: they always come down the map, the wind only leaning them over a little, so they never go sideways or upward. With the wind: the wind takes them whichever way it blows, and a strong one can. Seen from straight above: for a top-down map, drops and flakes falling away from the eye, not streaks across it. The Weather button in the Animater controls sets this too." }));
+  let stormsWorld = true;
+  try { stormsWorld = hotSetting("stormSceneDarkness") === true; } catch { /* settings not ready */ }
+  add(sceneRowHTML({ key: "stormDarkOff", label: "Storms darken the scene", control: invertedCheckHTML(`flags.${ID}.stormDarkOff`, flags.stormDarkOff === true),
+    hint: stormsWorld ? "A storm raises the scene's Darkness Level; untick for only the look." : "Does nothing now: the world setting \"Storms change the scene's darkness\" is off.",
+    tip: "With the world setting \"Storms change the scene's darkness\" on, a storm that shuts the sky raises this scene's Darkness Level. Unticked, storms here are only a look, and the Darkness Level stays as it is." }));
+  const coldNow = flags.cold === true || flags.cold === "cold" ? "cold" : flags.cold === false || flags.cold === "warm" ? "warm" : "";
+  add(sceneRowHTML({ key: "cold", label: "Climate", control: sceneSelect("cold", coldNow, [["", "From the weather and floor"], ["cold", "Cold: breath shows"], ["warm", "Warm: no breath"]]),
+    hint: "Whether creatures' breath shows as vapour.",
+    tip: "Whether creatures' breath shows as vapor here (Breath shows in the cold). From the weather and floor: cold in snow or a blizzard, or standing on snow or ice." }));
+  add(sceneRowHTML({ key: "seasonGround", label: "Season colours on the ground", control: sceneSelect("seasonGround", str("seasonGround"), [["", `World setting (${worldSwitch("seasonGround")})`], ["off", "Off here: the map keeps its own colours"]]),
+    hint: "The season's colour over the grass, and leaves in autumn.",
+    tip: "The season's colour over this map's grass, and fallen leaves in autumn (\"The ground through the seasons\"). With the scene's floor on Grass it covers the whole map, its painted paths and trees too: Off keeps the map as painted." }));
+  add(sceneRowHTML({ key: "reflections", label: "Reflections on still water", control: sceneSelect("reflections", str("reflections"), [["", `World setting (${worldSwitch("waterMirror")})`], ["off", "Off here"]]),
+    hint: "Off for a map that paints its own water.",
+    tip: "Creatures, tiles, fires and the moon mirrored in this map's still water and dripping pools. For a map that paints its own water." }));
+
+  // Life and tracks
+  const viewed = scene?.id === canvas?.scene?.id;
+  add(sceneRowHTML({ key: "animals", label: "Animals", control: `<button type="button" data-animater-open-animals${viewed ? "" : " disabled"}><i class="fa-solid fa-paw"></i> Open the Animals panel</button>`,
+    hint: viewed ? "How many of each animal, and how big, kind by kind." : "View this scene to set its animals.",
+    tip: "How many of each animal this scene has, and how big, are set in the Animals panel (the paw button in the scene controls), kind by kind. It works on the scene being viewed." }));
+  add(sceneRowHTML({ key: "nightSounds", label: "Night sounds", control: sceneSelect("nightSounds", str("nightSounds"), [["", `World setting (${worldSwitch("wildlifeSounds")})`], ["off", "Off here: a quiet night"]]),
+    hint: "The bed of crickets outdoors after dark.",
+    tip: "The constant bed of crickets out of doors after dark (\"Wildlife sounds\"). Off leaves this map's nights quiet; its other animals still call now and then." }));
+  const kept = flags.tracks?.length ?? 0;
+  add(sceneRowHTML({ key: "oldTracks", label: "Old tracks", control: sceneSelect("oldTracks", trackMode(flags.oldTracks), [["off", "Off"], ["gm", "The GM sees them"], ["everyone", "Everyone sees them"]]),
+    hint: `Prints stay here and age by the game's clock (world setting ${worldSwitch("oldTracks")}).`,
+    tip: "Prints stay here and age by the game's clock (\"Old tracks\"), so someone can read who passed and how long ago. The GM sees them: for you to describe, or to switch on for everyone when a character finds the trail. Everyone sees them: except those of creatures that were hidden or sneaking, which only the GM sees. Off keeps none." }));
+  add(sceneRowHTML({ key: "oldTrackHours", label: "Tracks last for", control: `<input type="number" min="1" step="1" name="flags.${ID}.oldTrackHours" value="${trackHours(flags.oldTrackHours)}" aria-label="Hours they last"><span>game hours</span><button type="button" data-animater-clear-tracks${kept ? "" : " disabled"}>Clear ${kept}</button>`,
+    hint: "Then they fade. Clear wipes this scene's tracks now.",
+    tip: "How many game hours a print stays readable. Clear wipes this scene's tracks at once." }));
+
+  // Breaking, fire and ice: the GM's switches, and Repair and the doors buttons (GM only).
+  add(propSceneFieldsHTML({ on: flags.breakableProps === true, chance: flags.propMissChance, breakWalls: flags.breakWalls, rubble: flags.rubbleDifficult === true, fireSpreads: flags.fireSpreads === true, burnRounds: flags.fireBurnRounds, smokeFills: flags.smokeFills === true, askSuccess: flags.askSuccess === true, wearDoors: flags.wearDoors === true, coldFreezes: flags.coldFreezes === true, wearSystem: DOOR_ATTACK_SYSTEMS.has(game.system.id) }));
+
+  const holder = document.createElement("div");
+  holder.innerHTML = rows.join("");
+  // This scene's sun for creatures' shadows (engines/motion/sun.mjs sceneSun), set on a dial with a day ruler
+  // (ui/scene-sun-config.mjs): following the time of day, fixed where the scene puts it, or none. Its fieldset is the
+  // Sun and shadows group.
+  const sun = sunConfigElement({ flags: flags.sun ?? {}, defaults: sunDefaults(), clock: clockNow(), id: ID, legend: "Sun and shadows" });
+  sun.dataset.sceneGroup = "sun";
+  tab.append(...holder.children, sun);
+
+  tab.querySelector("[data-animater-open-animals]")?.addEventListener("click", (event) => { event.preventDefault(); openAnimalsPanel(); });
+  tab.querySelector("[data-animater-clear-tracks]")?.addEventListener("click", async (event) => { event.preventDefault(); event.currentTarget.disabled = true; event.currentTarget.textContent = "Clear 0"; await scene?.unsetFlag?.(ID, "tracks"); });
+  const repair = tab.querySelector('[data-action="animater-repair-props"]');
+  repair.disabled = !game.user?.isGM;
+  repair.addEventListener("click", async (event) => {
+    event.preventDefault();
+    if (!await foundry.applications.api.DialogV2.confirm({ window: { title: "Repair broken props" }, content: "<p>Unhide every broken prop in this scene and put its walls, doors, windows, breached walls and decorations back?</p>", rejectClose: false })) return;
+    await repairAllProps(scene);
+  });
+  // Make every door and window on the scene breakable, or none (wall-break-bulk.mjs): asks with the counts first, one batched write.
+  for (const [action, on] of [["animater-breakable-all", true], ["animater-breakable-none", false]]) {
+    const button = tab.querySelector(`[data-action="${action}"]`);
+    button.disabled = !game.user?.isGM;
+    button.addEventListener("click", async (event) => {
       event.preventDefault();
-      if (!await foundry.applications.api.DialogV2.confirm({ window: { title: "Repair broken props" }, content: "<p>Unhide every broken prop in this scene and put its walls, doors, windows, breached walls and decorations back?</p>", rejectClose: false })) return;
-      await repairAllProps(app.document);
+      const { updates, doors, windows } = bulkBreakableUpdates(scene?.walls?.contents ?? [], on);
+      if (!updates.length) return void ui.notifications?.info(on ? "Every door and window here is already breakable." : "No door or window here is breakable.");
+      const count = [doors && `${doors} door${doors === 1 ? "" : "s"}`, windows && `${windows} window${windows === 1 ? "" : "s"}`].filter(Boolean).join(" and ");
+      if (!await foundry.applications.api.DialogV2.confirm({ window: { title: on ? "Make doors and windows breakable" : "Make none breakable" }, content: `<p>${on ? `Make ${count} on this scene breakable?` : `Make ${count} on this scene unbreakable?`}</p>`, rejectClose: false })) return;
+      await scene.updateEmbeddedDocuments("Wall", updates);
     });
-    // Make every door and window on the scene breakable, or none (wall-break-bulk.mjs): asks with the counts first, one batched write.
-    for (const [action, on] of [["animater-breakable-all", true], ["animater-breakable-none", false]]) {
-      const button = props.querySelector(`[data-action="${action}"]`);
-      button.disabled = !game.user?.isGM;
-      button.addEventListener("click", async (event) => {
-        event.preventDefault();
-        const { updates, doors, windows } = bulkBreakableUpdates(app.document?.walls?.contents ?? [], on);
-        if (!updates.length) return void ui.notifications?.info(on ? "Every door and window here is already breakable." : "No door or window here is breakable.");
-        const count = [doors && `${doors} door${doors === 1 ? "" : "s"}`, windows && `${windows} window${windows === 1 ? "" : "s"}`].filter(Boolean).join(" and ");
-        if (!await foundry.applications.api.DialogV2.confirm({ window: { title: on ? "Make doors and windows breakable" : "Make none breakable" }, content: `<p>${on ? `Make ${count} on this scene breakable?` : `Make ${count} on this scene unbreakable?`}</p>`, rejectClose: false })) return;
-        await app.document.updateEmbeddedDocuments("Wall", updates);
-      });
-    }
-    tab.append(...props.children);
   }
-  // The scene's own wind (sky-light.mjs weatherOf): how strong, and where it blows from.
-  if (!root.querySelector(`[name="flags.${ID}.wind"]`)) {
-    const flags = app.document?.flags?.[ID] ?? {}, select = (name, value, options) => `<select name="flags.${ID}.${name}">${options.map(([v, l]) => `<option value="${v}"${v === (value ?? "") ? " selected" : ""}>${l}</option>`).join("")}</select>`;
-    const wind = document.createElement("div");
-    wind.className = "form-group";
-    wind.innerHTML = `<label>Wind</label><div class="form-fields">${select("wind", flags.wind, [["", "From the weather"], ["sheltered", "Sheltered: half the weather's"], ["calm", "Calm"], ["breeze", "Breeze"], ["windy", "Windy"], ["gale", "Gale"]])}${select("windFrom", flags.windFrom, [["", "From the weather's direction"], ["n", "From the north"], ["ne", "From the north-east"], ["e", "From the east"], ["se", "From the south-east"], ["s", "From the south"], ["sw", "From the south-west"], ["w", "From the west"], ["nw", "From the north-west"]])}</div><p class="hint">How hard the wind blows here and where it comes from (north up the map), for the clouds, the grass, the falling leaves, the mist and the water. From the weather: Calendaria's wind, else the scene's weather (a storm strong, rain or snow moderate, else light; from the north-west). Sheltered: a valley or a walled garden, half of it.</p>`;
-    tab.append(wind);
-    const noWeather = document.createElement("div");
-    noWeather.className = "form-group";
-    noWeather.innerHTML = `<label>No weather on this scene</label><div class="form-fields"><input type="checkbox" name="flags.${ID}.weatherOff"${flags.weatherOff === true ? " checked" : ""}></div><p class="hint">Whatever the calendar says: no rain, snow, clouds, wind sounds or lightning here, and what lay on the ground goes. The sun still follows the time of day. The Weather button in the Animater controls sets this too.</p>`;
-    tab.append(noWeather);
-    const stormDark = document.createElement("div");
-    stormDark.className = "form-group";
-    stormDark.innerHTML = `<label>Storms leave the darkness alone</label><div class="form-fields"><input type="checkbox" name="flags.${ID}.stormDarkOff"${flags.stormDarkOff === true ? " checked" : ""}></div><p class="hint">With "Storms change the scene's darkness" on, storms here are only a look, and the scene's Darkness Level stays as it is.</p>`;
-    tab.append(stormDark);
-    const falls = document.createElement("div");
-    falls.className = "form-group";
-    falls.innerHTML = `<label>Rain and snow fall down the map</label><div class="form-fields">${select("fallsDown", flags.fallsDown === true ? "on" : flags.fallsDown, [["", "As the module's setting"], ["on", "Yes here"], ["off", "No here"], ["top", "Seen from straight above"]])}</div><p class="hint">Yes: they always come down the map, the wind only leaning them over a little, so they never go sideways or upward. No: the wind takes them whichever way it blows, and a strong one can. Seen from straight above: for a top-down map, drops and flakes falling away from the eye, not streaks across it. The Weather button in the Animater controls sets this too.</p>`;
-    tab.append(falls);
-    const air = document.createElement("div");
-    air.className = "form-group";
-    air.innerHTML = `<label>Sunrise and sunset colour</label><div class="form-fields">${select("skyColour", flags.skyColour, [["", "As the module's setting"], ["off", "Off here"], ["soft", "Subtle here"], ["full", "Strong here"]])}</div><p class="hint">This scene's say over the module's Sunrise and sunset colour, for a map it doesn't suit or one that wants more of it. It only shows where the sun follows the time of day.</p>`;
-    tab.append(air);
-  }
-  tab.append(floorSelect(app.document?.flags?.[ID]?.floor, "From the scene (auto)", "What moving tokens walk on here: dust on dirt, grass, sand and snow, ripples on water, a faint scuff on stone and wood. From the scene: dirt when the scene has global illumination or its name or background sounds outdoors, else stone. Regions named for water (river, lake, pond, sea, stream, swamp) are water inside. A snow or ice floor sparkles in the sun everywhere, and a sand floor shimmers at a hot midday.", "Floor"));
+  arrangeSceneTab(tab, { severalLevels });
 });
 // Level configuration: whether this level is underground, whatever its scene says (core/underground.mjs).
 Hooks.on("renderLevelConfig", (app, html) => {
@@ -16710,33 +16711,6 @@ Hooks.on("updateLevel", (level, change) => {
   if (weatherPanelApp?.rendered && !tuneDragged) void weatherPanelApp.render();
   wallShadowsSoon(); skySoon(); canopySoon(); draftSoon(); lampSoon(); floorLooksSoon(); lifeSoon();
   if (animalsPanelApp?.rendered) void animalsPanelApp.render();
-});
-// Scene configuration: this scene's sun for creatures' shadows (engines/motion/sun.mjs sceneSun), set on a dial with a
-// day ruler (ui/scene-sun-config.mjs): following the time of day, fixed where the scene puts it, or none.
-Hooks.on("renderSceneConfig", (app, html) => {
-  const root = html instanceof HTMLElement ? html : html?.[0];
-  if (!root || root.querySelector(`[name="flags.${ID}.sun.mode"]`)) return;
-  const tab = scenePart(app, root, "sun");
-  if (!tab) return;
-  tab.append(sunConfigElement({ flags: app.document?.flags?.[ID]?.sun ?? {}, defaults: sunDefaults(), clock: clockNow(), id: ID, legend: "Sun" }));
-  const noShadows = document.createElement("div");
-  noShadows.className = "form-group";
-  noShadows.innerHTML = `<label>No shadows on this map</label><div class="form-fields"><input type="checkbox" name="flags.${ID}.noShadows"${app.document?.flags?.[ID]?.noShadows === true ? " checked" : ""}></div><p class="hint">The sun and moon still light this map, but walls, roofs, trees, creatures and animals cast no shadow from them. For a map that paints its own shadows. "No sun" above takes the light away as well. Shadows from lamps and a raised floor's own stay.</p>`;
-  tab.append(noShadows);
-  const tileProps = document.createElement("div");
-  tileProps.className = "form-group";
-  tileProps.innerHTML = `<label>Tiles stand as objects</label><div class="form-fields"><input type="checkbox" name="flags.${ID}.tileProps"${app.document?.flags?.[ID]?.tileProps !== false ? " checked" : ""}></div><p class="hint">For a map dressed with tiles (barrels, carts, bushes from an asset pack, placed with any tool): each one that is a thing gets a shadow from the sun or moon that turns with the hour, one from every torch near it, the dark at its foot, and the ground's snow and rain. Floors, rugs, stains, roofs and trees are left alone. One tile can be set either way in its own configuration (Animater → Sunlight). If the tiles already carry a drawn drop shadow from their placing tool, turn that off there, or there will be two.</p>`;
-  tab.append(tileProps);
-  const tileRelief = document.createElement("div");
-  tileRelief.className = "form-group";
-  tileRelief.innerHTML = `<label>Object relief</label><div class="form-fields"><input type="range" min="0" max="1" step="0.05" name="flags.${ID}.tileRelief" value="${Math.max(0, Math.min(1, Number(app.document?.flags?.[ID]?.tileRelief) || 0))}"></div><p class="hint">How strongly the sun and torches shade the shape of the tiles that stand as objects (their sides toward the light paler, away from it darker). At nothing, the default, a tile is drawn as it was painted and only its metal glints toward the light. Art with its own light painted in looks swollen with much of this.</p>`;
-  tab.append(tileRelief);
-  // Whether a room the walls close in is under a roof. Off by default: a walled courtyard is closed in and open to
-  // the sky, so this has to be the GM's word about this particular map.
-  const roofed = document.createElement("div");
-  roofed.className = "form-group";
-  roofed.innerHTML = `<label>Buildings here are roofed</label><div class="form-fields"><input type="checkbox" name="flags.${ID}.roofedBuildings"${app.document?.flags?.[ID]?.roofedBuildings === true ? " checked" : ""}></div><p class="hint">Any room the walls close in counts as under cover: the sun does not fall in it and the weather does not land in it, so the furniture and the creatures inside stop throwing sun shadows across the floor. Light still comes in through the windows, the open doors and anything open to the sky, and lamps light the room as they always did. Leave it off for a map of walled yards, pens or cloisters that really are open above.</p>`;
-  tab.append(roofed);
 });
 // ---- Painted buildings ---------------------------------------------------------------------------------------------
 // Walls, the doorways and windows cut in them, the roofs over them and what a building hangs out on a feast day:

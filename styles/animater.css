@@ -3656,6 +3656,19 @@ body.an-scrubbing, body.an-scrubbing * { cursor: ew-resize !important; user-sele
 
 /* Scene configuration → Animater sun: mode buttons, a dial of the map from above, a day ruler. */
 .animater-sun { display: flex; flex-direction: column; gap: 10px; }
+/* Scene configuration → Animater tab (ui/scene-tab.mjs): Foundry fieldsets, rows under a switch indented with an arrow, the full
+   explanation behind an (i), and a line under an off switch saying how many options it folds away. */
+.animater-scene-tab .animater-scene-tip { margin-left: 4px; font-size: 0.85em; opacity: 0.6; cursor: help; }
+.animater-scene-tab .animater-scene-tip:hover { opacity: 1; }
+.animater-scene-tab .form-group.animater-nest-1 { margin-left: 1.25rem; }
+.animater-scene-tab .form-group.animater-nest-2 { margin-left: 2.5rem; }
+.animater-scene-tab .form-group.animater-nest-1 > label, .animater-scene-tab .form-group.animater-nest-2 > label { flex: 3; }
+.animater-scene-tab .form-group.animater-nest-1 > label::before, .animater-scene-tab .form-group.animater-nest-2 > label::before { content: "\21B3"; margin-right: 4px; color: var(--color-warm-2, #c9593f); }
+.animater-scene-tab .animater-scene-more { margin: -4px 0 4px 1.25rem; opacity: 0.75; }
+.animater-scene-tab .animater-scene-actions .form-fields { flex-wrap: wrap; justify-content: flex-start; }
+.animater-scene-tab .animater-scene-actions button { flex: 0 1 auto; }
+.animater-scene-tab .form-fields > span { flex: 0 0 auto; }
+.animater-scene-tab fieldset.animater-sun > .form-group { margin: 0; }
 .animater-sun .an-sun-modes { display: flex; gap: 4px; flex-wrap: wrap; }
 .animater-sun .an-sun-modes button { flex: 1 1 auto; margin: 0; padding: 4px 10px; line-height: 1.4; white-space: nowrap; }
 .animater-sun .an-sun-modes button[aria-checked="true"] { background: var(--color-warm-2, #c9593f); color: var(--color-light-1, #fff); border-color: transparent; }

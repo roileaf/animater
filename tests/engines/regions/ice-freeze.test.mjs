@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { iceFreezeUpdates, iceRepairUpdates, iceThawIds, iceSettingsOf, MELTED, SPELL_ICE } from "../../../scripts/engines/regions/thin-ice.mjs";
 import { areaOutline, clipToRing, flatArea, icePatchShapes, icePatchData } from "../../../scripts/engines/regions/ice-patch.mjs";
 import { propSceneFieldsHTML } from "../../../scripts/ui/prop-config.mjs";
+import { SCENE_TAB_DEPENDS } from "../../../scripts/ui/scene-tab.mjs";
 
 const main = readFileSync(new URL("../../../scripts/main.mjs", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const FLAG = "flags.animater.thinIce";
@@ -105,7 +106,11 @@ test("Repair takes a spell's sheets away whole, and only mends the GM's own thin
 });
 
 test("the scene's switch: Cold freezes water, off until ticked", () => {
-  assert.match(propSceneFieldsHTML({}), /<label>Cold freezes water<\/label><div class="form-fields"><input type="checkbox" name="flags\.animater\.coldFreezes">/);
+  assert.match(propSceneFieldsHTML({}), /<label>Cold freezes water <i [^>]*><\/i><\/label><div class="form-fields"><input type="checkbox" name="flags\.animater\.coldFreezes">/);
+  // It works without Breakable props (main.mjs areasActOn), so it does not say it needs them, and it is not under them.
+  assert.doesNotMatch(propSceneFieldsHTML({}).split('data-scene-row="coldFreezes"')[1].split('data-scene-row=')[0], /Needs Breakable props/);
+  assert.match(propSceneFieldsHTML({}), /Works without Breakable props/);
+  assert.equal(SCENE_TAB_DEPENDS.coldFreezes, undefined);
   assert.match(propSceneFieldsHTML({ coldFreezes: true }), /name="flags\.animater\.coldFreezes" checked>/);
   assert.match(main, /coldFreezes: flags\.coldFreezes === true/);
 });
