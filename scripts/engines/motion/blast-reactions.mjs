@@ -99,12 +99,17 @@ const HAZE = ['precision highp float;', 'varying vec2 vUv;', 'uniform float uTim
   '  float s = clamp(smoke * 1.8, 0.0, 1.0) * uLife;',
   '  gl_FragColor = vec4(vec3(0.14, 0.04, 0.22) * s, s * 0.95);',
   '}'].join('\n');
-const WARP = ['precision highp float;', 'varying vec2 vTextureCoord;', 'uniform sampler2D uSampler;', 'uniform float uTime, uLife;', NOISE,
+// A filter's vTextureCoord runs over PIXI's pooled input texture, bigger than the art, not 0..1 across it: taken as 0..1, the
+// ripples centred on a point off towards the bottom right and the art slid out of its square (Paulomat: "the circle seems to
+// be fitted to the wrong scale variable"). So the art's own 0..1 (`n`) is worked out from inputSize and outputFrame, the
+// warp is done in it, and turned back into the texture's coordinates to sample, kept inside the art's frame (inputClamp).
+const WARP = ['precision highp float;', 'varying vec2 vTextureCoord;', 'uniform sampler2D uSampler;', 'uniform vec4 inputSize, outputFrame, inputClamp;', 'uniform float uTime, uLife;', NOISE,
   'void main(){',
-  '  vec2 uv = vTextureCoord, c = uv - 0.5; float t = uTime;',
-  '  float wave = sin(length(c) * 40.0 - t * 9.0) * 0.006 + (fbm(uv * 6.0 + t * 0.9) - 0.5) * 0.03;',
-  '  vec4 col = texture2D(uSampler, uv + c * wave * uLife * 4.0 + vec2(fbm(uv * 9.0 - t), fbm(uv * 9.0 + t)) * 0.012 * uLife - 0.006 * uLife);',
-  '  float dark = fbm(uv * 5.0 + vec2(t * 0.4, -t * 0.3));',
+  '  vec2 toArt = inputSize.xy / outputFrame.zw, n = vTextureCoord * toArt, c = n - 0.5; float t = uTime;',
+  '  float wave = sin(length(c) * 40.0 - t * 9.0) * 0.006 + (fbm(n * 6.0 + t * 0.9) - 0.5) * 0.03;',
+  '  vec2 shift = c * wave * uLife * 4.0 + vec2(fbm(n * 9.0 - t), fbm(n * 9.0 + t)) * 0.012 * uLife - 0.006 * uLife;',
+  '  vec4 col = texture2D(uSampler, clamp(vTextureCoord + shift / toArt, inputClamp.xy, inputClamp.zw));',
+  '  float dark = fbm(n * 5.0 + vec2(t * 0.4, -t * 0.3));',
   '  col.rgb = mix(col.rgb, col.rgb * vec3(0.55, 0.35, 0.8), 0.45 * uLife * smoothstep(0.35, 0.75, dark));',
   '  gl_FragColor = col;',
   '}'].join('\n');
