@@ -21,8 +21,9 @@ const registry = new Map([
 
 test("each player's own settings are listed by the settings window's tabs, in its order", () => {
   const tabs = listedClientSettings({ registry, systemId: "pf2e", modules: [] });
-  assert.deepEqual(tabs.map((t) => t.id), ["look", "motion", "drama"]);
-  assert.deepEqual(tabs[0].keys, ["quality", "screenTintLocal", "screenTintStrength"], "world settings stay out");
+  assert.deepEqual(tabs.map((t) => t.id), ["look", "motion", "combat", "interface"]);
+  assert.deepEqual(tabs[0].keys, ["screenTintLocal", "screenTintStrength"], "world settings stay out");
+  assert.deepEqual(tabs[3].keys, ["quality"]);
   assert.deepEqual(tabs[2].keys, ["heroPointGlowLocal", "lensBloodLocal", "lensBloodAmount", "lensTunnel"], "listed once, though two rows share it");
   const all = tabs.flatMap((t) => t.keys);
   assert.ok(!all.includes("movementGmPerception"), "a GM-only setting");
@@ -50,7 +51,7 @@ const order = (section) => section.children.map((c) => c.name ?? (c.tag === "h3"
 test("the listed rows go under a heading per tab, after Animater's own entries, and again on a re-render", () => {
   const tabs = listedClientSettings({ registry, systemId: "pf2e", modules: [] });
   const section = fakeSection(["menu", "animater.lensTunnel", "animater.quality", "animater.screenTintLocal", "animater.cameraShakeLocal", "animater.lensBloodLocal"]);
-  const expected = ["menu", "# Look &amp; light", "note", "animater.quality", "animater.screenTintLocal", "# Motion", "animater.cameraShakeLocal", "# Combat drama", "animater.lensBloodLocal", "animater.lensTunnel"];
+  const expected = ["menu", "# Look &amp; light", "note", "animater.screenTintLocal", "# Motion", "animater.cameraShakeLocal", "# Combat", "animater.lensBloodLocal", "animater.lensTunnel", "# Interface &amp; performance", "animater.quality"];
   assert.equal(organizeConfigCategory(section, tabs), 5);
   assert.deepEqual(order(section), expected);
   organizeConfigCategory(section, tabs);

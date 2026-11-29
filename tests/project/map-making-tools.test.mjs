@@ -42,6 +42,6 @@ test('a world that has built a map keeps the tools; the rest are told once where
 test('the switch is in the window, so it is not lost in Configure Settings', () => {
   assert.ok(WINDOW_SETTING_KEYS.includes('mapMaking'));
   const tab = SETTINGS_TABS.find((t) => t.rows.some((r) => r.world === 'mapMaking'));
-  assert.equal(tab.id, 'interface', 'beside the other switches for what shows in the controls');
+  assert.equal(tab.id, 'scenes', 'with the other map making switches (Painted walls, Carriers)');
   assert.ok(!WINDOW_SETTING_KEYS.includes('mapMakingAsked'), 'the decision is not a setting anyone sets');
 });

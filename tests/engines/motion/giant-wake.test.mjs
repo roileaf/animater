@@ -82,10 +82,11 @@ test('clear lets every gust go and forgets the timers', () => {
   assert.equal(wakes.count, 0);
 });
 
-test('Huge creatures scare animals: a world switch under Gusts of wind', () => {
+test('Huge creatures scare animals: a world switch in the Life tab, with the animals', () => {
   assert.match(registration('giantsScare'), /name: "Huge creatures scare animals"[\s\S]*scope: "world", config: true, type: Boolean, default: true/);
   const rows = SETTINGS_TABS.flatMap((t) => t.rows);
-  assert.ok(rows.some((r) => r.world === 'localGusts' && r.extras?.includes('giantsScare')));
+  assert.ok(SETTINGS_TABS.find((t) => t.id === 'life').rows.some((r) => r.world === 'giantsScare'));
+  assert.ok(!rows.some((r) => r.extras?.includes('giantsScare')), 'no longer an extra of Gusts of wind');
 });
 
 test('wired: a winged flier this screen perceives stirs the air on each stride; a giant\'s tread scares on its beat', () => {

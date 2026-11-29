@@ -24,8 +24,8 @@ test('the effects have a world switch and an on-my-screen switch, registered bes
   assert.ok(main.indexOf('registerSetting("lensEffects"') < main.indexOf('registerSetting("lensBloodAmount"'));
 });
 
-test('the settings window lists them in Combat drama right under lens blood: world for the GM, local for everyone', () => {
-  const drama = SETTINGS_TABS.find((t) => t.id === 'drama');
+test('the settings window lists them in Combat right under lens blood: world for the GM, local for everyone', () => {
+  const drama = SETTINGS_TABS.find((t) => t.id === 'combat'), lens = drama.rows.find((r) => r.world === 'lensBlood');
   const i = drama.rows.findIndex((r) => r.world === 'lensBlood');
   assert.deepEqual(drama.rows[i + 1], { world: 'lensEffects', local: 'lensEffectsLocal' });
   const reg = (key, scope) => [`animater.${key}`, { key, namespace: 'animater', scope, type: Boolean, name: key, hint: `${key} hint` }];
@@ -67,8 +67,8 @@ test('Damage lens shows: a world choice and an on-my-screen one, gating the live
   assert.match(registration('lensWho'), /scope: "world", config: true, type: String, choices: \{ both: [^}]+, hurt: [^}]+, dealt: [^}]+ \}, default: "both"/);
   assert.match(registration('lensWhoLocal'), /scope: "client", config: true, type: String, choices: \{ "": "As the GM set", [^}]+ \}, default: ""/);
   assert.match(main, /if \(!lensRoleWanted\(role, lensWho\(shakeSetting\("lensWho", "both"\), shakeSetting\("lensWhoLocal", ""\)\)\)\) continue;\s*const blood = lensBloodOf\(token\)/);
-  const drama = SETTINGS_TABS.find((t) => t.id === 'drama');
-  assert.ok(drama.rows.some((r) => r.world === 'lensWho' && r.local === 'lensWhoLocal'));
+  const drama = SETTINGS_TABS.find((t) => t.id === 'combat'), lens = drama.rows.find((r) => r.world === 'lensBlood');
+  assert.ok(lens.extras.includes('lensWho') && lens.extras.includes('lensWhoLocal'), 'extras of the one Damage lens row');
 });
 
 test('main: the dealt role goes to players with a creature next to the hurt one, its screen point as the splash origin', () => {
@@ -81,6 +81,6 @@ test('Enemy blood reaches: a world choice, adjacent by default; the attacker onl
   assert.match(registration('lensReach'), /scope: "world", config: true, type: String, choices: \{ adjacent: [^}]+, reach: [^}]+, attacker: [^}]+ \}, default: "adjacent"/);
   assert.match(main, /reach === "attacker" \? \(attacker\?\.actor\?\.isOwner \? \{ token: attacker \} : null\)/);
   assert.match(main, /squares: LENS_REACH\[reach\]/);
-  const drama = SETTINGS_TABS.find((t) => t.id === 'drama');
-  assert.ok(drama.rows.some((r) => r.world === 'lensReach'));
+  const drama = SETTINGS_TABS.find((t) => t.id === 'combat'), lens = drama.rows.find((r) => r.world === 'lensBlood');
+  assert.ok(lens.extras.includes('lensReach'), 'an extra of the one Damage lens row');
 });

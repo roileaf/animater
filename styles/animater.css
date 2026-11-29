@@ -3293,6 +3293,25 @@ body.an-scrubbing, body.an-scrubbing * { cursor: ew-resize !important; user-sele
 /* Dropdowns keep one width everywhere (a sub-row's no longer stretches across the row); a row's only dropdown gets more
    room for long choices. Two sliders side by side get narrower so the row's text keeps its width. */
 .animater-settings .an-set-extra select { flex: none; width: 220px; }
+/* Settings window: the side list in runs under group headings, the (i) holding a row's whole hint, extras folded in
+   groups and away while their switch is off, and the Animater controls' buttons as one grid of ticks. */
+.animater-settings .an-set-nav .an-set-nav-head { margin: 10px 4px 2px; padding: 0; border: none; color: var(--an-muted); font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.animater-settings .an-set-nav .an-set-nav-head:first-child { margin-top: 2px; }
+.animater-settings .an-set-more { margin-left: 4px; color: var(--an-muted); font-size: 11px; cursor: help; }
+.animater-settings .an-set-more:hover { color: var(--an-accent); }
+.animater-settings .an-set-row.an-set-folded .an-set-extras { display: none; }
+.animater-settings .an-set-folded-note { display: none; flex: 1 1 100%; margin: 0 0 0 14px; color: var(--an-muted); font-size: 11.5px; font-style: italic; }
+.animater-settings .an-set-row.an-set-folded .an-set-folded-note { display: block; }
+.animater-settings.an-set-searching .an-set-row.an-set-folded .an-set-extras, .animater-settings .an-set-searching .an-set-row.an-set-folded .an-set-extras { display: grid; }
+.animater-settings.an-set-searching .an-set-folded-note, .animater-settings .an-set-searching .an-set-folded-note { display: none !important; }
+.animater-settings .an-set-fold > summary { cursor: pointer; color: var(--an-text); font-size: 12px; font-weight: 600; padding: 2px 0; }
+.animater-settings .an-set-fold > summary small { color: var(--an-muted); font-weight: 400; margin-left: 4px; }
+.animater-settings .an-set-fold-body { display: grid; gap: 6px; padding: 4px 0 6px 10px; }
+.animater-settings .an-set-fold-grid .an-set-fold-body { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+.animater-settings .an-set-fold-grid .an-set-extra range-picker { width: 130px; }
+.animater-settings .an-set-checks { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; margin-left: 14px; }
+.animater-settings .an-set-check { display: flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; }
+.animater-settings .an-set-check input { flex: none; margin: 0; }
 .animater-settings .an-set-switch select { width: 220px; }
 .animater-settings .an-set-controls > .an-set-switch:only-child select { width: 280px; max-width: 280px; }
 .animater-settings .an-set-controls:has(> .an-set-switch + .an-set-switch range-picker) range-picker { width: 160px; }

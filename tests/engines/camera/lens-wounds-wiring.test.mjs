@@ -18,9 +18,9 @@ test('the wounded view has its own client switch, on by default, right after the
 });
 
 test('the settings window shows it with the damage lens rows, under the Damage lens world switch', () => {
-  const drama = SETTINGS_TABS.find((t) => t.id === 'drama');
+  const drama = SETTINGS_TABS.find((t) => t.id === 'combat');
   const row = drama.rows.find((r) => r.world === 'lensBlood');
-  assert.deepEqual(row.extras, ['lensBloodAmount', 'lensTunnel', 'lensHeartbeat', 'lensWounded', 'lensFriendHit']);
+  for (const key of ['lensBloodAmount', 'lensTunnel', 'lensHeartbeat', 'lensWounded', 'lensFriendHit']) assert.ok(row.extras.includes(key), key);
   const reg = (key, scope) => [`animater.${key}`, { key, namespace: 'animater', scope, type: Boolean, name: key, hint: `${key} hint` }];
   const registry = new Map([reg('quality', 'client'), reg('lensBlood', 'world'), reg('lensBloodLocal', 'client'), reg('lensWounded', 'client')]);
   const rows = (isGM) => Object.fromEntries(settingsModel({ registry, get: () => true, menus: new Map(), systemId: 'pf2e', modules: [], isGM }).tabs.flatMap((t) => t.rows.map((r) => [r.id, r])));

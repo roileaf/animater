@@ -15,8 +15,9 @@ export function listedClientSettings({ id = "animater", registry, systemId = "",
   const seen = new Set();
   return SETTINGS_TABS.map((tab) => ({
     id: tab.id, label: tab.label, icon: tab.icon,
-    keys: tab.rows.filter((row) => !row.menu && !row.gmOnly && (!row.when || row.when(env)))
-      .flatMap((row) => [row.local, ...(row.extras ?? [])])
+    // A mirror row's settings are listed with their own rows; a checklist's ticks are each a setting of their own.
+    keys: tab.rows.filter((row) => !row.menu && !row.mirror && !row.gmOnly && (!row.when || row.when(env)))
+      .flatMap((row) => [row.local, ...(row.extras ?? []), ...(row.checklist ?? []).filter(([, , o]) => !o?.gmOnly).map(([k]) => k)])
       .filter((key) => key && !seen.has(key) && listable(registry.get(`${id}.${key}`)) && seen.add(key)),
   })).filter((tab) => tab.keys.length);
 }

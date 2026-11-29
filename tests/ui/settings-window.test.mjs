@@ -51,10 +51,10 @@ test("players see only their own switches: no world switch, world extras or worl
   assert.ok(rows.hitSoundsMenu, "the Hit sounds menu opens from the Sound tab");
 });
 
-test("the water detector's switch is a GM's row on the Floor and world tab, and so leaves Configure Settings", () => {
+test("the water detector's switch is a GM's row on the Ground and tracks tab, and so leaves Configure Settings", () => {
   const withWater = new Map([...registry, reg("experimentalWaterRegions", "world", Boolean, { name: "Experimental: detect water regions" })]);
   const gm = rowsOf(model({ isGM: true, registry: withWater }));
-  assert.equal(gm.experimentalWaterRegions.tab, "floor");
+  assert.equal(gm.experimentalWaterRegions.tab, "ground");
   assert.equal(gm.experimentalWaterRegions.world.key, "experimentalWaterRegions");
   assert.equal(gm.experimentalWaterRegions.local, null);
   assert.equal(rowsOf(model({ isGM: false, registry: withWater })).experimentalWaterRegions, undefined);
@@ -116,7 +116,7 @@ test("values are saved as each setting stores them", () => {
 test('all nine ground footprint lifetimes are editable world-only controls under Movement effects',()=>{
  const keys=['Sand','Mud','Snow','Dirt','Grass','Stone','Wood','Water','Ice'].map(f=>`movementFootprint${f}Seconds`);
  const records=new Map([reg('movementFeel','world',Boolean),reg('movementFeelLocal','client',Boolean),...keys.map(key=>reg(key,'world',Number,{range:{min:0,max:3600,step:1}}))]);
- const gm=settingsModel({registry:records,get:()=>0,isGM:true}),row=gm.tabs.find(t=>t.id==='floor').rows.find(r=>r.id==='movementFeel');
+ const gm=settingsModel({registry:records,get:()=>0,isGM:true}),row=gm.tabs.find(t=>t.id==='ground').rows.find(r=>r.id==='movementFeel');
  assert.deepEqual(row.extras.map(c=>c.key),keys);
  const html=settingsWindowHTML(gm);for(const key of keys)assert.ok(html.includes(`data-setting="${key}"`),key);
  const player=settingsModel({registry:records,get:()=>0,isGM:false});assert.ok(player.tabs.flatMap(t=>t.rows).every(r=>r.extras.length===0));
@@ -169,7 +169,7 @@ test("every setting the window lists is registered by Animater, and Configure Se
   assert.match(main, /for \(const key of WINDOW_SETTING_KEYS\)[\s\S]{0,200}key === "quality"/);
   assert.match(main, /registerMenu\(ID,'settingsWindow'/);
   // Each row's lead setting is one key, in one tab.
-  const leads = SETTINGS_TABS.flatMap((t) => t.rows.map((r) => r.world ?? r.local ?? r.menu));
+  const leads = SETTINGS_TABS.flatMap((t) => t.rows.map((r) => r.world ?? r.local ?? r.menu ?? r.id));
   assert.equal(new Set(leads).size, leads.length);
 });
 
@@ -192,12 +192,12 @@ test("a feature this screen's quality never draws says which quality it needs", 
   assert.match(html, /Needs Full animation quality on this screen/);
 });
 
-test("the Blood colours menu sits beside lens blood in Combat drama, for the GM only", () => {
+test("the Blood colours menu heads the Blood tab, for the GM only", () => {
   const withBlood = new Map([...menus, ["animater.bloodColorsMenu", { name: "Blood colours", label: "Blood colours", hint: "Blood hint", icon: "fa-solid fa-droplet", restricted: true }]]);
   const gm = model({ isGM: true, menus: withBlood });
-  const drama = gm.tabs.find((t) => t.id === "drama");
-  assert.ok(drama, "the Combat drama tab");
-  assert.equal(drama.rows.find((r) => r.id === "bloodColorsMenu")?.menu, "bloodColorsMenu");
+  const blood = gm.tabs.find((t) => t.id === "blood");
+  assert.ok(blood, "the Blood tab");
+  assert.equal(blood.rows[0]?.menu, "bloodColorsMenu");
   assert.equal(rowsOf(model({ isGM: false, menus: withBlood })).bloodColorsMenu, undefined, "restricted to the GM");
 });
 
@@ -316,7 +316,7 @@ test("the window's reset asks, downloads the backup before the first set, resets
   assert.equal(log[0][1], true, "a GM is offered the world's");
   assert.deepEqual(log[1][1].world, { groundMarks: false, groundMarkMinutes: 5 }, "the backup holds exactly what changes");
   assert.deepEqual(log[1][1].client, { groundMarksLocal: false, quality: false });
-  assert.deepEqual(log.filter((e) => e[0] === "set").map((e) => e[1]), ["quality", "groundMarks", "groundMarksLocal", "groundMarkMinutes"], "in the window's own order");
+  assert.deepEqual(log.filter((e) => e[0] === "set").map((e) => e[1]), ["groundMarks", "groundMarksLocal", "groundMarkMinutes", "quality"], "in the window's own order");
   assert.deepEqual([store.cameraShake, store.automatic, store.crossoverCatalog], [true, true, true], "already default, exempt, exempt");
   assert.match(log.at(-2)[1], /4 settings reset to default/);
   assert.deepEqual(log.at(-1)[1], { world: true });
@@ -337,7 +337,7 @@ test("the window's reset asks, downloads the backup before the first set, resets
 test("a setting that refuses to reset is reported, the others still reset, and it does not ask for a reload", async () => {
   const { w, log, store } = resetWindow({ values: changed, failing: "groundMarkMinutes" });
   await w.reset();
-  assert.deepEqual(log.filter((e) => e[0] === "set").map((e) => e[1]), ["quality", "groundMarks", "groundMarksLocal"]);
+  assert.deepEqual(log.filter((e) => e[0] === "set").map((e) => e[1]), ["groundMarks", "groundMarksLocal", "quality"]);
   assert.equal(store.groundMarkMinutes, 5);
   assert.match(log.find((e) => e[0] === "error")[1], /could not reset groundMarkMinutes: groundMarkMinutes is read-only/);
   assert.match(log.find((e) => e[0] === "info")[1], /3 settings reset to default/);
@@ -346,7 +346,7 @@ test("a setting that refuses to reset is reported, the others still reset, and i
   const one = resetWindow({ values: { ...changed, quality: true }, failing: "groundMarkMinutes" });
   await one.w.reset();
   assert.ok(!one.log.some((e) => e[0] === "reload"));
-  // One tab only: just its rows are in reach, so the Look tab's quality stays.
+  // One tab only: just its rows are in reach, so the Interface tab's quality stays.
   const tab = resetWindow({ values: changed }), ground = SETTINGS_TABS.find((t) => t.rows.some((r) => r.world === "groundMarks")).id;
   await tab.w.reset(ground);
   assert.deepEqual(tab.log.filter((e) => e[0] === "set").map((e) => e[1]), ["groundMarks", "groundMarksLocal", "groundMarkMinutes"]);

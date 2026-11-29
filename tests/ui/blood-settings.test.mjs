@@ -6,9 +6,13 @@ import { SETTINGS_TABS, WINDOW_SETTING_KEYS } from '../../scripts/ui/settings-wi
 const main = readFileSync(new URL('../../scripts/main.mjs', import.meta.url), 'utf8');
 const KEYS = ['floorBloodForever', 'floorBloodAmount', 'bloodDripAmount', 'woundBloodAmount', 'bloodWashes', 'bloodInWater', 'bloodFootprints'];
 
-test('the blood settings sit with the other blood settings, in the window', () => {
-  const row = SETTINGS_TABS.flatMap((t) => t.rows).find((r) => r.extras?.includes('bloodTrail'));
-  for (const key of KEYS) { assert.ok(row.extras.includes(key), key); assert.ok(WINDOW_SETTING_KEYS.includes(key), key); assert.ok(main.includes(`registerSetting("${key}"`), key); }
+test('the blood settings sit together in the Blood tab, in the window', () => {
+  const blood = SETTINGS_TABS.find((t) => t.id === 'blood');
+  const keys = blood.rows.flatMap((r) => [r.world, r.local, ...(r.extras ?? [])]).filter(Boolean);
+  for (const key of ['bloodTrail', ...KEYS]) { assert.ok(keys.includes(key), key); assert.ok(WINDOW_SETTING_KEYS.includes(key), key); assert.ok(main.includes(`registerSetting("${key}"`), key); }
+  // None of them is left under Movement effects, where they used to be.
+  const movement = SETTINGS_TABS.flatMap((t) => t.rows).find((r) => r.world === 'movementFeel');
+  assert.ok(!movement.extras.some((k) => /blood/i.test(k)));
 });
 
 test('the amounts run from none to twice the usual, the usual by default', () => {
@@ -19,7 +23,8 @@ test('the amounts run from none to twice the usual, the usual by default', () =>
 test("the Splat and Bake buttons are the GM's, and can be hidden", () => {
   const rows = SETTINGS_TABS.flatMap((t) => t.rows);
   // Both sit under the Blood button now; the setting still decides whether that list offers them.
-  for (const key of ['toolSplatBlood', 'toolBakeBlood']) { assert.equal(rows.find((r) => r.local === key)?.gmOnly, true); assert.ok(main.includes(`key: "${key}"`)); assert.ok(main.includes(`['${key}',`)); }
+  const checks = rows.flatMap((r) => r.checklist ?? []);
+  for (const key of ['toolSplatBlood', 'toolBakeBlood']) { assert.equal(checks.find(([k]) => k === key)?.[2]?.gmOnly, true); assert.ok(main.includes(`key: "${key}"`)); assert.ok(main.includes(`['${key}',`)); }
   assert.match(main, /const splatBloodHere = async \(\) => \{\s*if \(!game\.user\?\.isGM/);
   assert.match(main, /const bakeBloodHere = async \(\) => \{\s*if \(!game\.user\?\.isGM/);
 });

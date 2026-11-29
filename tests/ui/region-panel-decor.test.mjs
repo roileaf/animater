@@ -70,7 +70,7 @@ test('the Decorations tool sits in Animater\'s controls and can be hidden', () =
   assert.match(main, /\['toolDecorate','Show the Map painting button'/);
   assert.match(main, /const data = \{ name: "Decorations", color: "#7a9a4a", shapes: strokeShapes\(circles\)/);
   assert.match(main, /await canvas\.scene\.createEmbeddedDocuments\("Region", \[data\]\)/);
-  assert.match(read('scripts/ui/settings-window.mjs'), /\{ local: "toolDecorate" \}/);
+  assert.match(read('scripts/ui/settings-window.mjs'), /\["toolDecorate", "Map painting"\]/, 'a tick in the Buttons in the Animater controls row');
   // A stroke is heard on the window first and kept from Foundry's canvas, so its drag-select box never shows.
   assert.match(main, /window\.addEventListener\("pointerdown", down, true\); window\.addEventListener\("pointermove", move, true\)/);
   assert.match(main, /if \(e\.button !== 0\) return; e\.stopImmediatePropagation\(\); e\.preventDefault\(\);/);

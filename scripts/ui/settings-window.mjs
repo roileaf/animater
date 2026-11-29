@@ -20,10 +20,14 @@ const FULL_OR_LIGHT = [(q) => canShake(q, true), "Needs Full or Light animation 
 // a GM has a use for), `menu` (a button opening another settings menu), `quality` (see FULL_ONLY), `extrasWhen` (an
 // extra shown only while its test on the settings' values holds; saving the row's own setting redraws the window),
 // `preview` (a Preview button that plays the feature on this screen as now set; the window's `preview(key)` option),
-// `noReset` (left alone by Reset to defaults).
+// `noReset` (left alone by Reset to defaults), `extraGroups` ([label, keys, { grid }] runs of extras folded under a
+// heading of their own: a row with dozens of extras reads as a few short lists).
+// Two rows have no setting of their own and carry `id`, `title` and `about` instead: `checklist` ([key, label,
+// { gmOnly }] switches drawn as one grid of ticks: the buttons in the Animater controls) and `mirror` (settings that
+// live in another row, shown again here: every volume in one place; a reset leaves them to their own rows).
+// Each tab's `group` heads its run of tabs in the side list.
 export const SETTINGS_TABS = Object.freeze([
-  { id: "look", label: "Look & light", icon: "fa-solid fa-palette", rows: [
-    { local: "quality" },
+  { id: "look", group: "Creatures", label: "Look & light", icon: "fa-solid fa-palette", rows: [
     { world: "conditionLooks", extras: ["conditionTransitions"] },
     { world: "subtleLasting" },
     { world: "auraStyle", extras: ["auraAccentUnder"], extrasWhen: { auraAccentUnder: (read) => read("auraStyle") === "tokenshade" } },
@@ -33,99 +37,125 @@ export const SETTINGS_TABS = Object.freeze([
     { world: "regionLooks", local: "regionLooksLocal" },
     { world: "natureLooks", local: "natureLooksLocal" },
     { world: "litBySurroundings", local: "litBySurroundingsLocal" },
-    { world: "fireHaze", local: "fireHazeLocal" },
-    { world: "fireSmoke", local: "fireSmokeLocal", extras: ["fireSmokeAmount"] },
     { world: "heldTorches", local: "heldTorchesLocal" },
     { world: "lightOrbs", local: "lightOrbsLocal" },
     { world: "hideLightIcons" },
     { world: "sustainThreads", local: "sustainThreadsLocal" },
     { local: "tokenshadeBlend" },
     { world: "aurasOutsideCombat" },
-    { world: "catalogTokenFx" },
-    { world: "catalogSceneFx" },
     { world: "effectLighting", local: "effectLightingLocal", extras: ["effectLightingDaylight", "effectLightAnimation"] },
     { world: "screenTint", local: "screenTintLocal", extras: ["screenTintStrength"] },
-    { world: "weaponScale" },
-    { world: "weaponRuneFlourishes", when: PF2E },
-    { world: "woundedLooks", local: "woundedLooksLocal" },
-    { world: "defeatedLook" },
-    { world: "damageReactions" },
-    { world: "saveReactions" },
-    { world: "dramaticDeaths" },
-    { world: "bossPresence" },
   ] },
-  { id: "motion", label: "Motion", icon: "fa-solid fa-person-running", rows: [
+  { id: "motion", group: "Creatures", label: "Motion", icon: "fa-solid fa-person-running", rows: [
     { world: "motionPriority" },
     { world: "afterimages", local: "afterimagesLocal" },
     { world: "idleLife", local: "idleLifeLocal", extras: ["idleLifeStrength", "breathVapor"] },
     { world: "idleBreathing", local: "idleBreathingLocal" },
     { world: "idleHover", local: "idleHoverLocal" },
-    { world: "teleportTokens", extras: ["teleportDissolve"] },
-    { world: "newCreatureArrival" },
     { world: "cameraShake", local: "cameraShakeLocal", extras: ["cameraShakeStrength", "footfallTremor", "giantRipples", "earthSpells"], quality: FULL_OR_LIGHT },
-    { world: "killCam", local: "killCamLocal", extras: ["killCamSeconds"], preview: "killCam" },
-    { world: "mapDistortion", local: "mapDistortionLocal", extras: ["shockwaveReach"], quality: FULL_ONLY },
   ] },
-  { id: "floor", label: "Floor & world", icon: "fa-solid fa-mountain-sun", rows: [
-    // Eighty-odd rows in one list is a scroll, not a choice. The `section` on each row heads the run it belongs to,
-    // so the tab reads as eight short lists, none of them longer than a screen or two. It is written on every row,
-    // not only the first of a run: a row left out here (a system, a module, a GM-only setting) must not take its
-    // heading with it. The runs are what a GM is looking for when they come here — the ground underfoot, the light
-    // and shadow on it, the weather over it, the water, what a cave has, what a room has, what lives around it, and
-    // what breaks on it — not how the code is laid out.
-    { section: "Ground & movement", menu: "immersionMenu" },
-    { section: "Ground & movement", world: "immersionForPlayers" },
-    { section: "Ground & movement", world: "groundMarks", local: "groundMarksLocal", extras: ["groundMarkMinutes"] },
-    { section: "Ground & movement", world: "elementReactions", local: "elementReactionsLocal" },
-    { section: "Ground & movement", world: "marksChangeFloor" },
-    { section: "Ground & movement", world: "movementFeel", local: "movementFeelLocal", extras: ["movementFootprintSandSeconds", "movementFootprintMudSeconds", "movementFootprintSnowSeconds", "movementFootprintDirtSeconds", "movementFootprintGrassSeconds", "movementFootprintStoneSeconds", "movementFootprintWoodSeconds", "movementFootprintWaterSeconds", "movementFootprintIceSeconds", "swimWakeSeconds", "underwaterBubbleSeconds", "underwaterLooks", "underwaterOpacity", "swimOutOnLand", "burrowTrailSeconds", "burrowTrailDepth", "movementStealth", "burrowHoles", "burrowHolesStay", "burrowSink", "stepKickAmount", "trackedPrints", "bloodTrail", "bloodDrops", "floorBloodSeconds", "floorBloodForever", "floorBloodAmount", "bloodDripAmount", "woundBloodAmount", "bloodWashes", "bloodInWater", "bloodFootprints", "weatherOnGround", "walkedPathHighlight", "flightDust", "dripAfterSwimming"] },
-    { section: "Ground & movement", local: "movementGmPerception", gmOnly: true },
-    { section: "Ground & movement", world: "quietSneaking" },
-    { section: "Ground & movement", world: "heardSteps", local: "heardStepsLocal", extras: ["heardStepsPlace"] },
-    { section: "Ground & movement", world: "oldTracks", local: "oldTracksLocal" },
-    { section: "Ground & movement", world: "regionSteps", local: "regionStepsLocal" },
+  // Everything a fight does to the creatures in it and to the players' screens, which used to be in three tabs.
+  { id: "combat", group: "Creatures", label: "Combat", icon: "fa-solid fa-bolt", rows: [
+    { world: "damageReactions" },
+    { world: "saveReactions" },
+    { world: "dramaticDeaths" },
+    { world: "woundedLooks", local: "woundedLooksLocal" },
+    { world: "defeatedLook" },
+    { world: "bossPresence" },
+    { world: "killCam", local: "killCamLocal", extras: ["killCamSeconds"], preview: "killCam" },
+    { world: "momentum" },
+    { world: "heroPointGlow", local: "heroPointGlowLocal", extras: ["mythicPointGlow"], when: TWOE },
+    { world: "inspirationGlow", local: "heroPointGlowLocal", when: (env) => env.systemId === "dnd5e" },
+    { world: "hopeGlow", local: "heroPointGlowLocal", when: (env) => env.systemId === "daggerheart" },
+    { world: "victoryGlow", local: "heroPointGlowLocal", when: (env) => env.systemId === "draw-steel" },
+    // The damage lens is one feature: who it reaches and how long it stays were rows of their own, apart from it.
+    { world: "lensBlood", local: "lensBloodLocal", extras: ["lensBloodAmount", "lensWho", "lensWhoLocal", "lensReach", "lensDuration", "lensDurationLocal", "lensTunnel", "lensHeartbeat", "lensWounded", "lensFriendHit"] },
+    { world: "lensEffects", local: "lensEffectsLocal" },
+    { world: "interfaceBleed", local: "interfaceBleedLocal", extras: ["interfaceBleedStrength", "bleedChatReadable", "bleedEdge", "bleedGlass", "bleedDrain", "bleedBeat", "bleedTunnel", "bleedShudder"] },
+    { world: "hidePrivateResults" },
+    { local: "flashTrackerMenus", gmOnly: true },
+    { local: "waitForDice", when: MODULE("dice-so-nice") },
+    { world: "daggerheartDualityAccent", when: (env) => env.systemId === "daggerheart" },
+  ] },
+  // Blood was nine extras of Movement effects and three rows of Combat drama.
+  { id: "blood", group: "Creatures", label: "Blood", icon: "fa-solid fa-droplet", rows: [
+    { menu: "bloodColorsMenu" },
+    { world: "bloodTrail", extras: ["bloodDrops", "floorBloodAmount", "bloodDripAmount", "floorBloodSeconds", "floorBloodForever", "bloodWashes", "bloodInWater", "bloodFootprints"] },
+    { world: "woundBloodAmount" },
+    { world: "bloodOnPortraits" },
+  ] },
+  { id: "ground", group: "The map", label: "Ground & tracks", icon: "fa-solid fa-shoe-prints", rows: [
+    { menu: "immersionMenu" },
+    { world: "immersionForPlayers" },
+    { world: "groundMarks", local: "groundMarksLocal", extras: ["groundMarkMinutes"] },
+    { world: "elementReactions", local: "elementReactionsLocal" },
+    { world: "marksChangeFloor" },
+    { world: "movementFeel", local: "movementFeelLocal",
+      extras: ["stepKickAmount", "trackedPrints", "weatherOnGround", "walkedPathHighlight", "flightDust", "movementStealth",
+        "movementFootprintSandSeconds", "movementFootprintMudSeconds", "movementFootprintSnowSeconds", "movementFootprintDirtSeconds", "movementFootprintGrassSeconds", "movementFootprintStoneSeconds", "movementFootprintWoodSeconds", "movementFootprintWaterSeconds", "movementFootprintIceSeconds",
+        "swimWakeSeconds", "underwaterBubbleSeconds", "underwaterLooks", "underwaterOpacity", "swimOutOnLand", "dripAfterSwimming",
+        "burrowTrailSeconds", "burrowTrailDepth", "burrowHoles", "burrowHolesStay", "burrowSink"],
+      extraGroups: [
+        ["Dust and splashes", ["stepKickAmount", "trackedPrints", "weatherOnGround", "walkedPathHighlight", "flightDust", "movementStealth"]],
+        ["Footprints: seconds each ground keeps them (0 = natural fading)", ["movementFootprintSandSeconds", "movementFootprintMudSeconds", "movementFootprintSnowSeconds", "movementFootprintDirtSeconds", "movementFootprintGrassSeconds", "movementFootprintStoneSeconds", "movementFootprintWoodSeconds", "movementFootprintWaterSeconds", "movementFootprintIceSeconds"], { grid: true }],
+        ["Swimming", ["swimWakeSeconds", "underwaterBubbleSeconds", "underwaterLooks", "underwaterOpacity", "swimOutOnLand", "dripAfterSwimming"]],
+        ["Burrowing", ["burrowTrailSeconds", "burrowTrailDepth", "burrowHoles", "burrowHolesStay", "burrowSink"]],
+      ] },
+    { local: "movementGmPerception", gmOnly: true },
+    { world: "quietSneaking" },
+    { world: "heardSteps", local: "heardStepsLocal", extras: ["heardStepsPlace"] },
+    { world: "oldTracks", local: "oldTracksLocal" },
+    { world: "regionSteps", local: "regionStepsLocal" },
     // Both of this button's switches in one place: the world's experimental tick, and each screen's "show it".
     // They used to sit a tab and a settings window apart — a GM turned one off, saw the other still on, and read the
     // two as unrelated (Discord, 2026-11-20). GM-only: the button itself is the GM's, so a player has nothing here.
-    { section: "Ground & movement", world: "experimentalWaterRegions", extras: ["toolDetectWater"], gmOnly: true },
-    { section: "Shadows & sunlight", world: "groundShadows", local: "groundShadowsLocal" },
-    { section: "Shadows & sunlight", world: "shadowsOverTokens", local: "shadowsOverTokensLocal" },
-    { section: "Shadows & sunlight", world: "shadowShapes", local: "shadowShapesLocal" },
-    { section: "Shadows & sunlight", world: "lightShadows", local: "lightShadowsLocal" },
-    { section: "Shadows & sunlight", world: "wallShadows", local: "wallShadowsLocal", extras: ["wallShadowHeight"] },
-    { section: "Shadows & sunlight", world: "windowLight", local: "windowLightLocal" },
-    { section: "Shadows & sunlight", world: "canopyLight", local: "canopyLightLocal" },
-    { section: "Shadows & sunlight", world: "roofLight", local: "roofLightLocal" },
-    { section: "Shadows & sunlight", world: "cloudShadows", local: "cloudShadowsLocal" },
-    { section: "Shadows & sunlight", world: "surfaceGlints", local: "surfaceGlintsLocal" },
-    { section: "Shadows & sunlight", world: "heatShimmer", local: "heatShimmerLocal" },
-    { section: "Shadows & sunlight", world: "windowGlow", local: "windowGlowLocal" },
-    { section: "Shadows & sunlight", world: "lightFlames", local: "lightFlamesLocal" },
-    { section: "Shadows & sunlight", world: "windFlames", local: "windFlamesLocal" },
-    { section: "Shadows & sunlight", menu: "sunMenu" },
-    { section: "Shadows & sunlight", world: "sunColor", local: "sunColorLocal", extras: ["sunColorStrength", "timeOfDayColor", "darknessBySun", "moonLight"] },
-    { section: "Weather & seasons", world: "lightningFlashes", local: "lightningFlashesLocal", extras: ["lightningFlashStrength"] },
-    { section: "Weather & seasons", world: "fallingLeaves", local: "fallingLeavesLocal" },
-    { section: "Weather & seasons", world: "morningMist", local: "morningMistLocal" },
-    { section: "Weather & seasons", world: "wetGround", local: "wetGroundLocal", extras: ["wetMinutes", "dryHours"] },
-    { section: "Weather & seasons", world: "snowCover", local: "snowCoverLocal", extras: ["thawHours"] },
-    { section: "Weather & seasons", world: "tileSnow", local: "tileSnowLocal" },
-    { section: "Weather & seasons", world: "frozenWater", local: "frozenWaterLocal", extras: ["iceHoursLeast", "iceHoursMost"] },
-    { section: "Weather & seasons", world: "treeSway", local: "treeSwayLocal" },
-    { section: "Weather & seasons", world: "localGusts", local: "localGustsLocal", extras: ["giantsScare", "windSpells"] },
-    { section: "Weather & seasons", world: "seasonGround", local: "seasonGroundLocal" },
-    { section: "Weather & seasons", world: "rainbows", local: "rainbowsLocal" },
-    { section: "Weather & seasons", world: "weatherLight", local: "weatherLightLocal", extras: ["cloudDarkness", "stormSceneDarkness"] },
-    { section: "Weather & seasons", world: "weatherOnMap", local: "weatherOnMapLocal", extras: ["weatherFallsDown", "weatherFade", "weatherBurstPlayers"] },
-    { section: "Weather & seasons", world: "weatherClouds", local: "weatherCloudsLocal" },
-    { section: "Weather & seasons", world: "weatherSounds", local: "weatherSoundsLocal", extras: ["weatherVolume", "thunderPanning"] },
-    { section: "Weather & seasons", world: "rainRings", local: "rainRingsLocal" },
-    { section: "Water & shore", world: "coast", local: "coastLocal" },
-    { section: "Water & shore", world: "waterfalls", local: "waterfallsLocal", extras: ["waterfallVolume"] },
-    { section: "Water & shore", world: "waterMirror", local: "waterMirrorLocal", extras: ["waterMirrorRings"] },
-    { section: "Water & shore", world: "movingWater", local: "movingWaterLocal" },
-    { section: "Water & shore", world: "shipRocking", local: "shipRockingLocal" },
-    { section: "Water & shore", world: "riverSounds", local: "riverSoundsLocal", extras: ["riverVolume"] },
+    { world: "experimentalWaterRegions", extras: ["toolDetectWater"], gmOnly: true },
+  ] },
+  { id: "light", group: "The map", label: "Light & shadow", icon: "fa-solid fa-sun", rows: [
+    { world: "groundShadows", local: "groundShadowsLocal" },
+    { world: "shadowsOverTokens", local: "shadowsOverTokensLocal" },
+    { world: "shadowShapes", local: "shadowShapesLocal" },
+    { world: "lightShadows", local: "lightShadowsLocal" },
+    { world: "wallShadows", local: "wallShadowsLocal", extras: ["wallShadowHeight"] },
+    { world: "windowLight", local: "windowLightLocal" },
+    { world: "canopyLight", local: "canopyLightLocal" },
+    { world: "roofLight", local: "roofLightLocal" },
+    { world: "cloudShadows", local: "cloudShadowsLocal" },
+    { world: "surfaceGlints", local: "surfaceGlintsLocal" },
+    { world: "heatShimmer", local: "heatShimmerLocal" },
+    { world: "windowGlow", local: "windowGlowLocal" },
+    { world: "lightFlames", local: "lightFlamesLocal" },
+    { world: "windFlames", local: "windFlamesLocal" },
+    { menu: "sunMenu" },
+    { world: "sunColor", local: "sunColorLocal", extras: ["sunColorStrength", "timeOfDayColor", "darknessBySun", "moonLight"] },
+  ] },
+  { id: "weather", group: "The map", label: "Weather & seasons", icon: "fa-solid fa-cloud-sun-rain", rows: [
+    { world: "weatherOnMap", local: "weatherOnMapLocal", extras: ["weatherFallsDown", "weatherFade", "weatherBurstPlayers"] },
+    { world: "weatherClouds", local: "weatherCloudsLocal" },
+    { world: "weatherLight", local: "weatherLightLocal", extras: ["cloudDarkness", "stormSceneDarkness"] },
+    { world: "lightningFlashes", local: "lightningFlashesLocal", extras: ["lightningFlashStrength"] },
+    { world: "weatherSounds", local: "weatherSoundsLocal", extras: ["weatherVolume", "thunderPanning"] },
+    { world: "localGusts", local: "localGustsLocal", extras: ["windSpells"] },
+    { world: "treeSway", local: "treeSwayLocal" },
+    { world: "fallingLeaves", local: "fallingLeavesLocal" },
+    { world: "morningMist", local: "morningMistLocal" },
+    { world: "wetGround", local: "wetGroundLocal", extras: ["wetMinutes", "dryHours"] },
+    { world: "snowCover", local: "snowCoverLocal", extras: ["thawHours"] },
+    { world: "tileSnow", local: "tileSnowLocal" },
+    { world: "seasonGround", local: "seasonGroundLocal" },
+    { world: "rainbows", local: "rainbowsLocal" },
+  ] },
+  { id: "water", group: "The map", label: "Water", icon: "fa-solid fa-water", rows: [
+    { world: "coast", local: "coastLocal" },
+    { world: "movingWater", local: "movingWaterLocal" },
+    { world: "waterMirror", local: "waterMirrorLocal", extras: ["waterMirrorRings"] },
+    { world: "rainRings", local: "rainRingsLocal" },
+    { world: "frozenWater", local: "frozenWaterLocal", extras: ["iceHoursLeast", "iceHoursMost"] },
+    { world: "waterfalls", local: "waterfallsLocal", extras: ["waterfallVolume"] },
+    { world: "riverSounds", local: "riverSoundsLocal", extras: ["riverVolume"] },
+    { world: "shipRocking", local: "shipRockingLocal" },
+  ] },
+  { id: "caves", group: "The map", label: "Caves & indoors", icon: "fa-solid fa-dungeon", rows: [
     { section: "Caves", world: "caveMist", local: "caveMistLocal" },
     { section: "Caves", world: "caveFungus", local: "caveFungusLocal" },
     { section: "Caves", world: "caveCrystals", local: "caveCrystalsLocal" },
@@ -140,31 +170,44 @@ export const SETTINGS_TABS = Object.freeze([
     { section: "Caves", world: "cavePebbles", local: "cavePebblesLocal" },
     { section: "Caves", world: "caveRubble", local: "caveRubbleLocal" },
     { section: "Caves", world: "caveSkylight", local: "caveSkylightLocal" },
-    { section: "Indoors & air", world: "lampEmbers", local: "lampEmbersLocal" },
-    { section: "Indoors & air", world: "lampMotes", local: "lampMotesLocal" },
-    { section: "Indoors & air", world: "ceilingDust", local: "ceilingDustLocal" },
-    { section: "Indoors & air", world: "drips", local: "dripsLocal" },
-    { section: "Indoors & air", world: "drafts", local: "draftsLocal" },
-    { section: "Indoors & air", world: "torchDraft", local: "torchDraftLocal" },
-    { section: "Indoors & air", world: "roomSmoke", local: "roomSmokeLocal" },
-    { section: "Indoors & air", world: "fireSounds", local: "fireSoundsLocal", extras: ["fireVolume", "heldFireSounds"] },
-    { section: "Life around the map", world: "vermin", local: "verminLocal" },
-    { section: "Life around the map", world: "verminSounds", local: "verminSoundsLocal" },
-    { section: "Life around the map", local: "wildlifeLocal" },
-    { section: "Life around the map", world: "wildlifeSounds", local: "wildlifeSoundsLocal" },
-    { section: "Life around the map", local: "firefliesLocal" },
-    { section: "Life around the map", local: "dawnChorusLocal" },
-    { section: "Life around the map", local: "carrionLocal" },
-    { section: "Life around the map", world: "townLife", local: "townLifeLocal" },
-    { section: "Life around the map", world: "tavernMurmur", local: "tavernMurmurLocal" },
-    { section: "Impacts & breakage", world: "energyBlast", local: "energyBlastLocal", extras: ["blastReactions", "blastReactionSeconds", "blastPush", "blastBreaks"] },
-    { section: "Impacts & breakage", world: "doorBurst", local: "doorBurstLocal" },
-    { section: "Impacts & breakage", world: "projectileWalls" },
-    { section: "Impacts & breakage", world: "dispelShatter", local: "dispelShatterLocal" },
-    { section: "Impacts & breakage", world: "stuckShots", local: "stuckShotsLocal" },
+    { section: "Fire, smoke and air", world: "fireHaze", local: "fireHazeLocal" },
+    { section: "Fire, smoke and air", world: "fireSmoke", local: "fireSmokeLocal", extras: ["fireSmokeAmount"] },
+    { section: "Fire, smoke and air", world: "roomSmoke", local: "roomSmokeLocal" },
+    { section: "Fire, smoke and air", world: "lampEmbers", local: "lampEmbersLocal" },
+    { section: "Fire, smoke and air", world: "torchDraft", local: "torchDraftLocal" },
+    { section: "Fire, smoke and air", world: "fireSounds", local: "fireSoundsLocal", extras: ["fireVolume", "heldFireSounds"] },
+    { section: "Fire, smoke and air", world: "lampMotes", local: "lampMotesLocal" },
+    { section: "Fire, smoke and air", world: "ceilingDust", local: "ceilingDustLocal" },
+    { section: "Fire, smoke and air", world: "drips", local: "dripsLocal" },
+    { section: "Fire, smoke and air", world: "drafts", local: "draftsLocal" },
   ] },
-  { id: "sound", label: "Sound", icon: "fa-solid fa-volume-high", rows: [
+  { id: "life", group: "The map", label: "Life", icon: "fa-solid fa-paw", rows: [
+    { world: "vermin", local: "verminLocal" },
+    { world: "verminSounds", local: "verminSoundsLocal" },
+    { world: "doorBurst", local: "doorBurstLocal" },
+    { local: "wildlifeLocal" },
+    { world: "wildlifeSounds", local: "wildlifeSoundsLocal" },
+    { local: "firefliesLocal" },
+    { local: "dawnChorusLocal" },
+    { local: "carrionLocal" },
+    { world: "giantsScare" },
+    { world: "townLife", local: "townLifeLocal" },
+    { world: "tavernMurmur", local: "tavernMurmurLocal" },
+  ] },
+  { id: "impacts", group: "Spells & sound", label: "Spells & impacts", icon: "fa-solid fa-burst", rows: [
+    { world: "energyBlast", local: "energyBlastLocal", extras: ["blastReactions", "blastReactionSeconds", "blastPush", "blastBreaks"] },
+    { world: "projectileWalls" },
+    { world: "stuckShots", local: "stuckShotsLocal" },
+    { world: "dispelShatter", local: "dispelShatterLocal" },
+    { world: "teleportTokens", extras: ["teleportDissolve"] },
+    { world: "newCreatureArrival" },
+    { world: "mapDistortion", local: "mapDistortionLocal", extras: ["shockwaveReach"], quality: FULL_ONLY },
+    { world: "weaponScale" },
+    { world: "weaponRuneFlourishes", when: PF2E },
+  ] },
+  { id: "sound", group: "Spells & sound", label: "Sound", icon: "fa-solid fa-volume-high", rows: [
     { world: "animaterSounds", local: "animaterSoundsLocal" },
+    { id: "volumes", title: "Volumes", about: "Every Animater sound's volume in one place. Each also sits under its own feature.", mirror: ["weatherVolume", "riverVolume", "waterfallVolume", "fireVolume", "carrierVolume"] },
     { world: "roomAcoustics", local: "roomReverbLocal" },
     { local: "muffleWalls" },
     { world: "footstepSounds", local: "footstepSoundsLocal" },
@@ -176,25 +219,15 @@ export const SETTINGS_TABS = Object.freeze([
     { world: "creatureVoiceFolder" },
     { menu: "hitSoundsMenu" },
   ] },
-  { id: "drama", label: "Combat drama", icon: "fa-solid fa-bolt", rows: [
-    { world: "momentum" },
-    { world: "heroPointGlow", local: "heroPointGlowLocal", extras: ["mythicPointGlow"], when: TWOE },
-    { world: "inspirationGlow", local: "heroPointGlowLocal", when: (env) => env.systemId === "dnd5e" },
-    { world: "hopeGlow", local: "heroPointGlowLocal", when: (env) => env.systemId === "daggerheart" },
-    { world: "victoryGlow", local: "heroPointGlowLocal", when: (env) => env.systemId === "draw-steel" },
-    { world: "lensBlood", local: "lensBloodLocal", extras: ["lensBloodAmount", "lensTunnel", "lensHeartbeat", "lensWounded", "lensFriendHit"] },
-    { world: "lensEffects", local: "lensEffectsLocal" },
-    { world: "lensReach" },
-    { world: "lensWho", local: "lensWhoLocal" },
-    { world: "bloodOnPortraits" },
-    { world: "lensDuration", local: "lensDurationLocal" },
-    { menu: "bloodColorsMenu" },
-    { local: "flashTrackerMenus", gmOnly: true },
-    { world: "hidePrivateResults" },
-    { local: "waitForDice", when: MODULE("dice-so-nice") },
-    { world: "daggerheartDualityAccent", when: (env) => env.systemId === "daggerheart" },
+  { id: "scenes", group: "Table", label: "Scenes & map making", icon: "fa-solid fa-map", rows: [
+    { world: "sceneArrival", local: "sceneArrivalLocal" },
+    { world: "handoutArrival", local: "handoutArrivalLocal" },
+    { world: "mapMaking" },
+    { world: "paintedWalls", local: "paintedWallsLocal" },
+    { world: "carriers", extras: ["carrierVolume"] },
+    { world: "carrierSounds", local: "carrierSoundsLocal" },
   ] },
-  { id: "automation", label: "Automation & catalogs", icon: "fa-solid fa-wand-magic-sparkles", rows: [
+  { id: "automation", group: "Table", label: "Automation & catalogs", icon: "fa-solid fa-wand-magic-sparkles", rows: [
     // Off by default: a reset would quietly stop every saved recipe playing, so it never resets this one.
     { world: "automatic", noReset: true },
     // Off by default: a reset would take the other system's catalogs away from a world using them, so it is exempt too.
@@ -205,36 +238,25 @@ export const SETTINGS_TABS = Object.freeze([
     { world: "npcStrikeGuess", when: PF2E },
     { local: "lastingMode" },
     { world: "areaLoopMode" },
+    { world: "playerAccess" },
+    { world: "catalogTokenFx" },
+    { world: "catalogSceneFx" },
   ] },
-  { id: "interface", label: "Interface & performance", icon: "fa-solid fa-gauge-high", rows: [
-    { local: "showControlButton" },
-    { world: "mapMaking" },
-    { local: "toolCaveIn" },
-    { local: "toolEnergyBlast" },
-    { local: "toolDecorate" },
-    { local: "toolClearRubble" },
-    { local: "toolRepairProps", gmOnly: true },
-    { local: "toolMoments", gmOnly: true },
-    { local: "toolBossEntrance", gmOnly: true },
-    { local: "toolClearBlood" },
-    { local: "toolSplatBlood", gmOnly: true },
-    { local: "toolBakeBlood", gmOnly: true },
-    { local: "toolClearGroundMarks", gmOnly: true },
-    { local: "toolClouds" },
-    { local: "toolFlames" },
-    { world: "carriers", extras: ["carrierVolume"] },
-    { local: "toolCarry" },
+  { id: "interface", group: "Table", label: "Interface & performance", icon: "fa-solid fa-gauge-high", rows: [
+    { local: "quality" },
+    { id: "controlButtons", title: "Buttons in the Animater controls", about: "Which buttons you see. A hidden button's feature keeps working.",
+      checklist: [["showControlButton", "Animater"], ["toolCaveIn", "Cave-in"], ["toolEnergyBlast", "Energy Blast"], ["toolDecorate", "Map painting"],
+        ["toolClearRubble", "Clear rubble"], ["toolRepairProps", "Repair broken props", { gmOnly: true }], ["toolBreachWall", "Breach wall", { gmOnly: true }],
+        ["toolMoments", "Moments", { gmOnly: true }], ["toolBossEntrance", "Boss entrance", { gmOnly: true }], ["toolClearBlood", "Clear blood"],
+        ["toolSplatBlood", "Splat blood", { gmOnly: true }], ["toolBakeBlood", "Bake blood", { gmOnly: true }], ["toolClearGroundMarks", "Clear ground marks", { gmOnly: true }],
+        ["toolAnimals", "Animals", { gmOnly: true }], ["toolWeather", "Weather", { gmOnly: true }], ["toolClouds", "Clouds"], ["toolFlames", "Flames"], ["toolCarry", "Carrier"]] },
     { local: "tuckDuringPlayback" },
     { local: "hoverExplain" },
-    { world: "playerAccess" },
     { world: "windowIcons" },
     { local: "regionPanelOpens", gmOnly: true },
-    { world: "sceneArrival", local: "sceneArrivalLocal" },
-    { world: "handoutArrival", local: "handoutArrivalLocal" },
-    { world: "interfaceBleed", local: "interfaceBleedLocal", extras: ["interfaceBleedStrength", "bleedChatReadable", "bleedEdge", "bleedGlass", "bleedDrain", "bleedBeat", "bleedTunnel", "bleedShudder"] },
     { local: "sequencerSpeedups", extras: ["sequencerSpeedupRefresh"] },
   ] },
-  { id: "integrations", label: "Integrations", icon: "fa-solid fa-puzzle-piece", rows: [
+  { id: "integrations", group: "Table", label: "Integrations", icon: "fa-solid fa-puzzle-piece", rows: [
     { world: "effectLightsReveal", when: MODULE("pf2e-visioner") },
     { world: "splatterSync", when: MODULE("splatter") },
     { world: "aaTakeover", when: MODULE("autoanimations") },
@@ -245,7 +267,7 @@ export const SETTINGS_TABS = Object.freeze([
 ]);
 
 // Every setting the window edits, so main.mjs can check none is left listed in Configure Settings.
-export const WINDOW_SETTING_KEYS = Object.freeze([...new Set(SETTINGS_TABS.flatMap((t) => t.rows.flatMap((r) => [r.world, r.local, ...(r.extras ?? [])].filter(Boolean))))]);
+export const WINDOW_SETTING_KEYS = Object.freeze([...new Set(SETTINGS_TABS.flatMap((t) => t.rows.flatMap((r) => [r.world, r.local, ...(r.extras ?? []), ...(r.checklist ?? []).map(([k]) => k), ...(r.mirror ?? [])].filter(Boolean))))]);
 
 const isWorld = (scope) => scope === "world";
 // What kind of control a setting takes, from its registration.
@@ -278,30 +300,43 @@ export function settingsModel({ id = "animater", registry, get, menus = new Map(
       if (row.menu) {
         const menu = menus.get(`${id}.${row.menu}`);
         if (!menu || (menu.restricted && !isGM)) continue;
-        rows.push({ id: row.menu, menu: row.menu, section: row.section ?? null, name: String(menu.name ?? ""), hint: String(menu.hint ?? ""), label: String(menu.label ?? menu.name ?? ""), icon: menu.icon ?? "", world: null, local: null, extras: [], worldOff: false });
+        rows.push({ id: row.menu, menu: row.menu, section: row.section ?? null, name: String(menu.name ?? ""), hint: String(menu.hint ?? ""), label: String(menu.label ?? menu.name ?? ""), icon: menu.icon ?? "", world: null, local: null, extras: [], checks: [], worldOff: false });
+        continue;
+      }
+      // A row of its own words: the buttons' ticks, or settings shown again from their own rows.
+      if (row.checklist || row.mirror) {
+        const checks = (row.checklist ?? []).filter(([, , o]) => isGM || !o?.gmOnly).map(([key, label]) => { const c = control(key); return c && mine(c) ? { ...c, label } : null; }).filter(Boolean);
+        const extras = (row.mirror ?? []).map(control).filter(mine);
+        if (!checks.length && !extras.length) continue;
+        rows.push({ id: row.id, section: row.section ?? null, name: row.title, hint: row.about ?? "", world: null, local: null, extras, checks, mirror: !!row.mirror, preview: null, worldOff: false, qualityNote: null });
         continue;
       }
       const worldC = control(row.world), localC = control(row.local);
       const lead = worldC ?? localC;
       if (!lead) continue;
       const world = mine(worldC) ? worldC : null, local = mine(localC) ? localC : null;
-      const extras = (row.extras ?? []).filter((key) => row.extrasWhen?.[key]?.(read) ?? true).map(control).filter(mine);
+      const groupOf = new Map((row.extraGroups ?? []).flatMap(([label, keys, o]) => keys.map((k) => [k, { label, grid: o?.grid === true }])));
+      const extras = (row.extras ?? []).filter((key) => row.extrasWhen?.[key]?.(read) ?? true).map(control).filter(mine)
+        .map((c) => (groupOf.has(c.key) ? { ...c, group: groupOf.get(c.key) } : c));
       if (!world && !local && !extras.length) continue;
+      // The switch that folds the extras away while it is off: the world's for a GM, this screen's for a player.
+      const fold = [world, local].find((c) => c?.kind === "boolean") ?? null;
       rows.push({
-        id: row.world ?? row.local, section: row.section ?? null, name: lead.name, hint: lead.hint, world, local, extras, preview: row.preview ?? null,
+        id: row.world ?? row.local, section: row.section ?? null, name: lead.name, hint: lead.hint, world, local, extras, checks: [], preview: row.preview ?? null,
+        foldKey: extras.length && fold ? fold.key : null, folded: !!(extras.length && fold && fold.value === false),
         // A player whose GM turned the feature off for everyone: their own switch changes nothing for now.
         worldOff: !isGM && !!local && (worldC?.value === false || (worldC?.kind === "select" && worldC.value === "off")),
         // This screen's animation quality never draws it, whatever the switches say.
         qualityNote: row.quality && typeof quality === "string" && !row.quality[0](quality) ? row.quality[1] : null,
       });
     }
-    if (rows.length) tabs.push({ id: tab.id, label: tab.label, icon: tab.icon, rows });
+    if (rows.length) tabs.push({ id: tab.id, group: tab.group ?? null, label: tab.label, icon: tab.icon, rows });
   }
   return { isGM, tabs };
 }
 
 // The text a row is found by: its own name and hint, and each of its switches' and extras'.
-export const rowSearchText = (row) => [row.name, row.hint, row.world?.name, row.local?.name, ...row.extras.flatMap((e) => [e.name, e.hint])]
+export const rowSearchText = (row) => [row.name, row.hint, row.world?.name, row.local?.name, ...row.extras.flatMap((e) => [e.name, e.hint]), ...(row.checks ?? []).flatMap((c) => [c.label, c.name])]
   .filter(Boolean).join(" ").toLowerCase();
 // The rows a search shows, across every tab: each word of the query in the row's text. An empty query shows all.
 export function searchRows(model, query = "") {
@@ -333,8 +368,10 @@ export function resettableSettings(tabs = SETTINGS_TABS, { id = "animater", regi
   for (const t of tabs) {
     if (tab && t.id !== tab) continue;
     for (const row of t.rows) {
-      if (row.menu || row.noReset || (row.when && !row.when(env)) || (row.gmOnly && !isGM)) continue;
-      for (const key of [row.world, row.local, ...(row.extras ?? [])]) {
+      // A mirror row's settings belong to their own rows (and tabs), so a tab's reset leaves them alone.
+      if (row.menu || row.mirror || row.noReset || (row.when && !row.when(env)) || (row.gmOnly && !isGM)) continue;
+      const checks = (row.checklist ?? []).filter(([, , o]) => isGM || !o?.gmOnly).map(([k]) => k);
+      for (const key of [row.world, row.local, ...(row.extras ?? []), ...checks]) {
         const scope = key ? registry.get(`${id}.${key}`)?.scope : null;
         if (scope === "world" ? world && isGM : scope === "client" && client) keys.add(key);
       }
@@ -370,16 +407,44 @@ function input(c, label) {
   return `<input type="text" ${attrs} value="${esc(c.value)}">`;
 }
 const cell = (c, caption, cls) => `<label class="an-set-switch ${cls}" title="${esc(c.hint)}"><span>${esc(caption)}</span>${input(c, `${c.name}: ${caption}`)}</label>`;
+// A hint's first sentence, for the line under a row's name; the whole hint goes behind the (i) beside it, and the
+// search still reads all of it. A first sentence too long for one line is cut at a word.
+export function shortHint(hint, most = 150) {
+  const text = String(hint ?? "").trim();
+  const first = text.match(/^[\s\S]+?[.!?](?=\s+[A-Z("“]|$)/)?.[0] ?? text;
+  if (first.length <= most) return first;
+  const cut = first.slice(0, most), at = cut.lastIndexOf(" ");
+  return `${(at > most * 0.6 ? cut.slice(0, at) : cut).replace(/[,;:\s]+$/, "")}…`;
+}
+const extraHTML = (e) => `<div class="an-set-extra" title="${esc(e.hint)}"><span>${esc(e.name)}${e.scope === "client" ? " <small>(this screen)</small>" : ""}</span>${input(e, e.name)}</div>`;
+// The extras, each run that shares a group folded under its heading (closed until opened, or while a search is on).
+function extrasHTML(extras) {
+  let html = "";
+  for (let i = 0; i < extras.length;) {
+    const group = extras[i].group;
+    if (!group) { html += extraHTML(extras[i]); i++; continue; }
+    const run = [];
+    while (i < extras.length && extras[i].group?.label === group.label) run.push(extras[i++]);
+    html += `<details class="an-set-fold${group.grid ? " an-set-fold-grid" : ""}"><summary>${esc(group.label)} <small>${run.length}</small></summary><div class="an-set-fold-body">${run.map(extraHTML).join("")}</div></details>`;
+  }
+  return html;
+}
 function rowHTML(row, tab) {
-  const head = `<div class="an-set-text"><strong>${esc(row.name)}</strong>${row.worldOff ? ` <em class="an-set-off">Off in this world</em>` : ""}${row.qualityNote ? ` <em class="an-set-off">${esc(row.qualityNote)}</em>` : ""}<p>${esc(row.hint)}</p></div>`;
+  const short = shortHint(row.hint), more = short !== String(row.hint ?? "").trim() ? ` <i class="fa-solid fa-circle-info an-set-more" data-tooltip="${esc(row.hint)}" data-tooltip-direction="UP" aria-label="${esc(row.hint)}"></i>` : "";
+  const head = `<div class="an-set-text"><strong>${esc(row.name)}</strong>${more}${row.worldOff ? ` <em class="an-set-off">Off in this world</em>` : ""}${row.qualityNote ? ` <em class="an-set-off">${esc(row.qualityNote)}</em>` : ""}<p>${esc(short)}</p></div>`;
   if (row.menu) return `<div class="an-set-row" data-row="${esc(row.id)}" data-tab="${esc(tab)}">${head}<div class="an-set-controls"><button type="button" data-menu="${esc(row.menu)}">${row.icon ? `<i class="${esc(row.icon)}"></i> ` : ""}${esc(row.label)}</button></div></div>`;
+  // The buttons in the Animater controls: one grid of ticks, each with its own setting's hint.
+  if (row.checks?.length) return `<div class="an-set-row" data-row="${esc(row.id)}" data-tab="${esc(tab)}">${head}<div class="an-set-checks">${row.checks.map((c) => `<label class="an-set-check" title="${esc(c.hint)}">${input(c, c.name)}<span>${esc(c.label)}</span></label>`).join("")}</div></div>`;
   // A feature with a world switch and its own screen's: "Everyone" and "My screen"; a lone setting needs no caption.
   const both = row.world && row.local;
   const controls = [row.world && cell(row.world, both || row.world.kind === "boolean" ? "Everyone" : "", "an-set-world"),
     row.local && cell(row.local, both || row.local.kind === "boolean" ? "My screen" : "", "an-set-local")].filter(Boolean).join("");
   const preview = row.preview ? `<div class="an-set-extra"><span>See it on this screen, at the length set</span><button type="button" data-preview="${esc(row.preview)}"><i class="fa-solid fa-play"></i> Preview</button></div>` : "";
-  const extras = row.extras.map((e) => `<div class="an-set-extra" title="${esc(e.hint)}"><span>${esc(e.name)}${e.scope === "client" ? " <small>(this screen)</small>" : ""}</span>${input(e, e.name)}</div>`).join("") + preview;
-  return `<div class="an-set-row" data-row="${esc(row.id)}" data-tab="${esc(tab)}">${head}<div class="an-set-controls">${controls}</div>${extras ? `<div class="an-set-extras">${extras}</div>` : ""}</div>`;
+  const extras = extrasHTML(row.extras) + preview;
+  // Extras fold away while the row's switch is off (still in the page: a search finds them, and they keep their values).
+  const fold = row.foldKey ? ` data-fold="${esc(row.foldKey)}"` : "";
+  const folded = row.extras.length ? `<p class="an-set-folded-note">${row.extras.length} more setting${row.extras.length === 1 ? "" : "s"} when this is on</p>` : "";
+  return `<div class="an-set-row${row.folded ? " an-set-folded" : ""}" data-row="${esc(row.id)}" data-tab="${esc(tab)}"${fold}>${head}<div class="an-set-controls">${controls}</div>${extras ? `<div class="an-set-extras">${extras}</div>${row.foldKey ? folded : ""}` : ""}</div>`;
 }
 // The tabs a search shows (pure): every tab with a match, or only `tab` once one has been picked.
 export function searchedTabs(hits = [], tab = null) {
@@ -389,7 +454,8 @@ export function searchedTabs(hits = [], tab = null) {
 // The whole window: search, tab buttons, then each tab's rows (only the active tab shows until a search).
 export function settingsWindowHTML(model, { active } = {}) {
   const current = model.tabs.some((t) => t.id === active) ? active : model.tabs[0]?.id;
-  const nav = model.tabs.map((t) => `<button type="button" class="an-set-tab${t.id === current ? " active" : ""}" data-tab-button="${esc(t.id)}"><i class="${esc(t.icon)}"></i> ${esc(t.label)}</button>`).join("");
+  // The tabs in runs under their group's heading (Creatures, The map, ...), drawn from the tabs that are here.
+  const nav = model.tabs.map((t, i) => `${t.group && t.group !== model.tabs[i - 1]?.group ? `<h5 class="an-set-nav-head">${esc(t.group)}</h5>` : ""}<button type="button" class="an-set-tab${t.id === current ? " active" : ""}" data-tab-button="${esc(t.id)}"><i class="${esc(t.icon)}"></i> ${esc(t.label)}</button>`).join("");
   const resetTab = (t) => `<button type="button" class="an-set-reset-tab" data-reset-tab="${esc(t.id)}" title="Put this tab's settings back to their defaults"><i class="fa-solid fa-rotate-left"></i> Reset this tab</button>`;
   // A heading before each run of rows that share a section, so a long tab reads as several short lists. The heading
   // is drawn from the rows that are actually here, so one left out for this system or user takes no heading with it.
@@ -477,6 +543,8 @@ export function settingsWindow(ApplicationV2, {
         while (next && !next.hasAttribute?.("data-section")) { if (next.hasAttribute?.("data-row") && !next.hidden) { any = true; break; } next = next.nextElementSibling; }
         head.hidden = !any;
       }
+      // A search opens the folded groups, so a match inside one is seen; clearing it closes them again.
+      for (const fold of root.querySelectorAll("details.an-set-fold")) fold.open = !!this.query.trim();
       for (const panel of root.querySelectorAll("[data-panel]")) panel.classList.toggle("an-set-has-hits", shown.has(panel.dataset.panel));
       const empty = root.querySelector(".an-set-empty");
       if (empty) empty.hidden = shown.size > 0;
@@ -484,7 +552,7 @@ export function settingsWindow(ApplicationV2, {
     async save(el) {
       const key = el?.dataset?.setting;
       if (!key) return;
-      const control = (this._model ?? this.model()).tabs.flatMap((t) => t.rows.flatMap((r) => [r.world, r.local, ...r.extras])).find((c) => c?.key === key);
+      const control = (this._model ?? this.model()).tabs.flatMap((t) => t.rows.flatMap((r) => [r.world, r.local, ...r.extras, ...(r.checks ?? [])])).find((c) => c?.key === key);
       // Players never write a world setting (the row does not show it to them, and Foundry would refuse).
       if (!control || (control.scope === "world" && !isGM())) return;
       const raw = control.kind === "boolean" ? el.checked : el.value;      const value = parseSettingValue(control, raw);
@@ -492,6 +560,7 @@ export function settingsWindow(ApplicationV2, {
       try {
         await settings().set(id, key, value);
         control.value = value;
+        this.sync(key, value, el);
         // The quality decides which features this screen draws: their notes are redrawn. The aura style shows or
         // hides its extra.
         if (key === "quality" || key === "auraStyle") this.render?.();
@@ -499,6 +568,17 @@ export function settingsWindow(ApplicationV2, {
       } catch (error) {
         globalThis.ui?.notifications?.error(`Animater: could not save ${control.name}: ${error.message}`);
       }
+    }
+    // After a save, without a redraw (which would lose the scroll): the same setting shown again elsewhere (a volume
+    // under its feature and in Volumes) takes the new value, and a row whose switch this is folds or unfolds its extras.
+    sync(key, value, from = null) {
+      const root = this.element;
+      if (!root) return;
+      for (const other of root.querySelectorAll(`[data-setting="${key}"]`)) {
+        if (other === from) continue;
+        if (other.type === "checkbox") other.checked = value === true; else other.value = value;
+      }
+      for (const row of root.querySelectorAll(`[data-fold="${key}"]`)) row.classList.toggle("an-set-folded", value === false);
     }
     // Reset to defaults, for every tab or one: asks first, downloads a backup of what changes, then resets it.
     async reset(tab = null) {
