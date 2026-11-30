@@ -2,6 +2,7 @@
 // sets them alight a while, cold rimes them with frost, lightning crackles round them, force and sound throw them back
 // (ConditionBody's shove), the void and the mind make them tremble. A show only, like the blast: nothing is changed
 // unless the GM has blasts really push.
+import { propMiddle } from './tile-props.mjs';
 
 // Each blast kind's reaction (energy-blast.mjs BLAST_TYPES ids); none for the rest.
 export const BLAST_REACTIONS = Object.freeze({ fire: 'burn', cold: 'frost', electricity: 'shock', force: 'shove', sonic: 'shove', void: 'tremble', psychic: 'tremble' });
@@ -135,6 +136,11 @@ export function arcSegments(ax, ay, bx, by, { depth = 5, rough = 30, random = Ma
  * grid() a square. play(reaction, caught, { seconds, seed }) starts one on each caught creature (burn, frost, shock and
  * the void's haze and warp are drawn here; the shove and the tremble itself move the body, outside); tick(seconds); clear().
  */
+// The middle of a creature's art as drawn: a token hangs by its texture's anchor, which need not be its middle.
+export function artMiddle(mesh) {
+  const flip = (s) => (Number(s) < 0 ? -1 : 1);
+  return propMiddle({ x: mesh.position.x, y: mesh.position.y, width: Math.abs(mesh.width || 0) * flip(mesh.scale?.x), height: Math.abs(mesh.height || 0) * flip(mesh.scale?.y), anchorX: mesh.anchor?.x, anchorY: mesh.anchor?.y, rotation: mesh.rotation });
+}
 // sizeOf(id): the creature's footprint across, from its squares; its art can be scaled well past them.
 export function createBlastReactions({ PIXI, root, meshOf = () => null, sizeOf = () => 0, grid = () => 100 }) {
   const live = [];
@@ -174,11 +180,16 @@ export function createBlastReactions({ PIXI, root, meshOf = () => null, sizeOf =
         const r = live[i]; r.t += seconds;
         const mesh = meshOf(r.id), life = reactionLife(r.t, r.seconds);
         if (!mesh || mesh.destroyed || life <= 0) { end(r); live.splice(i, 1); continue; }
-        const x = mesh.position.x, y = mesh.position.y, body = sizeOf(r.id) || Math.max(Math.abs(mesh.width), Math.abs(mesh.height)) || square, R = body * 0.44;
+        // Where its art is drawn: its middle (not where it hangs, unless it hangs by its middle), and how wide it is now
+        // (its texture scale, and a boss arrival rising or heaping up into it). The flames and the frost keep to its squares
+        // (art scaled up burned several squares tall); the haze rings the art itself, or its clear inner edge cut across a
+        // creature drawn bigger or smaller than its squares, or still rising out of the ground (Paulomat: giant rats burrowing in).
+        const { x, y } = artMiddle(mesh), art = Math.max(Math.abs(mesh.width), Math.abs(mesh.height)) || 0;
+        const body = sizeOf(r.id) || art || square, R = body * 0.44;
         let flick = 1;
         if (r.flame) { r.flame.position.set(x, y - FIRE_LOW * body * FIRE_SIZE); r.flame.scale.set(body * FIRE_SIZE); Object.assign(r.flame.shader.uniforms, { uTime: clock, uLife: life }); }
         if (r.frost) { r.frost.position.set(x, y); r.frost.scale.set(body * FROST_SIZE); Object.assign(r.frost.shader.uniforms, { uTime: clock, uLife: life, uGrow: Math.min(1, r.t / 1.2) }); }
-        if (r.haze) { r.haze.position.set(x, y); r.haze.scale.set(body * HAZE_SIZE); Object.assign(r.haze.shader.uniforms, { uTime: clock, uLife: life }); }
+        if (r.haze) { r.haze.position.set(x, y); r.haze.scale.set((art || body) * HAZE_SIZE); Object.assign(r.haze.shader.uniforms, { uTime: clock, uLife: life }); }
         if (r.warp) Object.assign(r.warp.uniforms, { uTime: clock, uLife: life });
         if (r.core) {
           // A fresh shape every sixtieth-odd of a second: arcs reaching round its edge, fewer as it dies down; now and then a
