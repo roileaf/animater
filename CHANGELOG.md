@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.17.0
+
+- **Fires seen from above.** Everything on the map but the creatures is seen from straight overhead, yet a campfire, brazier or torch light had flame tongues stood up on it as if seen from the side. A fire light is now drawn as a fire looks from above: a dense mass of curling flame over glowing coals, with dark gaps between the licks and a ragged edge, hot yellow where the fuel is and deep red at the fringe, throwing a warm light on the ground. A bonfire is a wide bed of it, a brazier a bowlful, a torch or lantern a small knot, and a cooking pot burns in a ring round the pot.
+- **Fire in the wind.** Out of doors the fire leans over its fuel with the wind, and its smoke and sparks blow away downwind in a widening trail; in still air the smoke is a thin haze over it and the sparks drift out a little. A strong wind hurries the flames a little, never into a blur. Indoors it leans with the draft as before. Sparks are the same size on every fire.
+- **New setting: Fire lights are seen.** Under Flames on fire lights: From above (the default) or From the side, the flame tongues as before. A creature's held torch is always seen from the side.
+- **Psychic and void arrivals fit the art.** The dark haze round a creature hit by psychic or void energy was sized and centred on its squares, so its clear inner edge cut across art drawn bigger or smaller than them, or still rising out of the ground: a giant rat burrowing in had the ring off to one side of it. It now rings the art as drawn. (Reported by Paulomat.)
+- **Bats keep away from campfires.** Bats circled a campfire on a fixed ring over its stones and flew tail first. They no longer gather at campfires, braziers or cooking pots, and fly head first.
+- **Settings window tabs no longer overflow.** With the window small enough to scroll its list of tabs, a two-line tab name ran out of its highlight and over the next tab. The tabs now grow to fit their name. (Reported by Kameleau.)
+
 ## 4.16.0
 
 - **A tidier Animater tab in Scene configuration.** Its options are now in six groups, in Foundry's own boxes: The place, Arriving here, Sun and shadows, Weather, Life and tracks, and Breaking, fire and ice. Options that only matter while another is on sit indented under it and stay hidden while it is off. Untick Breakable props and its eight options fold away, untick Weather on this scene and its rain and storm options do too. Each option has a one-line hint, with the full explanation behind its ⓘ.
