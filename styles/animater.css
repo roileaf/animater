@@ -3251,11 +3251,16 @@ body.an-scrubbing, body.an-scrubbing * { cursor: ew-resize !important; user-sele
 .animater-settings .an-set-search { flex: 0 1 300px; height: 32px; padding: 0 10px; border: 1px solid var(--an-line); border-radius: 8px; background: var(--an-surface); color: var(--an-text); }
 .animater-settings .an-set-note { flex: 1; margin: 0; color: var(--an-muted); font-size: 12px; }
 .animater-settings .an-set-body { display: flex; flex: 1; min-height: 0; }
-.animater-settings .an-set-nav { display: flex; flex-direction: column; gap: 4px; flex: none; width: 200px; padding: 10px; border-right: 1px solid var(--an-line); background: var(--an-panel); overflow-y: auto; }
-.animater-settings .an-set-nav .an-set-tab { min-height: 34px; padding: 7px 10px; text-align: left; border-color: transparent; background: transparent; color: var(--an-muted); }
+.animater-settings .an-set-nav { display: flex; flex-direction: column; gap: 4px; flex: none; width: 200px; padding: 10px; border-right: 1px solid var(--an-line); background: var(--an-panel); overflow-y: auto; scrollbar-gutter: stable; }
+/* Each tab keeps its own height once the list is taller than the window: a column flex box would otherwise squeeze
+   them, and a two-line label spilled out of its box onto the next one (reported on 4.16.0). */
+.animater-settings .an-set-nav > * { flex: none; }
+.animater-settings .an-set-nav .an-set-tab { display: flex; align-items: center; gap: 6px; height: auto; min-height: 34px; padding: 7px 10px; line-height: 1.25; white-space: normal; text-align: left; border-color: transparent; background: transparent; color: var(--an-muted); }
 .animater-settings .an-set-nav .an-set-tab:hover { background: var(--an-surface); color: var(--an-text); }
 .animater-settings .an-set-nav .an-set-tab.active { border-color: var(--an-accent); background: var(--an-surface); color: var(--an-text); }
-.animater-settings .an-set-nav .an-set-tab i { width: 18px; color: var(--an-accent); }
+.animater-settings .an-set-nav .an-set-tab i { flex: none; width: 18px; margin: 0; text-align: center; color: var(--an-accent); }
+/* A label wraps between words; a word too long for a narrow column is hyphenated rather than run past the edge. */
+.animater-settings .an-set-nav .an-set-tab-label { min-width: 0; overflow-wrap: break-word; hyphens: auto; }
 .animater-settings .an-set-searching:not(.an-set-search-tab) .an-set-nav .an-set-tab.active { border-color: transparent; background: transparent; color: var(--an-muted); }
 .animater-settings .an-set-panels { flex: 1; min-width: 0; padding: 4px 16px 16px; overflow-y: auto; }
 .animater-settings .an-set-panel { display: none; }

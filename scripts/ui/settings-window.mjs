@@ -455,7 +455,7 @@ export function searchedTabs(hits = [], tab = null) {
 export function settingsWindowHTML(model, { active } = {}) {
   const current = model.tabs.some((t) => t.id === active) ? active : model.tabs[0]?.id;
   // The tabs in runs under their group's heading (Creatures, The map, ...), drawn from the tabs that are here.
-  const nav = model.tabs.map((t, i) => `${t.group && t.group !== model.tabs[i - 1]?.group ? `<h5 class="an-set-nav-head">${esc(t.group)}</h5>` : ""}<button type="button" class="an-set-tab${t.id === current ? " active" : ""}" data-tab-button="${esc(t.id)}"><i class="${esc(t.icon)}"></i> ${esc(t.label)}</button>`).join("");
+  const nav = model.tabs.map((t, i) => `${t.group && t.group !== model.tabs[i - 1]?.group ? `<h5 class="an-set-nav-head">${esc(t.group)}</h5>` : ""}<button type="button" class="an-set-tab${t.id === current ? " active" : ""}" data-tab-button="${esc(t.id)}"><i class="${esc(t.icon)}"></i><span class="an-set-tab-label">${esc(t.label)}</span></button>`).join("");
   const resetTab = (t) => `<button type="button" class="an-set-reset-tab" data-reset-tab="${esc(t.id)}" title="Put this tab's settings back to their defaults"><i class="fa-solid fa-rotate-left"></i> Reset this tab</button>`;
   // A heading before each run of rows that share a section, so a long tab reads as several short lists. The heading
   // is drawn from the rows that are actually here, so one left out for this system or user takes no heading with it.
@@ -464,7 +464,7 @@ export function settingsWindowHTML(model, { active } = {}) {
   const note = model.isGM ? "Everyone: the whole world (GM only). My screen: what you see on this device." : "These settings change only what you see and hear on this device.";
   return `<div class="an-root an-settings">
 <header class="an-set-top"><input type="search" class="an-set-search" placeholder="Search Animater settings" aria-label="Search Animater settings"><p class="an-set-note">${esc(note)}</p></header>
-<div class="an-set-body"><nav class="an-set-nav">${nav}</nav><div class="an-set-panels">${panels}<p class="an-set-empty" hidden>No setting matches.</p></div></div>
+<div class="an-set-body"><nav class="an-set-nav" lang="en">${nav}</nav><div class="an-set-panels">${panels}<p class="an-set-empty" hidden>No setting matches.</p></div></div>
 <footer class="form-footer an-set-foot"><button type="button" data-reset-all><i class="fa-solid fa-rotate-left"></i> Reset to defaults&hellip;</button></footer>
 </div>`;
 }

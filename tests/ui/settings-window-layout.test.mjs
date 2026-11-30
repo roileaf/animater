@@ -77,3 +77,15 @@ test("the damage lens is one row: who it reaches and how long it stays are its e
   for (const key of ["lensWho", "lensWhoLocal", "lensReach", "lensDuration", "lensDurationLocal"]) assert.ok(lens.extras.includes(key), key);
   assert.ok(!SETTINGS_TABS.flatMap((t) => t.rows).some((r) => ["lensWho", "lensReach", "lensDuration"].includes(r.world)), "no longer rows of their own");
 });
+
+// Reported on 4.16.0 (Kameleau): in a short window the side list scrolls, its column flex box squeezed every tab to
+// the same height, and a two-line label spilled out of its highlight onto the next tab.
+test("the side list's tabs keep their own height and wrap their label inside the box", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("../../styles/animater.css", import.meta.url), "utf8");
+  assert.match(css, /\.animater-settings \.an-set-nav > \* \{ flex: none; \}/, "no tab is shrunk when the list overflows");
+  assert.match(css, /\.animater-settings \.an-set-nav \{[^}]*overflow-y: auto; scrollbar-gutter: stable; \}/, "the scrollbar does not take the labels' width");
+  assert.match(css, /\.animater-settings \.an-set-nav \.an-set-tab \{[^}]*display: flex;[^}]*height: auto;[^}]*white-space: normal;/);
+  const html = settingsWindowHTML({ isGM: true, tabs: [{ id: "a", group: "G", label: "Scenes & map making", icon: "fa-solid fa-map", rows: [{ id: "x", name: "x", hint: "", world: null, local: null, extras: [], checks: [], preview: null }] }] });
+  assert.match(html, /<i class="fa-solid fa-map"><\/i><span class="an-set-tab-label">Scenes &amp; map making<\/span>/);
+});
