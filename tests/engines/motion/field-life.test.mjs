@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { wolfStep, deerStep, foxStep, butterflyStep, dragonflyStep, owlPlace, turnToward, clearWay, batLamps } from '../../../scripts/engines/motion/field-life.mjs';
+import { wolfStep, deerStep, foxStep, butterflyStep, dragonflyStep, owlPlace, turnToward, clearWay, batLamps, batFacing } from '../../../scripts/engines/motion/field-life.mjs';
 
 const deer = (over = {}) => ({ x: 0, y: 0, a: 0, mode: 'graze', wait: 5, t: 0, way: 0, want: 0, v: 0, gait: 0, lift: 0, h: 0, ...over });
 const fox = (over = {}) => ({ x: 0, y: 0, a: 0, want: 0, mode: 'trot', t: 0, wait: 5, v: 0, gait: 0, way: 0, h: 0, ...over });
@@ -11,6 +11,20 @@ test('bats gather at a lamp out of doors, never at a light someone carries', () 
   assert.deepEqual(batLamps([post, torch, hearth], open), [post], 'the lamp in the open only: not the torch, not the one indoors');
   assert.deepEqual(batLamps([torch], open), [], 'a torch alone draws none');
   assert.deepEqual(batLamps([post, torch]), [post], 'open everywhere when nothing says otherwise');
+});
+
+test('bats keep away from open fires: a campfire, a brazier or a cooking fire draws none, a torch or lantern does', () => {
+  const at = (kind) => ({ x: 0, y: 0, carried: false, kind });
+  for (const kind of ['bonfire', 'brazier', 'pot']) assert.deepEqual(batLamps([at(kind)]), [], `${kind}: smoke and heat`);
+  for (const kind of ['torch', 'lantern', '', undefined]) assert.equal(batLamps([at(kind)]).length, 1, `${kind ?? 'unset'}: a lamp`);
+});
+
+test('a bat circling a lamp flies head first, either way round', () => {
+  // The bat's picture faces -y: turned by `r` it faces (sin r, -cos r). Its orbit: (cos a, 0.8 sin a), angle a moving at v.
+  for (const v of [1.5, -1.5]) for (const a of [0, 1, 2.5, 4, 5.5]) {
+    const r = batFacing(a, v), face = [Math.sin(r), -Math.cos(r)], went = [-Math.sin(a) * v, 0.8 * Math.cos(a) * v];
+    assert.ok(face[0] * went[0] + face[1] * went[1] > 0, `v ${v}, a ${a}: facing the way it flies`);
+  }
 });
 
 test('a turn goes the short way and only so far', () => {

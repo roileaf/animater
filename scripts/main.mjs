@@ -2245,6 +2245,8 @@ const rebuildLampAir = () => {
           sparks: source.object?.document?.documentName !== "Token" && sparksLight(d, own),
           // A creature's own light (a torch in its hand), not a lamp that stays put.
           carried: source.object?.document?.documentName === "Token",
+          // What kind of fire (Light configuration → Animater → Fire): bats keep away from a campfire, brazier or cooking pot.
+          kind: typeof own.fireKind === "string" ? own.fireKind : "",
           // Moths round it (Light configuration → Animater → Moths): Auto a fire light underground, On or Off this one.
           moths: own.moths === true || own.moths === "true" ? true : own.moths === false || own.moths === "false" ? false : null,
           // Soot on the wall behind it (Light configuration → Animater → Soot): Auto a fire light underground, On or Off.
@@ -2253,7 +2255,7 @@ const rebuildLampAir = () => {
     }
     lampAir.build({ lights: lampLights, bounds: canvas.dimensions.sceneRect, grid: canvas.grid.size });
     fillSmoke();
-    const lightsKey = lampLights.map((l) => `${Math.round(l.x)},${Math.round(l.y)},${Math.round(l.radius)},${l.fire ? 1 : 0},${l.sparks ? 1 : 0},${l.soot},${l.moths}`).join(";");
+    const lightsKey = lampLights.map((l) => `${Math.round(l.x)},${Math.round(l.y)},${Math.round(l.radius)},${l.fire ? 1 : 0},${l.sparks ? 1 : 0},${l.soot},${l.moths},${l.kind}`).join(";");
     if (lightsKey !== lampLightsKey) { lampLightsKey = lightsKey; lifeSoon(); }
     lampLookAt = 0;
   } catch { lampAir.clear(); }

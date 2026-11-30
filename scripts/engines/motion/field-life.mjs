@@ -479,8 +479,12 @@ const fireflyPicture = () => picture(64, 64, (x) => { const g = x.createRadialGr
 const WINGS = [['#c9702e', '#a9591f', '#2a1c12'], ['#dcd9c6', '#c9c5ae', '#4f4b3e'], ['#c9b24a', '#ad9636', '#3e3518']];
 
 // The lights the bats hunt round (pure): a lamp that stays put and draws insects, out in the open (`open(light)`, indoors false);
-// never a light someone carries (`carried`: a token's torch), which walks off before anything gathers at it.
-export const batLamps = (lights = [], open = () => true) => lights.filter((l) => !l.carried && open(l));
+// never a light someone carries (`carried`: a token's torch), which walks off before anything gathers at it, nor an open
+// fire (`kind` a campfire, a brazier or a cooking fire, light-flames.mjs): its smoke and heat keep bats away.
+const OPEN_FIRES = new Set(['bonfire', 'brazier', 'pot']);
+export const batLamps = (lights = [], open = () => true) => lights.filter((l) => !l.carried && !OPEN_FIRES.has(l.kind) && open(l));
+// Which way a bat circling a lamp is turned (pure): its picture faces -y, and it flies along its circle, `v` the way round.
+export const batFacing = (a, v) => a + (v > 0 ? Math.PI : 0);
 
 /**
  * The layer: populate({ spots, waters, wolves, wolfSize, deer, foxes, butterflies, dragonflies, fireflies, owl, grid, area, deerSize, foxSize, insectSize, birdSize, batSize });
@@ -794,7 +798,7 @@ export function createFieldLife({ PIXI, floor, sky, glow = sky, high = sky, high
         if (!l) { hide(b); continue; }
         b.a += b.v * dt; const r = grid * b.r, x = l.x + Math.cos(b.a) * r, y = l.y + Math.sin(b.a) * r * 0.8 + Math.sin(time * 7 + b.w) * grid * 0.11 + Math.sin(time * 13.3 + b.w * 2) * grid * 0.07;
         if (!can(b, x, y) || indoors(x, y)) { hide(b); continue; }
-        const t2 = batTex(), tex = t2[Math.floor(time * 20 + b.w) % t2.length], size = 0.3 * k * batSize, c = fall(b, x, y, { width: grid * 0.3, lift: 0.7 }), angle = b.a + (b.v > 0 ? 0 : Math.PI);
+        const t2 = batTex(), tex = t2[Math.floor(time * 20 + b.w) % t2.length], size = 0.3 * k * batSize, c = fall(b, x, y, { width: grid * 0.3, lift: 0.7 }), angle = batFacing(b.a, b.v);
         put(b.shadow, tex, x + c.dx, y + c.dy, angle, size, Math.min(0.32, c.alpha * 0.34) * dark); put(b.body, tex, x, y, angle, size, dark);
         if (Math.random() < dt * 0.05) sound('batChirp', { x, y }, false);
       }
