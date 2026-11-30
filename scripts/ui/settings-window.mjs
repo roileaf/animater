@@ -124,7 +124,7 @@ export const SETTINGS_TABS = Object.freeze([
     { world: "surfaceGlints", local: "surfaceGlintsLocal" },
     { world: "heatShimmer", local: "heatShimmerLocal" },
     { world: "windowGlow", local: "windowGlowLocal" },
-    { world: "lightFlames", local: "lightFlamesLocal" },
+    { world: "lightFlames", local: "lightFlamesLocal", extras: ["lightFlamesView"] },
     { world: "windFlames", local: "windFlamesLocal" },
     { menu: "sunMenu" },
     { world: "sunColor", local: "sunColorLocal", extras: ["sunColorStrength", "timeOfDayColor", "darknessBySun", "moonLight"] },

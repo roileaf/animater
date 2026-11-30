@@ -354,7 +354,7 @@ import { createFlyoverLayer } from "./engines/motion/flyover-draw.mjs";
 import { createWakeRipples, wakeAim } from "./engines/motion/wake-ripples.mjs";
 import { createWaterEngine, overLiftOf, seaShore, wakeRingDue } from "./engines/motion/water-engine.mjs";
 import { createFloorShadows, floorBody, longEdges, postSpots } from "./engines/motion/floor-shadows.mjs";
-import { createLightFlames, flameUnit, fireKindOf, underTile, tileDrawnAt } from "./engines/motion/light-flames.mjs";
+import { createLightFlames, flameUnit, fireKindOf, underTile, tileDrawnAt, flameViewOf } from "./engines/motion/light-flames.mjs";
 import { draftField, sceneOpenings, draftStrength, draftPixels, gustDelays, createSmokeAir, MIST_AIR } from "./engines/motion/indoor-air.mjs";
 import { createCavern, fungusTouches, skylightShare } from "./engines/motion/cavern.mjs";
 import { createWebs, webCorners } from "./engines/motion/webs.mjs";
@@ -10387,6 +10387,9 @@ const syncLightFlames = () => {
   const list = [];
   if (canvas?.ready && lightFlamesOn()) {
     const grid = canvas.grid.size;
+    // Seen from above, as the rest of the map is, unless the table asks for the side-on tongues ("Fire lights are seen").
+    let flameView = "above";
+    try { flameView = flameViewOf(hotSetting("lightFlamesView")); } catch { /* above */ }
     for (const light of canvas.lighting?.placeables ?? []) {
       try {
         const src = light.lightSource; if (!src?.active || light.document.hidden) continue;
@@ -10404,15 +10407,21 @@ const syncLightFlames = () => {
         let visible = true;
         try { visible = canvas.visibility?.testVisibility?.(light.center, { tolerance: grid * 0.1, object: light }) !== false; } catch { /* shown */ }
         if (visible && flameCovered(`light:${light.id}`, light.center, light.document.elevation)) visible = false;
-        list.push({ key: light.id, visible, x: light.center.x, y: light.center.y, unit: Math.round(flameUnit(fireSize(src.data, grid), grid) * low * (Number(own.flameSize) > 0 ? Math.min(3, Number(own.flameSize)) : 1)), color: src.data?.color ?? null, kind, grid });
+        list.push({ key: light.id, visible, x: light.center.x, y: light.center.y, unit: Math.round(flameUnit(fireSize(src.data, grid), grid) * low * (Number(own.flameSize) > 0 ? Math.min(3, Number(own.flameSize)) : 1)), color: src.data?.color ?? null, kind, grid, view: flameView });
       } catch { /* a light mid-change */ }
     }
   }
   lightFlames.sync(list);
-  lightFlames.look((key) => { const l = canvas.lighting?.get?.(key); return l ? fireLeanAt(key, l.center.x, l.center.y) : 0; });
+  lightFlames.look((key) => { const l = canvas.lighting?.get?.(key); return l ? fireAirAt(key, l.center.x, l.center.y) : 0; });
 };
 // How a flame at (x, y) leans (-1..1): the draft where the air moves indoors, and the wind out of doors.
-const fireLeanAt = (key, x, y) => { const a = torchDraftOn() ? airLeanAt(x, y) : 0, draft = Math.sign(a) * 0.8 * Math.min(1, Math.sqrt(Math.abs(a) * 1.6)); return Math.max(-1, Math.min(1, draft + windOnFire(key, x, y).lean)); };
+const fireLeanAt = (key, x, y) => fireAirAt(key, x, y).x;
+// The way the air moves at a fire, { x, y } each -1..1: x as fireLeanAt leans a flame seen side-on, y the wind's other
+// part, which a fire seen from above is blown along too (its smoke and sparks go that way). The draft indoors runs across.
+const fireAirAt = (key, x, y) => {
+  const a = torchDraftOn() ? airLeanAt(x, y) : 0, draft = Math.sign(a) * 0.8 * Math.min(1, Math.sqrt(Math.abs(a) * 1.6)), w = windOnFire(key, x, y);
+  return { x: Math.max(-1, Math.min(1, draft + w.lean)), y: Math.max(-1, Math.min(1, (w.drift?.y ?? 0) / 1.4)) };
+};
 // A fire a break started (engines/props/prop-fire.mjs) shows by a fire light's rules: drawn over the lighting, so only
 // where this screen sees it (not in the fog, behind a wall, or under a roof or tree drawn now).
 const fireSeenHere = (key, at, elevation = 0) => {
@@ -15865,6 +15874,13 @@ Hooks.once("init", () => {
     hint: "Turn off to never draw the marks of heard footsteps on this screen.",
     scope: "client", config: false, type: Boolean, default: true,
     onChange: (on) => { if (on === false) heardSteps.clear(); },
+  });
+  registerSetting("lightFlamesView", {
+    name: "Fire lights are seen",
+    hint: "From above: a fire on the map is seen as the rest of the map is, from straight overhead: a mass of curling flame over glowing coals, leaning with the wind, its smoke and sparks blown away downwind. From the side: flame tongues stand up on it, as a creature's held torch does. Held torches are always seen from the side.",
+    scope: "world", config: true, type: String, default: "above",
+    choices: { above: "From above", side: "From the side" },
+    onChange: () => { lightFlamesAt = 0; },
   });
   registerSetting("heardStepsPlace", {
     name: "Heard footsteps land",

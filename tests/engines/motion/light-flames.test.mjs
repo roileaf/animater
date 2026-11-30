@@ -82,3 +82,46 @@ test("a fire's halo and heart: sized by its flame and its bed, fading with its h
   assert.equal(out.halo.alpha, 0); assert.equal(out.heart.alpha, 0);
   assert.ok(Math.abs(fireGlow({ unit: 20, heat: 0.5 }).halo.alpha - 0.08) < 1e-9);
 });
+
+import { FLAME_VIEWS, flameViewOf, topFire, topFlameMesh } from '../../../scripts/engines/motion/light-flames.mjs';
+import { readFileSync } from 'node:fs';
+
+test('a fire light is seen from above unless the table asks for the side', () => {
+  assert.deepEqual(FLAME_VIEWS, ['above', 'side']);
+  assert.equal(flameViewOf(undefined), 'above');
+  assert.equal(flameViewOf('nonsense'), 'above');
+  assert.equal(flameViewOf('side'), 'side');
+});
+
+test('from above, a bonfire reaches further than a brazier, a brazier than a torch, and a pot burns only round its rim', () => {
+  const unit = 20, torch = topFire('torch', unit), brazier = topFire('brazier', unit), bonfire = topFire('bonfire', unit), pot = topFire('pot', unit);
+  assert.ok(bonfire.radius > brazier.radius && brazier.radius > torch.radius);
+  assert.ok(topFire('lantern', unit).radius < torch.radius, 'a lantern burns smaller than an open torch');
+  assert.equal(brazier.hole, 0);
+  assert.ok(pot.hole > 0 && pot.hole < 1, 'the pot covers the middle of its fire');
+  assert.ok(topFire('torch', 0).radius >= 2, 'never vanishes');
+});
+
+test('without shaders there is no fire from above to draw, and nothing throws', () => {
+  assert.equal(topFlameMesh({}, 'bonfire', 20), null);
+});
+
+test('the setting is registered from above by default, listed under Flames on fire lights, and passed to every fire light', () => {
+  const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
+  const win = readFileSync(new URL('../../../scripts/ui/settings-window.mjs', import.meta.url), 'utf8');
+  const reg = main.slice(main.indexOf('registerSetting("lightFlamesView"'), main.indexOf('registerSetting("heardStepsPlace"'));
+  assert.match(reg, /default: "above"/);
+  assert.match(reg, /choices: \{ above: "From above", side: "From the side" \}/);
+  assert.match(main, /flameViewOf\(hotSetting\("lightFlamesView"\)\)/);
+  assert.match(main, /kind, grid, view: flameView \}/);
+  assert.match(win, /world: "lightFlames", local: "lightFlamesLocal", extras: \["lightFlamesView"\]/);
+});
+
+test('fires seen from above take the way the air moves, and their sparks keep one size', () => {
+  const src = readFileSync(new URL('../../../scripts/engines/motion/light-flames.mjs', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
+  assert.ok(src.includes('u.uSpark = (f.grid * 0.032) / r'), 'a spark is a fixed part of a square, not of the fire');
+  assert.ok(src.includes('uniform vec2 uWind;'));
+  assert.ok(main.includes('return l ? fireAirAt(key, l.center.x, l.center.y) : 0;'), 'fires are told the way the air moves');
+  assert.ok(main.includes('const fireLeanAt = (key, x, y) => fireAirAt(key, x, y).x;'), 'side-on flames lean as before');
+});

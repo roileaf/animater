@@ -43,6 +43,146 @@ export function fireTongues(kind = 'torch', grid = 100) {
   return [{ x: 0, y: 0, scale: 1 }];
 }
 
+// How a fire light is seen (pure): 'above', as the rest of the map is, or 'side', the held torch's tongues stood up on it.
+// Only a creature's held torch is always seen side-on, being part of its art. (Roi, 2026-11-30: "besides our tokens,
+// everything is drawn top down"; the side-on tongues on a bonfire were "kinda meh".)
+export const FLAME_VIEWS = ['above', 'side'];
+export const flameViewOf = (v) => (v === 'side' ? 'side' : 'above');
+
+// How far a fire seen from above reaches from its middle (pure, px): by its flame's height unit and its kind. A torch or
+// lantern a small burning knot, a brazier or a pot a bowl of flame, a bonfire a wide one. `hole` (0-1 of that): a pot
+// covers the middle of its fire, so only a ring of flame licks out round it.
+export function topFire(kind = 'torch', unit = 20) {
+  const k = { torch: 0.9, lantern: 0.6, brazier: 1.9, pot: 2, bonfire: 2.3 }[kind] ?? 0.55;
+  return { radius: Math.max(2, unit * k), hole: kind === 'pot' ? 0.4 : 0 };
+}
+
+// A fire seen from straight above, as photographs of one from above show it: a dense mass of fine curling flame, ragged
+// and wispy at its edge, with dark gaps between the licks, hot yellow-white where the fuel is, orange through most of
+// it, deep red at the fringe; coals glowing round its foot and a warm light on the ground. The licks stream outward from
+// the heart as they rise. In the wind it leans over its fuel without leaving it (drawn out downwind, pressed short on
+// the side the wind comes from) and its smoke and sparks blow away downwind; in still air the smoke is a thin haze over
+// it and the sparks drift out a little. A pot over it covers a round gap that stays put in the wind. Sparks are a fixed
+// size whatever the fire's (`uSpark`). Designed against reference photographs (Roi, 2026-11-30; mock:
+// tools/fx-gallery/campfire-topdown-mock.html). vUv runs 0-1 over a quad TOP_SPAN times the fire's radius across, room
+// for its smoke.
+export const TOP_SPAN = 6;
+const TOP_FRAG = `
+precision highp float;
+varying vec2 vUv;
+uniform float uTime;
+uniform float uSeed;
+uniform vec2 uWind;
+uniform float uAlpha;
+uniform float uHole;
+uniform float uSpark;
+uniform vec3 uTint;
+uniform float uTinted;
+float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return v; }
+// Ridged noise: thin bright lines where the noise crosses its middle, the way flame breaks into filaments.
+float ridge(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { float n = noise(p); v += a * (1.0 - abs(n * 2.0 - 1.0)); p = p * 2.07 + vec2(3.1, 7.7); a *= 0.5; } return v; }
+void main() {
+  vec2 p = (vUv - 0.5) * ${TOP_SPAN.toFixed(1)};   // 1.0 is the fire's radius
+  float t = uTime + uSeed * 13.0;
+  float r0 = length(p);
+  float wk = min(1.0, length(uWind));
+  vec2 wn = wk > 0.001 ? uWind / wk : vec2(1.0, 0.0), wp = vec2(-wn.y, wn.x);
+  vec2 q = p - uWind * 0.15 * smoothstep(1.1, 0.0, r0);
+  vec4 col = vec4(0.0);
+  // The warm light it throws on the ground round it, breathing.
+  float glow = exp(-r0 * r0 * 1.3) * 0.30 * (0.9 + 0.06 * sin(t * 4.1) + 0.04 * sin(t * 9.7));
+  col.rgb += vec3(1.0, 0.5, 0.15) * glow; col.a += glow * 0.55;
+  // A few embers glowing round the foot of the flame.
+  float e = noise(p * 9.0 + 3.1 + uSeed);
+  float coal = smoothstep(0.62, 0.8, e) * smoothstep(1.0, 0.6, r0) * smoothstep(0.3, 0.55, r0) * (0.6 + 0.4 * sin(t * 1.7 + e * 20.0));
+  col.rgb += vec3(0.9, 0.25, 0.05) * coal * 0.7; col.a += coal * 0.5;
+  // The flame, blown over in the wind.
+  float al = dot(q, wn), ac = dot(q, wp);
+  float alS = al > 0.0 ? al / (1.0 + wk) : al * (1.0 + 0.45 * wk);
+  vec2 qs = wn * alS + wp * ac * (1.0 + 0.3 * wk);
+  float r = length(qs); vec2 dir = qs / max(r, 0.001);
+  vec2 pw = qs - wn * t * 0.4 * wk + uSeed;
+  vec2 warp = 0.9 * vec2(fbm(pw * 2.0 + vec2(0.0, -t * 0.9)), fbm(pw * 2.0 + vec2(4.3, -t * 0.8))) - 0.45;
+  // The pattern grows out from the middle: two copies half a cycle apart crossfading, so it never jumps.
+  float ph = fract(t * 0.22), ph2 = fract(ph + 0.5);
+  float f1 = ridge(pw * 3.2 * pow(0.55, ph) + warp + vec2(1.7, 4.2) * floor(t * 0.22));
+  float f2 = ridge(pw * 3.2 * pow(0.55, ph2) + warp + vec2(5.3, 2.9) * floor(t * 0.22 + 0.5));
+  float f = pow(mix(f1, f2, abs(ph * 2.0 - 1.0)), 2.4) * 2.1;
+  float edge = 0.85 + 0.5 * (fbm(dir * 2.3 + vec2(t * 0.35, -t * 0.25)) - 0.5);
+  float m = smoothstep(edge, edge * 0.3, r);
+  float pot = uHole > 0.0 ? smoothstep(uHole - 0.01, uHole + 0.08, r0) : 1.0;
+  if (uHole > 0.0) m = max(m, smoothstep(uHole + 0.55, uHole + 0.1, r0) * 0.9);
+  float I = (f * m * 1.25 + 0.3 * m * m + (uHole > 0.0 ? 0.25 * m : 0.0)) * pot;
+  float fa = smoothstep(0.12, 0.55, I);
+  vec3 fc = mix(vec3(0.45, 0.05, 0.01), vec3(0.92, 0.28, 0.03), smoothstep(0.12, 0.4, I));
+  fc = mix(fc, vec3(1.0, 0.58, 0.1), smoothstep(0.4, 0.75, I));
+  fc = mix(fc, vec3(1.0, 0.86, 0.38), smoothstep(0.75, 1.05, I));
+  fc = mix(fc, vec3(1.0, 0.97, 0.82), smoothstep(1.05, 1.4, I));
+  // A coloured light's fire: the same heat, in its colour, still pale at the hottest heart.
+  if (uTinted > 0.5) {
+    float lum = dot(fc, vec3(0.299, 0.587, 0.114));
+    fc = mix(uTint * min(1.5, 0.35 + lum * 1.6), mix(uTint, vec3(1.0), 0.75), smoothstep(0.62, 0.95, lum));
+  }
+  col.rgb = fc * fa + col.rgb * (1.0 - fa); col.a = fa + col.a * (1.0 - fa);
+  // Smoke: a thin haze over it in still air, a widening billowing trail away downwind when it blows.
+  float al2 = dot(p, wn), ac2 = dot(p, wp);
+  float width = 0.35 + 0.4 * max(al2, 0.0);
+  float billow = fbm(vec2(al2 * 1.6 - t * (0.3 + 0.45 * wk), ac2 * 2.2 + t * 0.15) + uSeed);
+  float trail = exp(-pow(ac2 / width, 2.0)) * smoothstep(0.35, 1.05, al2) * exp(-max(al2, 0.0) * 0.35) * wk;
+  float haze = exp(-r0 * r0 * 1.4) * (1.0 - wk) * 0.35;
+  float smoke = min(1.0, (trail + haze) * (0.35 + smoothstep(0.25, 0.7, billow)) * 1.1) * 0.7;
+  smoke *= smoothstep(${(TOP_SPAN / 2).toFixed(1)}, ${(TOP_SPAN / 2 - 0.8).toFixed(1)}, max(abs(p.x), abs(p.y)));   // gone before the quad's edge
+  vec3 sc = mix(vec3(0.4, 0.38, 0.37), vec3(0.55, 0.53, 0.52), billow);
+  col.rgb = sc * smoke + col.rgb * (1.0 - smoke); col.a = smoke + col.a * (1.0 - smoke);
+  // Sparks: carried downwind and spreading a little; in still air only drifting out a short way as they rise.
+  for (int i = 0; i < 14; i++) {
+    float fi = float(i), cyc = t * (0.3 + 0.15 * h21(vec2(fi, 1.1))) + h21(vec2(fi, 3.7));
+    float life = fract(cyc), gen = floor(cyc);
+    // From the flame: anywhere over a fire's middle, or out in the ring of flame round a pot (never off the pot's lid).
+    float fa0 = h21(vec2(fi, gen)) * 6.2832;
+    vec2 from = uHole > 0.0 ? vec2(cos(fa0), sin(fa0)) * (uHole + 0.08 + 0.25 * h21(vec2(gen, fi))) : (vec2(h21(vec2(fi, gen)), h21(vec2(gen, fi))) - 0.5) * 0.5;
+    float sa = h21(vec2(fi + 9.1, gen)) * 6.2832;
+    vec2 sp = from + wn * life * 1.6 * wk + wp * (h21(vec2(fi, gen + 5.0)) - 0.5) * life * 0.6 * wk + vec2(cos(sa), sin(sa)) * life * 0.35 * (1.0 - wk);
+    sp += 0.03 * vec2(sin(t * 4.0 + fi * 3.0), cos(t * 3.3 + fi * 2.0));
+    float d = length(p - sp), size = uSpark * (1.0 - life * 0.5);
+    float sk = smoothstep(size, size * 0.2, d) * (1.0 - life * 0.7) * step(0.05, life);
+    col.rgb += mix(vec3(1.0, 0.85, 0.45), vec3(1.0, 0.35, 0.08), life) * sk; col.a += sk;
+  }
+  col.a = clamp(col.a, 0.0, 1.0) * uAlpha;
+  gl_FragColor = vec4(min(col.rgb, vec3(1.0)) * uAlpha, col.a);
+}`;
+const TOP_VERT = `
+precision highp float;
+attribute vec2 aVertexPosition;
+attribute vec2 aUvs;
+uniform mat3 translationMatrix;
+uniform mat3 projectionMatrix;
+varying vec2 vUv;
+void main() {
+  vUv = aUvs;
+  gl_Position = vec4((projectionMatrix * translationMatrix * vec3(aVertexPosition, 1.0)).xy, 0.0, 1.0);
+}`;
+
+// A fire seen from above, its own mesh centred on (0, 0); null where shaders are unavailable. Uniforms `uTime`, `uWind`
+// ([x, y], each -1..1, canvas axes), `uSpark` (a spark's radius, in the fire's radii), `uAlpha` (colour: tintFlame).
+export function topFlameMesh(PIXI, kind, unit, seed = 0) {
+  if (typeof PIXI?.Mesh !== 'function' || typeof PIXI?.Shader?.from !== 'function') return null;
+  try {
+    const { radius, hole } = topFire(kind, unit), s = radius * TOP_SPAN / 2;
+    const shader = PIXI.Shader.from(TOP_VERT, TOP_FRAG, { uTime: 0, uSeed: seed, uWind: new Float32Array(2), uAlpha: 1, uHole: hole, uSpark: 0.05, uTint: [1, 1, 1], uTinted: 0 });
+    const geometry = new PIXI.Geometry()
+      .addAttribute('aVertexPosition', [-s, -s, s, -s, s, s, -s, s], 2)
+      .addAttribute('aUvs', [0, 0, 1, 0, 1, 1, 0, 1], 2)
+      .addIndex([0, 1, 2, 0, 2, 3]);
+    return { shader, mesh: new PIXI.Mesh(geometry, shader), radius };
+  } catch { return null; }
+}
+
 // One soft round glow (white at its middle, fading to nothing at its edge), drawn once and shared by each user: a
 // flame's halo and heart are this, tinted, sized and faded each frame. (Redrawing them as shapes every frame for every
 // fire light made the garbage that stalled the canvas.)
@@ -75,7 +215,7 @@ export const burnTongue = (tongue, t, lean = 0, { alpha = 1, size = 1 } = {}) =>
   return k.height;
 };
 
-/** The layer: sync([{ key, x, y, unit, color, kind, grid, visible }]) keeps one fire a light; look(lean(key) -> -1..1) leans them; tick(t); clear(). */
+/** The layer: sync([{ key, x, y, unit, color, kind, grid, visible, view }]) keeps one fire a light (`view` 'above', the default, or 'side': flameViewOf); look(lean(key) -> -1..1) leans them; tick(t); clear(). */
 export function createLightFlames({ PIXI, root }) {
   const flames = new Map();
   let glowTex = null;
@@ -87,9 +227,18 @@ export function createLightFlames({ PIXI, root }) {
       const want = new Set();
       for (const spec of list) {
         want.add(spec.key);
-        const kind = spec.kind ?? 'torch';
+        const kind = spec.kind ?? 'torch', view = flameViewOf(spec.view);
         let f = flames.get(spec.key);
-        if (f && (f.unit !== spec.unit || f.kind !== kind)) { drop(f); flames.delete(spec.key); f = null; }
+        if (f && (f.unit !== spec.unit || f.kind !== kind || f.view !== view)) { drop(f); flames.delete(spec.key); f = null; }
+        if (!f && view === 'above') {
+          const made = topFlameMesh(PIXI, kind, spec.unit, (flames.size * 7.31) % 97);
+          if (!made) continue;
+          const box = new PIXI.Container(), halo = glowSprite();
+          box.eventMode = 'none'; box.addChild(halo, made.mesh);
+          root().addChild(box);
+          f = { box, halo, top: made, key: spec.key, unit: spec.unit, kind, view, lean: 0, wind: { x: 0, y: 0 }, grid: spec.grid ?? spec.unit * 4 };
+          flames.set(spec.key, f);
+        }
         if (!f) {
           const box = new PIXI.Container(), halo = glowSprite(), heart = glowSprite(), tongues = [];
           box.eventMode = 'none'; box.addChild(halo, heart);
@@ -100,23 +249,41 @@ export function createLightFlames({ PIXI, root }) {
           });
           if (!tongues.length) { box.destroy({ children: true }); continue; }
           root().addChild(box);
-          f = { box, halo, heart, tongues, unit: spec.unit, kind, spread: kind === 'torch' ? 0 : Math.max(...fireTongues(kind, spec.grid ?? spec.unit * 4).map((t) => Math.hypot(t.x, t.y))), lean: 0 };
+          f = { box, halo, heart, tongues, unit: spec.unit, kind, view, spread: kind === 'torch' ? 0 : Math.max(...fireTongues(kind, spec.grid ?? spec.unit * 4).map((t) => Math.hypot(t.x, t.y))), lean: 0 };
           flames.set(spec.key, f);
         }
         f.box.position.set(spec.x, spec.y);
         f.box.visible = spec.visible !== false;
         f.tint = flameTint(spec.color);
-        for (const t of f.tongues) tintFlame(t.shader, f.tint);
+        if (f.top) tintFlame(f.top.shader, f.tint);
+        else for (const t of f.tongues) tintFlame(t.shader, f.tint);
       }
       for (const [key, f] of flames) if (!want.has(key)) { drop(f); flames.delete(key); }
     },
-    look(lean = () => 0) { for (const [key, f] of flames) f.aim = Number(lean(key)) || 0; },
+    // `lean(key)`: -1..1 across the map (a side-on flame leans only that way), or { x, y } the way the air moves there,
+    // each -1..1 (a fire seen from above is blown that way; a number is taken as across the map).
+    look(lean = () => 0) {
+      for (const [key, f] of flames) {
+        const v = lean(key), x = typeof v === 'object' && v ? Number(v.x) || 0 : Number(v) || 0, y = typeof v === 'object' && v ? Number(v.y) || 0 : 0;
+        f.aim = x; f.aimWind = { x, y };
+      }
+    },
     tick(t) {
       for (const [, f] of flames) {
         if (!f.box.visible) continue;
         try {
-          let tall = 0;
           f.lean += ((f.aim ?? 0) - f.lean) * 0.08;
+          if (f.top) {
+            // From above: one fire, breathing a little, blown the way the air moves; its halo the warm light on the
+            // ground round it. Its sparks a fixed size, whatever the fire's.
+            const k = flicker(f.key, t), u = f.top.shader.uniforms, r = f.top.radius, aim = f.aimWind ?? { x: 0, y: 0 };
+            f.wind.x += (aim.x - f.wind.x) * 0.05; f.wind.y += (aim.y - f.wind.y) * 0.05;
+            u.uTime = t; u.uWind[0] = f.wind.x; u.uWind[1] = f.wind.y; u.uSpark = (f.grid * 0.032) / r;
+            f.top.mesh.scale.set(0.96 + 0.04 * k.width);
+            f.halo.tint = f.tint ? f.tint.hex : 0xff8a30; f.halo.position.set(0, 0); f.halo.width = f.halo.height = r * 3.4; f.halo.alpha = 0.18 * (0.9 + 0.1 * k.height);
+            continue;
+          }
+          let tall = 0;
           for (const tongue of f.tongues) tall += burnTongue(tongue, t, f.lean) / f.tongues.length;
           // The heart where it burns (a bed of coals under a brazier's), and a faint warm halo round it.
           const { halo, heart } = fireGlow({ unit: f.unit, spread: f.spread, tall });
