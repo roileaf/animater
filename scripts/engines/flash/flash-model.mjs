@@ -361,13 +361,13 @@ export const STARTER_FLASHES = [
       { kind: "text", name: "Name", text: "{name}", y: 71.5, size: 5.5, color: "#fff7df", outline: "#3a2500", glow: "#ffcc33", glowSize: 2, spacing: 0.06, start: 500, letters: 45, enter: "none" },
       { kind: "text", name: "Call", text: "takes the stage", y: 80, size: 2.8, italic: true, bold: false, color: "#f3e3c0", glowSize: 0, start: 900, enter: "fade", enterMs: 400 },
     ] },
-  // Up next: a light card in the middle, quick and quiet; the game stays in view around it.
-  { id: "turn-up-next", name: "Up Next", event: "upNext", turnsOf: "party", audience: "players", duration: 2400, backdrop: { color: "#000000", opacity: 0.25, vignette: true },
+  // Up next: a small banner slides in at the lower right; the game stays in view.
+  { id: "turn-up-next", name: "Up Next", event: "upNext", turnsOf: "party", audience: "players", duration: 2400, backdrop: { color: "#000000", opacity: 0, vignette: false },
     layers: [
-      { kind: "band", name: "Banner", x: 50, y: 52, width: 46, height: 32, color: "#1b1206", skew: 0, enter: "fade", enterMs: 300, exit: "fade", exitMs: 300, opacity: 0.88 },
-      { kind: "portraits", name: "Portrait", side: "next", art: "portrait", shape: "circle", x: 50, y: 45, size: 13, max: 1, names: false, ring: "#ffd27a", enter: "zoom", enterMs: 320, exit: "fade", exitMs: 300, start: 80 },
-      { kind: "text", name: "Title", text: "UP NEXT", x: 50, y: 58.5, size: 4, color: "#ffd27a", glow: "#ff9a00", glowSize: 1.5, spacing: 0.15, start: 180, enter: "blur", enterMs: 300, exit: "fade", exitMs: 300 },
-      { kind: "text", name: "Who", text: "{next}, get ready!", x: 50, y: 64.5, size: 2.6, italic: true, bold: false, glowSize: 0, start: 300, enter: "fade", exit: "fade", exitMs: 300 },
+      { kind: "band", name: "Banner", x: 82, y: 84, width: 38, height: 14, color: "#1b1206", skew: -10, enter: "slide-right", enterMs: 300, exit: "slide-right", exitMs: 300, opacity: 0.9 },
+      { kind: "portraits", name: "Portrait", side: "next", art: "portrait", shape: "circle", x: 70, y: 84, size: 11, max: 1, names: false, ring: "#ffd27a", enter: "slide-right", enterMs: 320, exit: "slide-right", exitMs: 300, start: 80 },
+      { kind: "text", name: "Title", text: "UP NEXT", x: 86, y: 80.5, size: 3.6, color: "#ffd27a", glow: "#ff9a00", glowSize: 1.5, spacing: 0.15, start: 180, enter: "slide-right", enterMs: 300, exit: "slide-right", exitMs: 300 },
+      { kind: "text", name: "Who", text: "{next}, get ready!", x: 86, y: 87.5, size: 2.4, italic: true, bold: false, glowSize: 0, start: 300, enter: "fade", exit: "slide-right", exitMs: 300 },
     ] },
   { id: "end-victory", name: "Victory", event: "end", duration: 3600, backdrop: { color: "#1a1404", opacity: 0.5, bars: true, barSize: 9 },
     layers: [
