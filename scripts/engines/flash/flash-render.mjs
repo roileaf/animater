@@ -2,9 +2,10 @@
 // Web Animations spanning the whole screen, so the editor can scrub any moment
 // (seek) and the live overlay plays the same frames. Sizes use container units, so
 // a small editor frame and the full window look alike.
-import { fillText, portraitPeople, MOMENT_KINDS } from "./flash-model.mjs";
+import { fillText, portraitPeople, MOMENT_KINDS, isFlashVideo } from "./flash-model.mjs";
 
-const VIDEO = /\.(webm|mp4)$/i;
+// A video by its extension, read past a URL query (Forge and other CDN addresses can carry one).
+const VIDEO = { test: isFlashVideo };
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const VISUAL = (l) => !MOMENT_KINDS.includes(l.kind);
 const BLEND = { screen: "screen", add: "plus-lighter", multiply: "multiply", overlay: "overlay" };

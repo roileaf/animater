@@ -6,7 +6,7 @@ import { layerKeyframes } from "../../../scripts/engines/flash/flash-render.mjs"
 test("flash screens are cleaned: limits, kinds, safe media only", () => {
   const s = validateFlash({ name: "  ", duration: 99999, layers: [
     { kind: "text", text: "Hi", size: 500, x: 999 },
-    { kind: "image", src: "https://evil.example/x.png" },
+    { kind: "image", src: "javascript:alert(1)//x.png" },
     { kind: "image", src: "modules/my-art/title.webm" },
     { kind: "image", src: "jb2a.impact.001.orange" },
     { kind: "bogus" },
@@ -14,7 +14,7 @@ test("flash screens are cleaned: limits, kinds, safe media only", () => {
   assert.equal(s.name, "Untitled flash");
   assert.equal(s.duration, 12000);
   assert.deepEqual([s.layers[0].size, s.layers[0].x], [40, 120]);
-  assert.equal(s.layers[1].src, "", "no outside URLs");
+  assert.equal(s.layers[1].src, "", "no script or other non-http schemes");
   assert.equal(s.layers[2].src, "modules/my-art/title.webm");
   assert.equal(s.layers[3].src, "jb2a.impact.001.orange", "Sequencer keys are allowed");
   assert.equal(s.layers[4].kind, "text");
@@ -61,7 +61,7 @@ test("keyframes: held outside, eased between, and drawn relative to the layer's 
 });
 
 test("sound layers keep a safe audio file and volume", () => {
-  const [ok, bad] = validateFlash({ layers: [{ kind: "sound", file: "sounds/drums.ogg", volume: 3, start: 500 }, { kind: "sound", file: "http://x/y.ogg" }] }).layers;
+  const [ok, bad] = validateFlash({ layers: [{ kind: "sound", file: "sounds/drums.ogg", volume: 3, start: 500 }, { kind: "sound", file: "data:audio/ogg;base64,AAAA.ogg" }] }).layers;
   assert.deepEqual([ok.file, ok.volume, ok.start], ["sounds/drums.ogg", 1, 500]);
   assert.equal(bad.file, "");
 });
@@ -127,7 +127,7 @@ test("boss spotlight, {boss} and {name}, backgrounds, and moment screens never s
   assert.equal(fillText("{boss} vs {name}", { combatants: people, name: "Ed" }), "Dragon vs Ed");
   const s = validateFlash({ duck: false, backdrop: { media: "jb2a.darkness.black", mediaOpacity: 2 } });
   assert.deepEqual([s.backdrop.media, s.backdrop.mediaOpacity, s.duck], ["jb2a.darkness.black", 1, false]);
-  assert.equal(validateFlash({ backdrop: { media: "https://x.com/a.webm" } }).backdrop.media, "");
+  assert.equal(validateFlash({ backdrop: { media: "data:video/webm;base64,AAAA.webm" } }).backdrop.media, "");
   const screens = [validateFlash({ id: "any", event: "any" }), validateFlash({ id: "r", event: "round" })];
   assert.equal(chooseFlash(screens, "round", undefined, "random", () => 0).id, "r", "start-or-end screens don't play on new rounds");
   assert.equal(chooseFlash(screens, "start", undefined, "random", () => 0).id, "any");
@@ -424,4 +424,49 @@ test('{party} names the party; {manual} is what the GM typed, asked once per lab
   const screen = { layers: [{ text: '{party} vs {manual:Enemy side}' }, { text: '{manual:Enemy side} at {manual:Place}' }, { text: '{manual}' }, { kind: 'band' }] };
   assert.deepEqual(manualPrompts(screen), ['Enemy side', 'Place', '']);
   assert.deepEqual(manualPrompts({ layers: [{ text: '{scene}' }] }), []);
+});
+
+// IdiotWizard on The Forge: a picture picked from The Forge Assets tab is an https://assets.forge-vtt.com/... URL,
+// and the cleaner threw every "scheme:" path away, so the layer saved empty and showed nothing.
+test("full http(s) addresses (The Forge Assets, other hosts) survive cleaning and reach the drawn screen", async () => {
+  const { createFlash } = await import("../../../scripts/engines/flash/flash-render.mjs");
+  const { isFlashVideo, mediaExtension } = await import("../../../scripts/engines/flash/flash-model.mjs");
+  const forge = "https://assets.forge-vtt.com/62422a1b2c3d4e5f60718293/assets/Maps/EoR/Landing%20Page/card.png";
+  const video = "https://assets.forge-vtt.com/62422a1b2c3d4e5f60718293/fx/intro.webm?v=3";
+  const s = validateFlash({ backdrop: { media: video }, layers: [
+    { kind: "image", src: forge },
+    { kind: "image", src: "http://cdn.example.org/art/title.webp#x" },
+    { kind: "image", src: "worlds/eve-of-ruin/assets/scenes/fx.webm" },
+    { kind: "image", src: "https://assets.forge-vtt.com/x/readme.txt" },
+    { kind: "image", src: "https://assets.forge-vtt.com/x/a\"onerror=\"b.png" },
+    { kind: "image", src: "blob:https://x/abc.png" },
+    { kind: "sound", file: "https://assets.forge-vtt.com/62422a1b2c3d4e5f60718293/audio/drums.ogg" },
+  ] });
+  assert.deepEqual(s.layers.slice(0, 6).map((l) => l.src), [forge, "http://cdn.example.org/art/title.webp#x", "worlds/eve-of-ruin/assets/scenes/fx.webm", "", "", ""]);
+  assert.equal(s.layers[6].file, "https://assets.forge-vtt.com/62422a1b2c3d4e5f60718293/audio/drums.ogg");
+  assert.equal(s.backdrop.media, video);
+  assert.equal(mediaExtension(video), "webm");
+  assert.ok(isFlashVideo(video) && !isFlashVideo(forge));
+  // Drawn: the address goes into the tag untouched (no route prefix), the query'd webm as a <video>.
+  const saved = globalThis.document, stop = new Error("drawn");
+  globalThis.document = { createElement: () => ({ innerHTML: "" }) };
+  let el;
+  try { createFlash({ append: (node) => { el = node; throw stop; } }, s, { resolveMedia: (src) => src }); }
+  catch (error) { if (error !== stop) throw error; }
+  finally { globalThis.document = saved; }
+  assert.ok(el.innerHTML.includes(`<img src="${forge}"`), "the Forge picture is drawn from its own address");
+  assert.ok(el.innerHTML.includes(`<video class="an-flash-bg" src="${video}"`), "a video URL with a query is still a video");
+});
+
+test("the play-time media resolvers keep a file address with a query instead of looking it up as a JB2A key", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const main = await readFile(new URL("../../../scripts/main.mjs", import.meta.url), "utf8");
+  const resolvers = main.match(/resolve(?:Flash)?Media: \(src\) => \(!src \|\| \/[^/]+\/i\.test\(src\)/g) ?? [];
+  assert.equal(resolvers.length, 2, "editor and playback resolvers found");
+  for (const r of resolvers) {
+    const re = new RegExp(r.match(/\/([^/]+)\/i\.test/)[1], "i");
+    assert.ok(re.test("https://assets.forge-vtt.com/abc/card.png"), r);
+    assert.ok(re.test("https://assets.forge-vtt.com/abc/fx.webm?v=3"), r);
+    assert.ok(!re.test("jb2a.impact.001.orange"), r);
+  }
 });

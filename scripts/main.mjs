@@ -14863,7 +14863,7 @@ function fullWorkspaceHost() {
         return { ...v, combatants: [stand("Hero", "icons/svg/mystery-man.svg", "party"), stand("Ally", "icons/svg/mystery-man.svg", "party"), stand("Friend", "icons/svg/mystery-man.svg", "party"), stand("Foe", "icons/svg/skull.svg", "enemies"), stand("Brute", "icons/svg/skull.svg", "enemies"), stand("Boss", "icons/svg/skull.svg", "enemies")] };
       },
       flashFonts: () => [...new Set(["Signika", "Modesto Condensed", "Amiri", ...Object.keys(CONFIG.fontDefinitions ?? {})])],
-      resolveFlashMedia: (src) => (!src || /\.(webm|mp4|png|jpe?g|webp|gif|svg)$/i.test(src) ? src : runtime.getCatalog().find((i) => i.key === src || i.key.startsWith(`${src}.`))?.file ?? ""),
+      resolveFlashMedia: (src) => (!src || /\.(webm|mp4|png|jpe?g|webp|gif|svg)(?:[?#].*)?$/i.test(src) ? src : runtime.getCatalog().find((i) => i.key === src || i.key.startsWith(`${src}.`))?.file ?? ""),
       confirm: (content) => foundry.applications.api.DialogV2.confirm({ window: { title: "Animater" }, content: `<p>${content}</p>` }),
     } : {}),
     // Players edit their own recipes (on their user); the GM's stay world-wide.
@@ -18212,7 +18212,7 @@ Hooks.once("ready", () => {
     silent: () => !soundsOn(),
     killCamLength: (actor) => killCamWait(actor),
     killFinishing: (actor) => killsPlaying.get(actor?.uuid) ?? null,
-    resolveMedia: (src) => (!src || /\.(webm|mp4|png|jpe?g|webp|gif|svg)$/i.test(src) ? src : runtime.getCatalog().find((i) => i.key === src || i.key.startsWith(`${src}.`))?.file ?? ""),
+    resolveMedia: (src) => (!src || /\.(webm|mp4|png|jpe?g|webp|gif|svg)(?:[?#].*)?$/i.test(src) ? src : runtime.getCatalog().find((i) => i.key === src || i.key.startsWith(`${src}.`))?.file ?? ""),
     trace: (status, detail) => runtime.trace(status, detail),
   });
   void flash.tidy().catch((error) => console.warn("Animater | flash screen cleanup failed", error));

@@ -42,18 +42,32 @@ export const PORTRAIT_SIDES = Object.freeze({ actor: "The one using the action (
 export const PORTRAIT_SHAPES = Object.freeze({ circle: "Circle", square: "Rounded square", slash: "Slash (cut-in)", none: "No frame" });
 // Screen-wide moments (a flash, a shake) are short by default.
 const MOMENT = { flash: 300, shake: 450, punch: 350 };
-const safeAudio = (v) => { const s = text(v, 300).trim(); return s && !/^[a-z]+:/i.test(s) && !s.includes("..") && /\.(ogg|mp3|wav|flac|webm|m4a)$/i.test(s) ? s : ""; };
+// A file path's extension, read past a URL's ?query or #hash (CDNs add them).
+export const mediaExtension = (v) => (/\.([a-z0-9]+)$/i.exec(String(v ?? "").split(/[?#]/)[0])?.[1] ?? "").toLowerCase();
+const IMAGE_OR_VIDEO = /^(webm|mp4|png|jpe?g|webp|gif|svg)$/, AUDIO = /^(ogg|mp3|wav|flac|webm|m4a)$/;
+export const isFlashMedia = (v) => IMAGE_OR_VIDEO.test(mediaExtension(v));
+export const isFlashVideo = (v) => /^(webm|mp4)$/.test(mediaExtension(v));
+// A file is a Foundry path (User Data, Core Data, a module's), or a full http(s) address: The Forge's
+// Assets library and other hosts hand the file picker an https://assets.forge-vtt.com/... URL. No other
+// scheme (data:, javascript:, blob:) and no climbing out of the data folder with "..".
+const PATH_MAX = 1000;
+const fileAddress = (s, kind) => {
+  if (!kind.test(mediaExtension(s)) || /[\s"'<>`]/.test(s)) return "";
+  if (/^https?:\/\/[^/?#]+\//i.test(s)) return s;
+  return !/^[a-z][a-z0-9+.-]*:/i.test(s) && !s.includes("..") ? s : "";
+};
+const safeAudio = (v) => fileAddress(text(v, PATH_MAX).trim(), AUDIO);
 export const FLASH_LIMIT = 40, LAYER_LIMIT = 12;
 const num = (v, min, max, fallback) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback; };
 const text = (v, max, fallback = "") => (typeof v === "string" ? v.slice(0, max) : fallback);
 const color = (v, fallback) => (/^#[\da-f]{6}$/i.test(v ?? "") ? v : fallback);
 const pick = (v, choices, fallback) => (Object.hasOwn(choices, v) ? v : fallback);
-// Media must be a relative Foundry path to an image/video, or a Sequencer database key.
+// Media is an image/video file (see fileAddress), or a Sequencer database key.
 const safeMedia = (v) => {
-  const s = text(v, 300).trim();
+  const s = text(v, PATH_MAX).trim();
   if (!s) return "";
-  if (/^[a-z0-9_]+(\.[A-Za-z0-9_-]+)+$/i.test(s) && !/\.(webm|mp4|png|jpe?g|webp|gif|svg)$/i.test(s)) return s;
-  return !/^[a-z]+:/i.test(s) && !s.includes("..") && /\.(webm|mp4|png|jpe?g|webp|gif|svg)$/i.test(s) ? s : "";
+  if (/^[a-z0-9_]+(\.[A-Za-z0-9_-]+)+$/i.test(s) && !isFlashMedia(s)) return s;
+  return fileAddress(s, IMAGE_OR_VIDEO);
 };
 const id = (v) => (/^[A-Za-z0-9-]{1,40}$/.test(v ?? "") ? v : (uuid() ?? Math.random().toString(36).slice(2)).slice(0, 12));
 
@@ -95,7 +109,7 @@ export function validateLayer(l = {}, duration = 4000) {
     } : kind === "sound" ? {
       // soundMs: the file's own length, measured when it was chosen (soundSrc says for which file).
       file: safeAudio(l.file), volume: num(l.volume, 0, 1, 0.7),
-      soundMs: Math.round(num(l.soundMs, 0, 600000, 0)), soundSrc: text(l.soundSrc, 300),
+      soundMs: Math.round(num(l.soundMs, 0, 600000, 0)), soundSrc: text(l.soundSrc, PATH_MAX),
     } : kind === "portraits" ? {
       side: pick(l.side, PORTRAIT_SIDES, "party"), art: pick(l.art, { token: 1, portrait: 1 }, "token"), shape: pick(l.shape, PORTRAIT_SHAPES, "circle"),
       size: num(l.size, 3, 60, 18), gap: num(l.gap, 0, 20, 2), max: Math.round(num(l.max, 1, 12, 6)), stagger: num(l.stagger, 0, 1000, 120),
@@ -135,7 +149,7 @@ export function validateFlash(s = {}) {
       freeze: pick(s.backdrop?.freeze, SCENE_LOOKS, "normal") },
     // Playing music dips while the screen shows.
     duck: s.duck !== false,
-    sound: { file: text(s.sound?.file, 300).trim(), volume: num(s.sound?.volume, 0, 1, 0.6) },
+    sound: { file: text(s.sound?.file, PATH_MAX).trim(), volume: num(s.sound?.volume, 0, 1, 0.6) },
     layers: (Array.isArray(s.layers) ? s.layers : []).slice(0, LAYER_LIMIT).map((l) => validateLayer(l, duration)),
   };
 }
