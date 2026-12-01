@@ -28,8 +28,9 @@ export function activeState(item){
 }
 // A condition shows to whoever can see the token, like its status icon. PF2e's "Hide Condition Update Message"
 // (metagame_secretCondition) hides only the update chat and floating text, never the icons, so it does not gate looks.
-export function stateVisible(item,token,{isGM=false}={},lookup=findStateEntry){
- if(!token||token.destroyed||token.visible===false)return false;
+// sight: false asks whether it would show were the token in sight (it is out of the viewer's vision only).
+export function stateVisible(item,token,{isGM=false}={},lookup=findStateEntry,{sight=true}={}){
+ if(!token||token.destroyed||sight&&token.visible===false)return false;
  if(!isGM&&token.document?.hidden)return false;
  if(isGM)return true;
  if(item.type==='effect'&&(item.animaterAura?.source??item).system?.unidentified===true)return false;
@@ -209,7 +210,13 @@ export class PersistentStates{
      if(!(h.activeState??activeState)(item))continue;
      // A state stopped from the Activity page stays off while it remains on the token.
      const key=`${scene}:${token.document?.uuid??token.id}:${(h.documentKey??stateDocumentKey)(item)}`;present.add(key);
-     if(shown>=budget.states||this.stopped.has(key)||h.yields?.(item)||h.drawnElsewhere?.(item,token)||!(h.stateVisible??stateVisible)(item,token,visibility))continue;
+     if(shown>=budget.states||this.stopped.has(key)||h.yields?.(item)||h.drawnElsewhere?.(item,token))continue;
+     // Out of the viewer's sight only (behind a wall from the token they control, outside its vision): the look already
+     // drawn stays, hidden with the token (Sequencer binds its visibility, Tokenshade skips a token not shown), so it is
+     // there the moment the token is seen again. Ended and drawn anew it showed the plain token first, then its start.
+     const kept=this.active.get(key);
+     if(kept&&!kept.cancelled&&token.visible===false&&(h.stateVisible??stateVisible)(item,token,visibility,undefined,{sight:false})){desired.set(key,kept);shown++;continue;}
+     if(!(h.stateVisible??stateVisible)(item,token,visibility))continue;
      const kind=h.stateKind?.(item)??item.type,state=item.animaterRecipe?BUILTIN_STATE:(h.normalizeState??normalizeStateCatalogState)(h.state(kind)),recipe=item.animaterRecipe??(h.resolveStateRecipe??resolveStateRecipe)(item,state,saved,catalog,{customEnabled:h.customEnabled?.()??true});if(!recipe||!recipe.stages.some(s=>['aura','tokenfx'].includes(s.kind)&&s.persist))continue;
      const signature=JSON.stringify([recipe,state.opacity,tokenFootprint(token,h.gridSize()),token.mechanicalBounds?.width,token.mesh?.uid,token.document?.texture?.src,h.gridDistance?.()??5,(h.storedDocument??storedStateDocument)(item),item.uuid,item.system?.badge?.value,item.value??item.system?.value?.value,item.system?.persistent?.damageType,grantedByOtherAura(item,token)]);
      // A recipe with its own Lasting animation choice uses it in place of its catalog's.

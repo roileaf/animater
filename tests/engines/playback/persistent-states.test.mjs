@@ -45,8 +45,11 @@ test('native expiry, visibility, mesh recreation and catalog FX changes clean do
  f.token.mesh.uid=2;await f.manager.reconcile();await flush();assert.equal(retained.size,1);assert.ok(!retained.has(first));
  enabled=false;await f.manager.reconcile();await flush();assert.equal(retained.size,0);assert.equal(f.manager.active.size,1,'JB2A remains');
  enabled=true;await f.manager.reconcile();await flush();assert.equal(retained.size,1);
- f.token.visible=false;await f.manager.reconcile();assert.equal(retained.size,0);
- f.token.visible=true;await f.manager.reconcile();await flush();assert.equal(retained.size,1);
+ const shown=[...retained][0];
+ f.token.visible=false;await f.manager.reconcile();assert.ok(retained.has(shown),'out of sight: kept, hidden with the token');
+ f.token.visible=true;await f.manager.reconcile();await flush();assert.deepEqual([...retained],[shown],'back in sight: the same look, never drawn anew');
+ f.token.document.hidden=true;f.setVisibility({isGM:false});await f.manager.reconcile();assert.equal(retained.size,0,'hidden by the GM: gone for players');
+ f.token.document.hidden=false;f.setVisibility({isGM:true});await f.manager.reconcile();await flush();assert.equal(retained.size,1);
  f.actor.items=[];await f.manager.reconcile();assert.equal(retained.size,0);
  await f.manager.destroy();
 });
@@ -726,12 +729,14 @@ test('a condition look plays its start only when applied: a token coming back in
   f.manager.host.body={add:(name,token,kind,options)=>bodies.push(options?.settled===true),remove:()=>{}};
   await f.manager.reconcile();await flush();
   assert.deepEqual(looks,[false],`${slug}: applied, its look starts from the beginning`);
+  const ends=()=>f.calls.filter(c=>c[0]==='end').length,ended=ends();
   f.token.visible=false;await f.manager.reconcile();await flush();
   f.token.visible=true;await f.manager.reconcile();await flush();
-  assert.deepEqual(looks,[false,true],`${slug}: back in sight, its look shows settled`);
+  assert.deepEqual(looks,[false],`${slug}: out of sight and back, its look stayed (nothing drawn anew)`);
+  assert.equal(ends(),ended,`${slug}: nothing ended while out of sight`);
   // Redrawn, the new look crossfades over the old one (so it is not settled), but the creature does not fall again.
   f.token.mesh.uid=2;await f.manager.reconcile();await flush();
-  if(slug==='prone')assert.deepEqual(bodies,[false,true,true],'the fall plays once; back in sight or redrawn it is already lying down');
+  if(slug==='prone')assert.deepEqual(bodies,[false,true],'the fall plays once; redrawn it is already lying down');
   f.actor.items=[];await f.manager.reconcile();await flush();
   f.actor.items=[{...native(entry),_stats:{createdTime:Date.now()}}];await f.manager.reconcile();await flush();
   assert.equal(looks.at(-1),false,`${slug}: removed and applied again, it starts again`);

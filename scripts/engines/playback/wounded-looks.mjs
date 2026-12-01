@@ -164,6 +164,11 @@ export class WoundedLooks {
     for (const token of this.tokens() ?? []) {
       try {
         const id = token?.document?.id ?? token?.id;
+        // Out of the viewer's sight only: the look shown stays, hidden with the token, ready when it is seen again.
+        const was = this.shown.get(id);
+        if (was && token && !token.destroyed && !token.visible && !token.document?.hidden && token.mesh && token === was.token) {
+          seen.add(id); want.set(id, { token, tier: was.tier, look: was.look, fx: was.fx, kind: was.kind }); continue;
+        }
         if (!token || token.destroyed || !token.visible || token.document?.hidden || !token.mesh) continue;
         if (!woundEligible(token.actor, mode) || this.defeated(token)) { this.drawn.delete(id); continue; }
         const state = this.hp(token.actor), tier = woundTier(state, this.tiers.get(id) ?? 0), stage = woundStage(state, this.stages.get(id) ?? 0);
