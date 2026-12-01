@@ -263,10 +263,13 @@ function textHTML(layer, vars) {
   return `<span class="an-flash-outline-wrap">${main}<span class="an-flash-text is-outline" data-flash-line aria-hidden="true" style="${font};color:transparent;-webkit-text-stroke:${Math.max(0.12, layer.size * 0.03).toFixed(2)}cqh ${line};filter:drop-shadow(0 0 ${(layer.size * 0.06).toFixed(2)}cqh ${line})">${esc(text)}</span></span>`;
 }
 function portraitsHTML(layer, vars, editing) {
-  const people = portraitPeople(layer, vars.combatants, vars.actor);
+  // Played at a turn, the screen carries whose turn it is and who is next; played any other way (the editor,
+  // Play for everyone), the cut-in's stand-in fills them.
+  const atTurn = "turnActor" in vars;
+  const people = portraitPeople(layer, vars.combatants, vars.actor, atTurn ? { turn: vars.turnActor, next: vars.nextActor } : { turn: vars.actor, next: vars.actor });
   // Nobody to show: a note in the editor, nothing at the table.
   if (!people.length && !editing) return "";
-  if (!people.length) return `<span class="an-flash-missing">${layer.side === "actor" ? "No one is using an action" : `No ${layer.side === "enemies" ? "enemies" : layer.side === "party" ? "party members" : "combatants"} in this encounter`}</span>`;
+  if (!people.length) return `<span class="an-flash-missing">${layer.side === "actor" ? "No one is using an action" : layer.side === "turn" ? "Whose turn it is shows here on a turn screen" : layer.side === "next" ? "Who is up next shows here on a turn screen" : `No ${layer.side === "enemies" ? "enemies" : layer.side === "party" ? "party members" : "combatants"} in this encounter`}</span>`;
   const wide = layer.shape === "slash" ? 1.7 : 1;
   const face = (p, n) => `<span class="an-flash-person" data-flash-pop="${n}"><span class="an-flash-face is-${layer.shape}" style="width:${(layer.size * wide).toFixed(2)}cqh;height:${layer.size}cqh;border-color:${layer.ring};${layer.shape === "slash" ? `filter:drop-shadow(0.6cqh 0 0 ${layer.ring}) drop-shadow(-0.6cqh 0 0 ${layer.ring})` : ""}"><img src="${esc(layer.art === "portrait" ? p.portrait || p.img : p.img || p.portrait)}" alt=""></span>${layer.names ? `<span class="an-flash-name" style="font-size:${(layer.size * 0.13).toFixed(2)}cqh">${esc(p.name)}</span>` : ""}</span>`;
   // Rows of perRow (0 = one line); each row is centred, so a short last row sits in the middle.

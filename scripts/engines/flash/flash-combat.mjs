@@ -3,7 +3,7 @@
 // combat's own pick from the Combat Tracker, else the world default) and sends it
 // to everyone, so all clients show the same screen once. Any client may notice a
 // moment (a crit it rolled, a creature it dropped) and ask the active GM to play it.
-import { STARTER_FLASHES, MOMENT_EVENTS, flashesOn, validateFlashes, validateFlash, dedupeFlashes, remapFlashDefaults, chooseFlash, FLASH_EVENTS, manualPrompts } from "./flash-model.mjs";
+import { STARTER_FLASHES, MOMENT_EVENTS, flashesOn, validateFlashes, validateFlash, dedupeFlashes, remapFlashDefaults, chooseFlash, FLASH_EVENTS, manualPrompts, TURN_EVENTS, turnFits, turnAudience } from "./flash-model.mjs";
 import { createFlash } from "./flash-render.mjs";
 import { pickFlash } from "./flash-picker.mjs";
 import { floated } from "../../ui/float-panel.mjs";
@@ -25,6 +25,14 @@ export function encounterPeople(combat) {
     if (c.hidden || token?.hidden) return [];
     return [{ name: c.name ?? token?.name ?? actor?.name ?? "", img: token?.texture?.src ?? "", portrait: actor?.img ?? "", side: sideOf(actor, token), level: levelOf(actor) }];
   });
+}
+// A combatant as a turn screen shows it (portrait, name, which side it is on).
+export const turnPerson = (c) => (c ? { name: c.name ?? c.token?.name ?? c.actor?.name ?? "", img: c.token?.texture?.src ?? "", portrait: c.actor?.img ?? "", side: sideOf(c.actor, c.token) } : null);
+// Who is up next: Foundry's own answer (it skips the defeated when the tracker is set to), else the next in order.
+export function nextCombatant(combat) {
+  if (combat?.nextCombatant !== undefined) return combat.nextCombatant ?? null;
+  const turns = combat?.turns ?? [];
+  return turns.length ? turns[((combat.turn ?? 0) + 1) % turns.length] ?? null : null;
 }
 // A creature dropping to 0 HP in combat: which moment it is (or none).
 export function downMoment(combat, actor, systemId = systemOf()) {
@@ -134,12 +142,16 @@ export function flashScreens(host) {
     return askManual(screen, options.combat ?? game.combat).then((manual) => send(screen, options, manual))
       .catch((error) => host.trace("Blocked", `Flash screen: ${error.message}`));
   }
-  function send(screen, { everyone = false, combat, extra, audience } = {}, manual = null) {
+  // here: false when this client is not in the audience (a turn screen for another player's character).
+  function send(screen, { everyone = false, combat, extra, audience, here = true } = {}, manual = null) {
     const v = { ...vars(combat, extra), ...(manual ? { manual } : {}) };
+    if (everyone) busyUntil = Math.max(busyUntil, Date.now() + validateFlash(screen).duration);
     // A player's private roll: only its audience (main.mjs drops the message elsewhere).
     if (everyone) game.socket.emit(`module.${ID}`, { type: "flash", sender: host.clientId, screen, vars: v, ...(Array.isArray(audience) ? { audience } : {}) });
-    void show(screen, v).catch((error) => host.trace("Blocked", `Flash screen: ${error.message}`));
+    if (here) void show(screen, v).catch((error) => host.trace("Blocked", `Flash screen: ${error.message}`));
   }
+  // When the last screen sent to the table ends (turn screens wait for it rather than being dropped).
+  let busyUntil = 0, opening = Promise.resolve(), turnQueue = Promise.resolve();
   const activeGM = () => game.user.isGM && (game.users.activeGM ? game.users.activeGM.isSelf : true);
   const flagKey = (event) => (event === "start" ? "flashStart" : "flashEnd");
   // The screens a combat may open with: its own Combat Tracker pick, else the world default, which
@@ -180,7 +192,7 @@ export function flashScreens(host) {
   }
   function receive(data) {
     if (data?.type === "flash" && data.screen) void show(data.screen, data.vars ?? {}).catch(() => {});
-    if (data?.type === "flash-moment" && MOMENT_EVENTS.includes(data.event) && data.event !== "initiated" && activeGM()) moment(data.event, { name: String(data.extra?.name ?? "").slice(0, 80) }, game.combats?.get(data.combatId) ?? runningCombat());
+    if (data?.type === "flash-moment" && MOMENT_EVENTS.includes(data.event) && data.event !== "initiated" && !TURN_EVENTS.includes(data.event) && activeGM()) moment(data.event, { name: String(data.extra?.name ?? "").slice(0, 80) }, game.combats?.get(data.combatId) ?? runningCombat());
   }
   // The opening plays when the GM begins combat. Once per combat.
   const opened = (combat) => combat?.getFlag?.(ID, "flashOpened");
@@ -192,7 +204,7 @@ export function flashScreens(host) {
     const screen = options.length > 1 ? await choose(options, combat, "start") : options[0];
     if (screen) play(screen, { everyone: true, combat });
   }
-  Hooks.on("combatStart", (combat) => void open(combat).catch((error) => host.trace("Blocked", `Flash screen: ${error.message}`)));
+  Hooks.on("combatStart", (combat) => { opening = open(combat).catch((error) => host.trace("Blocked", `Flash screen: ${error.message}`)); });
   // Combat initiated: the encounter has its first visible combatants and waits for Begin Combat
   // ("Roll for Initiative!"). Once per combat.
   const initiated = (combat) => combat?.getFlag?.(ID, "flashInitiated");
@@ -229,6 +241,32 @@ export function flashScreens(host) {
   Hooks.on("deleteCombat", (combat) => { if (activeGM() && combat.started) play(forCombat(combat, "end"), { everyone: true, combat }); });
   // A new round (round 1 is the opening).
   Hooks.on("updateCombat", (combat, changes) => { if (activeGM() && "round" in changes && combat.round > 1 && combat.started) moment("round", {}, combat); });
+  // Turn screens: "Turn start" as a combatant's turn begins, "Up next" for the one after it. The active GM sends
+  // each to its audience (everyone, the combatant's owners and the GM, or only its players). They queue behind a
+  // screen already playing (the opening, a new round) instead of being dropped, and a turn that moved on while
+  // one waited plays nothing.
+  const ownersOf = (c) => (game.users?.filter?.((u) => c?.actor?.testUserPermission?.(u, "OWNER")) ?? []).map((u) => u.id);
+  const gmIds = () => (game.users?.filter?.((u) => u.isGM) ?? []).map((u) => u.id);
+  function turnMoments(combat) {
+    const current = combat.combatant, next = nextCombatant(combat);
+    const turn = turnPerson(current), upNext = turnPerson(next);
+    const shared = { turn: turn?.name ?? "", next: upNext?.name ?? "", turnActor: turn, nextActor: upNext };
+    for (const event of TURN_EVENTS) {
+      const c = event === "turn" ? current : next, who = event === "turn" ? turn : upNext, screen = forCombat(combat, event);
+      if (!screen || !c || !turnFits(validateFlash(screen), who)) continue;
+      const audience = turnAudience(validateFlash(screen), { owners: ownersOf(c), gms: gmIds(), hidden: Boolean(c.hidden || c.token?.hidden) });
+      if (audience && !audience.length) continue;
+      const turnId = current?.id, round = combat.round;
+      turnQueue = turnQueue.then(async () => {
+        await opening;
+        const wait = busyUntil - Date.now();
+        if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+        if (combat.combatant?.id !== turnId || combat.round !== round || !combat.started) return;
+        play(screen, { everyone: true, combat, extra: { name: who.name, actor: who, ...shared }, ...(audience ? { audience, here: audience.includes(game.user.id) } : {}) });
+      }).catch((error) => host.trace("Blocked", `Flash screen: ${error.message}`));
+    }
+  }
+  Hooks.on("updateCombat", (combat, changes) => { if (activeGM() && combat.started && ("turn" in changes || "round" in changes)) turnMoments(combat); });
   // A creature dropping to 0 HP (marking its last hit point in Daggerheart): told by the client that
   // changed its HP. main.mjs's preUpdateActor leaves the hp-state before the change in options.
   Hooks.on("updateActor", (actor, changes, options, userId) => {

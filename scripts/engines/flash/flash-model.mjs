@@ -5,10 +5,17 @@ import { uuid } from "../../core/uuid.mjs";
 export const FLASH_EVENTS = Object.freeze({
   initiated: "Combat initiated", start: "Combat start", end: "Combat end", any: "Combat start or end", action: "Before an animation",
   round: "New round", crit: "Critical hit", enemyDown: "Enemy defeated", lastEnemy: "Last enemy standing", finalEnemy: "Last enemy falls", partyDown: "Party member down",
+  turn: "Turn start", upNext: "Up next (one turn before)",
 });
 // Moments around combat (not start or end): one default each, set on the Flash screens page.
 // "initiated" plays when an encounter gets its first combatants, before the GM begins it.
-export const MOMENT_EVENTS = ["initiated", "round", "crit", "enemyDown", "lastEnemy", "finalEnemy", "partyDown"];
+export const MOMENT_EVENTS = ["initiated", "round", "crit", "enemyDown", "lastEnemy", "finalEnemy", "partyDown", "turn", "upNext"];
+// Turn screens: "Turn start" plays as a combatant's turn begins, "Up next" for the one after it.
+export const TURN_EVENTS = Object.freeze(["turn", "upNext"]);
+// Whose turns play one (the party's, or every combatant's), and who sees it: everyone, the
+// combatant's owners and the GM, or only its players (its non-GM owners).
+export const TURNS_OF = Object.freeze({ party: "The party", all: "Everyone in combat" });
+export const TURN_AUDIENCES = Object.freeze({ all: "Everyone", owners: "Its players + GM", players: "Its players only" });
 // Animated backgrounds: JB2A loops that fill the screen behind the layers.
 export const FLASH_BACKGROUNDS = Object.freeze({
   "": "None", "jb2a.screen_overlay.01.bad_omen": "Bad omen", "jb2a.ambient_fog.001.loop.large.white": "Fog",
@@ -38,7 +45,7 @@ export const PARTICLE_DIRECTIONS = Object.freeze({ up: "Up", down: "Down", left:
 // The game scene behind the card while it shows (on each player's own screen).
 export const SCENE_LOOKS = Object.freeze({ normal: "As is", grey: "Frozen grey", dark: "Darkened", sepia: "Old photo" });
 // Portraits fill in from the encounter when the screen plays.
-export const PORTRAIT_SIDES = Object.freeze({ actor: "The one using the action (cut-in)", party: "The party", enemies: "The enemies", boss: "The boss (strongest enemy)", all: "Everyone in the encounter" });
+export const PORTRAIT_SIDES = Object.freeze({ turn: "Whose turn it is", next: "Who is up next", actor: "The one using the action (cut-in)", party: "The party", enemies: "The enemies", boss: "The boss (strongest enemy)", all: "Everyone in the encounter" });
 export const PORTRAIT_SHAPES = Object.freeze({ circle: "Circle", square: "Rounded square", slash: "Slash (cut-in)", none: "No frame" });
 // Screen-wide moments (a flash, a shake) are short by default.
 const MOMENT = { flash: 300, shake: 450, punch: 350 };
@@ -141,6 +148,7 @@ export function validateFlash(s = {}) {
   return {
     id: id(s.id), name: text(s.name, 80, "Untitled flash").trim() || "Untitled flash",
     event: pick(s.event, FLASH_EVENTS, "start"), duration,
+    turnsOf: pick(s.turnsOf, TURNS_OF, "party"), audience: pick(s.audience, TURN_AUDIENCES, "all"),
     backdrop: { color: color(s.backdrop?.color, "#000000"), opacity: num(s.backdrop?.opacity, 0, 1, 0.55), vignette: s.backdrop?.vignette !== false,
       // Cinematic letterbox bars.
       bars: s.backdrop?.bars === true, barSize: num(s.backdrop?.barSize, 2, 25, 11),
@@ -169,8 +177,11 @@ export function keyValueAt(layer, t) {
   return { at: Math.round(t), x: mix("x"), y: mix("y"), scale: mix("scale"), rotate: mix("rotate"), opacity: mix("opacity") };
 }
 // Who appears in a portraits layer: the encounter's visible combatants on that side.
-export function portraitPeople(layer, combatants = [], actor = null) {
+// "Whose turn it is" and "Who is up next" come from a turn screen's moment (vars.turnActor, vars.nextActor).
+export function portraitPeople(layer, combatants = [], actor = null, turns = {}) {
   if (layer.side === "actor") return actor ? [actor] : [];
+  if (layer.side === "turn") return turns.turn ? [turns.turn] : [];
+  if (layer.side === "next") return turns.next ? [turns.next] : [];
   if (layer.side === "boss") return bossOf(combatants) ? [bossOf(combatants)] : [];
   return combatants.filter((c) => layer.side === "all" || c.side === layer.side).slice(0, layer.max);
 }
@@ -179,12 +190,15 @@ export const bossOf = (combatants = []) => combatants.filter((c) => c.side === "
 // {scene} in text becomes the scene's name, {round} the combat round.
 // {boss} is the strongest enemy's name, {name} the creature of the moment (who crit, who fell, who
 // used the action), {action} the attack, spell or ability a screen plays before.
+// {turn} is whose turn it is, {next} who is up next (turn screens).
 // {party} (or {partyname}) is the party's name. {manual} is typed by the GM as the screen plays; {manual:Enemy side}
 // asks with that label, so one screen can ask for several names.
-const VARS = /\{(scene|round|boss|name|action|party|partyname|manual)(?::([^{}]{1,40}))?\}/g;
+const VARS = /\{(scene|round|boss|name|action|party|partyname|turn|next|manual)(?::([^{}]{1,40}))?\}/g;
 export const fillText = (value, vars = {}) => String(value ?? "").replace(VARS, (whole, k, label = "") => {
   if (k === "manual") return vars.manual?.[label.trim()] ?? (vars.manualSample ? label.trim() || "Typed by the GM" : "");
   if (label) return whole;
+  // In the editor (manualSample) a turn screen's names show stand-ins.
+  if ((k === "turn" || k === "next") && vars[k] == null) return vars.manualSample ? (k === "turn" ? vars.name || "Valeros" : "Kyra") : "";
   return (k === "boss" ? bossOf(vars.combatants)?.name : k === "partyname" ? vars.party : vars[k]) ?? "";
 });
 // The names a screen asks the GM for as it plays: one per distinct {manual} label, in order.
@@ -212,6 +226,18 @@ export function chooseFlash(screens, event, choice, fallback, random = Math.rand
   const resolve = (c) => (c === "none" ? null : c === "random" ? fits[Math.floor(random() * fits.length)] ?? null : screens.find((s) => s.id === c) ?? undefined);
   const picked = choice ? resolve(choice) : undefined;
   return picked !== undefined ? picked : fallback ? resolve(fallback) ?? null : null;
+}
+
+// Whether a turn screen plays for this combatant ({ side } as encounterPeople reads it).
+export const turnFits = (screen, who) => Boolean(who) && (screen?.turnsOf === "all" || who.side === "party");
+// Who sees a turn screen: null for everyone, else the user ids. owners: the combatant's owners plus
+// the GMs; players: only its non-GM owners. A hidden combatant is never shown to players.
+export function turnAudience(screen, { owners = [], gms = [], hidden = false } = {}) {
+  const players = owners.filter((id) => !gms.includes(id));
+  if (hidden) return screen?.audience === "players" ? [] : [...gms];
+  if (screen?.audience === "players") return players;
+  if (screen?.audience === "owners") return [...new Set([...players, ...gms])];
+  return null;
 }
 
 export const STARTER_FLASHES = [
@@ -306,6 +332,42 @@ export const STARTER_FLASHES = [
       { kind: "punch", name: "Camera punch", start: 470, duration: 380, strength: 1.14 },
       { kind: "flash", name: "Red flash", start: 470, duration: 240, color: "#ff2a2a", strength: 0.6 },
       { kind: "shake", name: "Impact shake", start: 470, duration: 500, strength: 2.4 },
+    ] },
+  // Turn warnings: off until switched on in the tracker's defaults.
+  { id: "turn-yours", name: "Your Turn", event: "turn", turnsOf: "party", audience: "owners", duration: 2200, backdrop: { color: "#04060e", opacity: 0.55, bars: true, barSize: 9 },
+    layers: [
+      { kind: "portraits", name: "Portrait", side: "turn", art: "portrait", shape: "circle", y: 38, size: 26, max: 1, names: false, ring: "#9fd0ff", enter: "zoom", enterMs: 320, exit: "fade", exitMs: 300 },
+      { kind: "text", name: "Title", text: "YOUR TURN", y: 66, size: 9, gradient: true, color: "#ffffff", gradientTo: "#9fd0ff", glow: "#3a7bff", glowSize: 3, spacing: 0.1, start: 150, enter: "slam", enterMs: 300, loop: "glow", loopMs: 1000 },
+      { kind: "text", name: "Name", text: "{name}", y: 77, size: 3.6, italic: true, bold: false, color: "#dbe9ff", glowSize: 0, start: 400, enter: "blur", enterMs: 350 },
+    ] },
+  // A manga cut-in: the world greys, speed lines rush, the portrait slashes in from the left.
+  { id: "turn-cutin", name: "Your Move (cut-in)", event: "turn", turnsOf: "party", audience: "all", duration: 2000, backdrop: { color: "#05030a", opacity: 0.45, bars: true, barSize: 8, freeze: "grey" },
+    layers: [
+      { kind: "lines", name: "Speed lines", x: 30, y: 50, color: "#ffffff", density: 44, clear: 24, width: 240, enter: "fade", enterMs: 120, opacity: 0.5 },
+      { kind: "band", name: "Band", x: 50, y: 50, width: 120, height: 34, color: "#2a1606", skew: -14, enter: "slide-left", enterMs: 220, exit: "slide-right", exitMs: 240, opacity: 0.92 },
+      { kind: "portraits", name: "Portrait", side: "turn", shape: "slash", art: "portrait", x: 28, y: 50, size: 30, max: 1, names: false, ring: "#ffb13b", enter: "slide-left", enterMs: 260, start: 60 },
+      { kind: "slash", name: "Slash", x: 60, y: 50, width: 110, height: 1.4, color: "#ffb13b", rotate: -14, start: 320, duration: 600, enter: "none", exit: "fade", exitMs: 250 },
+      { kind: "text", name: "Title", text: "YOUR MOVE", x: 64, y: 45, size: 8.5, gradient: true, color: "#ffffff", gradientTo: "#ffb13b", glow: "#ff6a00", glowSize: 2.5, words: 120, enter: "none", start: 340 },
+      { kind: "text", name: "Name", text: "{name}", x: 64, y: 58, size: 3.4, italic: true, bold: false, glowSize: 0, start: 600, enter: "blur", enterMs: 300 },
+      { kind: "punch", name: "Camera punch", start: 340, duration: 320, strength: 1.08 },
+    ] },
+  // A spotlight: a slow light burst and rising embers behind the portrait, the name on a gold band.
+  { id: "turn-spotlight", name: "Spotlight", event: "turn", turnsOf: "party", audience: "all", duration: 2600, backdrop: { color: "#0a0603", opacity: 0.6, vignette: true },
+    layers: [
+      { kind: "burst", name: "Spotlight", y: 40, color: "#ffe2a0", density: 18, width: 110, opacity: 0.35, blend: "add", enter: "zoom", enterMs: 400, exit: "fade", exitMs: 400, loop: "spin", loopMs: 9000 },
+      { kind: "particles", name: "Embers", ptype: "embers", count: 35, speed: 0.8, start: 200, enter: "fade", enterMs: 400, exit: "fade", exitMs: 400 },
+      { kind: "portraits", name: "Portrait", side: "turn", art: "portrait", shape: "square", y: 40, size: 28, max: 1, names: false, ring: "#ffd34d", enter: "blur", enterMs: 450, loop: "float", loopMs: 2400 },
+      { kind: "band", name: "Band", y: 72, width: 70, height: 11, color: "#7a5410", skew: 0, start: 350, enter: "wipe", enterMs: 350, exit: "fade", exitMs: 300, opacity: 0.9 },
+      { kind: "text", name: "Name", text: "{name}", y: 71.5, size: 5.5, color: "#fff7df", outline: "#3a2500", glow: "#ffcc33", glowSize: 2, spacing: 0.06, start: 500, letters: 45, enter: "none" },
+      { kind: "text", name: "Call", text: "takes the stage", y: 80, size: 2.8, italic: true, bold: false, color: "#f3e3c0", glowSize: 0, start: 900, enter: "fade", enterMs: 400 },
+    ] },
+  // Up next: a small banner slides in at the lower right; the game stays in view.
+  { id: "turn-up-next", name: "Up Next", event: "upNext", turnsOf: "party", audience: "players", duration: 2400, backdrop: { color: "#000000", opacity: 0, vignette: false },
+    layers: [
+      { kind: "band", name: "Banner", x: 82, y: 84, width: 38, height: 14, color: "#1b1206", skew: -10, enter: "slide-right", enterMs: 300, exit: "slide-right", exitMs: 300, opacity: 0.9 },
+      { kind: "portraits", name: "Portrait", side: "next", art: "portrait", shape: "circle", x: 70, y: 84, size: 11, max: 1, names: false, ring: "#ffd27a", enter: "slide-right", enterMs: 320, exit: "slide-right", exitMs: 300, start: 80 },
+      { kind: "text", name: "Title", text: "UP NEXT", x: 86, y: 80.5, size: 3.6, color: "#ffd27a", glow: "#ff9a00", glowSize: 1.5, spacing: 0.15, start: 180, enter: "slide-right", enterMs: 300, exit: "slide-right", exitMs: 300 },
+      { kind: "text", name: "Who", text: "{next}, get ready!", x: 86, y: 87.5, size: 2.4, italic: true, bold: false, glowSize: 0, start: 300, enter: "fade", exit: "slide-right", exitMs: 300 },
     ] },
   { id: "end-victory", name: "Victory", event: "end", duration: 3600, backdrop: { color: "#1a1404", opacity: 0.5, bars: true, barSize: 9 },
     layers: [
