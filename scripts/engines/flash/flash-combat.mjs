@@ -3,13 +3,13 @@
 // combat's own pick from the Combat Tracker, else the world default) and sends it
 // to everyone, so all clients show the same screen once. Any client may notice a
 // moment (a crit it rolled, a creature it dropped) and ask the active GM to play it.
-import { STARTER_FLASHES, MOMENT_EVENTS, flashesOn, validateFlashes, validateFlash, dedupeFlashes, remapFlashDefaults, chooseFlash, FLASH_EVENTS, manualPrompts, TURN_EVENTS, turnFits, turnAudience } from "./flash-model.mjs";
+import { STARTER_FLASHES, MOMENT_EVENTS, flashesOn, validateFlashes, validateFlash, dedupeFlashes, remapFlashDefaults, chooseFlash, FLASH_EVENTS, manualPrompts, TURN_EVENTS, turnFits, turnAudience, TURN_STARTER_IDS, addStarters } from "./flash-model.mjs";
 import { createFlash } from "./flash-render.mjs";
 import { pickFlash } from "./flash-picker.mjs";
 import { floated } from "../../ui/float-panel.mjs";
 import { hpState, isKillTransition } from "../../systems/hp-state.mjs";
 
-export const FLASH_SETTING = "flashScreens", FLASH_DEFAULTS = "flashDefaults", FLASH_TRACKER = "flashTrackerMenus";
+export const FLASH_SETTING = "flashScreens", FLASH_DEFAULTS = "flashDefaults", FLASH_TRACKER = "flashTrackerMenus", FLASH_TURN_STARTERS = "flashTurnStarters";
 const FRIENDLY = 1, HOSTILE = -1;
 const sideOf = (actor, token) => (actor?.hasPlayerOwner || token?.disposition === FRIENDLY ? "party" : token?.disposition === HOSTILE ? "enemies" : "other");
 const levelOf = (actor) => Number(actor?.level ?? actor?.system?.details?.level?.value ?? actor?.system?.details?.cr ?? 0) || 0;
@@ -63,6 +63,8 @@ export function registerFlashSettings(ID) {
     onChange: () => ui.combat?.render() });
   game.settings.register(ID, FLASH_DEFAULTS, { scope: "world", config: false, type: Object, default: { start: "none", end: "none" },
     onChange: () => ui.combat?.render() });
+  // The built-in turn screens went into this world's library once (a GM who deletes them keeps them gone).
+  game.settings.register(ID, FLASH_TURN_STARTERS, { scope: "world", config: false, type: Boolean, default: false });
   // Each GM may hide the menus from their tracker; combats still play the world's default screens.
   game.settings.register(ID, FLASH_TRACKER, { name: "Show flash screen menus in the Combat Tracker",
     hint: "The ⚡ Opening and Ending menus in the Encounter tab, its popout and PF2e HUD's tracker. Hidden, combats still play the default flash screens.",
@@ -382,10 +384,19 @@ export function flashScreens(host) {
     play(screen, { everyone: true, audience: context.audience, extra: { name: context.source?.name ?? actor?.name ?? "", action: context.item?.name ?? recipe.name, ...(who ? { actor: who } : {}) } });
     await new Promise((r) => setTimeout(r, Math.max(0, screen.duration - 400)));
   }
+  // A world made before the turn screens existed gets them in its library once, switched off.
+  async function addTurnStarters() {
+    if (game.settings.get(ID, FLASH_TURN_STARTERS)) return 0;
+    const { screens: list, added } = addStarters(screens(), TURN_STARTER_IDS);
+    if (added) await game.settings.set(ID, FLASH_SETTING, { schema: 1, screens: list });
+    await game.settings.set(ID, FLASH_TURN_STARTERS, true);
+    return added;
+  }
   // Imports in 1.6.3 and earlier could add a second copy of a screen under a new id: the active GM drops the copies
   // once, and defaults that named a copy name the screen kept. Returns how many went.
   async function tidy() {
     if (!game.users?.activeGM?.isSelf) return 0;
+    await addTurnStarters();
     const { screens: kept, removed } = dedupeFlashes(screens());
     if (!removed.size) return 0;
     await game.settings.set(ID, FLASH_SETTING, { schema: 1, screens: kept });

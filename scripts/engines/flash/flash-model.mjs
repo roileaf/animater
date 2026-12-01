@@ -405,6 +405,15 @@ export function mergeFlashImport(list, incoming, limit = FLASH_LIMIT) {
   }
   return { screens, added, replaced, skipped };
 }
+// Built-in screens added after a world was made (the turn screens): put into its library once, switched off.
+// Ones it already has (by id) stay as they are; a full library takes what fits.
+export const TURN_STARTER_IDS = Object.freeze(STARTER_FLASHES.filter((s) => TURN_EVENTS.includes(s.event)).map((s) => s.id));
+export function addStarters(list, ids, limit = FLASH_LIMIT) {
+  const screens = validateFlashes(list), have = new Set(screens.map((s) => s.id));
+  let added = 0;
+  for (const s of STARTER_FLASHES) if (ids.includes(s.id) && !have.has(s.id) && screens.length < limit) { screens.push(s); added++; }
+  return { screens, added };
+}
 // 1.6.3 gave an imported screen whose id was taken a fresh one, so a world could hold the same screen
 // twice. Later copies go; removed maps each dropped id to the one kept.
 export function dedupeFlashes(list) {

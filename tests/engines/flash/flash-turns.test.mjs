@@ -192,3 +192,23 @@ test("editor: a turn screen asks whose turns and who sees it; the library groups
   ed.selectedId = "r"; ed.draft = null;
   assert.doesNotMatch(ed.html(), /data-flash-field="audience"/, "other screens do not ask");
 });
+
+test("an existing world gets the built-in turn screens once, switched off", async () => {
+  const { addStarters, TURN_STARTER_IDS } = await import("../../../scripts/engines/flash/flash-model.mjs");
+  assert.deepEqual(TURN_STARTER_IDS, ["turn-yours", "turn-cutin", "turn-spotlight", "turn-up-next"]);
+  const mine = [validateFlash({ id: "mine", name: "Mine", event: "start" }), validateFlash({ id: "turn-yours", name: "Edited", event: "turn" })];
+  const { screens, added } = addStarters(mine, TURN_STARTER_IDS);
+  assert.equal(added, 3, "the one it already has stays as it is");
+  assert.equal(screens.find((s) => s.id === "turn-yours").name, "Edited");
+  assert.equal(addStarters(Array.from({ length: 39 }, (_, i) => ({ id: `s${i}` })), TURN_STARTER_IDS).added, 1, "a full library takes what fits");
+
+  const t = table({ screens: [{ id: "mine", event: "start" }] });
+  globalThis.game.users.activeGM = { isSelf: true };
+  await t.api.tidy();
+  const saved = () => globalThis.game.settings.get("animater", "flashScreens").screens.map((s) => s.id);
+  assert.deepEqual(saved(), ["mine", ...TURN_STARTER_IDS]);
+  assert.equal(globalThis.game.settings.get("animater", "flashDefaults").turn, undefined, "not switched on");
+  await t.api.save([validateFlash({ id: "mine", event: "start" })]);
+  await t.api.tidy();
+  assert.deepEqual(saved(), ["mine"], "deleted ones stay gone");
+});
