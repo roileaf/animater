@@ -2482,6 +2482,8 @@
 .an-flash-face.is-none { border: 0; box-shadow: none; background: none; }
 .an-flash-face img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .an-flash-face.is-none img { object-fit: contain; }
+/* Actor portraits are often tall, full-body art: frame the head and shoulders, not the middle of the body. */
+.an-flash-face.is-portrait-art img { object-position: 50% 6%; }
 .an-flash-name { color: #fff; font-weight: 700; text-shadow: 0 0 0.8cqh #000, 0 0 0.3cqh #000; white-space: nowrap; max-width: 30cqw; overflow: hidden; text-overflow: ellipsis; }
 .animater .an-flash-row-bar.kind-portraits { background: #e0a84a; }
 .an-flash-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none; }
