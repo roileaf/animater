@@ -210,3 +210,18 @@ test("each creature's wounded stains fall in their own place, the same at every 
   assert.notEqual(a2.seed, b2.seed);
   assert.equal(stainOf(woundedPreset(2, BASE)).seed, 0.33, "without a seed, the preset's own");
 });
+
+test("a wounded look already shown comes back settled when the token returns to sight; a new stage fades in", () => {
+  const token = { id: "t", visible: true, mesh: {}, document: { id: "t" }, actor: { type: "npc" } }, settled = [];
+  let hp = { value: 70, max: 100, down: false };
+  const looks = new WoundedLooks({ body: { add() {}, remove() {} }, fx: () => ({ apply: (t, preset, options) => { settled.push(options?.settled === true); return () => {}; } }), preset: () => BASE, tokens: () => [token], hp: () => hp, blood: () => ({ color: 0xaa0000, bleeds: true }), motionAllowed: () => false });
+  looks.sync();
+  token.visible = false; looks.sync();
+  token.visible = true; looks.sync();
+  assert.deepEqual(settled, [false, true], "out of sight and back: the same look, shown at once");
+  hp = { value: 50, max: 100, down: false }; looks.sync();
+  assert.equal(settled.at(-1), false, "worse: the new stage fades in");
+  hp = { value: 95, max: 100, down: false }; looks.sync();
+  hp = { value: 50, max: 100, down: false }; looks.sync();
+  assert.equal(settled.at(-1), false, "healed, then hurt again: it fades in again");
+});

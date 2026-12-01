@@ -157,7 +157,7 @@ export class OptionalFxPlayer {
     if(valued&&Number.isFinite(stage.fxBaseStrength))stage={...stage,fxStrength:stage.fxBaseStrength};
     const placeable=(stage.destination?.document??stage.destination)?.object;
     if(!(preset?.params?.length||stage.fxLayers?.length)||!placeable)return ()=>{};
-    return api.apply(placeable,tintedPreset(preset??{name:stage.fxPreset},stage),{speed:stage.fxSpeed??1,always:stage.fxEssential===true});
+    return api.apply(placeable,tintedPreset(preset??{name:stage.fxPreset},stage),{speed:stage.fxSpeed??1,always:stage.fxEssential===true,settled:stage.fxSettled===true});
   }
   async retain(stage,{session,userId}={}) {
     if(stage.kind!=='tokenfx')throw Error('Only token filters can last while a condition or effect is on the token.');

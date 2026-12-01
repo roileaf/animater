@@ -145,6 +145,9 @@ export class WoundedLooks {
     this.shown = new Map(); // token id → { token, tier, look, fx, kind, remove }
     this.tiers = new Map(); // token id → last tier (for the healing margin)
     this.stages = new Map(); // token id → last stage (the same)
+    // token id → the look last drawn on it, kept while it is out of sight: back in view, the same look shows at once
+    // instead of fading in again. Healed (or no longer eligible) while seen, it is forgotten.
+    this.drawn = new Map();
     this.timer = null;
   }
   kindFor(token, tier) {
@@ -162,9 +165,9 @@ export class WoundedLooks {
       try {
         const id = token?.document?.id ?? token?.id;
         if (!token || token.destroyed || !token.visible || token.document?.hidden || !token.mesh) continue;
-        if (!woundEligible(token.actor, mode) || this.defeated(token)) continue;
+        if (!woundEligible(token.actor, mode) || this.defeated(token)) { this.drawn.delete(id); continue; }
         const state = this.hp(token.actor), tier = woundTier(state, this.tiers.get(id) ?? 0), stage = woundStage(state, this.stages.get(id) ?? 0);
-        if (!tier && !stage) continue;
+        if (!tier && !stage) { this.drawn.delete(id); continue; }
         seen.add(id);
         this.tiers.set(id, tier);
         this.stages.set(id, stage);
@@ -188,7 +191,7 @@ export class WoundedLooks {
           this.shown.set(a.id, s);
           if (a.op === 'fx-on') {
             const preset = woundedPreset(w.stage, this.preset(), { color: w.color, bleeds: w.bleeds, amount: this.amount(), seed: woundSeed(w.token?.document?.id ?? w.token?.id ?? a.id) }), api = this.fx();
-            if (preset && api?.apply) { s.remove = api.apply(w.token, preset, { key: name }); s.fx = true; }
+            if (preset && api?.apply) { s.remove = api.apply(w.token, preset, { key: name, settled: this.drawn.get(a.id) === w.look }); s.fx = true; this.drawn.set(a.id, w.look); }
           } else if (a.op === 'body-on') { this.body.add(name, w.token, a.kind); s.kind = a.kind; }
         }
       } catch (error) { console.warn('Animater wounded looks:', error?.message ?? error); }

@@ -62,6 +62,8 @@ export function leanVoid(mesh) {
 }
 // Live values eased toward their target over about this long, so a hit or a take-off shades in, never snaps.
 const DRIVE_EASE_MS = 400;
+// A settled look's clock starts this far back: longer than any one-time animation, so each is over and holds its end.
+const SETTLED_MS = 60000;
 // How strongly an effect shows while it fades in (from `start`) and out (from `leavingAt`) over `fadeMs`, 0..1.
 export function blendMix({ start = 0, leavingAt = 0, fadeMs = 0 } = {}, time) {
   if (!(fadeMs > 0)) return leavingAt ? 0 : 1;
@@ -87,7 +89,10 @@ export class TokenFxEngine {
   // Show `preset` on `token` until the returned function is called. `always`: a state
   // look (a creature turned to stone) that stays even while decorative effects are off.
   // `blend: false`: no fade in or out (a teleport's dissolve, which must not show the plain art first).
-  apply(token, preset, { key = '', always = false, speed = 1, blend = true } = {}) {
+  // `settled`: a look already on the creature before this screen drew it (it came back into sight, was redrawn): shown
+  // as it lasts, its clock already past its fade in and its one-time animations (a prone creature's dust). It still
+  // fades out when it ends.
+  apply(token, preset, { key = '', always = false, speed = 1, blend = true, settled = false } = {}) {
     if (!token || token.destroyed) return () => {};
     // (Top-down forms are for creatures: a tile or a drawing shows the look as it is.)
     let cutOut = false;
@@ -97,7 +102,7 @@ export class TokenFxEngine {
     const sources = [...new Set(filters.flatMap(f => f.animations?.sources ?? []))];
     let fadeMs = 0;
     try { fadeMs = blend === false ? 0 : Math.max(0, Number(this.blendMs()) || 0); } catch { /* at once */ }
-    const entry = { token, name: preset?.name ?? '', filters, start: this.now(), mesh: null, always, speed: Number.isFinite(+speed) && +speed > 0 ? +speed : 1, sources, live: null, liveAt: 0, fadeMs, leavingAt: 0 };
+    const entry = { token, name: preset?.name ?? '', filters, start: this.now() - (settled ? SETTLED_MS : 0), mesh: null, always, speed: Number.isFinite(+speed) && +speed > 0 ? +speed : 1, sources, live: null, liveAt: 0, fadeMs, leavingAt: 0 };
     this.entries.add(entry);
     this.advance(entry, this.now(), this.world());
     this.attach(entry);

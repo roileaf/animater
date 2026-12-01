@@ -374,3 +374,19 @@ test('the map leaves a fallen creature down for those motions, and saving throw 
   assert.match(main, /if \(hotSetting\(SAVE_REACTIONS_SETTING\) === false\) return;/);
   assert.match(main, /registerSetting\(SAVE_REACTIONS_SETTING, \{\r?\n    name: "Saving throw reactions",/);
 });
+
+test('a creature already prone when it comes into sight is shown lying down, not falling again', () => {
+  const tip = { current: { amount: 0 } };
+  const { body, step } = runner({ tokenFx: () => ({ apply: () => Object.assign(() => {}, { filters: [tip] }) }) });
+  const t = token();
+  body.add('prone', t, 'prone', { settled: true });
+  step(16);
+  assert.ok(tip.current.amount > 0.99, `already down (${tip.current.amount})`);
+  body.clear();
+  const fresh = { current: { amount: 0 } };
+  const r = runner({ tokenFx: () => ({ apply: () => Object.assign(() => {}, { filters: [fresh] }) }) });
+  r.body.add('prone', token(), 'prone');
+  r.step(16);
+  assert.ok(fresh.current.amount < 0.1, 'just applied, it falls');
+  r.body.clear();
+});

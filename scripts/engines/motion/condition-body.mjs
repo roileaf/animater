@@ -50,7 +50,7 @@ export function bodyTreatment(entry = '') {
   const key = String(name).toLowerCase().replace(/^(?:condition|effect)\s*:\s*/, '').replace(/\s+\d+$/, '').trim();
   return BY_NAME[key] ?? null;
 }
-const RISE = 400, TIP_RISE = 900;
+const RISE = 400, TIP_RISE = 900, SETTLED_MS = 60000;
 // How far over a fallen creature is, 0 standing to 1 lying (pure). `t` seconds since it fell: gravity takes it, then a small
 // bounce. `leaving` seconds since it began to get up: it gathers itself, pushes halfway, a beat, then the rest.
 export function proneTip(t, leaving = null) {
@@ -131,11 +131,12 @@ export class ConditionBody {
     this.poses = new Map();
     this.handle = null;
   }
-  add(name, token, kind, { strength = 1, phase = 0, period, dir } = {}) {
+  add(name, token, kind, { strength = 1, phase = 0, period, dir, settled = false } = {}) {
     if (!kind || !token?.mesh) return;
     this.remove(name, { immediate: true });
-    // phase: seconds into the cycle at the start (idle life seeds it by token id).
-    const record = { token, kind, strength, start: this.now() - phase * 1000, period, dir };
+    // phase: seconds into the cycle at the start (idle life seeds it by token id). settled: the condition was already
+    // on the creature before this screen showed it (back in sight, redrawn), so it is shown lying down, not falling.
+    const record = { token, kind, strength, start: this.now() - phase * 1000 - (settled ? SETTLED_MS : 0), period, dir };
     if (kind === 'stone') {
       // Turned to stone: drain the colour, no overlay at all, with animater's own
       // adjustment filter (this screen only, nothing saved). Without the FX engine

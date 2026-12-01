@@ -169,7 +169,7 @@ const BUILTIN_STATE=Object.freeze({opacity:1,motion:true});
 // Each client derives its own visible layers from native documents. Persistent
 // Sequencer media is temporary/local: no socket playback or stale scene flags.
 export class PersistentStates{
- constructor(host){this.host=host;this.active=new Map();this.stopped=new Set();this.played=new Set();this.serial=0;this.revision=0;this.timer=null;this.closed=false;this.pending=new Set();this.handoff=new Map();this.present=new Set();this.gone=new Set();this.dirtyTokens=new Set();this.fullScheduled=false;}
+ constructor(host){this.host=host;this.active=new Map();this.stopped=new Set();this.played=new Set();this.introduced=new Set();this.serial=0;this.revision=0;this.timer=null;this.closed=false;this.pending=new Set();this.handoff=new Map();this.present=new Set();this.gone=new Set();this.dirtyTokens=new Set();this.fullScheduled=false;}
  // A lasting layer Sequencer no longer has: its scene re-initializing destroys every effect on the canvas
  // without an ended event. Played-once layers end on their own, so only lasting ones count.
  lost(r){return r.drawn===true&&!r.fade&&!r.cancelled&&this.host.alive?.(r.name)===false;}
@@ -219,7 +219,7 @@ export class PersistentStates{
      const calm=isAuraLook(item,recipe,{granted:grantedByOtherAura(item,token)})?(h.auraCalm?.()??'show'):'show';if(calm==='hidden')continue;
      // The world's Subtle switch softens every catalog look (a recipe of your own keeps what you made).
      const soft=!item.animaterRecipe&&(h.subtle?.()===true||calm==='subtle');
-     if(!desired.has(key)){desired.set(key,{key,signature:signature+JSON.stringify(budget)+(state.motion===false?'still':'')+(fade?'fade':'')+(turn?'turn':'')+(soft?'soft':'')+(h.auraStyle?.()??'')+(h.auraAccentUnder?.()?'under':''),token,item,recipe,opacity:state.opacity,motion:state.motion!==false,fade,turn,soft,quiet:fade&&(this.played.has(key)||!(this.gone.has(key)||justApplied(item))),...(fade&&saved.some(x=>x.id===recipe.id)?{fadeMs:ownFadeMs(recipe)}:{})});shown++;if(fade)this.played.add(key);}
+     if(!desired.has(key)){desired.set(key,{key,signature:signature+JSON.stringify(budget)+(state.motion===false?'still':'')+(fade?'fade':'')+(turn?'turn':'')+(soft?'soft':'')+(h.auraStyle?.()??'')+(h.auraAccentUnder?.()?'under':''),token,item,recipe,opacity:state.opacity,motion:state.motion!==false,fade,turn,soft,quiet:fade&&(this.played.has(key)||!(this.gone.has(key)||justApplied(item))),fresh:this.gone.has(key)||justApplied(item),...(fade&&saved.some(x=>x.id===recipe.id)?{fadeMs:ownFadeMs(recipe)}:{})});shown++;if(fade)this.played.add(key);}
     }
    }
    // A state gone from the token (disabled or removed) that comes back is applied again: D&D 5e re-enables the
@@ -232,6 +232,8 @@ export class PersistentStates{
    // A play-once state played on this client stays quiet while it lasts, even hidden from view or
    // redrawn (another observer selected, a new mesh); removed, its next application plays again.
    for(const key of this.played)if(!present.has(key)&&(!prefixes||prefixes.some(prefix=>key.startsWith(prefix))))this.played.delete(key);
+   // Likewise a condition whose start (a prone creature's fall, chains wrapping a restrained one) played here.
+   for(const key of this.introduced)if(!present.has(key)&&(!prefixes||prefixes.some(prefix=>key.startsWith(prefix))))this.introduced.delete(key);
   }
   // A state that changed (Frightened 2 becoming 1 at the end of a turn) keeps showing until its
   // replacement is up, so it never blinks out; states that are gone end now.
@@ -286,6 +288,11 @@ export class PersistentStates{
   // The token can be deleted (a defeated creature removed) or the scene left while this draw was queued;
   // tying to it then fails in Sequencer with an error per layer. The next reconcile ends the record.
   if(h.tokenAlive&&!h.tokenAlive(r.token))return;
+  // A condition plays its start (fade in, a prone creature's fall, one-time touches) once, when it is applied. Drawn
+  // again later (the token back in the viewer's sight, redrawn, a reload, first seen long after) it shows as it lasts.
+  // A turn-start replay shows it again on purpose. A look replacing one already up keeps its crossfade.
+  const first=!r.replaying&&r.fresh!==false&&!this.introduced.has(r.key);this.introduced.add(r.key);
+  const settledBody=!first&&!r.replaying,settled=settledBody&&!r.continues;
   const shown=granted?allyCopy:lasting;
   const budget=h.budget?.()??{layers:Infinity},level=levelIntensity(conditionLevel(r.item)),maxLayers=granted?Math.min(shown.length,budget.layers):budget.layers,offset=r.offset??0;
   let layers=0;
@@ -314,7 +321,7 @@ export class PersistentStates{
    const e=sequence.effect().file(s.asset).name(r.name).origin(r.item.uuid??r.recipe.itemUuid)
     .attachTo(r.token,{offset:offsetInGridSquares(s,r.token,grid),gridUnits:true,bindRotation:s.bindRotation,bindAlpha:true,bindVisibility:true,bindElevation:true})
     .size(artworkSize(effectFootprint(granted?{...s,auraRadius:0}:s,r.token,grid,h.gridDistance?.()??5)*lastingScale(s,granted)*level.scale*softScale,media)).opacity(Math.min(1,s.opacity*r.opacity*level.opacity*(granted?.8:1)*overArt*(soft?.opacity??1)))
-    .temporary().delay((s.delay??0)+offset).fadeIn(s.fadeIn);
+    .temporary().delay((s.delay??0)+offset).fadeIn(settled?0:s.fadeIn);
    if(r.fade)e.duration(fadeLength(r)).fadeOut(Math.max(s.fadeOut??0,800));else e.persist().fadeOut(s.fadeOut);
    // A perceived Concealed/Hidden is a stand-in with no document of its own: tie it to the token only.
    const documents=[r.token.document?.uuid,r.item.animaterPerceived?null:(h.storedDocument??storedStateDocument)(r.item)].filter(uuid=>uuid&&(h.documentExists?.(uuid)??true));
@@ -330,7 +337,7 @@ export class PersistentStates{
   // It plays at its lasting look's strength (persistent damage shows fainter) and hands over by crossfading: its
   // release() as the lasting look is put on, both fading over the same time.
   const essential=plan.find(s=>s.kind==='tokenfx'&&s.persist&&s.fxEssential);
-  const landing=!r.replaying&&!r.continues&&freshlyApplied(r.item)?h.conditionTransition?.(r.item,r.token,{strength:essential?.fxStrength??1}):0;
+  const landing=first&&!r.continues&&freshlyApplied(r.item)?h.conditionTransition?.(r.item,r.token,{strength:essential?.fxStrength??1}):0;
   const intro=Number(typeof landing==='object'?landing?.ms:landing)||0,landed=()=>{try{landing?.release?.();}catch{/* gone */}};
   if(intro>0){await new Promise(res=>setTimeout(res,intro));if(r.cancelled||this.closed||this.active.get(r.key)!==r){landed();return;}}
   // Token filters last with the state. A condition's own look (fxEssential) also plays when the state is
@@ -338,7 +345,7 @@ export class PersistentStates{
   const filters=plan.filter(s=>s.kind==='tokenfx'&&s.persist&&(!r.fade||s.fxEssential));
   const lookStrength=conditionLookStrength(conditionLevel(r.item));
   const releases=filters.length?await Promise.all(filters.map(async stage=>{
-   try { return await h.retainFx?.({...stage,...(stage.fxEssential?{fxStrength:(stage.fxStrength??1)*lookStrength,fxBaseStrength:stage.fxStrength??1,fxLevel:this.host.valueLooks?.()===false?0:conditionLevel(r.item)}:{}),destination:r.token},{session:r.name}); }
+   try { return await h.retainFx?.({...stage,...(settled?{fxSettled:true}:{}),...(stage.fxEssential?{fxStrength:(stage.fxStrength??1)*lookStrength,fxBaseStrength:stage.fxStrength??1,fxLevel:this.host.valueLooks?.()===false?0:conditionLevel(r.item)}:{}),destination:r.token},{session:r.name}); }
    catch(error){h.trace?.('Skipped',`Tokenshade: ${error.message}`);}
   })):[];
   landed();
@@ -353,7 +360,7 @@ export class PersistentStates{
   if(reach)h.auraField.add(r.name,{token:r.token,feet:reach.auraRadius,look:authored?reachLook(r.recipe,reach):auraLook(r.recipe),soft:r.soft===true,fadeMs:r.fade?fadeLength(r)+offset:0});
   // The creature itself reacts (trembles, sways, turns to stone…) while the state lasts.
   if(r.motion!==false){
-   h.body?.add(r.name,r.token,r.item.animaterBody??bodyTreatment(r.item)??bodyTreatment(r.recipe.name),{strength:level.scale});
+   h.body?.add(r.name,r.token,r.item.animaterBody??bodyTreatment(r.item)??bodyTreatment(r.recipe.name),{strength:level.scale,...(settledBody?{settled:true}:{})});
    // Played once: the creature reacts only while the animation shows.
    if(r.fade)setTimeout(()=>{if(this.active.get(r.key)===r)h.body?.remove?.(r.name);},fadeLength(r)+offset)?.unref?.();
   }

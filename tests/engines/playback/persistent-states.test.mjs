@@ -715,3 +715,37 @@ test('A customized aura goes by its own Area look, whatever the Aura style',asyn
  const kept=await run('tokenshade',{});
  assert.equal(kept.fields.length,0,'saved without the choice: its footage, as before');
 });
+test('a condition look plays its start only when applied: a token coming back into sight shows prone or restrained settled',async()=>{
+ // Reported from a table (Paulomat, PF2e): a prone token fell over again, and a restrained one's chains wrapped it again,
+ // each time it came back into the viewer's sight.
+ for(const [slug,preset] of [['prone','Prone'],['restrained','Chained']]){
+  const entry=PF2E_CONDITIONS.find(e=>e.slug===slug),bodies=[],looks=[];
+  const f=fixture([{...native(entry),_stats:{createdTime:Date.now()}}]);f.token.mesh={uid:1};
+  f.manager.host.resolveStateRecipe=()=>stateRecipe(entry,{fxCatalog:{...stateFxCatalog,presets:[{name:preset,library:'tokenshade'}]}});
+  f.manager.host.retainFx=async stage=>{looks.push(stage.fxSettled===true);};
+  f.manager.host.body={add:(name,token,kind,options)=>bodies.push(options?.settled===true),remove:()=>{}};
+  await f.manager.reconcile();await flush();
+  assert.deepEqual(looks,[false],`${slug}: applied, its look starts from the beginning`);
+  f.token.visible=false;await f.manager.reconcile();await flush();
+  f.token.visible=true;await f.manager.reconcile();await flush();
+  assert.deepEqual(looks,[false,true],`${slug}: back in sight, its look shows settled`);
+  // Redrawn, the new look crossfades over the old one (so it is not settled), but the creature does not fall again.
+  f.token.mesh.uid=2;await f.manager.reconcile();await flush();
+  if(slug==='prone')assert.deepEqual(bodies,[false,true,true],'the fall plays once; back in sight or redrawn it is already lying down');
+  f.actor.items=[];await f.manager.reconcile();await flush();
+  f.actor.items=[{...native(entry),_stats:{createdTime:Date.now()}}];await f.manager.reconcile();await flush();
+  assert.equal(looks.at(-1),false,`${slug}: removed and applied again, it starts again`);
+  await f.manager.destroy();
+ }
+});
+test('a condition applied long ago and first seen now (a reload, a token walking into view) shows settled',async()=>{
+ const entry=PF2E_CONDITIONS.find(e=>e.slug==='prone'),bodies=[],looks=[];
+ const f=fixture([{...native(entry),_stats:{createdTime:Date.now()-60000}}]);f.token.mesh={uid:1};
+ f.manager.host.resolveStateRecipe=()=>stateRecipe(entry,{fxCatalog:{...stateFxCatalog,presets:[{name:'Prone',library:'tokenshade'}]}});
+ f.manager.host.retainFx=async stage=>{looks.push(stage.fxSettled===true);};
+ f.manager.host.body={add:(name,token,kind,options)=>bodies.push(options?.settled===true),remove:()=>{}};
+ f.token.visible=false;await f.manager.reconcile();await flush();
+ f.token.visible=true;await f.manager.reconcile();await flush();
+ assert.deepEqual(looks,[true]);assert.deepEqual(bodies,[true]);
+ await f.manager.destroy();
+});

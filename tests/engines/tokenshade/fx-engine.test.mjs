@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {animValue, normalizeAnim, compileAnimations, ANIM_TYPES} from '../../../scripts/engines/tokenshade/animation.mjs';
 import {SPECS, FILTER_TYPES, specFor, resolveParams} from '../../../scripts/engines/tokenshade/filters/index.mjs';
 import {PRESETS, builtinPreset, LIBRARY} from '../../../scripts/engines/tokenshade/presets.mjs';
-import {TokenFxEngine, presetFilters} from '../../../scripts/engines/tokenshade/engine.mjs';
+import {TokenFxEngine, presetFilters, blendMix} from '../../../scripts/engines/tokenshade/engine.mjs';
 import {shaderSource,fieldSource,fieldResolution,fieldSpacing} from '../../../scripts/engines/tokenshade/filter-factory.mjs';
 import {tokenFxApi} from '../../../scripts/engines/tokenshade/api.mjs';
 
@@ -335,4 +335,15 @@ test('every condition landing ends exactly as its lasting look starts, so the ha
       }
     }
   }
+});
+test('a look applied settled shows as it lasts: no fade in, its one-time animations already done',()=>{
+  const ticker={add(){},remove(){}};
+  const engine=new TokenFxEngine({PIXI,ticker:()=>ticker,now:()=>1000,world:()=>0,blendMs:()=>700});
+  const fresh=engine.apply(fakeToken(),builtinPreset('Prone'));
+  const settled=engine.apply(fakeToken(),builtinPreset('Prone'),{settled:true});
+  const [a,b]=[...engine.entries];
+  assert.equal(blendMix(a,1000),0,'applied now: it fades in');assert.equal(blendMix(b,1000),1,'settled: there at once');
+  assert.equal(b.fadeMs,700,'settled: it still fades out when it ends');
+  assert.ok(1000-b.start>=60000,'settled: its clock is past every one-time animation');
+  fresh();settled();
 });
