@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PersistentStates,FADE_MS,actorStates,justApplied,perceivedStates,activeState,stateVisible,storedStateDocument,nativeAuraStates,shownStates,tokenLookChanged} from '../../../scripts/engines/playback/persistent-states.mjs';
 import {PF2E_CONDITIONS,PF2E_EFFECTS,stateRecipe,useStateEntry} from '../../../scripts/catalogs/pf2e/state-catalog.mjs';
+import {withAuraStyle} from '../../../scripts/engines/playback/aura-fields.mjs';
 const fear=PF2E_CONDITIONS.find(e=>e.slug==='frightened'),damage=PF2E_CONDITIONS.find(e=>e.slug==='persistent-damage'),bless=PF2E_EFFECTS.find(e=>e.name==='Spell Effect: Bless');
 const native=(e,id='i')=>({id,uuid:`Actor.a.Item.${id}`,type:e.kind,name:e.name,slug:e.kind==='condition'?e.slug:undefined,sourceId:e.uuid,system:{active:true,value:{isValued:e.kind==='condition',value:1}},active:true});
 function fixture(items=[native(fear)]){
@@ -752,5 +753,21 @@ test('a condition applied long ago and first seen now (a reload, a token walking
  f.token.visible=false;await f.manager.reconcile();await flush();
  f.token.visible=true;await f.manager.reconcile();await flush();
  assert.deepEqual(looks,[true]);assert.deepEqual(bodies,[true]);
+ await f.manager.destroy();
+});
+test('a kinetic aura customized under the Tokenshade style keeps its gate on the creature and its reach a Tokenshade field',async()=>{
+ // Channel Elements: the catalog's Effect: Kinetic Aura, opened in the workshop and saved. Its gate sign is an accent;
+ // given the 20-foot radius it was drawn as a JB2A magic circle over the whole reach, Tokenshade style or not.
+ const entry=PF2E_EFFECTS.find(e=>e.name==='Effect: Kinetic Aura'),item=native(entry),f=fixture([item]);
+ item.system.rules=[{key:'Aura',slug:'kinetic-aura',radius:20}];f.actor.auras=new Map([['kinetic-aura',{slug:'kinetic-aura',radius:20,effects:[]}]]);
+ const saved={...withAuraStyle(stateRecipe(entry,{aura:{slug:'kinetic-aura',radius:20}}),'tokenshade'),enabled:true};
+ f.setSaved([saved]);f.states.effect={...useStateEntry({},entry.id),customized:[entry.id]};
+ const fields=[];f.manager.host.auraStyle=()=>'tokenshade';f.manager.host.auraField={add:(key,o)=>fields.push(o),remove(){}};
+ await f.manager.reconcile();await flush();
+ assert.equal(fields.length,1,'the reach is a Tokenshade field');assert.equal(fields[0].feet,20);
+ const files=f.calls.filter(c=>c[0]==='file').map(c=>c[1]),sizes=f.calls.filter(c=>c[0]==='size').map(c=>c[1].width);
+ assert.ok(files.some(a=>/magic_signs.circle.02.conjuration/.test(a)),'the gate sign still plays');
+ assert.ok(files.every(a=>!/zoning|particles/.test(a)),'no reach footage');
+ assert.ok(sizes.every(w=>w<=300),'every accent stays about token-sized, none spans the 20-foot reach: '+sizes);
  await f.manager.destroy();
 });

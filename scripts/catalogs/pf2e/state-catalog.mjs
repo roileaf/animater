@@ -111,9 +111,14 @@ export function resolveStateRecipe(item,state,saved=[],catalog,{customEnabled=tr
  const aura=item.animaterAura??null;
  if(!handmade&&entry&&state.selected?.includes(entry.id)&&!state.customized?.includes(entry.id))return stateRecipe(entry,{damageType:item.system?.persistent?.damageType,element:stateElement(entry,item),catalog,aura});
  if(custom&&!custom.enabled)return null;
+ // A customized aura keeps its own split: its reach stages take the aura's live radius, its accents stay on the
+ // creature. Spread over every stage, the accent (a kinetic gate's sign) grew to the whole reach and, as the first
+ // stage with a radius, stood in for the reach, so its JB2A footage played whatever the Aura style. A recipe made by
+ // hand with no reach of its own still spans the radius with every stage.
+ const reaches=custom?.stages.some(s=>s.auraRadius>0);
  if(custom)return validateRecipe({...custom,stages:custom.stages.map(s=>{
   const {auraRadius,auraSlug,...stage}=s;
-  return aura?{...stage,auraRadius:aura.radius,auraSlug:aura.slug}:stage;
+  return aura&&(!reaches||auraRadius>0)?{...stage,auraRadius:aura.radius,auraSlug:aura.slug}:stage;
  })});
  return entry?stateRecipe(entry,{damageType:item.system?.persistent?.damageType,element:stateElement(entry,item),catalog,aura}):null;
 }
