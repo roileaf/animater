@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.18.4
+
+- **Sparks, smoke and moth shadows over raised tiles.** A fire light on a raised tile, such as a 10 ft walkway, still drew its sparks, its trail of smoke and its moths’ shadows under that tile; only the moths themselves rose. All of them now show at the fire’s height, and follow it when the light is raised or lowered. (Reported by Sherp.)
+
 ## 4.18.3
 
 - **Customized auras follow the Tokenshade aura style.** A kineticist’s kinetic aura (or any aura) customized in the workshop drew its small on-creature sign as a huge JB2A magic circle across the whole reach, even with Aura style set to Tokenshade. Its accents now stay on the creature and its reach is drawn by Tokenshade again.
