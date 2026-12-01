@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.18.0
+
+- **Turn screens.** Flash screens can now play as a combatant's turn begins (Turn start), or one turn early for whoever is up next (Up next). Each turn screen says whose turns play it (the party, or everyone) and who sees it (everyone, that creature's players and the GM, or only its players). Hidden combatants are never shown to players. A Portraits layer can show whose turn it is or who is up next, and text can use {turn} and {next}. A turn screen waits for a screen that is still playing instead of being dropped, and is skipped if the turn moved on while it waited. Four ready-made designs come switched off in a new Turns section of the library: Your Turn, Your Move (cut-in), Spotlight and an Up Next corner banner. Works in every system. (Requested by Sherp.)
+- **Forge Assets in flash screens.** A picture, video or sound picked from The Forge Assets tab, or any other https link, was saved empty and the layer showed nothing. Full web links to image, video and sound files now load, in the editor and when the screen plays. (Reported by IdiotWizard.)
+- **Fire view per scene.** Scene configuration → Animater → The place has a new "Fire lights are seen" choice: World setting, From above or From the side, for a map drawn at an angle. (Requested by Sherp.)
+- **Smoke and moths over raised tiles.** A fire light set on a raised tile, such as a 10 ft walkway, had its smoke and moths drawn under that tile. They now show above it. (Reported by Sherp.)
+- **Calmer fires.** A fire seen from above flickered too quickly. It now burns at half the speed, and the light's own Animation Speed setting makes it calmer or livelier. (Reported by Sherp.)
+
 ## 4.17.0
 
 - **Fires seen from above.** Everything on the map but the creatures is seen from straight overhead, yet a campfire, brazier or torch light had flame tongues stood up on it as if seen from the side. A fire light is now drawn as a fire looks from above: a dense mass of curling flame over glowing coals, with dark gaps between the licks and a ragged edge, hot yellow where the fuel is and deep red at the fringe, throwing a warm light on the ground. A bonfire is a wide bed of it, a brazier a bowlful, a torch or lantern a small knot, and a cooking pot burns in a ring round the pot.
