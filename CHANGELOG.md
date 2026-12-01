@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.18.3
+
+- **Customized auras follow the Tokenshade aura style.** A kineticist’s kinetic aura (or any aura) customized in the workshop drew its small on-creature sign as a huge JB2A magic circle across the whole reach, even with Aura style set to Tokenshade. Its accents now stay on the creature and its reach is drawn by Tokenshade again.
+
 ## 4.18.2
 
 - **Condition looks stay while out of sight.** A prone creature still stood up for a moment and then dropped flat again each time it came back into sight, for example while a GM moved the token they control around a wall corner. Condition and wounded looks now stay on a token while it is out of sight, so it already shows them the moment it is seen again. (Reported by Paulomat.)
