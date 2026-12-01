@@ -9,7 +9,7 @@
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 export const SCENE_TAB_GROUPS = Object.freeze([
-  { id: "place", title: "The place", rows: ["underground", "eyes", "roofedBuildings", "floor", "floorTextures", "acoustics"] },
+  { id: "place", title: "The place", rows: ["underground", "eyes", "roofedBuildings", "floor", "floorTextures", "acoustics", "fireView"] },
   { id: "arrival", title: "Arriving here", rows: ["arrival", "arrivalCard", "handout"] },
   // The sun dial's own fieldset (scene-sun-config.mjs, data-scene-group="sun") is this group: its rows go in under the dial.
   { id: "sun", title: "Sun and shadows", rows: ["noShadows", "tileProps", "tileRelief", "skyColour"] },

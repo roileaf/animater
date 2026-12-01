@@ -294,7 +294,7 @@ import { SEEP_RINGS, airOpenings, seepReach, seepStep } from "./engines/motion/a
 import { createDrawnClouds } from "./engines/motion/drawn-clouds.mjs";
 import { cleanTune, rainbowAim, tuneAdds, tuneFalling, tunedRainbow, tuneWeather, tuneWords } from "./engines/motion/weather-tune.mjs";
 import { weatherPanel } from "./ui/weather-panel.mjs";
-import { createLampAir, fireSparksOf } from "./engines/motion/lamp-air.mjs";
+import { createLampAir, fireSparksOf, fireLayerElevation } from "./engines/motion/lamp-air.mjs";
 import { createCeilingDust } from "./engines/motion/ceiling-dust.mjs";
 import { createVermin, creatureAmount, creatureSize, SIZE_RANGE, sizePercent, ratHolesAt } from "./engines/motion/vermin.mjs";
 import { createUndergroundLife, sootSpots, ventsIn, wetRuns, mothHome } from "./engines/motion/underground-life.mjs";
@@ -2241,6 +2241,8 @@ const rebuildLampAir = () => {
         const onWall = home ? wallSide({ x: d.x, y: d.y }, wallsHere(), { grid: canvas.grid.size, home }) : null;
         lampLights.push({ x: d.x, y: d.y, radius, smokeFrom: onWall && home ? { x: home.x, y: home.y } : { x: d.x, y: d.y }, reach: fire ? fireReach(d.x, d.y, shapePoints) : null, smokeShape: onWall ? clipToSide(shapePoints, { x: d.x, y: d.y }, onWall.nx, onWall.ny) : null, color: Number.isFinite(color) ? color : null, shape: source.shape?.points ? Array.from(source.shape.points) : null,
           fire,
+          // How high it burns (a fire on an elevated walkway): its smoke and moths are drawn over that tile.
+          elevation: Number(source.object?.document?.elevation ?? d.elevation) || 0,
           // Sparks and embers from it (Light configuration → Animater → Sparks): Auto a fire light, On or Off this one.
           sparks: source.object?.document?.documentName !== "Token" && sparksLight(d, own),
           // A creature's own light (a torch in its hand), not a lamp that stays put.
@@ -2254,6 +2256,8 @@ const rebuildLampAir = () => {
       } catch { /* a broken light never breaks the rest */ }
     }
     lampAir.build({ lights: lampLights, bounds: canvas.dimensions.sceneRect, grid: canvas.grid.size });
+    // The smoke's and the moths' layers raised to the highest fire now (they are asked for only when made).
+    try { smokeRootOf(); underAboveOf(); } catch { /* no canvas */ }
     fillSmoke();
     const lightsKey = lampLights.map((l) => `${Math.round(l.x)},${Math.round(l.y)},${Math.round(l.radius)},${l.fire ? 1 : 0},${l.sparks ? 1 : 0},${l.soot},${l.moths},${l.kind}`).join(";");
     if (lightsKey !== lampLightsKey) { lampLightsKey = lightsKey; lifeSoon(); }
@@ -2962,15 +2966,21 @@ Hooks.on("canvasTearDown", () => { clearFlyovers(); });
 // Life in the dark and water dripping (engines/motion/vermin.mjs, drips.mjs): rats on the floor under the creatures,
 // bats over everything; puddles on the floor where a region says it drips.
 // (`key` names it, for finding it among the map's layers; its place among them is MAP_SORT[key] (floor-slot.mjs) unless given.)
-const floorLayer = (key, sortLayer = MAP_SORT[key]) => {
+// `lift(base)`: how high it is drawn instead of the floor shown (the fires' smoke and moths, at their fire's height).
+const floorLayer = (key, sortLayer = MAP_SORT[key], lift = null) => {
   let c = null;
   return () => {
     if (!c || c.destroyed) { c = new PIXI.Container(); c.eventMode = "none"; c.sortLayer = sortLayer; c.name = `animater.${key}`; canvas.primary.addChild(c); }
-    c.elevation = Number(canvas.level?.elevation?.base) || 0;
+    const base = Number(canvas.level?.elevation?.base) || 0;
+    let e = base;
+    if (lift) { try { e = lift(base); } catch { /* the floor */ } }
+    if (c.elevation !== e) { c.elevation = e; canvas.primary.sortDirty = true; }
     return c;
   };
 };
-const ratRootOf = floorLayer("rats", 660), dripRootOf = floorLayer("drips", 646), smokeRootOf = floorLayer("roomSmoke", 760);
+// The fires' smoke and moths are drawn at the highest fire's height: a fire on an elevated walkway smokes over its tile.
+const fireLift = (base) => fireLayerElevation(lampLights, base);
+const ratRootOf = floorLayer("rats", 660), dripRootOf = floorLayer("drips", 646), smokeRootOf = floorLayer("roomSmoke", 760, fireLift);
 // A region's steps (engines/motion/region-steps.mjs): the look on its floor, and the GM's menu on a right-click on the map.
 // The floor layers lie on the map under its tiles (tiles sort at 500), so a bush or a tree stands over blood on the ground.
 const floorTileBoxes = new Map();
@@ -5479,7 +5489,8 @@ const webs = createWebs({ PIXI: globalThis.PIXI, root: webRootOf });
 // Life and wear underground (engines/motion/underground-life.mjs): eyes glinting in the dark, moths round the fires,
 // crawlers at the walls' feet, pebbles kicked by a step, soot over the wall torches; wet walls, steam vents and bad air
 // where a region says so (its right-click panel → Cave); rubble a cave-in brought down (kept with the scene).
-const underLife = createUndergroundLife({ PIXI: globalThis.PIXI, floor: floorLayer("underFloor", 649), above: floorLayer("underAbove", 765), glow: glowRootOf });
+const underAboveOf = floorLayer("underAbove", 765, fireLift);
+const underLife = createUndergroundLife({ PIXI: globalThis.PIXI, floor: floorLayer("underFloor", 649), above: underAboveOf, glow: glowRootOf });
 let foulPolygons = [], mothsSetOn = false, underWanted = false, underSpots = [], underCrawl = [], underLook = null, underLookAt = 0, rubbleSceneId = null;
 const rubblePlayed = new Set();
 const foulAt = (x, y) => foulPolygons.some((p) => pointInPolygon({ x, y }, p));
@@ -10389,7 +10400,9 @@ const syncLightFlames = () => {
     const grid = canvas.grid.size;
     // Seen from above, as the rest of the map is, unless the table asks for the side-on tongues ("Fire lights are seen").
     let flameView = "above";
-    try { flameView = flameViewOf(hotSetting("lightFlamesView")); } catch { /* above */ }
+    // The scene can say for itself (Scene configuration → Animater → Fire lights are seen): a map drawn at an angle.
+    const sceneView = canvas.scene?.flags?.[ID]?.fireView;
+    try { flameView = flameViewOf(sceneView === "above" || sceneView === "side" ? sceneView : hotSetting("lightFlamesView")); } catch { /* above */ }
     for (const light of canvas.lighting?.placeables ?? []) {
       try {
         const src = light.lightSource; if (!src?.active || light.document.hidden) continue;
@@ -10407,7 +10420,7 @@ const syncLightFlames = () => {
         let visible = true;
         try { visible = canvas.visibility?.testVisibility?.(light.center, { tolerance: grid * 0.1, object: light }) !== false; } catch { /* shown */ }
         if (visible && flameCovered(`light:${light.id}`, light.center, light.document.elevation)) visible = false;
-        list.push({ key: light.id, visible, x: light.center.x, y: light.center.y, unit: Math.round(flameUnit(fireSize(src.data, grid), grid) * low * (Number(own.flameSize) > 0 ? Math.min(3, Number(own.flameSize)) : 1)), color: src.data?.color ?? null, kind, grid, view: flameView });
+        list.push({ key: light.id, visible, x: light.center.x, y: light.center.y, unit: Math.round(flameUnit(fireSize(src.data, grid), grid) * low * (Number(own.flameSize) > 0 ? Math.min(3, Number(own.flameSize)) : 1)), color: src.data?.color ?? null, kind, grid, view: flameView, speed: src.data?.animation?.speed ?? light.document.config?.animation?.speed });
       } catch { /* a light mid-change */ }
     }
   }
@@ -16608,6 +16621,10 @@ Hooks.on("renderSceneConfig", (app, html) => {
   add(sceneRowHTML({ key: "acoustics", label: "Acoustics", control: sceneSelect("acoustics", str("acoustics"), [["", "From the walls"], ["outdoors", "Open air: little echo"], ["hall", "Hall or temple: longer echo"], ["cave", "Cave or dungeon: long, dark echo"]]),
     hint: "How Animater's sounds echo here.",
     tip: "How Animater's sounds ring in this scene. From the walls: each sound gets reverb to fit the space where it happens (with Room acoustics from walls on; else as recorded). A choice here applies everywhere in the scene." }));
+  { let worldView = "From above"; try { worldView = flameViewOf(hotSetting("lightFlamesView")) === "side" ? "From the side" : "From above"; } catch { /* default */ }
+    add(sceneRowHTML({ key: "fireView", label: "Fire lights are seen", control: sceneSelect("fireView", str("fireView"), [["", `World setting (${worldView})`], ["above", "From above here"], ["side", "From the side here"]]),
+      hint: "How the flames on this map's fires are drawn.",
+      tip: "This scene's say over \"Fire lights are seen\". From above: a fire is seen from straight overhead, as a map drawn from above shows it: curling flame over glowing coals. From the side: flame tongues stand up on it, for a map drawn at an angle. Held torches are always seen from the side." })); }
 
   // Arriving here
   add(sceneRowHTML({ key: "arrival", label: "Arrival", control: sceneSelect("arrival", str("arrival"), [["", `World setting (${worldChoice("sceneArrival", ARRIVALS) || "none"})`], ...Object.entries(ARRIVALS)]),

@@ -113,7 +113,7 @@ test('the setting is registered from above by default, listed under Flames on fi
   assert.match(reg, /default: "above"/);
   assert.match(reg, /choices: \{ above: "From above", side: "From the side" \}/);
   assert.match(main, /flameViewOf\(hotSetting\("lightFlamesView"\)\)/);
-  assert.match(main, /kind, grid, view: flameView \}/);
+  assert.ok(main.includes('kind, grid, view: flameView, speed: '), 'each fire light is told its view and speed');
   assert.match(win, /world: "lightFlames", local: "lightFlamesLocal", extras: \["lightFlamesView"\]/);
 });
 
@@ -124,4 +124,23 @@ test('fires seen from above take the way the air moves, and their sparks keep on
   assert.ok(src.includes('uniform vec2 uWind;'));
   assert.ok(main.includes('return l ? fireAirAt(key, l.center.x, l.center.y) : 0;'), 'fires are told the way the air moves');
   assert.ok(main.includes('const fireLeanAt = (key, x, y) => fireAirAt(key, x, y).x;'), 'side-on flames lean as before');
+});
+
+import { topPace, TOP_PACE } from '../../../scripts/engines/motion/light-flames.mjs';
+
+test("a fire seen from above burns at half pace at the light's default speed, faster or slower by its Speed", () => {
+  assert.equal(topPace(5), TOP_PACE);
+  assert.equal(topPace(undefined), TOP_PACE, 'a light with no speed burns at the default');
+  assert.ok(TOP_PACE < 1, "slower than the shader's own clock");
+  assert.ok(topPace(1) < topPace(5) && topPace(5) < topPace(10));
+  assert.equal(topPace(50), topPace(10), 'never past the slider');
+});
+
+test('a scene can say for itself how its fire lights are seen', () => {
+  const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
+  const tab = readFileSync(new URL('../../../scripts/ui/scene-tab.mjs', import.meta.url), 'utf8');
+  assert.ok(main.includes('const sceneView = canvas.scene?.flags?.[ID]?.fireView;'));
+  assert.ok(main.includes('sceneView === "above" || sceneView === "side" ? sceneView : hotSetting("lightFlamesView")'), 'the scene wins, else the world setting');
+  assert.ok(main.includes('sceneSelect("fireView", str("fireView"), [["", `World setting (${worldView})`], ["above", "From above here"], ["side", "From the side here"]])'));
+  assert.ok(tab.includes('"acoustics", "fireView"'), 'listed under The place');
 });

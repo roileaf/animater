@@ -330,6 +330,19 @@ export function createLampAir({ PIXI, root, render, smokeRoot = null }) {
   };
 }
 
+// How high the fires' smoke and moths are drawn (pure): the highest fire light's elevation, never below the floor
+// shown (`base`). A fire on a 10 ft walkway smokes over the walkway's tile, not under it. Lamps that are not fires,
+// and creatures' own lights, do not lift it.
+export function fireLayerElevation(lights = [], base = 0) {
+  let top = Number(base) || 0;
+  for (const l of lights) {
+    if (!l?.fire || l.carried) continue;
+    const e = Number(l.elevation);
+    if (Number.isFinite(e) && e > top) top = e;
+  }
+  return top;
+}
+
 // The fires to throw sparks, nearest the view first: [{ x, y, size }] from the lights that throw them ({ x, y, radius, sparks }, else `fire`), at most
 // MAX_FIRES, within `margin` of the view ({ x, y, w, h }).
 export function fireSparksOf(lights = [], view = null, grid = 100) {

@@ -57,6 +57,15 @@ export function topFire(kind = 'torch', unit = 20) {
   return { radius: Math.max(2, unit * k), hole: kind === 'pot' ? 0.4 : 0 };
 }
 
+// How fast a fire seen from above burns (pure): its clock's rate against real time, by its light's animation speed
+// (Foundry's 1-10, 5 by default). At the default a campfire turns over slowly (it read as too quick at full rate, a
+// flame flaring every quarter second); the light's Speed slider makes it calmer or livelier, up to twice the default.
+export const TOP_PACE = 0.5;
+export function topPace(speed) {
+  const s = Number(speed);
+  return TOP_PACE * (Number.isFinite(s) && s > 0 ? Math.min(10, s) : 5) / 5;
+}
+
 // A fire seen from straight above, as photographs of one from above show it: a dense mass of fine curling flame, ragged
 // and wispy at its edge, with dark gaps between the licks, hot yellow-white where the fuel is, orange through most of
 // it, deep red at the fringe; coals glowing round its foot and a warm light on the ground. The licks stream outward from
@@ -252,6 +261,7 @@ export function createLightFlames({ PIXI, root }) {
           f = { box, halo, heart, tongues, unit: spec.unit, kind, view, spread: kind === 'torch' ? 0 : Math.max(...fireTongues(kind, spec.grid ?? spec.unit * 4).map((t) => Math.hypot(t.x, t.y))), lean: 0 };
           flames.set(spec.key, f);
         }
+        f.speed = spec.speed;
         f.box.position.set(spec.x, spec.y);
         f.box.visible = spec.visible !== false;
         f.tint = flameTint(spec.color);
@@ -276,9 +286,13 @@ export function createLightFlames({ PIXI, root }) {
           if (f.top) {
             // From above: one fire, breathing a little, blown the way the air moves; its halo the warm light on the
             // ground round it. Its sparks a fixed size, whatever the fire's.
-            const k = flicker(f.key, t), u = f.top.shader.uniforms, r = f.top.radius, aim = f.aimWind ?? { x: 0, y: 0 };
+            // Its own clock, run at the light's animation speed (topPace): a campfire burns slowly unless its light
+            // says faster.
+            const dt = f.at === undefined ? 0 : Math.max(0, Math.min(0.25, t - f.at)); f.at = t;
+            f.clock = (f.clock ?? 0) + dt * topPace(f.speed);
+            const k = flicker(f.key, f.clock), u = f.top.shader.uniforms, r = f.top.radius, aim = f.aimWind ?? { x: 0, y: 0 };
             f.wind.x += (aim.x - f.wind.x) * 0.05; f.wind.y += (aim.y - f.wind.y) * 0.05;
-            u.uTime = t; u.uWind[0] = f.wind.x; u.uWind[1] = f.wind.y; u.uSpark = (f.grid * 0.032) / r;
+            u.uTime = f.clock; u.uWind[0] = f.wind.x; u.uWind[1] = f.wind.y; u.uSpark = (f.grid * 0.032) / r;
             f.top.mesh.scale.set(0.96 + 0.04 * k.width);
             f.halo.tint = f.tint ? f.tint.hex : 0xff8a30; f.halo.position.set(0, 0); f.halo.width = f.halo.height = r * 3.4; f.halo.alpha = 0.18 * (0.9 + 0.1 * k.height);
             continue;
