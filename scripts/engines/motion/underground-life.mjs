@@ -175,7 +175,8 @@ export function mothShadow(d, { grid = 100 } = {}) {
   return { far: grid * 0.6 + (grid * grid * 0.24) / near, size: grid * (0.15 + (0.08 * grid) / near), alpha: Math.min(0.35, (grid * 0.12) / near) };
 }
 
-export function createUndergroundLife({ PIXI, floor, above, glow }) {
+// `shadowFloor()` (optional) the floor the moths throw their shadows on, at their fires height; `floor()` without it.
+export function createUndergroundLife({ PIXI, floor, above, glow, shadowFloor = null }) {
   const tex = {};
   const T = (key, make) => (tex[key] ??= PIXI.Texture.from(make()));
   const sprite = (texture, parent, anchor = 0.5) => { const s = new PIXI.Sprite(texture); s.anchor.set(anchor); s.eventMode = 'none'; parent.addChild(s); return s; };
@@ -314,7 +315,7 @@ export function createUndergroundLife({ PIXI, floor, above, glow }) {
         // How many a fire and how big: the scene's choice (mothCount a fire, mothSize times the usual).
         const want = mothLights.slice(0, 5).flatMap((l) => Array.from({ length: Math.max(0, Math.round(mothCount)) }, (_, i) => ({ l, i })));
         while (moths.length > want.length) { const m = moths.pop(); m.s.destroy(); m.shadow.destroy(); }
-        while (moths.length < want.length) { const s = sprite(T('moth:3', () => mothCanvas(1)), above()), shadow = sprite(T('moth:3', () => mothCanvas(1)), floor()); shadow.tint = 0x000000; moths.push({ s, shadow, a: Math.random() * TAU, rad: 0.5 + Math.random() * 0.45, sp: 2.5 + Math.random() * 3, p: Math.random() * TAU, z: 0.3 + Math.random() * 0.7 }); }
+        while (moths.length < want.length) { const s = sprite(T('moth:3', () => mothCanvas(1)), above()), shadow = sprite(T('moth:3', () => mothCanvas(1)), (shadowFloor ?? floor)()); shadow.tint = 0x000000; moths.push({ s, shadow, a: Math.random() * TAU, rad: 0.5 + Math.random() * 0.45, sp: 2.5 + Math.random() * 3, p: Math.random() * TAU, z: 0.3 + Math.random() * 0.7 }); }
         moths.forEach((m, n) => {
           const { l } = want[n]; m.a += dt * m.sp * (0.7 + 0.6 * Math.sin(time * 1.3 + m.p)); const rr = grid * m.rad * (0.7 + 0.5 * Math.sin(time * 0.9 + m.p * 2));
           // Round the light's open side, never through a wall (kept inside where the light reaches).

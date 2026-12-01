@@ -2257,7 +2257,7 @@ const rebuildLampAir = () => {
     }
     lampAir.build({ lights: lampLights, bounds: canvas.dimensions.sceneRect, grid: canvas.grid.size });
     // The smoke's and the moths' layers raised to the highest fire now (they are asked for only when made).
-    try { smokeRootOf(); underAboveOf(); } catch { /* no canvas */ }
+    try { smokeRootOf(); underAboveOf(); mothShadowsOf(); } catch { /* no canvas */ }
     fillSmoke();
     const lightsKey = lampLights.map((l) => `${Math.round(l.x)},${Math.round(l.y)},${Math.round(l.radius)},${l.fire ? 1 : 0},${l.sparks ? 1 : 0},${l.soot},${l.moths},${l.kind}`).join(";");
     if (lightsKey !== lampLightsKey) { lampLightsKey = lightsKey; lifeSoon(); }
@@ -2501,7 +2501,7 @@ const lookLampAir = (now) => {
     const lean = torchDraftOn() && !lightFlamesOn() ? 1 : 0;
     // Only the fires this screen sees throw sparks (drawn over the darkness, nothing else hides one behind a wall or in
     // the fog); looked at with the list, a few times a second.
-    const grid = canvas.grid.size, seen = (l) => { try { return canvas.visibility?.testVisibility?.({ x: l.x, y: l.y }, { tolerance: grid * 0.1 }) !== false && !flameCovered(`spark:${l.x},${l.y}`, l, canvas.level?.elevation?.base ?? 0); } catch { return true; } };
+    const grid = canvas.grid.size, seen = (l) => { try { return canvas.visibility?.testVisibility?.({ x: l.x, y: l.y }, { tolerance: grid * 0.1 }) !== false && !flameCovered(`spark:${l.x},${l.y}`, l, Math.max(Number(canvas.level?.elevation?.base) || 0, Number(l.elevation) || 0)); } catch { return true; } };
     lampAir.look({ fires: embersOn() || lean ? fireSparksOf(lampLights, view, grid).filter(seen) : [], embers: embersOn() ? 0.6 + 0.4 * dark : 0, motes: motesOn() ? dark : 0, wind: { x: 0.02, y: -0.01 },
       air: airLive, since: (now - gustAt) / 1000, smoke: hazeSmokeOn() ? 0.85 : 0, lean });
     gutterFlames(torchDraftOn() ? 1 : 0);
@@ -5490,7 +5490,8 @@ const webs = createWebs({ PIXI: globalThis.PIXI, root: webRootOf });
 // crawlers at the walls' feet, pebbles kicked by a step, soot over the wall torches; wet walls, steam vents and bad air
 // where a region says so (its right-click panel → Cave); rubble a cave-in brought down (kept with the scene).
 const underAboveOf = floorLayer("underAbove", 765, fireLift);
-const underLife = createUndergroundLife({ PIXI: globalThis.PIXI, floor: floorLayer("underFloor", 649), above: underAboveOf, glow: glowRootOf });
+const mothShadowsOf = floorLayer("mothShadows", 649, fireLift);
+const underLife = createUndergroundLife({ PIXI: globalThis.PIXI, floor: floorLayer("underFloor", 649), above: underAboveOf, glow: glowRootOf, shadowFloor: mothShadowsOf });
 let foulPolygons = [], mothsSetOn = false, underWanted = false, underSpots = [], underCrawl = [], underLook = null, underLookAt = 0, rubbleSceneId = null;
 const rubblePlayed = new Set();
 const foulAt = (x, y) => foulPolygons.some((p) => pointInPolygon({ x, y }, p));
@@ -10379,7 +10380,7 @@ const listSmokeFires = () => {
       // Whether this screen sees a standing fire, tested with the list (twice a second), not every frame.
       let seen = true;
       if (!token) { try { seen = canvas.visibility?.testVisibility?.({ x: d.x, y: d.y }, { tolerance: 2 }) !== false; } catch { /* shown */ } }
-      out.push({ source, token, seen, key: source.sourceId ?? source.object?.id ?? `${d.x},${d.y}`, size: token ? 0.35 : fireSize(d, grid), far: Math.hypot(d.x - mid.x, d.y - mid.y) });
+      out.push({ source, token, seen, key: source.sourceId ?? source.object?.id ?? `${d.x},${d.y}`, size: token ? 0.35 : fireSize(d, grid), far: Math.hypot(d.x - mid.x, d.y - mid.y), elevation: Number(source.object?.document?.elevation ?? d.elevation) || 0 });
     } catch { /* a broken light never breaks the rest */ }
   }
   return out.sort((a, b) => a.far - b.far).slice(0, SMOKE_FIRES);
@@ -10561,7 +10562,7 @@ const smokeFiresNow = () => {
   const time = performance.now();
   if (time - smokeListAt >= VAPOR_REFRESH_MS) { smokeListAt = time; smokeList = listSmokeFires(); }
   const holding = heldTorchesOn(), grid = canvas?.grid?.size ?? 100;
-  return smokeList.filter(({ source }) => !source.destroyed && source.active).map(({ source, token, seen, key, size }) => {
+  return smokeList.filter(({ source }) => !source.destroyed && source.active).map(({ source, token, seen, key, size, elevation }) => {
     let at = { x: source.data.x, y: source.data.y }, torch = null;
     const side = torchSide(token?.document?.flags?.[ID]?.torchHand);
     if (token && side && holding && !token.destroyed && token.mesh && !token.mesh.destroyed) {
@@ -10593,7 +10594,7 @@ const smokeFiresNow = () => {
     const blown = chimney ? null : windOnFire(key, at.x, at.y).drift;
     // What this fire's smoke is made of ("Smoke colour" on the light): grey unless it has been given one.
     const smokeColor = source.object?.document?.flags?.[ID]?.smokeColor ?? null;
-    return { key, size, visible: chimney ? !roofGone : visible, torch, chimney, smokeColor, shape: token ? null : source.shape?.points ?? null, ...at, ...(blown && (blown.x || blown.y) ? { drift: blown } : {}) };
+    return { key, size, visible: chimney ? !roofGone : visible, torch, chimney, smokeColor, fire: true, carried: !!token, elevation, shape: token ? null : source.shape?.points ?? null, ...at, ...(blown && (blown.x || blown.y) ? { drift: blown } : {}) };
   });
 };
 let smokeFrame = [];
@@ -10618,11 +10619,14 @@ const chimneySmoke = createFireSmoke({
   fires: () => smokeFrame.filter((f) => f.chimney).map((f) => chimneyPlume(f, skyWind, skyWindAngle)),
   amount: () => { try { return Number(hotSetting("fireSmokeAmount")) || 1; } catch { return 1; } },
 });
+// A fire's smoke rises from the highest fire's height, over the breath vapor's layer (900): a brazier on a raised walkway
+// smokes over its tile, as its moths fly over it.
+const fireSmokeRootOf = floorLayer("fireSmoke", 900, (base) => fireLayerElevation(smokeFrame.filter((f) => !f.chimney), base));
 const fireSmoke = createFireSmoke({
   enabled: smokeOn,
   grid: () => canvas?.grid?.size ?? 100,
   now: () => performance.now(),
-  layer: createMovementFeelLayer({ PIXI: globalThis.PIXI, root: vaporRootOf }),
+  layer: createMovementFeelLayer({ PIXI: globalThis.PIXI, root: fireSmokeRootOf }),
   fires: () => smokeFrame.filter((f) => !f.chimney).map((f) => { const v = airVecAt(f.x, f.y), out = f.torch ? f : { ...f, reach: fireReach(f.x, f.y, f.shape) }; return v.x || v.y ? { ...out, drift: { x: v.x * 1.4, y: v.y * 1.4 } } : out; }),
   amount: () => { try { return Number(hotSetting("fireSmokeAmount")) || 1; } catch { return 1; } },
 });

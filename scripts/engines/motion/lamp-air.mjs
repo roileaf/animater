@@ -351,7 +351,7 @@ export function fireSparksOf(lights = [], view = null, grid = 100) {
   return lights.filter((l) => (l.sparks ?? l.fire) && inView(l))
     .sort((a, b) => Math.hypot(a.x - mid.x, a.y - mid.y) - Math.hypot(b.x - mid.x, b.y - mid.y))
     .slice(0, MAX_FIRES)
-    .map((l) => ({ x: l.x, y: l.y, reach: l.reach, size: Math.min(2, Math.max(0.4, (Number(l.radius) || grid * 3) / (grid * 5))) }));
+    .map((l) => ({ x: l.x, y: l.y, elevation: Number(l.elevation) || 0, reach: l.reach, size: Math.min(2, Math.max(0.4, (Number(l.radius) || grid * 3) / (grid * 5))) }));
 }
 
 // What it draws with, for warming ahead of the first frame (scene-shaders.mjs).
