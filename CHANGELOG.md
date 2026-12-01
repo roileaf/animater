@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.18.2
+
+- **Condition looks stay while out of sight.** A prone creature still stood up for a moment and then dropped flat again each time it came back into sight, for example while a GM moved the token they control around a wall corner. Condition and wounded looks now stay on a token while it is out of sight, so it already shows them the moment it is seen again. (Reported by Paulomat.)
+
 ## 4.18.1
 
 - **Condition looks no longer replay.** A prone, restrained or other Tokenshade condition look, and the wounded looks, played their start again every time the token came back into sight (moving in and out of view, vision changes). They now play once when the condition is added, and a token coming back into sight shows it already settled. (Reported by Paulomat.)
