@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.18.1
+
+- **Condition looks no longer replay.** A prone, restrained or other Tokenshade condition look, and the wounded looks, played their start again every time the token came back into sight (moving in and out of view, vision changes). They now play once when the condition is added, and a token coming back into sight shows it already settled. (Reported by Paulomat.)
+
 ## 4.18.0
 
 - **Turn screens.** Flash screens can now play as a combatant's turn begins (Turn start), or one turn early for whoever is up next (Up next). Each turn screen says whose turns play it (the party, or everyone) and who sees it (everyone, that creature's players and the GM, or only its players). Hidden combatants are never shown to players. A Portraits layer can show whose turn it is or who is up next, and text can use {turn} and {next}. A turn screen waits for a screen that is still playing instead of being dropped, and is skipped if the turn moved on while it waited. Four ready-made designs come switched off in a new Turns section of the library: Your Turn, Your Move (cut-in), Spotlight and an Up Next corner banner. Works in every system. (Requested by Sherp.)
