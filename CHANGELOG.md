@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.18.5
+
+- **No freeze after logging in.** Right after an update or a cleared browser cache, the game could freeze for a minute or more after login while the sky’s and the water’s shaders were built. They are now built in the background, and the map shows its normal look until they are ready. Measured on a 128-module world: the longest freeze went from about 75 seconds to about 1 second.
+
 ## 4.18.4
 
 - **Sparks, smoke and moth shadows over raised tiles.** A fire light on a raised tile, such as a 10 ft walkway, still drew its sparks, its trail of smoke and its moths’ shadows under that tile; only the moths themselves rose. All of them now show at the fire’s height, and follow it when the light is raised or lowered. (Reported by Sherp.)
