@@ -525,7 +525,8 @@ Hooks.once("canvasInit", () => {
     if (!renderer || !PIXI?.Program) return;
     const programs = sceneShaderPrograms(PIXI, { fullWater: localQuality() === "full" });
     if (distortsHere()) programs.unshift(sceneWarpProgram(PIXI));
-    warmPrograms(renderer, programs, { parallel: 4, tick: 20 }).catch((error) => console.warn("Animater scene shader warm-up:", error.message));
+    // (Never given up for a slow build: the scene draws all of these anyway, and the sky and water wait for theirs.)
+    warmPrograms(renderer, programs, { parallel: 4, tick: 20, slowBuild: Infinity }).catch((error) => console.warn("Animater scene shader warm-up:", error.message));
   } catch (error) { console.warn("Animater scene shader warm-up:", error.message); }
 });
 const distortionHost = createDistortionHost({

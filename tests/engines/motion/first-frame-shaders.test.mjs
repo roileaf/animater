@@ -4,7 +4,7 @@
 // With KHR_parallel_shader_compile it links in the background instead, and nothing draws it until it is ready.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drawableNow, warmPrograms } from '../../../scripts/engines/tokenshade/warmup.mjs';
+import { drawableNow, warmPrograms, attributeNames } from '../../../scripts/engines/tokenshade/warmup.mjs';
 import { createSurfaceLight, SKY_SHADER_SOURCES, airFrag, fallKind } from '../../../scripts/engines/motion/sky-light.mjs';
 import { sceneShaderSources } from '../../../scripts/engines/motion/scene-shaders.mjs';
 import { createEnergyBlasts } from '../../../scripts/engines/motion/energy-blast.mjs';
@@ -95,6 +95,47 @@ function fakePIXI() {
   };
 }
 const layer = () => { const c = { children: [], addChild: (m) => { c.children.push(m); m.parent = c; } }; return c; };
+
+test('a background warm-up (Tokenshade\'s) starts nothing while what the scene draws now is compiling: the water once waited ~18 s behind it', async () => {
+  const { renderer, built, made, finish } = fakeRenderer();
+  const water = program(), looks = [program(), program()];
+  const now = warmPrograms(renderer, [water], { tick: 10 });
+  const later = warmPrograms(renderer, looks, { tick: 10, background: true });
+  await settle();
+  assert.equal(made.length, 1, 'only the water compiling');
+  finish();
+  assert.equal(await now, 1);
+  assert.equal(await later, 2, 'then the rest');
+  assert.deepEqual(built, [water, ...looks]);
+});
+
+test('PIXI\'s second link (attributes bound in name order) is compiled alongside the first, not after it', async () => {
+  const { renderer, built, made } = fakeRenderer({ instant: true });
+  const binds = [], links = [];
+  renderer.gl.bindAttribLocation = (p, i, name) => binds.push([made.indexOf(p), i, name]);
+  renderer.gl.linkProgram = (p) => links.push(made.indexOf(p));
+  const p = { vertexSrc: 'attribute vec2 aVertexPosition;\nattribute vec2 aUvs;\nvoid main(){}', fragmentSrc: 'f', glPrograms: {} };
+  let active = ['aUvs', 'aVertexPosition'];
+  renderer.gl.getProgramParameter = (q, k) => (k === 4 ? active.length : true);
+  renderer.gl.getActiveAttrib = (q, i) => ({ name: active[i] });
+  assert.equal(await warmPrograms(renderer, [p], { tick: 5 }), 1);
+  assert.deepEqual(links, [0, 1], 'two links at once, neither linked again');
+  assert.deepEqual(binds, [[1, 0, 'aUvs'], [1, 1, 'aVertexPosition']], 'the second bound as PIXI binds it');
+  assert.deepEqual(built, [p]);
+  // An attribute declared but unused: PIXI binds only the ones in use, so the first is linked again with those.
+  const q = { ...p, glPrograms: {} };
+  active = ['aVertexPosition']; binds.length = 0; links.length = 0;
+  const first = made.length;
+  await warmPrograms(renderer, [q], { tick: 5 });
+  assert.deepEqual(links.map((i) => i - first), [0, 1, 0]);
+  assert.deepEqual(binds.at(-1), [first, 0, 'aVertexPosition']);
+  assert.deepEqual(attributeNames('// attribute vec2 old;\nin highp vec2 aB;\nattribute vec4 aA;\nfloat f(in vec2 p);'), ['aA', 'aB']);
+});
+
+test('the water, which also draws nothing until ready, is warmed right after the sky', () => {
+  const sources = sceneShaderSources();
+  assert.ok(sources[SKY_SHADER_SOURCES.length][1].includes('uSand'), 'the water next');
+});
 
 test('the sky draws nothing until its shader is ready, then all of it at once, regions too', () => {
   const PIXI = fakePIXI(), root = layer(), above = layer(), glow = layer();
