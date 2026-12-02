@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.18.6
+
+- **The sky’s effects come back sooner after an update.** The sky’s shader, which draws clouds, sunlight, mist and weather on the map, is now split into one small shader per effect. After an update or a cleared browser cache, the map’s weather and light are fully back about half a minute after login instead of over a minute, most of them within seconds, and there is still no freeze while they are built.
+
 ## 4.18.5
 
 - **No freeze after logging in.** Right after an update or a cleared browser cache, the game could freeze for a minute or more after login while the sky’s and the water’s shaders were built. They are now built in the background, and the map shows its normal look until they are ready. Measured on a 128-module world: the longest freeze went from about 75 seconds to about 1 second.
