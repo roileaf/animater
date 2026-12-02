@@ -101,9 +101,10 @@ export function padFor(baked, fit, own) {
 
 // One cell of a sheet (the colours, or at `ncell` which way they face) on a canvas the colours' size, turned to face as
 // the engine's frames do (`rot`, radians clockwise).
-function cellOf(map, f, from, size = map.cell) {
+// (`read`: one to be read back, on a canvas kept for reading: one the GPU holds makes each read wait on it.)
+function cellOf(map, f, from, size = map.cell, read = false) {
   const cell = map.cell, c = document.createElement('canvas'); c.width = c.height = cell;
-  const x = c.getContext('2d');
+  const x = read ? c.getContext('2d', { willReadFrequently: true }) : c.getContext('2d');
   x.translate(cell / 2, cell / 2); if (f.rot) x.rotate(f.rot); x.translate(-cell / 2, -cell / 2);
   x.drawImage(from, (f.i % map.cols) * size, Math.floor(f.i / map.cols) * size, size, size, 0, 0, cell, cell);
   return c;
@@ -164,11 +165,50 @@ function rebuild(set, prefix, swap) {
  * The engine's set with its frames in the painted look where `group`'s sheet has them. `prefix` the set's place in the
  * group's paths ('pigeon', 'cat/1'). The same set back, untouched, when the sheet is not loaded or there is no canvas.
  */
+const measuredOf = new WeakMap();
+// What was measured, kept in the browser for this Animater version (its sheets and engines are that version's): the next
+// login paints the animals reading nothing back. Measuring read 56 canvases, ~0.6-0.9 s in one block, on the kingmaker world.
+// A store is { version, load() → saved or null, save(value) }; none with no version.
+const FIT_STORE_KEY = 'animater.animalFits';
+const browserFitStore = () => ({
+  version: globalThis.game?.modules?.get?.('animater')?.version ?? null,
+  load: () => { try { return JSON.parse(globalThis.localStorage?.getItem(FIT_STORE_KEY) ?? 'null'); } catch { return null; } },
+  save: (value) => { try { globalThis.localStorage?.setItem(FIT_STORE_KEY, JSON.stringify(value)); } catch { /* private window, full storage: measured again next time */ } },
+});
+let fitStore = null, storedFits = null, fitSaveTimer = null;
+/** Where measured fits are kept (null: the browser's storage, for this version). For tests. */
+export function setAnimalFitStore(store) { clearTimeout(fitSaveTimer); fitSaveTimer = null; fitStore = store; storedFits = null; }
+const fitsKept = () => {
+  if (storedFits) return storedFits;
+  const store = (fitStore ??= browserFitStore());
+  const saved = store.version ? store.load() : null;
+  storedFits = { version: store.version, fits: saved?.version === store.version && saved.fits && typeof saved.fits === 'object' ? saved.fits : {} };
+  return storedFits;
+};
+/** Writes what was measured now, not a moment later. */
+export function flushAnimalFits() { clearTimeout(fitSaveTimer); fitSaveTimer = null; if (storedFits?.version) fitStore?.save(storedFits); }
+const keepFit = (key, value) => {
+  const kept = fitsKept();
+  if (!kept.version) return;
+  kept.fits[key] = value;
+  clearTimeout(fitSaveTimer); fitSaveTimer = setTimeout(flushAnimalFits, 2000);
+};
 export function restyle(PIXI, group, set, prefix = '') {
   const sheet = sheets.get(group);
   if (!sheet || !set || typeof document === 'undefined') return set;
-  const { map, img, normals } = sheet, cell = map.cell, leaves = leavesOf(set, prefix), fits = new Map();
+  const { map, img, normals } = sheet, cell = map.cell, leaves = leavesOf(set, prefix);
+  // What was measured off this sheet, kept with it: a scene shown again (or the same animals drawn again) reads nothing back.
+  if (!measuredOf.has(sheet)) measuredOf.set(sheet, new Map());
+  const kept = measuredOf.get(sheet), keep = (key, work) => {
+    if (kept.has(key)) return kept.get(key);
+    const stored = fitsKept().fits, at = `${group}|${key}`;
+    const value = Object.hasOwn(stored, at) ? stored[at] : work();
+    if (!Object.hasOwn(stored, at)) keepFit(at, value);
+    kept.set(key, value);
+    return value;
+  };
   const cellCanvas = (f, from = img, size = cell) => cellOf(map, f, from, size);
+  const readCell = (f) => cellOf(map, f, img, cell, true);
   const dataOf = (c) => c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data;
   const boxOf = (c) => drawnBox(dataOf(c), c.width, c.height);
   // 'b': matched body to body, for an animal whose engine frame leaves part of it to be drawn live. A rat's tail is in
@@ -180,21 +220,19 @@ export function restyle(PIXI, group, set, prefix = '') {
   const bodyOf = (c) => bodyRun(dataOf(c), c.width, c.height, { across: true, of: 0.5 });
   // A family's fit, from its reference frame: the engine's drawing of it against the baked picture of it.
   const fitFor = (f) => {
-    if (fits.has(f.ref)) return fits.get(f.ref);
     const refFrame = map.frames[f.ref] ?? f, own = sourceOf(leaves.get(f.ref));
-    let fit = null;
-    // matched along its length (across, for one turned on its side), or a flyer by its wingspan (fit 'w')
-    const across = refFrame.fit === 'w' || (!!refFrame.rot && Math.abs(Math.sin(refFrame.rot)) > 0.5);
-    const measure = refFrame.fit === 'b' ? bodyOf : boxOf;
-    try { if (own?.getContext) fit = fitOf(measure(own), measure(cellCanvas(refFrame)), across); } catch { fit = null; }
-    fits.set(f.ref, fit);
-    return fit;
+    return keep(`fit|${prefix}|${f.ref}|${own?.width}x${own?.height}`, () => {
+      // matched along its length (across, for one turned on its side), or a flyer by its wingspan (fit 'w')
+      const across = refFrame.fit === 'w' || (!!refFrame.rot && Math.abs(Math.sin(refFrame.rot)) > 0.5);
+      const measure = refFrame.fit === 'b' ? bodyOf : boxOf;
+      try { return own?.getContext ? fitOf(measure(own), measure(readCell(refFrame)), across) : null; } catch { return null; }
+    });
   };
   // Only a frame fitted body to body can come out longer than the engine's own; every other frame is matched end to end
   // and fits inside it by construction, so it is left exactly as it was.
   const padOf = (f, fit, src) => {
     if ((map.frames[f.ref] ?? f).fit !== 'b') return { x: 0, y: 0 };
-    try { return padFor(boxOf(cellCanvas(f)), fit, src); } catch { return { x: 0, y: 0 }; }
+    try { return padFor(keep(`box|${f.i}|${f.rot ?? 0}`, () => boxOf(readCell(f))), fit, src); } catch { return { x: 0, y: 0 }; }
   };
   return rebuild(set, prefix, (path, tex) => {
     const f = map.frames[path], src = sourceOf(tex);

@@ -137,6 +137,9 @@ export function warmPrograms(renderer, programs = [], { parallel = 3, tick = 40,
     const release = job => { gl.deleteShader(job.vs); gl.deleteShader(job.fs); gl.deleteProgram(job.glp); };
     const step = () => {
       if (stopped || gl.isContextLost()) { active.forEach(release); return finish(); }
+      // PIXI's own build of a warmed program still takes up to ~140 ms on a big one (uniform lookups), so one a tick:
+      // several ready at once no longer land in the same frame.
+      let builtThisStep = false;
       for (const job of [...active]) {
         if (!gl.getProgramParameter(job.glp, COMPLETION_STATUS)) continue;
         if (!gl.getProgramParameter(job.glp, gl.LINK_STATUS)) { active.splice(active.indexOf(job), 1); release(job); claimed.delete(job.program); continue; }
@@ -149,12 +152,14 @@ export function warmPrograms(renderer, programs = [], { parallel = 3, tick = 40,
           job.bound = true;
           continue;
         }
+        if (builtThisStep && !job.program.glPrograms[uid]) continue;
         active.splice(active.indexOf(job), 1);
         release(job);
         claimed.delete(job.program);
         if (job.program.glPrograms[uid]) continue;
         const t0 = now();
         try { renderer.shader.generateProgram({ program: job.program }); warmed++; } catch { /* PIXI reports it when it is drawn */ }
+        builtThisStep = true;
         if (now() - t0 > slowBuild) stopped = true;
       }
       while (!stopped && active.length < parallel && queue.length) {

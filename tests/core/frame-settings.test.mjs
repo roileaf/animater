@@ -25,3 +25,12 @@ test('onChange supplies the new primitive before Foundry updates its backing rea
  assert.equal(settings.get('quality'),'balanced');
  value='balanced';time+=16;assert.equal(settings.get('quality'),'balanced');
 });
+test('by default a value is kept ten seconds: every write Animater knows of invalidates it, so the refresh is only for writes past the hooks',()=>{
+  // (At 2 s, ~75 hot settings were read afresh 37 times a second, each a scan of every stored setting: ~5 ms a second of play.)
+  let time=0,reads=0;
+  const settings=frameSettings({get:()=>{reads++;return 1;},now:()=>time});
+  settings.get('quality');time+=9000;settings.get('quality');
+  assert.equal(reads,1);
+  time+=1500;settings.get('quality');
+  assert.equal(reads,2);
+});

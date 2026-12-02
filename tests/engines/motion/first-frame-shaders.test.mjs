@@ -178,3 +178,13 @@ test('moving water draws nothing until its shader is ready (the painted water sh
     assert.equal(mesh.renderable, true);
   } finally { Object.assign(globalThis, saved); }
 });
+
+test('programs ready together are handed to PIXI one a tick: its own build of each still costs up to ~140 ms on a big one', async () => {
+  const { renderer, built } = fakeRenderer({ instant: true });
+  const at = [], gen = renderer.shader.generateProgram;
+  renderer.shader.generateProgram = (job) => { at.push(performance.now()); gen(job); };
+  const all = [program(), program(), program()];
+  assert.equal(await warmPrograms(renderer, all, { parallel: 3, tick: 30 }), 3);
+  assert.deepEqual(built, all, 'every one built, in order');
+  assert.ok(at[1] - at[0] >= 20 && at[2] - at[1] >= 20, `a tick apart: ${at.map((t) => Math.round(t - at[0]))}`);
+});
