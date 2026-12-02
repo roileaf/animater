@@ -100,15 +100,20 @@ test('the sky draws nothing until its shader is ready, then all of it at once, r
   const PIXI = fakePIXI(), root = layer(), above = layer(), glow = layer();
   let ready = false;
   const asked = new Set();
-  const sky = createSurfaceLight({ PIXI, root: () => root, above: () => above, glowing: () => glow, render: () => {}, ready: (p) => { asked.add(p); return ready; } });
+  const sky = createSurfaceLight({ PIXI, root: () => root, above: () => above, glowing: () => glow, render: () => {}, ready: (p) => { asked.add(p); return typeof ready === 'function' ? ready(p) : ready; } });
   const square = [0, 0, 100, 0, 100, 100, 0, 100];
   sky.build({ bounds: { x: 0, y: 0, width: 1000, height: 1000 }, grid: 100, regions: [{ areas: [square], weather: null }] });
   const meshes = [...root.children, ...above.children, ...glow.children];
   assert.equal(meshes.length, 8, 'seven passes and the region');
-  assert.deepEqual([...asked], [PIXI.Program.from(...SKY_SHADER_SOURCES[0])], 'asked about the very program its meshes draw with');
+  const programs = SKY_SHADER_SOURCES.map((s) => PIXI.Program.from(...s));
+  assert.deepEqual([...asked].sort((a, b) => programs.indexOf(a) - programs.indexOf(b)), programs, 'asked about the very programs its meshes draw with, each pass its own');
+  assert.ok(meshes.every((m) => programs.includes(m.shader.program)));
   assert.ok(meshes.every((m) => m.renderable === false));
   sky.tick(0.016);
   assert.ok(meshes.every((m) => m.renderable === false), 'still compiling');
+  ready = (p) => p === programs[0];
+  sky.tick(0.016);
+  assert.deepEqual(meshes.map((m) => m.renderable), meshes.map((m) => m.shader.program === programs[0]), 'each pass shows as soon as its own program is ready');
   ready = true;
   sky.tick(0.016);
   assert.ok(meshes.every((m) => m.renderable === true));
@@ -123,8 +128,19 @@ test('without a readiness check the sky draws as soon as it is built', () => {
   assert.ok(root.children.length > 0 && root.children.every((m) => m.renderable === true));
 });
 
-test('the sky, the slowest shader to link by far, is warmed first', () => {
-  assert.deepEqual(sceneShaderSources()[0], SKY_SHADER_SOURCES[0]);
+test('the sky, the slowest shaders to link by far, is warmed first', () => {
+  assert.deepEqual(sceneShaderSources().slice(0, SKY_SHADER_SOURCES.length), [...SKY_SHADER_SOURCES]);
+});
+
+test('each sky pass is a program of its own, its pass fixed, so the compiler drops the other passes (one program took ~43 s to link, the seven ~13 s)', () => {
+  assert.equal(SKY_SHADER_SOURCES.length, 7);
+  SKY_SHADER_SOURCES.forEach(([, fragment], mode) => {
+    assert.ok(fragment.includes(`const float uMode = ${mode}.0;`), `pass ${mode} fixed`);
+    assert.equal(/uniform[^;]*\buMode\b/.test(fragment), false, 'no longer a uniform');
+    assert.equal(fragment.match(/void main\(\)/g).length, 1);
+    assert.ok(fragment.indexOf('const float uMode') < fragment.indexOf('void main()'));
+  });
+  assert.equal(new Set(SKY_SHADER_SOURCES.map((s) => s[1])).size, 7);
 });
 
 test('an energy blast warmed in the background is not drawn out of sight on the main thread as well', () => {
