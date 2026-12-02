@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { drawableNow, warmPrograms } from '../../../scripts/engines/tokenshade/warmup.mjs';
-import { createSurfaceLight, SKY_SHADER_SOURCES } from '../../../scripts/engines/motion/sky-light.mjs';
+import { createSurfaceLight, SKY_SHADER_SOURCES, airFrag, fallKind } from '../../../scripts/engines/motion/sky-light.mjs';
 import { sceneShaderSources } from '../../../scripts/engines/motion/scene-shaders.mjs';
 import { createEnergyBlasts } from '../../../scripts/engines/motion/energy-blast.mjs';
 
@@ -141,6 +141,35 @@ test('each sky pass is a program of its own, its pass fixed, so the compiler dro
     assert.ok(fragment.indexOf('const float uMode') < fragment.indexOf('void main()'));
   });
   assert.equal(new Set(SKY_SHADER_SOURCES.map((s) => s[1])).size, 7);
+});
+
+test('the air pass keeps only the falls its weather has: compiled when the weather asks, the air drawn on meanwhile (every kind twice over took ~6-7 s to link)', () => {
+  const PIXI = fakePIXI();
+  PIXI.Shader = class { constructor(program, group) { this.program = program; this.uniformGroup = group; } static from(v, f, uniforms) { return new PIXI.Shader(PIXI.Program.from(v, f), { uniforms }); } };
+  const root = layer(), above = layer();
+  let ready = (p) => !p.fragmentSrc.includes('vec4(1.0, uFallA.yzw)');
+  const sky = createSurfaceLight({ PIXI, root: () => root, above: () => above, render: () => {}, ready: (p) => ready(p) });
+  const rain = { falls: [{ kind: 1, amount: 0.8, size: 1, color: [1, 1, 1] }], clouds: [1, 1, 1, 0], aurora: [0, 0, 0, 0], sparks: [0, 0, 0, 0], rays: 0, meteors: 0, speed: 1 };
+  const square = [0, 0, 100, 0, 100, 100, 0, 100];
+  sky.build({ bounds: { x: 0, y: 0, width: 1000, height: 1000 }, grid: 100, regions: [{ areas: [square], weather: rain }] });
+  const airPass = above.children.find((m) => m.shader.program.fragmentSrc === SKY_SHADER_SOURCES[4][1]);
+  const region = above.children.at(-1);
+  assert.ok(airPass, 'the air pass starts with no falls');
+  assert.equal(SKY_SHADER_SOURCES[4][1], airFrag(0, 0));
+  assert.ok(region.shader.program.fragmentSrc === airFrag(1, 0), 'a region raining from the start is built with rain');
+  sky.look({ light: 1, weather: rain });
+  sky.tick(0.016);
+  assert.equal(airPass.shader.program.fragmentSrc, airFrag(0, 0), 'rain not compiled yet: the air drawn on as it was');
+  const uniforms = airPass.shader.uniformGroup;
+  ready = () => true;
+  sky.tick(0.016);
+  assert.equal(airPass.shader.program.fragmentSrc, airFrag(1, 0), 'rain swapped in once ready');
+  assert.equal(airPass.shader.uniformGroup, uniforms, 'the same uniforms, so the clocks run on');
+  for (const [a, b] of [[0, 0], [1, 0], [2, 1], [5, 11]]) {
+    const src = airFrag(a, b);
+    assert.ok(src.includes(`vec4(${a}.0, uFallA.yzw)`) && src.includes(`vec4(${b}.0, uFallB.yzw)`));
+  }
+  assert.deepEqual([fallKind([1, 0.5, 1, 0]), fallKind([1, 0, 1, 0]), fallKind([9, 1, 1, 0]), fallKind(null)], [1, 0, 0, 0], 'nothing falling, or embers (the glow pass\'s), keep no layer');
 });
 
 test('an energy blast warmed in the background is not drawn out of sight on the main thread as well', () => {

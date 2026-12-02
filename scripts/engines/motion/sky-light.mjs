@@ -1130,9 +1130,22 @@ void main(){
 
 // One program per pass, its uMode fixed, so the compiler drops every other pass's code. All seven in one program took
 // ~43 s to link on a cold shader cache on Windows (ANGLE → Direct3D), and these ~13 s between them (the air over roofs,
-// pass 4, ~10 s of it), each pass drawn as soon as its own is ready.
+// pass 4, ~10 s of it, before its falls were fixed too: airFrag), each pass drawn as soon as its own is ready.
 const skyPass = (mode) => FRAG.replace('uGrid, uMode, uFrozenAll', 'uGrid, uFrozenAll').replace('\nvoid main(){', `\nconst float uMode = ${mode}.0;\nvoid main(){`);
-const SKY_FRAGS = Object.freeze([0, 1, 2, 3, 4, 5, 6].map(skyPass));
+// The air pass (4) with what falls fixed to its two kinds (0 none), so the compiler keeps only those layers: with every
+// kind's layer, twice over, it took ~6-7 s to link on a cold cache; with none ~1.3 s, with rain ~1.4 s, snow and rain ~2.1 s.
+// The kinds a scene's weather asks for are compiled in the background when it does (fitFalls), the air drawn on meanwhile.
+const AIR = skyPass(4), FALL_A = 'pw = fallLayer(pw, px, uFallTime, uFallA,', FALL_B = 'pw = fallLayer(pw, px, uFallTime, uFallB,';
+if (!AIR.includes(FALL_A) || !AIR.includes(FALL_B)) throw new Error('sky-light: the air pass lost its falls');
+const airFrags = new Map();
+export function airFrag(a = 0, b = 0) {
+  const key = a * 16 + b;
+  if (!airFrags.has(key)) airFrags.set(key, AIR.replace(FALL_A, `pw = fallLayer(pw, px, uFallTime, vec4(${a}.0, uFallA.yzw),`).replace(FALL_B, `pw = fallLayer(pw, px, uFallTime, vec4(${b}.0, uFallB.yzw),`));
+  return airFrags.get(key);
+}
+// The kind the air pass draws for a fall ([kind, amount, size, _]): none when nothing falls; embers (9) are the glow pass's.
+export const fallKind = (f) => { const k = Math.round(f?.[0] ?? 0); return f && f[1] > 0.001 && k > 0 && k !== 9 && k < 16 ? k : 0; };
+const SKY_FRAGS = Object.freeze([0, 1, 2, 3, 4, 5, 6].map((mode) => (mode === 4 ? airFrag(0, 0) : skyPass(mode))));
 
 const RESOLUTION = 0.25, MAX_TEXTURE = 2048;
 
@@ -1200,6 +1213,17 @@ export function createSurfaceLight({ PIXI, root, render, above = root, renderAt 
   // (Each pass waits for its own program: ready() also starts its background compile.)
   let shaderWaiting = false;
   const showReady = () => { shaderWaiting = false; for (const m of [...meshes, ...regionAir.map((r) => r.mesh)]) if (!m.renderable && !(m.renderable = ready(m.shader.program))) shaderWaiting = true; };
+  // An air pass's program for the falls its weather has now (airFrag), swapped in once it is ready; until then the one it
+  // has draws on (the new kinds not yet falling). Each kept, so weather coming back swaps at once.
+  const fitFalls = (mesh, u) => {
+    const a = fallKind(u.uFallA), b = fallKind(u.uFallB), key = a * 16 + b;
+    if (!mesh || mesh.fallKey === key) return;
+    const shaders = (mesh.fallShaders ??= new Map([[mesh.fallKey ?? 0, mesh.shader]]));
+    let shader = shaders.get(key);
+    if (!shader) shaders.set(key, (shader = new PIXI.Shader(PIXI.Program.from(VERT, airFrag(a, b)), mesh.shader.uniformGroup)));
+    if (!ready(shader.program)) return;
+    mesh.shader = shader; mesh.fallKey = key;
+  };
   let fallSpeed = 1, gridSize = 100, bakeMarks = null, seeping = false, lampMask = null, lampKey = null, gloomy = false;
   let movingWater = false, masks = [], meshes = [], own = [], hasGlints = false, hasWater = false, origin = { x: 0, y: 0 }, area = null, roofShown = null;
   // The rainbow comes and goes over some seconds, never at once: `bow` where it is now, `bowTo` where look wants it.
@@ -1358,8 +1382,9 @@ export function createSurfaceLight({ PIXI, root, render, above = root, renderAt 
           .addAttribute('aVertexPosition', [left, top, right, top, right, bottom, left, bottom], 2)
           .addAttribute('aUvs', [...uv(left, top), ...uv(right, top), ...uv(right, bottom), ...uv(left, bottom)], 2).addIndex([0, 1, 2, 0, 2, 3]);
         const u = { ...uniforms, uMode: 4, uIndoor: bake([whole], 2, region.areas), uClouds: 0, ...weatherValues(region.weather) };
-        const mesh = new PIXI.Mesh(box, PIXI.Shader.from(VERT, SKY_FRAGS[4], u));
-        mesh.eventMode = 'none';
+        const a = fallKind(u.uFallA), b = fallKind(u.uFallB);
+        const mesh = new PIXI.Mesh(box, PIXI.Shader.from(VERT, airFrag(a, b), u));
+        mesh.fallKey = a * 16 + b; mesh.eventMode = 'none';
         above().addChild(mesh);
         regionAir.push({ mesh, u, speed: region.weather?.speed ?? 1 });
       }
@@ -1440,6 +1465,8 @@ export function createSurfaceLight({ PIXI, root, render, above = root, renderAt 
       }
       // The regions' own weather runs by the map's clocks and wind.
       if (regionAir.length) { const m = own[0]; for (const r of regionAir) { const u = r.u; u.uTime = m.uTime; u.uFallTime = fallClock(u.uFallTime, seconds, { speed: r.speed, falling: Math.max(u.uFallA[1], u.uFallB[1]) > 0.004 }); u.uCloudRun = m.uCloudRun; u.uWind = m.uWind; u.uWindDir = m.uWindDir; u.uStrength = m.uStrength; u.uFallsDown = m.uFallsDown; u.uEye = m.uEye; u.uCloudShift = m.uCloudShift; u.uRoofShown = m.uRoofShown; u.uColor = m.uColor; u.uAmbient = m.uAmbient; } }
+      if (meshes[4]) fitFalls(meshes[4], own[4]);
+      for (const r of regionAir) fitFalls(r.mesh, r.u);
       if (bow !== bowTo) {
         bow += Math.max(-seconds / 8, Math.min(seconds / 8, bowTo - bow));
         for (const u of own) u.uBow[3] = bow;
