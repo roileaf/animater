@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.18.8
+
+- **The weather is back sooner after an update.** The shader that draws the weather over the map now holds only the kinds of rain, snow, ash or other falling weather the scene actually has, instead of every kind twice over. After an update or a cleared browser cache it builds in under two seconds instead of six or seven, and the whole sky shows about 20 seconds after login instead of half a minute. New falling weather appears a moment after it is chosen, once its shader is ready.
+
 ## 4.18.7
 
 - **Lighter loading.** The wildlife art is measured once per Animater version and remembered in the browser, so later logins draw the animals without the half-second hitch it took to measure them. Settings the map effects read every frame are refreshed less often, and shaders built in the background are handed over one at a time, so several finishing together no longer stall a single frame. Measured on a 128-module world: Animater’s share of the load went from about 7.7 seconds to about 3.4.
