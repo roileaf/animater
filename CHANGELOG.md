@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.18.7
+
+- **Lighter loading.** The wildlife art is measured once per Animater version and remembered in the browser, so later logins draw the animals without the half-second hitch it took to measure them. Settings the map effects read every frame are refreshed less often, and shaders built in the background are handed over one at a time, so several finishing together no longer stall a single frame. Measured on a 128-module world: Animater’s share of the load went from about 7.7 seconds to about 3.4.
+
 ## 4.18.6
 
 - **The sky’s effects come back sooner after an update.** The sky’s shader, which draws clouds, sunlight, mist and weather on the map, is now split into one small shader per effect. After an update or a cleared browser cache, the map’s weather and light are fully back about half a minute after login instead of over a minute, most of them within seconds, and there is still no freeze while they are built.
