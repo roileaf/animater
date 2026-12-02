@@ -15,9 +15,11 @@ import { MIRROR_SHADER_SOURCES } from './water-mirror.mjs';
 import { WATERFALL_SHADER_SOURCES } from './waterfall.mjs';
 import { TORCH_SHADER_SOURCES } from './held-torch.mjs';
 
-// Each [vertex, fragment], what most scenes hold the frame for longest first. `fullWater`: this screen draws the water at full quality.
+// Each [vertex, fragment], what most scenes hold the frame for longest first: the sky's, all its passes in one program, takes by
+// far the longest (measured ~45 s to link on a cold cache on Windows, the rest well under one each), and draws nothing until ready.
+// `fullWater`: this screen draws the water at full quality.
 export const sceneShaderSources = ({ fullWater = true } = {}) => [
-  ...FLOOR_SHADER_SOURCES, ...LAMP_AIR_SHADER_SOURCES, ...SMOKE_AIR_SHADER_SOURCES, ...TORCH_SHADER_SOURCES, ...SKY_SHADER_SOURCES, ...waterShaderSources(fullWater), ...WAKE_SHADER_SOURCES, ...CAVERN_SHADER_SOURCES,
+  ...SKY_SHADER_SOURCES, ...FLOOR_SHADER_SOURCES, ...LAMP_AIR_SHADER_SOURCES, ...SMOKE_AIR_SHADER_SOURCES, ...TORCH_SHADER_SOURCES, ...waterShaderSources(fullWater), ...WAKE_SHADER_SOURCES, ...CAVERN_SHADER_SOURCES,
   ...CANOPY_SHADER_SOURCES, ...COAST_SHADER_SOURCES, ...STEP_RIPPLE_SHADER_SOURCES, ...WINDOW_SHADER_SOURCES, ...MIRROR_SHADER_SOURCES, ...WATERFALL_SHADER_SOURCES,
 ];
 // PIXI's own Program for each: Program.from keeps one per source, so these are the very programs the meshes will use.

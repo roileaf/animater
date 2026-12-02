@@ -216,7 +216,7 @@ import { MediaLibraryLoader } from './engines/media/media-library-sources.mjs';
 import { libraryPreferences } from './ui/media-library.mjs';
 import {TokenFxPreview} from './engines/preview/token-fx-preview.mjs';
 import {tokenFx} from './engines/tokenshade/api.mjs';
-import {warmShaders,warmPrograms,buildSceneWarpNow,buildWhenIdle,parallelCompile,presetTypes,tokenshadePrograms} from './engines/tokenshade/warmup.mjs';
+import {warmShaders,warmPrograms,drawableNow,buildSceneWarpNow,buildWhenIdle,parallelCompile,presetTypes,tokenshadePrograms} from './engines/tokenshade/warmup.mjs';
 import {sceneShaderPrograms} from './engines/motion/scene-shaders.mjs';
 import {sceneWarpProgram} from './engines/tokenshade/filters/scene-warp.mjs';
 import {normalizeLayers} from './engines/tokenshade/layers.mjs';
@@ -3794,7 +3794,7 @@ const syncFloorLooks = () => {
   syncIceBreak();
 };
 // Moving water (engines/motion/water-engine.mjs): every water region's, on every scene, as far as each screen's quality level and the Moving water setting allow.
-const waterEngine = createWaterEngine({ PIXI: globalThis.PIXI, root: floorLayer("waterEngine", 395), grid: () => canvas.grid?.size ?? 100 });
+const waterEngine = createWaterEngine({ PIXI: globalThis.PIXI, root: floorLayer("waterEngine", 395), grid: () => canvas.grid?.size ?? 100, ready: (program) => drawableNow(canvas?.app?.renderer, program) });
 // What raised floors throw on what is below them: over the painted floors (400), under what lies on them (410).
 const floorShadows = createFloorShadows({ PIXI: globalThis.PIXI, root: floorDrawRoot("floorShadows"), edges: floorLayer("floorEdges"), grid: () => canvas.grid?.size ?? 100 });
 // Thin ice breaking (engines/regions/ice-break-look.mjs, ice-break-draw.mjs): the cracks and the floating shards, painted on the floor under the creatures, read from what the GM stored on the region so every screen draws the same. The holes are water, in movingWaterList.
@@ -5644,7 +5644,8 @@ const blastReactions = createBlastReactions({ PIXI: globalThis.PIXI, root: floor
 const blastsTouch = () => { try { return hotSetting("blastReactions") !== false; } catch { return true; } };
 const blastsBreak = () => { try { return hotSetting("blastBreaks") !== false; } catch { return true; } };
 Hooks.on("canvasTearDown", () => { blastReactions.clear(); });
-const energyBlasts = createEnergyBlasts({ PIXI: globalThis.PIXI, floor: floorLayer("blastFloor", 490), above: floorLayer("blastAbove", 770), glow: glowRootOf, map: () => mapFloor(), render: (mesh, options) => canvas.app.renderer.render(mesh, options), markSeconds: () => { try { return Number(hotSetting("floorBloodSeconds")) || 120; } catch { return 120; } } });
+const energyBlasts = createEnergyBlasts({ PIXI: globalThis.PIXI, floor: floorLayer("blastFloor", 490), above: floorLayer("blastAbove", 770), glow: glowRootOf, map: () => mapFloor(), render: (mesh, options) => canvas.app.renderer.render(mesh, options), markSeconds: () => { try { return Number(hotSetting("floorBloodSeconds")) || 120; } catch { return 120; } },
+  warmProgram: (program) => { const renderer = canvas?.app?.renderer; if (!parallelCompile(renderer)) return false; void warmPrograms(renderer, [program]).catch(() => {}); return true; } });
 Hooks.on("canvasTearDown", () => { energyBlasts.clear(); });
 Hooks.on("canvasReady", () => { try { if (blastsOn()) energyBlasts.warm(); } catch { /* the first blast prepares it */ } });
 // Boss arrivals and defeats (engines/showcase/boss-presence.mjs): a token flagged as a boss arrives the way it moves and dies

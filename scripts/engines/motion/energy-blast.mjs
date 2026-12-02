@@ -231,7 +231,8 @@ export const meltSpots = (spots = [], now = 0) => spots.slice(-4).map((s) => ({ 
 export const meltsFilled = (spots = [], clock = 0, perHour = 0) => spots.filter((s) => clock >= s.world).map((s) => { const hours = Math.min(48, Math.max(0, (clock - (s.was ?? s.world)) / 3600)); return { ...s, was: clock, left: (s.left ?? 1) - hours * perHour }; }).filter((s) => s.left > 0);
 
 /** The layer: play({ x, y, radius, kind, seed }); tick(seconds); clear(). `floor()`, `above()` and `glow()` its layers; `map()` the map's picture and where it lies ({ texture, rect }; none: no bent floor, no mark); `render(mesh, options)` draws into a picture; `markSeconds()` how long a mark lasts. */
-export function createEnergyBlasts({ PIXI, floor, above, glow, map, render, markSeconds = () => 120 }) {
+// `warmProgram(program)`: compiles the blast's shader in the background and says so (true), when this browser can (tokenshade/warmup.mjs).
+export function createEnergyBlasts({ PIXI, floor, above, glow, map, render, markSeconds = () => 120, warmProgram = () => false }) {
   let live = [], marks = [];
   const meshOf = (geometry, uniforms, pass, parent, add = false) => { const m = new PIXI.Mesh(geometry, PIXI.Shader.from(VERT, FRAG, { ...uniforms, uPass: pass })); m.eventMode = 'none'; if (add) m.blendMode = PIXI.BLEND_MODES.ADD; parent.addChild(m); return m; };
   const dropMark = (m) => { try { m.s.destroy(); m.tex.destroy(true); } catch { /* gone */ } };
@@ -251,6 +252,8 @@ export function createEnergyBlasts({ PIXI, floor, above, glow, map, render, mark
     // once out of sight (as a scene loads, when a moment more goes unnoticed), so the first blast is as quick as the rest.
     warm() {
       if (warmed) return; warmed = true;
+      // (Compiled in the background instead where the browser can: drawn here, it held a loading scene for over a second.)
+      try { if (warmProgram(PIXI.Program.from(VERT, FRAG))) return; } catch { /* drawn out of sight below, then */ }
       let geometry = null, mesh = null, tex = null;
       try {
         const type = blastType('fire');

@@ -692,7 +692,10 @@ export function foamCells(size = 512, across = 26) {
 }
 // How long a sea's swells are, as times their usual, by the wind (pure): short in a light air, long in a gale, moving no faster for it.
 export const swellLength = (wind) => 0.6 + 1.7 * Math.min(1, Math.max(0, Number(wind) || 0));
-export function createWaterEngine({ PIXI, root, grid = () => 100 }) {
+// `ready(program)`: whether its shader can be drawn without holding the frame to compile it (tokenshade/warmup.mjs drawableNow):
+// until then the map's painted water shows. Full quality's took ~8 s to link on a cold shader cache on Windows, as the game loaded.
+export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => true }) {
+  let shaderWaiting = false;
   const known = new Map(), fishes = new Float32Array(MOST_FISH * 4), swings = new Float32Array(MOST_FISH), rings = new Float32Array(MOST_RINGS * 4).fill(-99), ringKeeps = new Array(MOST_RINGS).fill(false);
   let sheet = null, clock = 0, skyAt = 0, lightsAt = 0, nextRing = 0, flashing = false, lights = floorLights(), floorNow = null, qualityNow = 'full';
   let cells = null;
@@ -738,6 +741,7 @@ export function createWaterEngine({ PIXI, root, grid = () => 100 }) {
     const uniforms = { uOverWatery: spec.watery ? 1 : 0, uOverSoft: Math.max(0, ...overs.map((o) => o.soft ?? 0)) * 0.3, uOver: over ?? PIXI.Texture.WHITE, uOverOn: over ? 1 : 0, uHull: hull ?? PIXI.Texture.WHITE, uHullOn: hull ? 1 : 0, uOverLift: spec.lift ?? size * 0.45, uPeak: held.peak, uAimed: blurs && (Number.isFinite(spec.waves) || blurs.deep < size * 3.5) ? 1 : 0, uWaveClock: 0, uWaveGap: WAVE_SPEED * wavePeriod(0), uSeaState: 0, uSwellLong: swellLength(0), uSwellClock: 0, uBreakSize: 1, uCells: cellsOf(), uMap: floorNow.texture, uMask: mask, uFlow: flow, uWaves: sheetOf(), uBed: spec.bed?.texture ?? PIXI.Texture.WHITE, uSand: spec.sand ?? PIXI.Texture.WHITE, uSandSize: spec.sand ? size * 4 : 0, uBedSize: spec.bed?.texture ? size * 4 : 0, uBedColour: spec.bed?.colourOnly ? 1 : 0, uMapRect: [floorNow.rect.x, floorNow.rect.y, floorNow.rect.width, floorNow.rect.height], uBox: [box.x, box.y, box.w, box.h], uTime: clock, uWind: 0.2, uGrid: size, uCurrent: Number.isFinite(spec.angle) ? (spec.current ?? 0.4) * 1.4 * motion.pace : 0, ...sunUniforms(PIXI), uPix: size, uFish: fishes, uFishSwing: swings, uFishCount: 0, uFishDim: 1, uFishLook: PIXI.Texture.EMPTY, uFishLookOn: 0, uStill: motion.streak ? 0 : spec.followsWind ? 0.35 + 1.3 * (spec.current ?? 0.4) : Number.isFinite(spec.angle) ? 0.12 : 1, uRough: motion.rough, uFoam: waterFoam(spec.kind, spec.current), uStrength: Math.min(1, Math.max(0, spec.current ?? 0.4)), uSwell: motion.swell, uStreak: motion.streak, uSea: motion.sea ? 1 : 0, uBeach: motion.sea && spec.beach !== false ? 1 : 0, uSoft: spec.edge ?? 1, uDepthHold: spec.depth?.hold ?? 1, uDepthDark: spec.depth?.dark ?? 0, uDepthTint: spec.depth?.tint ? 1 : 0, uSwellDir: [0.8, 0.6], uDown: [Math.cos(spec.angle ?? 0), Math.sin(spec.angle ?? 0)], uRun: runOf(spec.areas, spec.angle ?? 0), uSun: 0, uFrozen: 0, uLightCount: 0, uWindDir: [0.8, 0.6], uToSun: [1, 0], uGlare: [box.x, box.y], uSunColor: [1, 1, 1], uLights: lights.lights, uLightColors: lights.colors, uRings: rings };
     const mesh = new PIXI.Mesh(geometry, PIXI.Shader.from(VERT, fragOf(qualityNow === 'full'), uniforms));
     mesh.eventMode = 'none'; root().addChild(mesh);
+    mesh.renderable = ready(mesh.shader.program); if (!mesh.renderable) shaderWaiting = true;
     skyAt = 0;
     return { over, hull, mesh, mask, flow, box, roofed: !!spec.roofed, light: litParts(spec), keeps: !!spec.keeps, waves: Number.isFinite(spec.waves) ? [Math.cos(spec.waves), Math.sin(spec.waves)] : null };
   };
@@ -757,6 +761,7 @@ export function createWaterEngine({ PIXI, root, grid = () => 100 }) {
     },
     tick(seconds, { sky = () => null, view = () => null, lights: sources = () => [], weather = () => null, flash = () => null, wind = 0, angle = 0.6, mostLights = MOST_LIGHTS, fish = () => null, fishLook = () => null, shade = () => null } = {}) {
       clock += seconds;
+      if (shaderWaiting) { shaderWaiting = false; for (const entry of known.values()) if (!entry.mesh.renderable && !(entry.mesh.renderable = ready(entry.mesh.shader.program))) shaderWaiting = true; }
       const shadeNow = shade();
       const swimming = fish(), fishCount = Math.min(MOST_FISH, swimming?.list?.length ?? 0);
       for (let i = 0; i < fishCount; i++) { const o = swimming.list[i]; fishes[i * 4] = o.x; fishes[i * 4 + 1] = o.y; fishes[i * 4 + 2] = o.a; fishes[i * 4 + 3] = o.scale; swings[i] = o.swing; }

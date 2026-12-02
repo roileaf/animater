@@ -1,0 +1,164 @@
+// A cold shader cache (a new Animater version, a cleared browser cache) once froze the whole game for over a minute
+// right after login: the sky's one big shader (all its passes in one program) took ~45 s to link on Windows (ANGLE →
+// Direct3D), twice over (PIXI links it again with attributes bound), on the main thread, the first time it was drawn.
+// With KHR_parallel_shader_compile it links in the background instead, and nothing draws it until it is ready.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { drawableNow, warmPrograms } from '../../../scripts/engines/tokenshade/warmup.mjs';
+import { createSurfaceLight, SKY_SHADER_SOURCES } from '../../../scripts/engines/motion/sky-light.mjs';
+import { sceneShaderSources } from '../../../scripts/engines/motion/scene-shaders.mjs';
+import { createEnergyBlasts } from '../../../scripts/engines/motion/energy-blast.mjs';
+
+const program = () => ({ vertexSrc: 'v', fragmentSrc: 'f', glPrograms: {} });
+// A GL that links in the background: each program is done once `finish()` is called (or at once with `instant`).
+function fakeRenderer({ parallel = true, instant = false, links = true } = {}) {
+  let done = instant;
+  const made = [];
+  const gl = {
+    VERTEX_SHADER: 1, FRAGMENT_SHADER: 2, LINK_STATUS: 3, ACTIVE_ATTRIBUTES: 4,
+    getExtension: (n) => (parallel && n === 'KHR_parallel_shader_compile' ? {} : null), isContextLost: () => false,
+    createShader: () => ({}), shaderSource() {}, compileShader() {}, createProgram: () => { const p = {}; made.push(p); return p; }, attachShader() {}, linkProgram() {},
+    getProgramParameter: (p, k) => (k === 0x91b1 ? done : k === 4 ? 1 : k === 3 ? links : true),
+    getActiveAttrib: () => ({ name: 'aVertexPosition' }), bindAttribLocation() {}, deleteShader() {}, deleteProgram() {},
+  };
+  const built = [];
+  const renderer = { gl, CONTEXT_UID: 7, shader: { generateProgram: ({ program: p }) => { built.push(p); p.glPrograms[7] = {}; } } };
+  return { renderer, built, made, finish: () => { done = true; } };
+}
+const settle = () => new Promise((r) => setTimeout(r, 200));
+
+test('a program is drawable at once when built, or when the browser cannot compile in the background', () => {
+  const p = program();
+  assert.equal(drawableNow(fakeRenderer({ parallel: false }).renderer, p), true, 'no background compiling: drawing it is no worse than warming it');
+  const { renderer, made } = fakeRenderer();
+  p.glPrograms[7] = {};
+  assert.equal(drawableNow(renderer, p), true);
+  assert.equal(made.length, 0, 'nothing compiled for a program already built');
+  assert.equal(drawableNow(renderer, null), true);
+});
+
+test('a program not built yet waits, warmed in the background, and is drawable once PIXI has built it from the warm one', async () => {
+  const { renderer, built, made, finish } = fakeRenderer();
+  const p = program();
+  assert.equal(drawableNow(renderer, p), false);
+  assert.equal(drawableNow(renderer, p), false);
+  await settle();
+  assert.equal(made.length, 1, 'one background compile, however often it is asked');
+  finish();
+  await settle();
+  assert.deepEqual(built, [p]);
+  assert.equal(drawableNow(renderer, p), true);
+});
+
+test('a program another warm-up already holds is not compiled a second time', async () => {
+  const { renderer, built, made, finish } = fakeRenderer();
+  const a = program(), b = program();
+  const run = warmPrograms(renderer, [a, b], { parallel: 1, tick: 5 });
+  assert.equal(drawableNow(renderer, b), false, 'queued behind another, not yet started');
+  await settle();
+  finish();
+  await run;
+  assert.equal(made.length, 2);
+  assert.deepEqual(built, [a, b]);
+  assert.equal(drawableNow(renderer, b), true);
+});
+
+test('a warm-up that ends without building it (stopped, or the link failed) lets the program be drawn: PIXI reports a real failure', async () => {
+  const failing = fakeRenderer({ instant: true, links: false });
+  const p = program();
+  assert.equal(drawableNow(failing.renderer, p), false);
+  await settle();
+  assert.equal(drawableNow(failing.renderer, p), true, 'never waits forever');
+  const stopped = fakeRenderer();
+  const q = program();
+  const run = warmPrograms(stopped.renderer, [q], { tick: 5 });
+  run.stop();
+  await run;
+  assert.equal(drawableNow(stopped.renderer, q), false, 'a stopped warm-up hands it back, and a new one takes it');
+  stopped.finish();
+  await settle();
+  assert.equal(drawableNow(stopped.renderer, q), true);
+});
+
+function fakePIXI() {
+  const any = () => new Proxy(function () {}, { get: (t, k) => (k === 'then' ? undefined : any()), apply: () => any(), construct: () => any(), set: () => true });
+  const programs = new Map();
+  class Program { static from(v, f) { const k = v + f; if (!programs.has(k)) programs.set(k, { vertexSrc: v, fragmentSrc: f, glPrograms: {} }); return programs.get(k); } }
+  class Geometry { addAttribute() { return this; } addIndex() { return this; } }
+  class Mesh { constructor(g, shader) { this.shader = shader; this.visible = true; this.renderable = true; } destroy() { this.gone = true; } }
+  class Container { constructor() { this.children = []; } addChild(c) { this.children.push(c); c.parent = this; return c; } removeChild(c) { c.parent = null; } destroy() {} }
+  const graphics = () => new Proxy({}, { get: (t, k) => (k in t ? t[k] : () => graphics()), set: (t, k, v) => { t[k] = v; return true; } });
+  return {
+    Program, Geometry, Mesh, Container, Graphics: function () { return graphics(); }, BlurFilter: function () { return {}; }, Filter: function () { return {}; }, Rectangle: function () { return {}; },
+    RenderTexture: { create: () => ({ destroy() {} }) }, Texture: { EMPTY: {}, WHITE: {} }, BLEND_MODES: { ADD: 1, MULTIPLY: 2, ERASE: 3 },
+    Shader: { from: (v, f, uniforms) => ({ uniforms, program: Program.from(v, f) }) }, any,
+  };
+}
+const layer = () => { const c = { children: [], addChild: (m) => { c.children.push(m); m.parent = c; } }; return c; };
+
+test('the sky draws nothing until its shader is ready, then all of it at once, regions too', () => {
+  const PIXI = fakePIXI(), root = layer(), above = layer(), glow = layer();
+  let ready = false;
+  const asked = new Set();
+  const sky = createSurfaceLight({ PIXI, root: () => root, above: () => above, glowing: () => glow, render: () => {}, ready: (p) => { asked.add(p); return ready; } });
+  const square = [0, 0, 100, 0, 100, 100, 0, 100];
+  sky.build({ bounds: { x: 0, y: 0, width: 1000, height: 1000 }, grid: 100, regions: [{ areas: [square], weather: null }] });
+  const meshes = [...root.children, ...above.children, ...glow.children];
+  assert.equal(meshes.length, 8, 'seven passes and the region');
+  assert.deepEqual([...asked], [PIXI.Program.from(...SKY_SHADER_SOURCES[0])], 'asked about the very program its meshes draw with');
+  assert.ok(meshes.every((m) => m.renderable === false));
+  sky.tick(0.016);
+  assert.ok(meshes.every((m) => m.renderable === false), 'still compiling');
+  ready = true;
+  sky.tick(0.016);
+  assert.ok(meshes.every((m) => m.renderable === true));
+  sky.build({ bounds: { x: 0, y: 0, width: 1000, height: 1000 }, grid: 100 });
+  assert.ok(root.children.slice(-2).every((m) => m.renderable === true), 'built again once ready: drawn at once');
+});
+
+test('without a readiness check the sky draws as soon as it is built', () => {
+  const PIXI = fakePIXI(), root = layer();
+  const sky = createSurfaceLight({ PIXI, root: () => root, render: () => {} });
+  sky.build({ bounds: { x: 0, y: 0, width: 1000, height: 1000 }, grid: 100 });
+  assert.ok(root.children.length > 0 && root.children.every((m) => m.renderable === true));
+});
+
+test('the sky, the slowest shader to link by far, is warmed first', () => {
+  assert.deepEqual(sceneShaderSources()[0], SKY_SHADER_SOURCES[0]);
+});
+
+test('an energy blast warmed in the background is not drawn out of sight on the main thread as well', () => {
+  const PIXI = fakePIXI();
+  let drawn = 0, handed = null;
+  const make = (warmProgram) => createEnergyBlasts({ PIXI, floor: layer, above: layer, glow: layer, map: () => null, render: () => { drawn++; }, warmProgram });
+  make((p) => { handed = p; return true; }).warm();
+  assert.equal(drawn, 0);
+  assert.ok(handed?.fragmentSrc?.includes('uPass'), 'the blast program itself');
+  make(() => false).warm();
+  assert.equal(drawn, 1, 'no background compiling: drawn out of sight, as before');
+  make().warm();
+  assert.equal(drawn, 2);
+});
+
+test('moving water draws nothing until its shader is ready (the painted water shows meanwhile), then at once', async () => {
+  const { createWaterEngine } = await import('../../../scripts/engines/motion/water-engine.mjs');
+  const saved = { document: globalThis.document, ImageData: globalThis.ImageData };
+  const ctx2d = new Proxy({}, { get: (t, k) => (k in t ? t[k] : k === 'getImageData' ? (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+  globalThis.document = { createElement: () => ({ getContext: () => ctx2d, width: 0, height: 0 }) };
+  globalThis.ImageData = class { constructor(data, w, h) { this.data = data; this.width = w; this.height = h; } };
+  try {
+    const PIXI = { ...fakePIXI(), Buffer: function () {}, Texture: Object.assign(function () { return { valid: true, destroy() {}, baseTexture: {} }; }, { EMPTY: {}, WHITE: {} }), BaseTexture: function () { return {}; }, SCALE_MODES: { LINEAR: 1 }, WRAP_MODES: { CLAMP: 0, REPEAT: 1 }, MIPMAP_MODES: { ON: 1 } };
+    const root = layer();
+    let ready = false;
+    const water = createWaterEngine({ PIXI, root: () => root, grid: () => 100, ready: () => ready });
+    water.sync([{ id: 'pond', areas: [Object.assign([0, 0, 400, 0, 400, 400, 0, 400], { holes: [] })], kind: 'still' }], { floor: { texture: { valid: true }, rect: { x: 0, y: 0, width: 1000, height: 1000 } } });
+    assert.equal(root.children.length, 1);
+    const [mesh] = root.children;
+    assert.equal(mesh.renderable, false);
+    water.tick(0.016);
+    assert.equal(mesh.renderable, false, 'still compiling');
+    ready = true;
+    water.tick(0.016);
+    assert.equal(mesh.renderable, true);
+  } finally { Object.assign(globalThis, saved); }
+});

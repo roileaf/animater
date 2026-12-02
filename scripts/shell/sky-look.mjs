@@ -13,6 +13,7 @@ import { createTreeSway } from "../engines/motion/canopy-light.mjs";
 import { createLightningBolts } from "../engines/motion/lightning-bolt.mjs";
 import { createSurfaceLight, createTileSnow, createHeatShimmer, createLightningFlash } from "../engines/motion/sky-light.mjs";
 import { createDrawnClouds } from "../engines/motion/drawn-clouds.mjs";
+import { drawableNow } from "../engines/tokenshade/warmup.mjs";
 
 export function createSkyLook(ctx) {
   const { floorLayer, skyRootOf, birdRootOf, glowRootOf, bakeInto, floorTextures, outdoorOn, bothSettingsOn, hotSetting, weatherOffHere, weatherMapOn, lightningOn, undergroundScene, sunlitTiles, indoorPolygons, wallsHere, footInSquares, lightBlockedOutside, openToSky, lastStrike, snowOf } = ctx;
@@ -25,7 +26,7 @@ export function createSkyLook(ctx) {
     return cloudRoot;
   };
   const drawnClouds = createDrawnClouds({ PIXI: globalThis.PIXI, render: (g, rt) => bakeInto(g, rt), root: cloudRootOf, floor: floorLayer("cloudShadows", 644), grid: () => canvas?.grid?.size ?? 100, bounds: () => canvas?.dimensions?.sceneRect ?? null, screen: () => canvas?.app?.renderer?.screen ?? null });
-  const surfaceLight = createSurfaceLight({ PIXI: globalThis.PIXI, root: skyRootOf, above: birdRootOf, glowing: glowRootOf, render: bakeInto, renderAt: (o, rt, transform) => canvas.app.renderer.render(o, { renderTexture: rt, clear: true, transform }) });
+  const surfaceLight = createSurfaceLight({ PIXI: globalThis.PIXI, root: skyRootOf, above: birdRootOf, glowing: glowRootOf, render: bakeInto, renderAt: (o, rt, transform) => canvas.app.renderer.render(o, { renderTexture: rt, clear: true, transform }), ready: (program) => drawableNow(canvas?.app?.renderer, program) });
   // Snow lying on the roofs and in the trees (sky-light.mjs createTileSnow): just over the highest overhead tile, under the
   // birds' shadows.
   let snowRoot = null, snowTiles = [];

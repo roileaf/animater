@@ -1187,7 +1187,12 @@ void main(){
   gl_FragColor = vec4(clamp(slope * 0.5, -1.0, 1.0) * 0.5 + 0.5, clamp(height(w), 0.0, 1.0), 1.0);
 }
 `;
-export function createSurfaceLight({ PIXI, root, render, above = root, renderAt = null, glowing = above }) {
+// `ready(program)`: whether its one shader can be drawn without holding the frame to compile it (tokenshade/warmup.mjs
+// drawableNow). Until then nothing of it is drawn: on a cold shader cache on Windows that one program took ~45 s to link,
+// twice, and froze the whole game right after login.
+export function createSurfaceLight({ PIXI, root, render, above = root, renderAt = null, glowing = above, ready = () => true }) {
+  let shaderWaiting = false;
+  const drawable = (on) => { for (const m of meshes) m.renderable = on; for (const r of regionAir) r.mesh.renderable = on; };
   let fallSpeed = 1, gridSize = 100, bakeMarks = null, seeping = false, lampMask = null, lampKey = null, gloomy = false;
   let movingWater = false, masks = [], meshes = [], own = [], hasGlints = false, hasWater = false, origin = { x: 0, y: 0 }, area = null, roofShown = null;
   // The rainbow comes and goes over some seconds, never at once: `bow` where it is now, `bowTo` where look wants it.
@@ -1351,6 +1356,8 @@ export function createSurfaceLight({ PIXI, root, render, above = root, renderAt 
         above().addChild(mesh);
         regionAir.push({ mesh, u, speed: region.weather?.speed ?? 1 });
       }
+      shaderWaiting = !ready(shade.shader.program);
+      drawable(!shaderWaiting);
     },
     look({ light = 0, clouds = 0, color = [1, 0.95, 0.84], wind = 0.3, windAngle = Math.PI / 4, wet = 0, snow = 0, mist = 0, fireflies = 0, rain = 0, ice = 0, season = null, litter = 0, moon = 0, rainbow = 0, sunAngle = 0, weather = null, cover = 0, cloudShift = { x: 0, y: 0 }, raining = false, fallsDown = false, snowSun = null, bowAngle = null, bowSize = 1, gloom = 0, puddles = 1, splashes = 1, fade = 0 } = {}) {
       if (!own.length) return;
@@ -1410,6 +1417,7 @@ export function createSurfaceLight({ PIXI, root, render, above = root, renderAt 
       // A frame is a frame, however long the browser was away: a tab coming back hands the ticker one huge step, and the
       // sky would leap a quarter of an hour in one draw.
       seconds = skyStep(seconds);
+      if (shaderWaiting && meshes[0] && ready(meshes[0].shader.program)) { shaderWaiting = false; drawable(true); }
       // Whether anything is falling now, which is when going back an hour on the fall clock would show (fallClock).
       const falls = own[0] ? Math.max(own[0].uFallA[1], own[0].uFallB[1]) : 0, falling = falls > 0.004 || fades.has('uFallA') || fades.has('uFallB');
       // (What falls keeps its own clock: a change of speed carries on from where it is, not a jump.)

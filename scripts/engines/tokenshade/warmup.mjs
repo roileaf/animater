@@ -95,15 +95,38 @@ export function buildWhenIdle(renderer, programs = [], {
   return done;
 }
 
+// The programs some warm-up has in hand (queued or compiling), so another does not compile them a second time.
+const claimed = new WeakSet();
+// The programs a warm-up of drawableNow's ended without building (stopped early, or a link this GPU refused): drawn
+// anyway, so PIXI builds them itself (and reports a real failure) instead of their meshes waiting forever.
+const givenUp = new WeakSet();
+
+// Whether drawing `program` now would not hold the frame compiling it: PIXI has built it, or this browser cannot
+// compile in the background (then drawing it is no worse than warming it). Otherwise it makes sure a warm-up has it
+// and says to wait: on Windows the sky's shader once took ~45 s to link, twice, on the main thread, as the game loaded.
+export function drawableNow(renderer, program, { tick = 40 } = {}) {
+  const gl = renderer?.gl, uid = renderer?.CONTEXT_UID;
+  if (!program || program.glPrograms?.[uid] || givenUp.has(program)) return true;
+  if (!gl?.getExtension?.('KHR_parallel_shader_compile') || gl.isContextLost?.()) return true;
+  if (!claimed.has(program)) {
+    warmPrograms(renderer, [program], { parallel: 1, tick, slowBuild: Infinity })
+      .then(() => { if (!program.glPrograms[uid] && !claimed.has(program)) givenUp.add(program); })
+      .catch(() => { givenUp.add(program); });
+  }
+  return false;
+}
+
 // The same for any of PIXI's Program objects, in the order given.
 export function warmPrograms(renderer, programs = [], { parallel = 3, tick = 40, slowBuild = 120, now = () => performance.now() } = {}) {
   const gl = renderer?.gl, uid = renderer?.CONTEXT_UID;
   let stopped = false;
   const done = new Promise(resolve => {
     if (!gl?.getExtension?.('KHR_parallel_shader_compile') || gl.isContextLost?.()) return resolve(0);
-    const queue = programs.filter((p, i) => !p.glPrograms[uid] && programs.indexOf(p) === i);
+    const queue = programs.filter((p, i) => !p.glPrograms[uid] && programs.indexOf(p) === i && !claimed.has(p));
     const active = [];
+    for (const p of queue) claimed.add(p);
     let warmed = 0;
+    const finish = () => { for (const p of queue) claimed.delete(p); for (const job of active) claimed.delete(job.program); resolve(warmed); };
     const start = program => {
       const shader = (type, source) => { const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s); return s; };
       const vs = shader(gl.VERTEX_SHADER, program.vertexSrc), fs = shader(gl.FRAGMENT_SHADER, program.fragmentSrc), glp = gl.createProgram();
@@ -113,10 +136,10 @@ export function warmPrograms(renderer, programs = [], { parallel = 3, tick = 40,
     };
     const release = job => { gl.deleteShader(job.vs); gl.deleteShader(job.fs); gl.deleteProgram(job.glp); };
     const step = () => {
-      if (stopped || gl.isContextLost()) { active.forEach(release); return resolve(warmed); }
+      if (stopped || gl.isContextLost()) { active.forEach(release); return finish(); }
       for (const job of [...active]) {
         if (!gl.getProgramParameter(job.glp, COMPLETION_STATUS)) continue;
-        if (!gl.getProgramParameter(job.glp, gl.LINK_STATUS)) { active.splice(active.indexOf(job), 1); release(job); continue; }
+        if (!gl.getProgramParameter(job.glp, gl.LINK_STATUS)) { active.splice(active.indexOf(job), 1); release(job); claimed.delete(job.program); continue; }
         if (!job.bound) {
           // PIXI links once as written, then again with attributes bound in name order.
           const names = [];
@@ -128,17 +151,17 @@ export function warmPrograms(renderer, programs = [], { parallel = 3, tick = 40,
         }
         active.splice(active.indexOf(job), 1);
         release(job);
+        claimed.delete(job.program);
         if (job.program.glPrograms[uid]) continue;
         const t0 = now();
-        renderer.shader.generateProgram({ program: job.program });
-        warmed++;
+        try { renderer.shader.generateProgram({ program: job.program }); warmed++; } catch { /* PIXI reports it when it is drawn */ }
         if (now() - t0 > slowBuild) stopped = true;
       }
       while (!stopped && active.length < parallel && queue.length) {
         const program = queue.shift();
-        if (!program.glPrograms[uid]) start(program);
+        if (!program.glPrograms[uid]) start(program); else claimed.delete(program);
       }
-      if (!active.length && !queue.length) return resolve(warmed);
+      if (!active.length && !queue.length) return finish();
       setTimeout(step, tick);
     };
     step();
