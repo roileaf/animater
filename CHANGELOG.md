@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.18.9
+
+- **The water is back sooner after an update.** After an update or a cleared browser cache, the map’s water shader is now built right after the sky’s and in half the steps, and Animater’s token effect shaders wait until the map’s own are done. The water now shows about 13 seconds after login instead of about 20.
+
 ## 4.18.8
 
 - **The weather is back sooner after an update.** The shader that draws the weather over the map now holds only the kinds of rain, snow, ash or other falling weather the scene actually has, instead of every kind twice over. After an update or a cleared browser cache it builds in under two seconds instead of six or seven, and the whole sky shows about 20 seconds after login instead of half a minute. New falling weather appears a moment after it is chosen, once its shader is ready.
