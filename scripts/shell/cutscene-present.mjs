@@ -59,6 +59,10 @@ export function revealsBetween(cs, t0, t1, first = false) {
 // notices the GM gone or the scene changed.
 
 export const NO_GM_GRACE_MS = 5000;
+export const PRESENT_LEAD_MS = 1500;
+
+// Still inside the lead before a present starts (the clock stands at `from`, nothing fires yet).
+export const inLead = (state, now) => !!state && !state.held && Number.isFinite(state.startedAt) && now < state.startedAt;
 
 // The time this screen shows. Every screen stops at the next wait by itself, so none runs past it while the GM's "hold"
 // is on its way; the GM's "go" restarts from the wait (waits count only after `from`). A wait at the length counts.
@@ -263,10 +267,15 @@ function sendAndApply(message) {
 
 function receive(message, senderId) {
   const ctx = ctxFor(senderId);
-  // A new present while one runs: the old one ends first, then the new one starts clean.
-  if (message.type === "cutscene-present" && present && ctx.senderIsGM && message.sceneId === ctx.sceneId) applyPresent({ ...present, ended: "replaced" });
-  applyPresent(presentReducer(present, message, ctx), message.type === "cutscene-present");
+  const next = presentReducer(present, message, ctx);
+  // A new present while one runs: the old one ends first, then the new one starts clean. Only a present that really
+  // starts (its cutscene unpacked) ends the old one: a bad payload leaves the running one alone.
+  if (startsFresh(message, present, next)) applyPresent({ ...present, ended: "replaced" });
+  applyPresent(next, message.type === "cutscene-present");
 }
+
+// Whether a "cutscene-present" replaces the one running: the reducer gave a new, started state. Pure.
+export const startsFresh = (message, before, next) => message?.type === "cutscene-present" && !!before && !!next && next !== before && !next.ended;
 
 // main.mjs hands every "cutscene-..." socket message here, with the sender's user id.
 export function cutsceneHeard(data, senderId) {
@@ -300,7 +309,7 @@ function applyPresent(next, fresh = false) {
   if (next === was) return;
   present = next;
   if (!next) return;
-  if (next.ended) { void finishPresent(next); return; }
+  if (next.ended) { finishPresent(next).catch((error) => console.error("Animater | cutscene end", error)); return; }
   if (!presentLoop) beginPresent(next, fresh);
   else if (!was || was.held !== next.held) drawFrame();
 }
@@ -440,6 +449,8 @@ function beginPresent(state, fresh) {
   presentLastT = (fresh ? state.from : presentTime(state, serverNow())) - 1e-6;
   presentFirstFrame = true;
   stage ??= createStage({ findRecipe: (n) => deps.findRecipe?.(n) ?? null, playLocal: (...a) => deps.playLocal?.(...a) });
+  // Pictures, videos and sounds start loading now, inside the lead a fresh present gives every screen.
+  try { void stage.preload(state.cs); } catch (error) { console.warn("Animater | cutscene preload", error); }
   drawFrame();
   blockInput();
   suspendVision();
@@ -473,6 +484,12 @@ function presentFrameBody() {
     if (!present || present.ended) return;
   }
   const s = present;
+  // The lead before the start: the letterbox is up and the opening frame shows, still, while files load. Nothing fires,
+  // nothing is revealed, and the stretch fired later still starts at the beginning.
+  if (inLead(s, now)) {
+    stage?.paint(stageAt(s.cs, s.from, { tokens: liveIds, screenWidth: screenWidth() }), { playing: false });
+    return;
+  }
   const at = Math.min(presentTime(s, now), s.cs.length);
   if (directing) {
     for (const id of revealsBetween(s.cs, presentLastT, at, presentFirstFrame)) reveal(id);
@@ -540,6 +557,15 @@ async function finishPresent(state) {
   const endT = state.ended === "done" ? state.cs.length : Math.max(0, presentLastT);
   const ids = liveIds;
   liveIds = null;
+  // Whatever throws on the way, the stage is let go (when nothing else is presenting) and the editor is told.
+  try { await putBack(state, { canvas, director, endT, ids }); } finally {
+    // A new present may have started during the wait: it reuses the stage, so only a screen with nothing running lets go.
+    if (!present && stage) { try { stage.release(); } catch (error) { console.warn("Animater | cutscene release", error); } stage = null; }
+    try { deps.onPresentEnd?.(state); } catch (error) { console.warn("Animater | cutscene end hook", error); }
+  }
+}
+
+async function putBack(state, { canvas, director, endT, ids }) {
   unblockInput();
   removeFrame();
   // Foundry's own refresh puts each token's border and tooltip back as they should be (present is null: no hook hides).
@@ -563,13 +589,11 @@ async function finishPresent(state) {
     // back to their documents and then jump to the end when the write arrives.
     await writesArrived(scene, updates, KEEP_WAIT_MS);
   }
-  // A new present may have started during the wait: it reuses the stage, so only a screen with nothing running lets go.
-  if (!present && stage) { stage.release(); stage = null; }
   if (director) globalThis.ui?.notifications?.info(state.cs.keepEnd ? "Tokens stay where the cutscene left them" : "Tokens back where they stood");
-  try { deps.onPresentEnd?.(state); } catch (error) { console.warn("Animater | cutscene end hook", error); }
 }
 
-// Sent packed: every screen unpacks the same cutscene, and nothing is built from the director's editor state.
+// Sent packed: every screen unpacks the same cutscene, and nothing is built from the director's editor state. It starts
+// PRESENT_LEAD_MS from now on the server clock, so every screen has that long to load its files behind the letterbox.
 export function presentCutscene(cs) {
   const game = globalThis.game, canvas = globalThis.canvas;
   if (!game?.user?.isGM || !canvas?.ready || !canvas.scene || !cs) return false;
@@ -577,7 +601,7 @@ export function presentCutscene(cs) {
   if (!packed) return false;
   if (present) applyPresent({ ...present, ended: "replaced" });
   directing = true;
-  sendAndApply({ type: "cutscene-present", sceneId: canvas.scene.id, cs: warnIfBig(packed), startedAt: serverNow(), from: 0 });
+  sendAndApply({ type: "cutscene-present", sceneId: canvas.scene.id, cs: warnIfBig(packed), startedAt: serverNow() + PRESENT_LEAD_MS, from: 0 });
   if (!present) directing = false;
   return !!present;
 }

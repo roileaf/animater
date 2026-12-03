@@ -104,12 +104,17 @@ export const EDITOR_CSS = `
 .anim-cut-editor button.on{background:#3a2f1c;border-color:var(--gold);color:var(--gold)}
 .anim-cut-editor button.primary{background:#5a3f16;border-color:var(--gold)}
 .anim-cut-editor input,.anim-cut-editor select,.anim-cut-editor textarea{font:inherit;color:var(--text);background:#121317;border:1px solid var(--line);border-radius:4px;padding:3px 6px;user-select:text}
-.anim-cut-editor .ce-top{grid-column:1/4;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line);background:var(--panel);min-width:0}
+.anim-cut-editor .ce-top{grid-column:1/4;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line);background:var(--panel);min-width:0;overflow:hidden}
+.anim-cut-editor .ce-top>*{flex:none;white-space:nowrap}
+.anim-cut-editor .ce-top select{max-width:180px;min-width:0;flex:0 1 auto;text-overflow:ellipsis}
 .anim-cut-editor .ce-top .title{font-weight:600;margin-right:2px}
-.anim-cut-editor .ce-top .time{font-variant-numeric:tabular-nums;color:var(--dim);min-width:110px}
-.anim-cut-editor .ce-top .sp{flex:1}
+.anim-cut-editor .ce-top .time{font-variant-numeric:tabular-nums;color:var(--dim);min-width:96px}
+.anim-cut-editor .ce-top .sp{flex:1 1 0;min-width:0}
 .anim-cut-editor .ce-top .keep{display:inline-flex;align-items:center;gap:5px;color:var(--dim);cursor:pointer}
 .anim-cut-editor .ce-top .held{background:#000c;padding:4px 8px;border-radius:5px;color:var(--wait)}
+.anim-cut-editor .ce-top .seg button{white-space:nowrap}
+.anim-cut-editor .ce-top .ico{display:none}
+@media (max-width:1400px){.anim-cut-editor .ce-top .lbl{display:none}.anim-cut-editor .ce-top .ico{display:inline}.anim-cut-editor .ce-top .seg button{padding:4px 8px}}
 .anim-cut-editor .seg{display:inline-flex;border:1px solid var(--line);border-radius:5px;overflow:hidden}
 .anim-cut-editor .seg button{border:0;border-radius:0;background:transparent}
 .anim-cut-editor .seg button.on{background:#3a2f1c}
@@ -205,11 +210,12 @@ export function topBarHtml(s) {
     + `<span class="time">${f1(s.t)} / ${f1(len)} s</span>`
     + `<button data-act="undo" title="Undo (Ctrl+Z)"${s.canUndo ? '' : ' disabled'}>↶</button>`
     + `<button data-act="redo" title="Redo (Ctrl+Y)"${s.canRedo ? '' : ' disabled'}>↷</button>`
-    + `<label class="keep"><input type="checkbox" data-field="keepEnd"${cs?.keepEnd ? ' checked' : ''}> Tokens stay where it ends</label>`
+    + `<label class="keep" title="Tokens stay where it ends: when it is over, every token keeps the place the cutscene left it"><input type="checkbox" data-field="keepEnd"${cs?.keepEnd ? ' checked' : ''}> Tokens stay where it ends</label>`
     + `<span class="sp"></span>`
-    + (dir && s.follow === false ? `<button data-act="follow">🎥 Follow the camera again</button>` : '')
-    + `<span class="seg"><button data-act="view" data-val="dir" class="${dir ? 'on' : ''}" title="See the whole map with the camera frame">Director view</button>`
-    + `<button data-act="view" data-val="pl" class="${dir ? '' : 'on'}" title="See exactly what players will see">Player view</button></span>`
+    + (dir && s.follow === false ? `<button data-act="follow" title="Follow the camera again">🎥 Follow</button>` : '')
+    // Under about 1400 px wide the two views show as icons; their names stay in the tooltips.
+    + `<span class="seg"><button data-act="view" data-val="dir" class="${dir ? 'on' : ''}" title="Director view: see the whole map with the camera frame"><span class="ico">🗺</span><span class="lbl">Director view</span></button>`
+    + `<button data-act="view" data-val="pl" class="${dir ? '' : 'on'}" title="Player view: see exactly what players will see"><span class="ico">👁</span><span class="lbl">Player view</span></button></span>`
     + `<button data-act="present" class="primary">Present to players</button>`
     + `<button data-act="close" title="Back to the normal table">✕ Close</button>`;
 }

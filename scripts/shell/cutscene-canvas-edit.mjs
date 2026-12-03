@@ -73,14 +73,16 @@ export function frameFromBox(a, b, screen, zoom = {}) {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, scale: num(scale) ? scale : 1 };
 }
 
-// A corner dragged to `point`: the opposite corner stays where it is, the aspect stays, and the width follows the
-// pointer's distance across from the fixed corner. It never flips past that corner, nor shrinks to nothing.
+// A corner dragged to `point`: the opposite corner stays where it is, the aspect stays, and the frame grows to reach
+// the pointer on whichever side is further (so a straight up or down drag sizes it too). It never flips past that
+// corner, nor shrinks to nothing.
 export function resizeFrame(frame, corner, point, aspect) {
   const west = String(corner).includes("w"), north = String(corner).includes("n");
   const ax = west ? frame.x + frame.w : frame.x;
   const ay = north ? frame.y + frame.h : frame.y;
-  const w = Math.max(1, Math.abs(point.x - ax));
-  const h = w / (aspect > 0 ? aspect : frame.w / frame.h || 1);
+  const a = aspect > 0 ? aspect : frame.w / frame.h || 1;
+  const w = Math.max(Math.abs(point.x - ax), Math.abs(point.y - ay) * a, 1);
+  const h = w / a;
   return { x: west ? ax - w : ax, y: north ? ay - h : ay, w, h };
 }
 
@@ -112,6 +114,19 @@ export function hitTest(point, { frame = null, handlesPx = HANDLE_PX, edgePx = E
 function onEdge(p, f, band) {
   if (!inside(p, { x: f.x - band, y: f.y - band, w: f.w + 2 * band, h: f.h + 2 * band })) return false;
   return !(p.x > f.x + band && p.y > f.y + band && p.x < f.x + f.w - band && p.y < f.y + f.h - band);
+}
+
+// ---- Pure: the pointer over the map says what a press would do ----
+// The cursor for a hit: corners size (diagonal arrows), the frame's edge and label slide it, tokens and clips are
+// grabbed (grabbing while dragged), and empty map draws a box.
+export function cursorFor(hit, dragging = false) {
+  switch (hit?.kind) {
+    case "handle": return hit.corner === "ne" || hit.corner === "sw" ? "nesw-resize" : "nwse-resize";
+    case "edge": return "move";
+    case "token":
+    case "clip": return dragging ? "grabbing" : "grab";
+    default: return "crosshair";
+  }
 }
 
 // ---- Pure: small rules ----
@@ -164,6 +179,8 @@ export function canvasEdit(api) {
   let off = false;       // hidden while a cutscene is presented
   let words = null;      // the open in-place word editor
   let lastStage = null;  // the stage painted last (where held tokens stand)
+  let paintedSig = null; // what the overlay was last drawn from: the same again draws nothing
+  let cursorSet = false; // the board's cursor is ours (cleared when the editor hides or goes to Player view)
 
   const listen = (target, type, fn, opts) => {
     if (!target?.addEventListener) return;
@@ -251,6 +268,28 @@ export function canvasEdit(api) {
     return { cam, frame, hit: hitTest(p, { frame, labelRect: gfx?.labelRect, tokens: tokenBoxes(), objects: objectBoxes(event, p) }, viewScale()) };
   }
 
+  // ---- The cursor over the board ----
+  function setCursor(value) {
+    const view = boardView();
+    if (!view?.style) return;
+    if (view.style.cursor !== value) view.style.cursor = value;
+    cursorSet = true;
+  }
+  function clearCursor() {
+    if (!cursorSet) return;
+    cursorSet = false;
+    const view = boardView();
+    if (view?.style) view.style.cursor = "";
+  }
+
+  // A pointer moving over the board with no button down shows what a press there would do.
+  function onHover(event) {
+    if (gesture || event.buttons) return;
+    if (event.target !== boardView() || !directing()) { clearCursor(); return; }
+    const { hit } = hitAt(event, toMap(event));
+    setCursor(cursorFor(hit));
+  }
+
   // ---- Presses ----
   function onDown(event) {
     if (event.target !== boardView() || event.button !== 0 || !directing()) return;
@@ -280,9 +319,10 @@ export function canvasEdit(api) {
 
   function begin(g) {
     gesture = g;
+    setCursor(cursorFor(g.hit, true));
     g.move = guard((event) => {
       // The release never reached the page (let go outside the browser): end as a release at the last point.
-      if ((event.buttons & 1) === 0 || event.pointerId !== g.pointerId) { if (gesture === g) finish(g, true); return; }
+      if ((event.buttons & 1) === 0 || event.pointerId !== g.pointerId) { if (gesture === g) finish(g, false); return; }
       event.stopImmediatePropagation();
       onMove(g, event);
     });
@@ -340,11 +380,22 @@ export function canvasEdit(api) {
     win.removeEventListener("pointercancel", g.cancel, true);
     try { const v = boardView(); if (v?.hasPointerCapture?.(g.pointerId)) v.releasePointerCapture(g.pointerId); } catch { /* gone */ }
     api.holdView?.(false);
-    if (g.hit.kind === "empty" && g.moved && directing() && boxBigEnough(g.p0, g.p1, viewScale())) {
+    // A lost gesture (cancelled, or the pointer taken away) draws no frame from its box.
+    if (!lost && g.hit.kind === "empty" && g.moved && directing() && boxBigEnough(g.p0, g.p1, viewScale())) {
       setCam(frameFromBox(g.p0, g.p1, screen(), zoom()), g);
     }
     api.endGesture?.(g);
-    void lost;
+    if (cursorSet) setCursor(cursorFor(g.hit));
+  }
+
+  // Escape mid-drag: the gesture ends as lost and the edit it made so far is taken back. True when there was one.
+  function cancelGesture() {
+    const g = gesture;
+    if (!g) return false;
+    // Before finish: its endGesture would forget which undo step this gesture pushed.
+    api.dropGesture?.(g);
+    finish(g, true);
+    return true;
   }
 
   // ---- Words: a double-click edits them in place ----
@@ -468,16 +519,31 @@ export function canvasEdit(api) {
     return t;
   }
 
+  // What the overlay shows depends on: the edit, the time, the selection, the view, the board's zoom and pan, the box
+  // being drawn, the files missing or still loading. The same again (an idle frame) draws nothing.
+  function overlaySig(e) {
+    const st = cvs()?.stage;
+    const box = gesture ? `${gesture.hit.kind}:${gesture.moved ? 1 : 0}:${gesture.p1?.x}:${gesture.p1?.y}` : "-";
+    const sel = e.sel ? `${e.sel.kind}:${e.sel.id ?? ""}:${e.sel.tok ?? ""}` : "-";
+    const stage = api.stage?.();
+    return [e.rev ?? 0, e.t, sel, e.view, st?.scale?.x, st?.pivot?.x, st?.pivot?.y, box, stage?.missing?.size ?? 0, stage?.pending?.() ?? 0, screen().join("x")].join("|");
+  }
+
   function paint(stage) {
     lastStage = stage ?? null;
     const canvas = cvs();
     if (!directing()) {
       if (gfx) gfx.root.visible = false;
+      paintedSig = null;
+      clearCursor();
       return;
     }
+    const e = ed();
+    const sig = overlaySig(e);
+    if (sig === paintedSig && gfx && !gfx.root.destroyed && gfx.root.parent === canvas?.controls) { gfx.root.visible = true; return; }
     const o = ensureGfx();
     if (!o) return;
-    const e = ed();
+    paintedSig = sig;
     const { g } = o;
     const k = 1 / viewScale();
     o.root.visible = true;
@@ -528,6 +594,17 @@ export function canvasEdit(api) {
       } else {
         g.lineStyle(2 * k, FX_INK, 1);
         dashCircle(g, m.x, m.y, MARKER_PX * k, 5 * k, 4 * k);
+      }
+    }
+
+    // The selected words or picture: a dashed outline around what shows on the map.
+    const picked = sel?.kind === "clip" ? e.cs.clips.find((c) => c.id === sel.id) : null;
+    if (picked && (picked.type === "text" || picked.type === "img")) {
+      const b = api.stage?.()?.boundsOf?.(picked.id);
+      if (b) {
+        const pad = 4 * k;
+        g.lineStyle(2 * k, picked.type === "text" ? 0xf0d27a : 0x6fd3a8, 1);
+        dashRect(g, { x: b.x - pad, y: b.y - pad, w: b.w + 2 * pad, h: b.h + 2 * pad }, 7 * k, 5 * k);
       }
     }
 
@@ -582,16 +659,19 @@ export function canvasEdit(api) {
 
   function setHidden(on) {
     off = !!on;
+    paintedSig = null;
     if (off) {
       if (gesture) finish(gesture, true);
       closeWords(false);
       if (gfx) gfx.root.visible = false;
+      clearCursor();
     }
   }
 
   function destroy() {
     if (gesture) finish(gesture, true);
     closeWords(false);
+    clearCursor();
     for (const fn of offs.splice(0)) { try { fn(); } catch { /* gone */ } }
     dropGfx();
     lastStage = null;
@@ -601,10 +681,13 @@ export function canvasEdit(api) {
   // it. Only events whose target is the board count, so HTML over the map (the HUD, the panels) is left alone.
   if (boardView()) {
     listen(win, "pointerdown", guard(onDown), true);
+    // Bubble phase, so it runs after PIXI's own pointer handling, which sets the board's cursor when what is under
+    // the pointer changes: ours is the last word.
+    listen(win, "pointermove", guard(onHover), false);
     listen(win, "dblclick", guard(onDouble), true);
     listen(win, "dragover", guard(onDragOver), true);
     listen(win, "drop", guard(onDrop), true);
   }
 
-  return { paint: guard(paint), hidden: setHidden, destroy };
+  return { paint: guard(paint), hidden: setHidden, destroy, cancelGesture };
 }

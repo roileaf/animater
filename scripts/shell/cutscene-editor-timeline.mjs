@@ -9,7 +9,8 @@ const MAX_LENGTH = 3600;
 
 // ---- Undo / redo: snapshots (strings) of the packed cutscene ----
 // push(snapshot of the state BEFORE an edit); undo(current) hands back the state to restore and keeps `current` for
-// redo; redo(current) the reverse. A new push clears redo. At most `limit` undo steps; the oldest go first.
+// redo; redo(current) the reverse. A new push clears redo. At most `limit` undo steps; the oldest go first. pop() takes
+// the last step back without keeping anything for redo (a cancelled gesture's own step).
 export function undoRedo(limit = 80) {
   const undo = [];
   const redo = [];
@@ -26,6 +27,7 @@ export function undoRedo(limit = 80) {
       if (undo.length > limit) undo.shift();
       return redo.pop();
     },
+    pop() { return undo.length ? undo.pop() : null; },
     clear() { undo.length = 0; redo.length = 0; },
     get canUndo() { return undo.length > 0; },
     get canRedo() { return redo.length > 0; },
@@ -97,6 +99,8 @@ export function editorKey({ key, ctrlKey, metaKey, shiftKey, repeat, field } = {
   }
   if (k === ' ' || k === 'Spacebar') return repeat ? null : 'play';
   if (k === 'Delete' || k === 'Backspace') return 'delete';
+  // Cancels a drag in progress; the shell takes it only while one is going on.
+  if (k === 'Escape' || k === 'Esc') return 'cancel';
   return null;
 }
 
@@ -157,12 +161,38 @@ export function clipFromPayload(payload, { t = 0, x = 0, y = 0, on } = {}, extra
   if (!value) return null;
   if (kind === 'text') {
     if (!TEXT_FONTS.has(value)) return null;
-    return { type: 'text', ...at, d: 3, text: 'Your words', font: value, size: TEXT_SIZE[value], color: '#ffffff', anim: value === 'speech' ? 'type' : 'fade' };
+    // Words dropped on a token are that token's: it is the speaker (they stay where they are put, they do not follow).
+    return { type: 'text', ...at, d: 3, text: 'Your words', font: value, size: TEXT_SIZE[value], color: '#ffffff', anim: value === 'speech' ? 'type' : 'fade', ...(on ? { who: on } : {}) };
   }
   if (kind === 'fx') return { type: 'fx', ...at, d: 2, source: 'animater', recipe: value, scale: 1, loop: false, ...own };
   if (kind === 'img') return { type: 'img', ...at, d: 4, file: value, scale: 1 };
   if (kind === 'sound') return { type: 'sound', t, d: 3, file: value, volume: 0.8, fadeOut: 0 };
   return null;
+}
+
+// Where a payload dropped on a token lands, from the token's box {x, y, w, h} (map px): words just above its head,
+// centred; pictures and effects at its centre. `grid`: the scene's square size, for the gap above the head. Null for
+// a payload that does not place anything (a sound) or a box that is not a box.
+export function tokenDropSpot(payload, box, grid = 100) {
+  if (typeof payload !== 'string' || !box || !Number.isFinite(box.x) || !Number.isFinite(box.y)) return null;
+  const w = Number.isFinite(box.w) ? box.w : 0, h = Number.isFinite(box.h) ? box.h : 0;
+  const cx = box.x + w / 2;
+  if (payload.startsWith('text:')) return { x: cx, y: box.y - (Number.isFinite(grid) && grid > 0 ? grid : 100) * 0.35 };
+  if (payload.startsWith('sound:')) return null;
+  return { x: cx, y: box.y + h / 2 };
+}
+
+// ---- The editor's idle frame: what the stage paint depends on ----
+// The same string twice means nothing the stage shows changed: the edit (rev), the time, the view and following, the
+// pan target being forgotten (lastPan null asks for a pan), the screen, and how many tokens are on the scene.
+export const paintSig = (e, screen, tokenCount) =>
+  [e?.rev ?? 0, e?.t ?? 0, e?.view, e?.follow ? 1 : 0, e?.holdView ? 1 : 0, e?.lastPan ?? '-', (screen ?? []).join('x'), tokenCount ?? 0].join('|');
+
+// Whether a player (an active, non-GM user) is looking at the scene. `users`: game.users (or any iterable of users).
+export function playersWatching(users, sceneId) {
+  if (!sceneId) return false;
+  const list = users?.contents ?? (users && typeof users[Symbol.iterator] === 'function' ? [...users] : []);
+  return list.some((u) => u?.active && !u.isGM && u.viewedScene === sceneId);
 }
 
 // ---- Tokens: names for the rows; one the cutscene uses that is not on the scene is gone ----

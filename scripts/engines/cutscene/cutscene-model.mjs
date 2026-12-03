@@ -274,8 +274,9 @@ export function unpackCutscene(stored) {
 }
 
 // ---- Shared clock ----
-// Every screen derives the time from the same server clock, so they agree without sending ticks around.
-export const clockAt = (state, serverNow) => (state.held ? state.from : state.from + (serverNow - state.startedAt) / 1000);
+// Every screen derives the time from the same server clock, so they agree without sending ticks around. A start still
+// in the future (the lead a present gives every screen to load) holds the clock at `from`: it never runs backwards.
+export const clockAt = (state, serverNow) => (state.held ? state.from : state.from + Math.max(0, (serverNow - state.startedAt) / 1000));
 
 // ---- Quiet saves: the director writing its own flag is not a map edit ----
 //

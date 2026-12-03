@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   presentReducer, presentTime, revealsBetween, keptPositions, hideTokenChrome, fireWindow, FIRE_CATCH_UP_S,
   writesLanded, askAllowed, ASK_REPLY_MS, NO_GM_GRACE_MS, cutsceneHolds, cutsceneHeard, presenting, loadCutscenes,
+  startsFresh, inLead, PRESENT_LEAD_MS, initPresent,
 } from '../../scripts/shell/cutscene-present.mjs';
 import { stageAt } from '../../scripts/shell/cutscene-stage.mjs';
 import { newCutscene, clockAt, packCutscene, cutsceneNote } from '../../scripts/engines/cutscene/cutscene-model.mjs';
@@ -258,4 +259,83 @@ test('storage is quiet: loadCutscenes unpacks the flag', () => {
   assert.deepEqual(Object.keys(loadCutscenes(scene)), ['a']);
   assert.equal(loadCutscenes(null) instanceof Object, true);
   assert.deepEqual(cutsceneNote(), { animater: { cutscenes: true } });
+});
+
+// ---- Final review fixes ----
+test('presentTime during the lead stands at the start; the reducer does not end it there', () => {
+  const s = presentReducer(null, send(intro(), { startedAt: 5000 }), ctx({ now: 3500 }));
+  assert.equal(presentTime(s, 3500), 0);
+  assert.equal(inLead(s, 3500), true);
+  assert.equal(inLead(s, 5000), false);
+  assert.equal(inLead({ ...s, held: true }, 3500), false);
+  assert.equal(presentReducer(s, { type: 'tick' }, ctx({ now: 3500, activeIds: ['gm1'] })).ended, undefined);
+  assert.equal(PRESENT_LEAD_MS, 1500);
+});
+
+test('startsFresh: only a present the reducer really started replaces the running one', () => {
+  const running = presentReducer(null, send(intro()), ctx());
+  const fresh = presentReducer(running, send(intro()), ctx());
+  assert.equal(startsFresh(send(intro()), running, fresh), true);
+  const bad = presentReducer(running, send(intro(), { cs: 'junk' }), ctx());
+  assert.equal(bad, running);
+  assert.equal(startsFresh(send(intro(), { cs: 'junk' }), running, bad), false);
+  assert.equal(startsFresh(send(intro()), null, fresh), false);
+  assert.equal(startsFresh({ type: 'cutscene-go' }, running, fresh), false);
+});
+
+// A stub Foundry, enough for a whole present to run on this screen.
+function presentRig() {
+  const saved = { game: globalThis.game, canvas: globalThis.canvas, document: globalThis.document, addEventListener: globalThis.addEventListener, removeEventListener: globalThis.removeEventListener };
+  const ticks = new Set();
+  const clock = { now: 10000 };
+  const log = { recipes: 0, ended: [], pans: 0 };
+  const scene = { id: 's1', _source: { tokenVision: false }, tokens: { get: () => null } };
+  globalThis.addEventListener = () => {};
+  globalThis.removeEventListener = () => {};
+  globalThis.game = {
+    user: { id: 'p1', isGM: false },
+    users: { get: (id) => ({ id, isGM: id === 'gm1', active: true }), contents: [{ id: 'gm1', active: true }] },
+    time: { get serverTime() { return clock.now; } },
+    scenes: { get: () => scene },
+  };
+  globalThis.canvas = {
+    ready: true, scene, app: { ticker: { add: (f) => ticks.add(f), remove: (f) => ticks.delete(f) } },
+    stage: { pivot: { x: 0, y: 0 }, scale: { x: 1 } }, tokens: { placeables: [], get: () => null },
+    pan() { log.pans++; },
+  };
+  initPresent({ findRecipe: () => { log.recipes++; return null; }, playLocal: () => null, onPresentEnd: (st) => log.ended.push(st.ended) });
+  const tick = () => { for (const f of [...ticks]) f(); };
+  const done = () => { Object.assign(globalThis, saved); for (const k of ['addEventListener', 'removeEventListener']) if (saved[k] === undefined) delete globalThis[k]; };
+  return { clock, log, tick, ticks, scene, done };
+}
+
+test('a present runs: nothing fires in the lead, a bad payload leaves it running, the camera pans once, a throwing end still reports', async () => {
+  const r = presentRig();
+  const warn = console.warn, error = console.error;
+  console.warn = () => {}; console.error = () => {};
+  try {
+    const c = cs({ length: 20, cam: [{ id: 'k', t: 0, x: 100, y: 100, scale: 1, mode: 'cut', glide: 0 }],
+      clips: [{ id: 'boom', type: 'fx', source: 'animater', recipe: 'boom', t: 0, d: 2, x: 5, y: 5, scale: 1, loop: false }] });
+    cutsceneHeard(send(c, { startedAt: r.clock.now + PRESENT_LEAD_MS }), 'gm1');
+    assert.equal(presenting(), true);
+    r.tick(); r.clock.now += 500; r.tick();
+    assert.equal(r.log.recipes, 0, 'nothing fires in the lead');
+    assert.equal(r.log.pans, 1, 'an unchanged camera is panned once');
+    // A present whose cutscene does not unpack does not end this one.
+    cutsceneHeard(send(c, { cs: 'junk' }), 'gm1');
+    assert.equal(presenting(), true);
+    assert.deepEqual(r.log.ended, []);
+    r.clock.now += 1100; r.tick();
+    assert.equal(r.log.recipes, 1, 'the effect at 0 fires once the lead is over');
+    r.clock.now += 500; r.tick();
+    assert.equal(r.log.recipes, 1);
+    assert.equal(r.log.pans, 1);
+    // The end throws part way (the scene lookup): the editor is still told, and nothing is left unhandled.
+    globalThis.game.scenes = { get: () => { throw new Error('gone'); } };
+    cutsceneHeard({ type: 'cutscene-stop' }, 'gm1');
+    await new Promise((res) => setTimeout(res, 5));
+    assert.equal(presenting(), false);
+    assert.deepEqual(r.log.ended, ['stopped']);
+    assert.equal(r.ticks.size, 0);
+  } finally { console.warn = warn; console.error = error; r.done(); }
 });

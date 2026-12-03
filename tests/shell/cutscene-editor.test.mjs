@@ -4,7 +4,9 @@ import {
   undoRedo, timeFromX, snapTime, dragClip, dragKey, dragWait, dragLength, playStep, editorKey, viewFor, libAct,
   clipFromPayload, tokenInfo, snapshotOf, restoreSnapshot, EDITOR_INSETS, DIRECTOR_ZOOM_OUT,
   editorOpen, closeCutsceneEditor, openCutsceneEditor, typesText, revealAfterPresent, editorPresentStarted, editorPresentEnded,
+  paintSig, playersWatching, tokenDropSpot, setCanvasEdit, cutsceneApi,
 } from '../../scripts/shell/cutscene-editor.mjs';
+import { canvasEdit } from '../../scripts/shell/cutscene-canvas-edit.mjs';
 import { newCutscene } from '../../scripts/engines/cutscene/cutscene-model.mjs';
 
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} != ${b}`);
@@ -325,4 +327,127 @@ test('a throw while opening leaves the editor closed', () => {
     console.error = err;
     Object.assign(globalThis, saved);
   }
+});
+
+// ---- Final review fixes ----
+test('undoRedo.pop takes the last step back and leaves nothing to redo', () => {
+  const h = undoRedo(5);
+  h.push('a'); h.push('b');
+  assert.equal(h.pop(), 'b');
+  assert.equal(h.canRedo, false);
+  assert.equal(h.size, 1);
+  assert.equal(h.pop(), 'a');
+  assert.equal(h.pop(), null);
+});
+
+test('editorKey: Escape asks to cancel (the shell takes it only mid-drag); not inside a text field', () => {
+  assert.equal(editorKey({ key: 'Escape' }), 'cancel');
+  assert.equal(editorKey({ key: 'Escape', field: true }), null);
+});
+
+test('paintSig changes with the edit, the time, the view, a forgotten pan and the screen, and nothing else', () => {
+  const e = { rev: 3, t: 1.5, view: 'dir', follow: true, holdView: false, lastPan: 'k', sel: { kind: 'clip', id: 'x' } };
+  const a = paintSig(e, [1920, 1080], 4);
+  assert.equal(paintSig({ ...e, sel: null }, [1920, 1080], 4), a, 'the selection is the overlay\'s business');
+  for (const other of [{ rev: 4 }, { t: 1.6 }, { view: 'pl' }, { follow: false }, { holdView: true }, { lastPan: null }]) {
+    assert.notEqual(paintSig({ ...e, ...other }, [1920, 1080], 4), a, JSON.stringify(other));
+  }
+  assert.notEqual(paintSig(e, [1280, 720], 4), a);
+  assert.notEqual(paintSig(e, [1920, 1080], 5), a);
+});
+
+test('playersWatching: only an active non-GM user on that scene counts', () => {
+  const users = [
+    { active: true, isGM: true, viewedScene: 's1' },
+    { active: false, isGM: false, viewedScene: 's1' },
+    { active: true, isGM: false, viewedScene: 's2' },
+  ];
+  assert.equal(playersWatching(users, 's1'), false);
+  assert.equal(playersWatching({ contents: [...users, { active: true, isGM: false, viewedScene: 's1' }] }, 's1'), true);
+  assert.equal(playersWatching(null, 's1'), false);
+  assert.equal(playersWatching(users, null), false);
+});
+
+test('a drop on a token: words above its head and spoken by it, pictures and effects at its centre', () => {
+  const box = { x: 1000, y: 400, w: 100, h: 100 };
+  assert.deepEqual(tokenDropSpot('text:speech', box, 100), { x: 1050, y: 365 });
+  assert.deepEqual(tokenDropSpot('img:a.webp', box, 100), { x: 1050, y: 450 });
+  assert.deepEqual(tokenDropSpot('fx:boom', box), { x: 1050, y: 450 });
+  assert.deepEqual(tokenDropSpot('jb2a|k|f.webm', box), { x: 1050, y: 450 });
+  assert.equal(tokenDropSpot('sound:a.ogg', box), null);
+  assert.equal(tokenDropSpot('img:a.webp', null), null);
+  const words = clipFromPayload('text:speech', { t: 1, x: 1050, y: 365, on: 'T1' });
+  assert.equal(words.who, 'T1');
+  assert.equal(words.on, undefined, 'words stay where they are put');
+  assert.equal(clipFromPayload('text:title', { t: 1, x: 0, y: 0 }).who, undefined);
+});
+
+function openRig() {
+  const body = fakeEl('body');
+  const saved = { game: globalThis.game, canvas: globalThis.canvas, document: globalThis.document, ui: globalThis.ui };
+  const ticks = new Set();
+  const warned = [];
+  let reads = 0;
+  globalThis.document = { body, createElement: fakeEl, activeElement: null };
+  globalThis.game = { user: { isGM: true, id: 'gm' }, users: { contents: [] } };
+  globalThis.ui = { notifications: { warn: (m) => warned.push(m), info() {} } };
+  globalThis.canvas = {
+    ready: true, scene: { id: 's1', flags: {}, update: async () => {} }, screenDimensions: [1920, 1080],
+    app: { ticker: { add: (f) => ticks.add(f), remove: (f) => ticks.delete(f), deltaMS: 16 }, view: fakeEl('canvas') },
+    stage: { pivot: { x: 0, y: 0 }, scale: { x: 1 } }, tokens: { placeables: [], get: () => null }, pan() {},
+    // The stage reads this once per paint: counting reads counts paints.
+    get interface() { reads++; return null; },
+  };
+  let api = null;
+  setCanvasEdit((a) => { api = a; return { paint() {} }; });
+  const tick = () => { for (const f of [...ticks]) f(); };
+  const done = () => { closeCutsceneEditor(); setCanvasEdit(canvasEdit); Object.assign(globalThis, saved); };
+  return { open: () => openCutsceneEditor(), api: () => api, tick, reads: () => reads, warned, done };
+}
+
+test('an idle editor frame does not repaint the stage; an edit or a new time does', () => {
+  const r = openRig();
+  try {
+    assert.equal(r.open(), true);
+    r.tick(); r.tick();
+    const after = r.reads();
+    for (let i = 0; i < 5; i++) r.tick();
+    assert.equal(r.reads(), after, 'nothing changed: no paint');
+    r.api().edit((cs) => { cs.waits.push(1); });
+    r.tick();
+    assert.ok(r.reads() > after, 'an edit repaints');
+    const again = r.reads();
+    r.tick();
+    r.api().setTime(0.5);
+    r.tick();
+    assert.ok(r.reads() > again, 'a new time repaints');
+  } finally { r.done(); }
+});
+
+test('dropGesture takes back the step a cancelled gesture made, keeping the selection and no redo', () => {
+  const r = openRig();
+  try {
+    r.open();
+    const api = r.api();
+    const key = {};
+    api.select({ kind: 'cam', id: 'x' });
+    api.edit((cs) => { cs.waits.push(2); }, key);
+    api.edit((cs) => { cs.waits.push(3); }, key);
+    assert.deepEqual(api.cs.waits, [2, 3]);
+    assert.equal(api.dropGesture(key), true);
+    assert.deepEqual(api.cs.waits, []);
+    assert.deepEqual(api.state.sel, { kind: 'cam', id: 'x' });
+    assert.equal(api.state.history.canRedo, false);
+    assert.equal(api.state.history.canUndo, false);
+    // A gesture that made no edit has nothing to take back.
+    assert.equal(api.dropGesture({}), false);
+  } finally { r.done(); }
+});
+
+test('the macro present warns when no cutscene matches', () => {
+  const r = openRig();
+  try {
+    assert.equal(cutsceneApi().present('No such scene'), false);
+    assert.match(r.warned[0], /No cutscene named "No such scene"/);
+  } finally { r.done(); }
 });

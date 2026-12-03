@@ -1,5 +1,6 @@
 // The cutscene editor's window: four HTML panels docked around the live Foundry canvas (which is the stage), the editor
-// state, the timeline gestures, the inspector, the GM-only preview loop, Director/Player view, undo/redo and keys.
+// state, the timeline gestures, the GM-only preview loop, Director/Player view, undo/redo and keys. The inspector's
+// buttons and the panels' fields are in ./cutscene-editor-inspector.mjs.
 //
 // The panels' HTML comes from scripts/ui/cutscene-editor-html.mjs (pure); the maths and rules from
 // ./cutscene-editor-timeline.mjs (pure). This file is the glue: Foundry, PIXI and the DOM are touched only inside
@@ -15,28 +16,30 @@
 // - setEditorLibrary(factory): the library data. factory(api) runs on open, fills api.state.lib and calls
 //   api.render('lib'); it returns {destroy?, act?(act, val, el) -> true when handled, rendered?(panelEl, part)}.
 import {
-  newCutscene, cameraAt, tokenAt, setTokenKey, removeKey, addClip, removeClip, splitClip, fitLength, keyNear,
+  newCutscene, cameraAt, removeKey, addClip, removeClip, splitClip, fitLength,
 } from "../engines/cutscene/cutscene-model.mjs";
 import { stageAt, createStage } from "./cutscene-stage.mjs";
 import { canvasEdit } from "./cutscene-canvas-edit.mjs";
 import { libraryFactory } from "./cutscene-library.mjs";
+import { inspectorPart } from "./cutscene-editor-inspector.mjs";
 import { presentCutscene, presenting, loadCutscenes, saveCutscene, deleteCutscene, initPresent, stopPresenting } from "./cutscene-present.mjs";
 import { EDITOR_CSS, editorHtml, topBarHtml, libraryHtml, inspectorHtml, timelineHtml, esc } from "../ui/cutscene-editor-html.mjs";
 import {
   undoRedo, snapshotOf, restoreSnapshot, timeFromX, snapTime, dragClip, dragKey, dragWait, dragLength, playStep,
   editorKey, viewFor, libAct, clipFromPayload, tokenInfo, EDITOR_INSETS, LANE_PAD, typesText, revealAfterPresent,
+  paintSig, playersWatching, tokenDropSpot,
 } from "./cutscene-editor-timeline.mjs";
 
 export {
   undoRedo, timeFromX, snapTime, dragClip, dragKey, dragWait, dragLength, playStep, editorKey, viewFor, libAct,
   clipFromPayload, tokenInfo, snapshotOf, restoreSnapshot, EDITOR_INSETS, DIRECTOR_ZOOM_OUT, typesText, revealAfterPresent,
+  paintSig, playersWatching, tokenDropSpot,
 } from "./cutscene-editor-timeline.mjs";
 
 const SAVE_DELAY_MS = 400;
 const HISTORY = 80;
 const BODY_CLASS = "animater-cutscene-editing";
 const HOST_ID = "animater-cutscene-editor";
-const FRAME_ON_SQUARES = 6;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const byT = (list) => [...(list ?? [])].sort((a, b) => a.t - b.t);
 
@@ -113,6 +116,7 @@ export function openCutsceneEditor(id) {
       lib: { tab: "fx", fxSrc: "own", q: "", cat: "All", open: null, shown: 40, recipes: recipeList(), jb2a: null, images: [], sounds: [] },
       history: undoRedo(HISTORY), gesture: null, drag: null, dragOff: null, rdown: null,
       saveTimer: null, savePending: false, saving: null, stageReleased: false, lastFire: 0, lastPan: null, missingSize: 0, hidden: false, inspPending: false, holdView: false,
+      rev: 0, paintSig: null, painted: null,
       stage: createStage({ findRecipe: (n) => deps.findRecipe?.(n) ?? null, playLocal: (...a) => deps.playLocal?.(...a) }),
       offs: [], host: null, panels: null, canvasEdit: null, library: null,
       priorView: { x: canvas.stage.pivot.x, y: canvas.stage.pivot.y, scale: canvas.stage.scale.x },
@@ -249,7 +253,9 @@ function present() {
   if (!ed) return;
   flushSave(ed);
   pause();
-  if (!presentCutscene(ed.cs)) notify("warn", "Could not present: the canvas is not ready.");
+  const sceneId = cv()?.scene?.id;
+  if (!presentCutscene(ed.cs)) { notify("warn", "Could not present: the canvas is not ready."); return; }
+  if (!playersWatching(globalThis.game?.users, sceneId)) notify("warn", "No player is viewing this scene: only you will see the cutscene.");
 }
 
 // ---- State for the panels ----
@@ -345,6 +351,7 @@ function edit(fn, key = null, { parts = ["top", "insp", "tl"] } = {}) {
   fn(cs);
   fitLength(cs);
   if (snapshotOf(cs) === before) return false;
+  ed.rev++;
   if (key == null || ed.gesture !== key) { ed.history.push(before); ed.gesture = key; }
   if (ed.t > cs.length) ed.t = cs.length;
   scheduleSave();
@@ -354,13 +361,14 @@ function edit(fn, key = null, { parts = ["top", "insp", "tl"] } = {}) {
 
 const endGesture = (key) => { if (ed && (key == null || ed.gesture === key)) ed.gesture = null; };
 
-function restore(snap) {
+function restore(snap, { keepSel = false } = {}) {
   const cs = restoreSnapshot(snap);
   if (!cs) return;
   cs.id = ed.cs.id;
   ed.cs = cs;
   ed.all[cs.id] = cs;
-  ed.sel = null;
+  ed.rev++;
+  if (!keepSel) ed.sel = null;
   ed.gesture = null;
   ed.t = Math.min(ed.t, cs.length);
   scheduleSave();
@@ -368,6 +376,17 @@ function restore(snap) {
 }
 
 function undo() { const snap = ed.history.undo(snapshotOf(ed.cs)); if (snap != null) restore(snap); }
+
+// A gesture cancelled (Escape): if it made an edit, the step it pushed is taken back, leaving nothing to redo.
+function dropGesture(key) {
+  if (!ed || key == null) return false;
+  const made = ed.gesture === key;
+  ed.gesture = null;
+  if (!made) return false;
+  const snap = ed.history.pop();
+  if (snap != null) restore(snap, { keepSel: true });
+  return snap != null;
+}
 function redo() { const snap = ed.history.redo(snapshotOf(ed.cs)); if (snap != null) restore(snap); }
 
 // ---- Saving: quiet, about 400 ms after the last edit; flushed on close, on switching and before Present ----
@@ -395,6 +414,7 @@ function switchTo(id) {
   flushSave(ed);
   pause();
   ed.cs = ed.all[id];
+  ed.rev++;
   ed.history.clear();
   ed.gesture = null;
   ed.sel = null;
@@ -495,11 +515,21 @@ function frame() {
   if (ed.stage.missing.size !== ed.missingSize) { ed.missingSize = ed.stage.missing.size; render("tl"); }
 }
 
-// Paints the stage every frame (videos that finish loading show up, held tokens stay held); pans only when the target
-// changes, as each pan runs Foundry's whole pan work.
+// Paints the stage when something it shows changed: always while playing or while a file is still loading (so it
+// shows up), otherwise only when the edit, the time, the view or the screen changed. Held tokens stay held by the
+// stage's own ticker either way. Pans only when the target changes, as each pan runs Foundry's whole pan work.
 function paint() {
   const screen = screenDims();
-  const stage = stageAt(ed.cs, ed.t, { tokens: liveIds(), gm: ed.view === "dir", screenWidth: screen[0] });
+  const ids = liveIds();
+  const sig = paintSig(ed, screen, ids.size);
+  const still = !ed.playing && sig === ed.paintSig && ed.painted && !ed.stage.pending?.();
+  if (still) {
+    try { ed.canvasEdit?.paint?.(ed.painted); } catch (error) { console.warn("Animater | cutscene canvas edit", error); }
+    return;
+  }
+  ed.paintSig = sig;
+  const stage = stageAt(ed.cs, ed.t, { tokens: ids, gm: ed.view === "dir", screenWidth: screen[0] });
+  ed.painted = stage;
   // A frame drag on the map holds the view still (holdView), or following would slide the map under the pointer.
   const target = !ed.holdView && (ed.view === "pl" || ed.follow) ? viewFor(stage.camera, { view: ed.view, screen }) : null;
   const key = target ? `${target.x.toFixed(2)}|${target.y.toFixed(2)}|${target.scale.toFixed(5)}|${screen.join("x")}` : null;
@@ -526,12 +556,29 @@ function onKey(e) {
   if (!ours) return;
   const action = editorKey({ key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, repeat: e.repeat, field: isField(target) || isField(doc?.activeElement) });
   if (!action) return;
+  // Escape is only the editor's while a drag is going on: otherwise Foundry keeps it (closing windows and the like).
+  if (action === "cancel" && !cancelDrags()) return;
   e.preventDefault();
   e.stopImmediatePropagation();
   if (action === "undo") undo();
   else if (action === "redo") redo();
   else if (action === "play") togglePlay();
   else if (action === "delete") deleteSelection();
+}
+
+// Escape mid-drag: a map gesture or a timeline drag ends as if it never happened. True when one was cancelled.
+function cancelDrags() {
+  let done = false;
+  try { done = ed.canvasEdit?.cancelGesture?.() === true; } catch (error) { console.warn("Animater | cutscene canvas edit", error); }
+  const d = ed.drag;
+  if (d) {
+    ed.drag = null;
+    ed.dragOff?.();
+    ed.dragOff = null;
+    dropGesture(d);
+    done = true;
+  }
+  return done;
 }
 
 // ---- Clicks ----
@@ -574,97 +621,16 @@ function libraryAct(act, val) {
     render("lib");
     return true;
   }
-  if (act === "sound-preview") {
-    const helper = globalThis.foundry?.audio?.AudioHelper;
-    if (val && helper) Promise.resolve(helper.play({ src: val, volume: 0.8, loop: false }, false)).catch(() => {});
-    return true;
-  }
-  if (act === "pick-image" || act === "pick-sound") { hint("Picking files is not available yet."); return true; }
   return false;
 }
 
-const selClip = () => (ed.sel?.kind === "clip" ? ed.cs.clips.find((c) => c.id === ed.sel.id) : null);
-const selCamKey = (cs = ed.cs) => (ed.sel?.kind === "cam" ? cs.cam.find((k) => k.id === ed.sel.id) : null);
-function selTokKey(cs = ed.cs) {
-  const sel = ed.sel;
-  if (sel?.kind !== "tok" && sel?.kind !== "tokkey") return null;
-  const keys = cs.tokens[sel.tok] ?? [];
-  return sel.kind === "tokkey" ? keys.find((k) => k.id === sel.id) ?? null : keyNear(keys, ed.t);
-}
-
-// Where a token is at time t: its cutscene position, or (with no keys yet) where it stands on the scene.
-function tokenSpot(id, t) {
-  const at = tokenAt(ed.cs, id, t);
-  if (at) return { x: at.x, y: at.y };
-  const doc = cv()?.tokens?.get?.(id)?.document;
-  return doc && Number.isFinite(doc.x) ? { x: doc.x, y: doc.y } : null;
-}
-
-function inspectorAct(act, val) {
-  const sel = ed.sel;
-  switch (act) {
-    case "cam-mode": edit((cs) => { const k = selCamKey(cs); if (k) k.mode = val === "cut" ? "cut" : "glide"; }); return true;
-    case "cam-zoom": {
-      const f = Number(val);
-      const lim = cv()?.dimensions?.scale ?? { min: 0.1, max: 3 };
-      edit((cs) => { const k = selCamKey(cs); if (k && f > 0) k.scale = clamp((k.scale || 1) * f, lim.min, lim.max); });
-      return true;
-    }
-    case "cam-frame": {
-      const token = cv()?.tokens?.get?.(val);
-      const grid = cv()?.dimensions?.size ?? 100;
-      const lim = cv()?.dimensions?.scale ?? { min: 0.1, max: 3 };
-      edit((cs) => {
-        const k = selCamKey(cs);
-        const spot = k && tokenSpot(val, k.t);
-        if (!spot) return;
-        Object.assign(k, { x: spot.x + (token?.w ?? grid) / 2, y: spot.y + (token?.h ?? grid) / 2, scale: clamp(screenDims()[0] / (grid * FRAME_ON_SQUARES), lim.min, lim.max) });
-      });
-      return true;
-    }
-    case "key-delete":
-      edit((cs) => {
-        if (sel?.kind === "cam") removeKey(cs, "cam", sel.id);
-        else { const k = selTokKey(cs); if (k) removeKey(cs, "tok", k.id); }
-      });
-      if (sel?.kind === "cam" || sel?.kind === "tokkey") select(sel.kind === "tokkey" ? { kind: "tok", tok: sel.tok } : null);
-      return true;
-    case "tok-vis": edit((cs) => { const k = selTokKey(cs); if (k) k.hidden = val === "0"; }); return true;
-    case "tok-appear":
-    case "tok-vanish": {
-      const id = sel?.tok;
-      const spot = id && tokenSpot(id, ed.t);
-      if (!spot) return true;
-      let made = null;
-      edit((cs) => { made = setTokenKey(cs, id, ed.t, { ...spot, hidden: act === "tok-vanish" }); });
-      if (made) select({ kind: "tokkey", tok: id, id: made.id });
-      return true;
-    }
-    case "tok-fx":
-      ed.lib = { ...ed.lib, tab: "fx" };
-      render("lib");
-      hint("Drag an effect from the left onto the token.");
-      return true;
-    case "text-color": edit(() => { const c = selClip(); if (c && /^#[0-9a-f]{6}$/i.test(String(val))) c.color = val; }); return true;
-    case "text-anim": edit(() => { const c = selClip(); if (c && ["fade", "type", "pop"].includes(val)) c.anim = val; }); return true;
-    case "fx-loop": edit(() => { const c = selClip(); if (c) c.loop = val === "1"; }); return true;
-    case "fx-other":
-      ed.lib = { ...libAct({ ...ed.lib, tab: "fx" }, "lib-src", "jb2a"), open: null };
-      render("lib");
-      hint("Drag another JB2A effect in; delete this one if you are swapping it.");
-      return true;
-    case "clip-dup": {
-      const c = selClip();
-      if (!c) return true;
-      let made = null;
-      edit((cs) => { made = addClip(cs, { ...c, t: Math.min(c.t + c.d, Math.max(0, cs.length - c.d)) }); });
-      if (made) select({ kind: "clip", id: made.id });
-      return true;
-    }
-    case "clip-delete": deleteSelection(); return true;
-    default: return false;
-  }
-}
+// The inspector's buttons and every panel's fields live in cutscene-editor-inspector.mjs.
+const insp = inspectorPart({
+  get state() { return ed; },
+  edit, select, render, endGesture, switchTo, hint, screenDims, isField,
+  deleteSelection: () => deleteSelection(),
+});
+const { inspectorAct, onFocusIn, onFocusOut, onInput, onChange, selClip, tokenSpot } = insp;
 
 function timelineAct(act) {
   if (act === "wait-add") {
@@ -694,73 +660,6 @@ function deleteSelection() {
     else if (sel.kind === "tokkey" && byT(cs.tokens[sel.tok])[0]?.id !== sel.id) removeKey(cs, "tok", sel.id);
   });
   select(null);
-}
-
-// ---- Fields ----
-function onFocusIn(e) {
-  // A text field is one gesture per focus: a fresh focus starts a fresh undo step.
-  if (isField(e.target)) endGesture();
-}
-
-function onFocusOut(e) {
-  endGesture(e.target);
-  if (!ed.panels.insp.contains(e.target)) return;
-  // Focus moves after focusout: look once it has landed.
-  setTimeout(() => { if (ed?.inspPending) render("insp"); }, 0);
-}
-
-function onInput(e) {
-  const el = e.target?.closest?.("[data-field]");
-  if (!el) return;
-  const field = el.dataset.field;
-  const v = el.value;
-  const n = Number(v);
-  if (field === "lib-q") { ed.lib = libAct(ed.lib, "lib-q", v); render("lib"); return; }
-  if (field === "pps") { ed.pps = clamp(n || 80, 40, 160); render("tl"); return; }
-  if (el.type !== "range" && el.tagName !== "TEXTAREA" && el.type !== "text") return;
-  const c = selClip();
-  switch (field) {
-    case "text": if (c) edit(() => { c.text = String(v).slice(0, 500); }, el, { parts: ["top", "tl"] }); break;
-    case "size": if (c && n > 0) edit(() => { c.size = n; }, el, { parts: ["top", "tl"] }); break;
-    case "fx-scale":
-    case "img-scale": if (c && n > 0) edit(() => { c.scale = n; }, el, { parts: ["top", "tl"] }); break;
-    case "volume": if (c && Number.isFinite(n)) edit(() => { c.volume = clamp(n, 0, 1); }, el, { parts: ["top"] }); break;
-    case "glide":
-      if (Number.isFinite(n)) edit((cs) => { const k = selCamKey(cs); if (k) k.glide = Math.max(0, n); }, el, { parts: ["top", "tl"] });
-      if (el.nextElementSibling) el.nextElementSibling.textContent = `${n.toFixed(1)}s`;
-      break;
-    default: break;
-  }
-}
-
-function onChange(e) {
-  const el = e.target?.closest?.("[data-field]");
-  if (!el) return;
-  const field = el.dataset.field;
-  // A slider's release ends its gesture; its value already went in on input.
-  if (el.type === "range") { endGesture(el); if (!ed.panels.insp.contains(globalThis.document?.activeElement)) render("insp"); return; }
-  if (el.tagName === "TEXTAREA" || el.type === "text") return;
-  const v = el.value;
-  const n = Number(v);
-  const c = selClip();
-  switch (field) {
-    case "cut": switchTo(v); break;
-    case "keepEnd": edit((cs) => { cs.keepEnd = !!el.checked; }, null, { parts: ["top"] }); break;
-    case "lib-cat": ed.lib = libAct(ed.lib, "lib-cat", v); render("lib"); break;
-    case "font": if (c && ["title", "speech", "hand", "rune"].includes(v)) edit(() => { c.font = v; }); break;
-    case "who": if (c) edit(() => { if (v) c.who = v; else delete c.who; }); break;
-    case "fx-recipe": if (c && v) edit(() => { c.recipe = v; }); break;
-    case "jb-look":
-      if (c && v) {
-        const label = (ed.lib.jb2a ?? []).find((g) => g.key === c.key)?.files?.find((f) => f.file === v)?.label;
-        edit(() => { c.file = v; if (label) c.look = label; });
-      }
-      break;
-    case "fadeOut": if (c && Number.isFinite(n)) edit(() => { c.fadeOut = Math.max(0, n); }); break;
-    case "t": if (c && Number.isFinite(n)) edit((cs) => { c.t = clamp(n, 0, Math.max(0, cs.length - c.d)); }); break;
-    case "d": if (c && Number.isFinite(n)) edit((cs) => { c.d = clamp(n, 0.3, Math.max(0.3, cs.length - c.t)); }); break;
-    default: break;
-  }
 }
 
 // ---- Timeline gestures: scrub, clip move and ends, key drag, wait drag and double-click, length drag ----
@@ -801,7 +700,7 @@ function onTimelineDown(e) {
     drag = { type: "wait", w: Number(waitEl.dataset.wait), cur: null, x0: x, len };
   } else {
     drag = { type: "scrub" };
-    setTime(timeFromX(x, ed.pps, len));
+    setTime(snapTime(timeFromX(x, ed.pps, len), e.shiftKey));
   }
   ed.drag = drag;
   ed.gesture = null;
@@ -825,7 +724,7 @@ function onTimelineMove(e) {
   const x = lanesX(e.clientX);
   const dt = (x - (d.x0 ?? x)) / ed.pps;
   const free = !!e.shiftKey;
-  if (d.type === "scrub") { setTime(timeFromX(x, ed.pps, ed.cs.length)); return; }
+  if (d.type === "scrub") { setTime(snapTime(timeFromX(x, ed.pps, ed.cs.length), free)); return; }
   if (d.type === "move" || d.type === "l" || d.type === "r") {
     edit((cs) => { const c = cs.clips.find((q) => q.id === d.id); if (c) Object.assign(c, dragClip(d.type, d, dt, d.len, free)); }, d);
     return;
@@ -914,7 +813,12 @@ function addClipFromPayload(payload, at = {}) {
     const [, key, ...rest] = payload.split("|");
     label = (ed.lib.jb2a ?? []).find((g) => g.key === key)?.files?.find((f) => f.file === rest.join("|"))?.label;
   }
-  const clip = clipFromPayload(payload, { t, x, y, on: at.on }, { label });
+  // Dropped on a token: words go above its head (spoken by it), pictures and effects at its centre.
+  const token = at.on ? cv()?.tokens?.get?.(at.on) : null;
+  const spot = token ? tokenSpot(at.on, t) : null;
+  const box = spot ? { x: spot.x, y: spot.y, w: token.w ?? 0, h: token.h ?? 0 } : null;
+  const place = (box && tokenDropSpot(payload, box, cv()?.dimensions?.size)) ?? { x, y };
+  const clip = clipFromPayload(payload, { t, x: Math.round(place.x), y: Math.round(place.y), on: at.on }, { label });
   if (!clip) return null;
   let made = null;
   edit((cs) => { made = addClip(cs, clip); });
@@ -939,6 +843,8 @@ const api = {
   viewState: () => (ed ? viewState() : null),
   addClipFromPayload,
   holdView: (on) => { if (ed) ed.holdView = !!on; },
+  // A cancelled gesture's edit is taken back (canvas-edit calls this on Escape and other cancels).
+  dropGesture,
 };
 
 // The macro API (main.mjs hangs it on the module's api as `cutscene`): open the editor, list this scene's cutscenes,
@@ -953,7 +859,8 @@ export function cutsceneApi() {
       if (!key) return false;
       const all = mine();
       const cs = all.find((c) => c.id === nameOrId) ?? all.find((c) => String(c.name ?? "").trim().toLowerCase() === key);
-      return cs ? presentCutscene(cs) : false;
+      if (!cs) { notify("warn", `No cutscene named "${String(nameOrId).trim()}" on this scene.`); return false; }
+      return presentCutscene(cs);
     },
     stop: () => stopPresenting(),
   };

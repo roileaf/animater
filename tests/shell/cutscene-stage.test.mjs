@@ -281,3 +281,90 @@ test("an entry whose container was destroyed is rebuilt, not painted dead", asyn
     stage.release();
   });
 });
+
+// ---- Final review fixes ----
+test("an unchanged camera is panned once; a frame without a camera forgets it, so the next one pans", async () => {
+  await withFakeCanvas(async () => null, async () => {
+    let pans = 0;
+    globalThis.canvas.pan = () => { pans++; };
+    const stage = createStage({});
+    const cam = { x: 1, y: 2, scale: 1 };
+    for (let i = 0; i < 4; i++) stage.paint({ camera: cam, tokens: {}, objects: [] });
+    assert.equal(pans, 1);
+    stage.paint({ camera: { ...cam, x: 3 }, tokens: {}, objects: [] });
+    assert.equal(pans, 2);
+    stage.paint({ camera: null, tokens: {}, objects: [] });
+    stage.paint({ camera: { ...cam, x: 3 }, tokens: {}, objects: [] });
+    assert.equal(pans, 3);
+    stage.release();
+  });
+});
+
+test("preload warms each distinct picture, video and sound once; the first clip takes the warmed video", async () => {
+  const loaded = [];
+  await withFakeCanvas(async (src) => { loaded.push(src); return { valid: true }; }, async () => {
+    const made = fakeVideoEnv(3);
+    const sounds = [];
+    globalThis.foundry.audio = { AudioHelper: { preloadSound: async (src) => { sounds.push(src); } } };
+    const cs = base();
+    cs.clips = [
+      { id: "p1", type: "img", t: 0, d: 5, file: "a.png", x: 1, y: 2, scale: 1 },
+      { id: "p2", type: "img", t: 6, d: 5, file: "a.png", x: 1, y: 2, scale: 1 },
+      fx({ id: "v1", t: 0, d: 5 }), fx({ id: "v2", t: 6, d: 5 }),
+      { id: "r", type: "fx", source: "animater", recipe: "boom", t: 0, d: 2, x: 0, y: 0, scale: 1, loop: false },
+      { id: "s1", type: "sound", t: 0, d: 2, file: "s.ogg", volume: 1, fadeOut: 0 },
+      { id: "s2", type: "sound", t: 3, d: 2, file: "s.ogg", volume: 1, fadeOut: 0 },
+    ];
+    const stage = createStage({});
+    await stage.preload(cs);
+    assert.deepEqual(loaded, ["a.png"]);
+    assert.equal(made.length, 1, "one video for the one video file");
+    assert.deepEqual(sounds, ["s.ogg"]);
+    stage.paint(stageAt(cs, 1, { tokens: new Set() }), { playing: false });
+    assert.equal(made.length, 1, "the clip took the warmed video");
+    stage.paint(stageAt(cs, 7, { tokens: new Set() }), { playing: false });
+    assert.equal(made.length, 2, "a later clip loads its own");
+    stage.release();
+  });
+});
+
+test("preload never rejects; release drops warmed videos nobody took and stops the sounds", async () => {
+  await withFakeCanvas(async () => { throw new Error("404"); }, async () => {
+    const made = fakeVideoEnv(3);
+    let stopped = 0;
+    globalThis.foundry.audio = { AudioHelper: { play: async () => ({ stop() { stopped++; } }) } };
+    const cs = base();
+    cs.clips = [{ id: "p", type: "img", t: 0, d: 5, file: "nope.png", x: 1, y: 2, scale: 1 }, fx({ id: "v", t: 9, d: 2 }),
+      { id: "s", type: "sound", t: 0.5, d: 4, file: "s.ogg", volume: 1, fadeOut: 0 }];
+    const stage = createStage({});
+    await stage.preload(cs);
+    stage.fire(cs, 0, 1);
+    stage.release();
+    await wait();
+    assert.ok(made[0].released, "the unused warmed video is let go");
+    assert.equal(stopped, 1, "release stops what plays");
+  });
+});
+
+test("boundsOf gives a shown clip's box on the map; pending counts files still loading; a rebuild clears missing", async () => {
+  await withFakeCanvas(async () => { throw new Error("404"); }, async () => {
+    const cs = base();
+    cs.clips = [text({ id: "tx" }), { id: "p", type: "img", t: 0, d: 5, file: "nope.png", x: 1, y: 2, scale: 1 }];
+    const stage = createStage({});
+    stage.paint(stageAt(cs, 2, { tokens: new Set() }), { playing: false });
+    assert.equal(stage.pending(), 1);
+    const layer = globalThis.canvas.interface.children[0];
+    const entry = layer.children.find((c) => c.x === 10);
+    entry.getLocalBounds = () => ({ x: -20, y: -5, width: 40, height: 10 });
+    entry.scale.x = 2;
+    assert.deepEqual(stage.boundsOf("tx"), { x: 10 - 40, y: 20 - 10, w: 80, h: 20 });
+    assert.equal(stage.boundsOf("nothing"), null);
+    await wait();
+    assert.equal(stage.pending(), 0);
+    assert.ok(stage.missing.has("p"));
+    globalThis.canvas.interface = new globalThis.PIXI.Container();
+    stage.paint(stageAt(cs, 2.1, { tokens: new Set() }), { playing: false });
+    assert.equal(stage.missing.has("p"), false, "the redrawn canvas tries again");
+    stage.release();
+  });
+});

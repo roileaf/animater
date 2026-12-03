@@ -15,7 +15,8 @@ const JB2A_RETRY_MS = 2000;
 // ---- JB2A: the media library's items (one per Sequencer database key) become one card per entry ----
 // A key ends in the parts that only choose a look: a colour (orange), a playback part (loop, intro), a size
 // (600px, 5ft, 400x400) or a shade (regular, dark_blue). Those come off; what is left names the effect. The parts that
-// came off label the look ("Intro Blue"). A number at the end counts as a look only after a colour (orange.01).
+// came off label the look ("Intro Blue"). A number at the end is a look too (explosion.01.blue and explosion.blue are one
+// Explosion, its looks "01 Blue" and "Blue"), as long as a name is left before it.
 const PLAYBACK = new Set(["intro", "loop", "outro", "complete", "burst", "outburst", "in", "out", "pulse", "start", "end", "idle", "cast", "fade", "explode"]);
 const SIZE = /^(?:\d+px|\d+ft|\d+x\d+|tiny|small|medium|large|huge|gargantuan)$/i;
 const isColour = (part) => assetColor(part) !== "none";
@@ -34,8 +35,7 @@ function splitKey(key) {
   let end = parts.length;
   while (end > 2) {
     const part = parts[end - 1].toLowerCase();
-    const numeric = /^\d+$/.test(part);
-    if (isLook(part) || (numeric && parts.slice(2, end - 1).some((p) => isColour(p.toLowerCase())))) end--;
+    if (isLook(part) || /^\d+$/.test(part)) end--;
     else break;
   }
   return { base: parts.slice(0, end).join("."), variant: parts.slice(end) };
@@ -204,6 +204,21 @@ function drawRecipeThumb(canvas) {
   canvas.dataset.drawn = "1";
 }
 
+// A video thumbnail starts from its middle: the first frame of most effects is empty (the blast has not begun yet).
+export const thumbStart = (duration) => (Number.isFinite(duration) && duration > 0 ? duration * 0.5 : 0);
+
+function startThumb(video) {
+  const play = () => { try { video.play?.()?.catch?.(() => {}); } catch { /* not playable */ } };
+  if (video.getAttribute?.("src")) { play(); return; }
+  video.addEventListener?.("loadedmetadata", () => {
+    try { video.currentTime = thumbStart(video.duration); } catch { /* not seekable */ }
+    play();
+  }, { once: true });
+  // The tag says preload="none" so nothing loads off screen; now it is wanted, metadata first.
+  video.preload = "auto";
+  video.src = video.dataset.vsrc;
+}
+
 export function libraryFactory(api) {
   let dead = false;
   let observer = null;
@@ -229,7 +244,11 @@ export function libraryFactory(api) {
     if (!groups && retry && globalThis.Sequencer) { retryTimer = setTimeout(() => { retryTimer = null; if (!dead) void loadJb2a(false); }, JB2A_RETRY_MS); return; }
     setLib({ jb2a: groups, ...(groups ? {} : { fxSrc: "own" }) });
     api.render("lib");
-  }).catch((error) => { console.warn("Animater | cutscene JB2A library", error); });
+  }).catch((error) => {
+    console.warn("Animater | cutscene JB2A library", error);
+    // A first load that throws (Sequencer still starting up) gets the same single retry as one that found nothing.
+    if (retry && !dead && !retryTimer) retryTimer = setTimeout(() => { retryTimer = null; if (!dead) void loadJb2a(false); }, JB2A_RETRY_MS);
+  });
   void loadJb2a(true);
 
   const pick = (type, current, done) => {
@@ -274,18 +293,22 @@ export function libraryFactory(api) {
   };
 
   const rendered = (panel, part) => {
-    if (part !== "lib" || !panel?.querySelectorAll) return;
+    if ((part !== "lib" && part !== "insp") || !panel?.querySelectorAll) return;
     for (const canvas of panel.querySelectorAll("canvas[data-thumb]")) if (!canvas.dataset.drawn) { try { drawRecipeThumb(canvas); } catch { /* blank thumb */ } }
+    // The inspector shows one preview of the selected effect: it plays at once (it is always in view).
+    if (part === "insp") {
+      const video = panel.querySelector("video[data-vsrc]");
+      if (video) startThumb(video);
+      return;
+    }
     observer?.disconnect();
     const videos = panel.querySelectorAll("video[data-vsrc]");
     if (!videos.length || typeof globalThis.IntersectionObserver !== "function") return;
     observer = new globalThis.IntersectionObserver((entries) => {
       for (const entry of entries) {
         const video = entry.target;
-        if (entry.isIntersecting) {
-          if (!video.getAttribute("src")) video.src = video.dataset.vsrc;
-          video.play?.()?.catch?.(() => {});
-        } else {
+        if (entry.isIntersecting) startThumb(video);
+        else {
           // Off screen: free the decoder. It reloads from data-vsrc when it scrolls back.
           video.pause?.();
           if (video.getAttribute("src")) { video.removeAttribute("src"); video.load?.(); }

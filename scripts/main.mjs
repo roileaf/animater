@@ -6629,9 +6629,9 @@ Hooks.on("getSceneControlButtons", (controls) => {
       onChange: () => aimBreach() });
     add({ name: "animaterMoments", title: "Moments: call a shudder, a pulse, a grey world — on every screen, changing nothing", icon: "fa-solid fa-wand-sparkles", order: order + 1.8, button: true, visible: toolShown("toolMoments"),
       onChange: () => openMomentsPanel() });
-    // A boss's entrance: the panel for the selected creature (or the next one selected), pressed again to close.
     add({ name: "animaterCutscenes", title: "Cutscenes: lay out a short scene on a timeline (camera, tokens, effects, pictures, sounds) and play it on every screen", icon: "fa-solid fa-clapperboard", order: order + 1.82, button: true, visible: !!game.user?.isGM && toolShown("toolCutscenes"),
       onChange: () => openCutsceneEditor() });
+    // A boss's entrance: the panel for the selected creature (or the next one selected), pressed again to close.
     add({ name: "animaterBossEntrance", title: "Boss entrance: a creature arrives the way it moves, then its title card, on every screen", icon: "fa-solid fa-crown", order: order + 1.85, button: true, visible: !!game.user?.isGM && toolShown("toolBossEntrance"),
       onChange: () => { if (bossPanel?.isOpen) bossPanel.close(); else bossPanel?.open(); } });
     add({ name: PALETTES.blood.name, title: PALETTES.blood.title, icon: PALETTES.blood.icon, order: order + 2, button: true, visible: paletteShown(PALETTES.blood),

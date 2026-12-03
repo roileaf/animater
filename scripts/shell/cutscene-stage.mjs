@@ -228,6 +228,8 @@ export function createStage(deps = {}) {
   let layer = null;
   let sounds = [];             // { playing, timers }
   let released = false;
+  let lastPan = null;          // the camera last panned to: an unchanged one is not panned again
+  const warm = new Map();      // file -> Promise<{texture, video}>: a video preload() started, taken by the first clip
 
   const canvas = () => globalThis.canvas;
 
@@ -238,6 +240,9 @@ export function createStage(deps = {}) {
     if (layer && !layer.destroyed && layer.parent === cv.interface) return layer;
     // A new layer means the canvas was redrawn: the old one took its containers with it, so drop their entries.
     for (const entry of [...entries.values()]) disposeEntry(entry);
+    missing.clear();
+    // A redrawn canvas has its own view again: the next camera pans even if it is the one panned to before.
+    if (layer) lastPan = null;
     layer = new PIXI.Container();
     layer.sortableChildren = true;
     layer.zIndex = 400;
@@ -255,8 +260,16 @@ export function createStage(deps = {}) {
     try { if (!entry.container.destroyed) entry.container.destroy({ children: true }); } catch { /* already gone */ }
   }
 
+  // A video preload() warmed is taken once, by the first clip that shows that file; later clips load their own.
+  function takeWarm(file, loop) {
+    const ready = warm.get(file);
+    if (!ready) return loadVideo(file, loop);
+    warm.delete(file);
+    return ready.then((got) => { if (got?.video) got.video.loop = !!loop; return got; }, () => loadVideo(file, loop));
+  }
+
   function startLoad(entry, obj) {
-    const run = obj.type === 'video' ? loadVideo(obj.file, obj.loop) : loadImage(obj.file).then((texture) => ({ texture }));
+    const run = obj.type === 'video' ? takeWarm(obj.file, obj.loop) : loadImage(obj.file).then((texture) => ({ texture }));
     run.then(({ texture, video }) => {
       if (released || entries.get(entry.id) !== entry) {
         try { if (video) { video.pause(); video.removeAttribute('src'); video.load(); texture?.destroy?.(true); } } catch { /* gone */ }
@@ -334,12 +347,20 @@ export function createStage(deps = {}) {
     });
   }
 
+  // Each pan runs Foundry's whole pan work, so an unchanged camera is not panned again. A frame with no camera forgets
+  // the last one: the editor sends a camera only when it wants a pan, and then it always gets one.
   function paint(stage, { playing = false } = {}) {
     if (released) released = false;
     const cv = canvas();
     if (!cv) return;
-    if (stage.camera && cv.ready) {
-      try { cv.pan({ x: stage.camera.x, y: stage.camera.y, scale: stage.camera.scale }); } catch { /* canvas going away */ }
+    const cam = stage.camera;
+    if (!cam) lastPan = null;
+    else if (cv.ready) {
+      const key = `${cam.x}|${cam.y}|${cam.scale}`;
+      if (key !== lastPan) {
+        lastPan = key;
+        try { cv.pan({ x: cam.x, y: cam.y, scale: cam.scale }); } catch { /* canvas going away */ }
+      }
     }
     holdTokens(stage.tokens ?? {});
     paintObjects(stage, playing);
@@ -411,8 +432,61 @@ export function createStage(deps = {}) {
     return pickTopmost(boxes, p);
   }
 
+  // Clip id -> where it shows on the map now {x, y, w, h} (map px), or null while it has nothing to show.
+  function boundsOf(id) {
+    const entry = entries.get(id);
+    const c = entry?.container;
+    if (!c || c.destroyed || !c.visible || entry.failed || typeof c.getLocalBounds !== 'function') return null;
+    const b = c.getLocalBounds();
+    const sx = c.scale?.x ?? 1, sy = c.scale?.y ?? sx;
+    if (!(b?.width > 0) || !(b?.height > 0)) return null;
+    return { x: c.x + b.x * sx, y: c.y + b.y * sy, w: b.width * sx, h: b.height * sy };
+  }
+
+  // How many pictures and videos are still loading: a caller that skips repainting an unchanged frame keeps painting
+  // until they have shown up.
+  const pending = () => [...entries.values()].filter((e) => e.kind !== 'text' && !e.loaded && !e.failed).length;
+
+  // Starts loading what a cutscene will show and play, before it plays: each distinct picture (Foundry's texture cache
+  // keeps it), each distinct video (held here, taken by the first clip that shows it) and each sound (Foundry's audio
+  // cache). Resolves when all have loaded or failed; never rejects.
+  function preload(cs) {
+    const jobs = [];
+    const seen = new Set();
+    for (const clip of cs?.clips ?? []) {
+      const file = String(clip?.file ?? '').trim();
+      if (!file || seen.has(`${clip.type}|${file}`)) continue;
+      if (clip.type === 'sound') {
+        seen.add(`sound|${file}`);
+        const helper = globalThis.foundry?.audio?.AudioHelper;
+        if (typeof helper?.preloadSound === 'function') jobs.push(Promise.resolve().then(() => helper.preloadSound(file)));
+        continue;
+      }
+      if (!(clip.type === 'img' || (clip.type === 'fx' && clip.source !== 'animater'))) continue;
+      seen.add(`${clip.type}|${file}`);
+      if (isVideoFile(file)) {
+        if (warm.has(file) || [...entries.values()].some((e) => e.file === file)) continue;
+        const ready = loadVideo(file, !!clip.loop);
+        ready.catch(() => {});
+        warm.set(file, ready);
+        jobs.push(ready);
+      } else jobs.push(loadImage(file));
+    }
+    return Promise.allSettled(jobs).then(() => undefined);
+  }
+
+  function dropWarm() {
+    for (const ready of warm.values()) {
+      ready.then(({ texture, video }) => { try { video.pause(); video.removeAttribute('src'); video.load(); texture?.destroy?.(true); } catch { /* gone */ } }, () => {});
+    }
+    warm.clear();
+  }
+
   function release() {
     released = true;
+    stopSounds();
+    dropWarm();
+    lastPan = null;
     for (const entry of [...entries.values()]) disposeEntry(entry);
     missing.clear();
     try { if (layer && !layer.destroyed) layer.destroy({ children: true }); } catch { /* gone */ }
@@ -422,5 +496,5 @@ export function createStage(deps = {}) {
     for (const id of [...held.keys()]) releaseToken(id);
   }
 
-  return { paint, fire, release, stopSounds, objectAt, missing };
+  return { paint, fire, release, stopSounds, objectAt, boundsOf, pending, preload, missing };
 }

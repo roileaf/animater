@@ -1,6 +1,6 @@
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupJb2a, filterJb2a, recipeList, pushRecent, soundRows, imageRows, jb2aCategory } from '../../scripts/shell/cutscene-library.mjs';
+import { groupJb2a, filterJb2a, recipeList, pushRecent, soundRows, imageRows, jb2aCategory, thumbStart, libraryFactory } from '../../scripts/shell/cutscene-library.mjs';
 import { libraryItem } from '../../scripts/engines/media/media-library-model.mjs';
 
 const item = (key, file, extra = {}) => libraryItem({ key, file, type: 'animation', source: 'jb2a', ...extra });
@@ -12,11 +12,11 @@ test('groupJb2a merges colours of one entry into one group with its looks', () =
     item('jb2a.explosion.01.blue', `${FOLDER}Explosion_01_Blue_400x400.webm`),
     item('jb2a.explosion.02.green', `${FOLDER}Explosion_02_Green_400x400.webm`),
   ]);
-  assert.equal(groups.length, 2);
-  const one = groups.find((g) => g.key === 'jb2a.explosion.01');
-  assert.equal(one.files.length, 2);
-  assert.deepEqual(one.files.map((f) => f.label).sort(), ['Blue', 'Orange']);
-  assert.equal(one.name, 'Explosion 01');
+  assert.equal(groups.length, 1);
+  const one = groups.find((g) => g.key === 'jb2a.explosion');
+  assert.equal(one.files.length, 3);
+  assert.deepEqual(one.files.map((f) => f.label).sort(), ['01 Blue', '01 Orange', '02 Green']);
+  assert.equal(one.name, 'Explosion');
   assert.equal(one.cat, 'Explosion');
   assert.ok(one.files.every((f) => f.file.startsWith('modules/jb2a_patreon/')));
 });
@@ -25,7 +25,7 @@ test('groupJb2a picks the representative look: Orange, Regular or Blue before th
   const g = groupJb2a([
     item('jb2a.x.01.green', 'a/Green.webm'), item('jb2a.x.01.blue', 'a/Blue.webm'), item('jb2a.x.01.red', 'a/Red.webm'),
   ])[0];
-  assert.equal(g.files[g.rep].label, 'Blue');
+  assert.equal(g.files[g.rep].label, '01 Blue');
   const h = groupJb2a([item('jb2a.y.01.green', 'a/G.webm'), item('jb2a.y.01.red', 'a/R.webm')])[0];
   assert.equal(h.rep, 0);
 });
@@ -111,4 +111,65 @@ test('imageRows and soundRows give the panel its {file, name} rows', () => {
   ], [{ file: 'p/x.mp3', name: 'Theme', playlist: 'Tavern' }, { file: 'm/b.ogg', name: 'dup', playlist: 'P' }]);
   assert.deepEqual(rows.map((r) => r.file), ['m/b.ogg', 'm/a-01.ogg', 'p/x.mp3']);
   assert.equal(rows[2].name, 'Tavern · Theme');
+});
+
+test('groupJb2a: a trailing number is a look, so explosion.01.blue and explosion.blue are one entry', () => {
+  const groups = groupJb2a([item('jb2a.explosion.blue', 'a/1.webm'), item('jb2a.explosion.01.blue', 'a/2.webm')]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].key, 'jb2a.explosion');
+  assert.equal(groups[0].name, 'Explosion');
+  assert.deepEqual(groups[0].files.map((f) => f.label).sort(), ['01 Blue', 'Blue']);
+  // A number right after the namespace is the name itself and stays.
+  assert.equal(groupJb2a([item('jb2a.01', 'a/3.webm')])[0].key, 'jb2a.01');
+});
+
+test('thumbStart: a video thumbnail starts from its middle', () => {
+  assert.equal(thumbStart(4), 2);
+  assert.equal(thumbStart(NaN), 0);
+  assert.equal(thumbStart(Infinity), 0);
+  assert.equal(thumbStart(0), 0);
+});
+
+function fakeVideo(duration = 4) {
+  const on = {};
+  return {
+    dataset: { vsrc: 'a/b.webm' }, duration, currentTime: 0, plays: 0, src: '',
+    getAttribute(n) { return n === 'src' ? (this.src || null) : null; },
+    addEventListener(n, fn) { on[n] = fn; },
+    play() { this.plays++; return Promise.resolve(); },
+    fire(n) { on[n]?.(); },
+  };
+}
+
+test('libraryFactory: the inspector preview plays its video from the middle, and its recipe thumb is drawn', () => {
+  const lib = libraryFactory({ state: { lib: {} }, render() {}, deps: {} });
+  try {
+    const video = fakeVideo(4);
+    const canvas = { dataset: { thumb: 'r' }, width: 10, height: 10, getContext: () => null };
+    const panel = { querySelectorAll: (q) => (q.startsWith('canvas') ? [canvas] : [video]), querySelector: () => video };
+    lib.rendered(panel, 'insp');
+    assert.equal(video.src, 'a/b.webm');
+    assert.equal(video.plays, 0, 'waits for its metadata');
+    video.fire('loadedmetadata');
+    assert.equal(video.currentTime, 2);
+    assert.equal(video.plays, 1);
+  } finally { lib.destroy(); }
+});
+
+test('libraryFactory: a JB2A load that throws is retried once', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const saved = globalThis.Sequencer;
+  let loads = 0;
+  const loader = { load: async () => { loads++; throw new Error('not ready'); } };
+  const lib = libraryFactory({ state: { lib: {} }, render() {}, deps: { mediaLoader: loader } });
+  try {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    assert.equal(loads, 1);
+    mock.timers.tick(2000);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    assert.equal(loads, 2);
+    mock.timers.tick(5000);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    assert.equal(loads, 2, 'only once');
+  } finally { lib.destroy(); mock.timers.reset(); globalThis.Sequencer = saved; }
 });

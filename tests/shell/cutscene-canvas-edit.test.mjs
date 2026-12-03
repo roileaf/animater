@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   hitTest, frameFromBox, resizeFrame, frameRect, camFromRect, camFromView, frameLabel, movedEnough, boxBigEnough,
-  canvasEdit,
+  canvasEdit, cursorFor,
 } from '../../scripts/shell/cutscene-canvas-edit.mjs';
 import { viewFor, EDITOR_INSETS } from '../../scripts/shell/cutscene-editor-timeline.mjs';
 import { newCutscene, setCamKey } from '../../scripts/engines/cutscene/cutscene-model.mjs';
@@ -82,10 +82,10 @@ test('frameFromBox: clamps to the zoom limits', () => {
 // ---- resizeFrame ----
 test('resizeFrame: dragging a corner keeps the opposite corner fixed and the aspect', () => {
   const f = { x: 100, y: 100, w: 400, h: 200 };
-  const se = resizeFrame(f, 'se', { x: 700, y: 999 }, 2);
+  const se = resizeFrame(f, 'se', { x: 700, y: 350 }, 2);
   assert.deepEqual([se.x, se.y], [100, 100]);
   near(se.w, 600); near(se.h, 300);
-  const nw = resizeFrame(f, 'nw', { x: 300, y: 0 }, 2);
+  const nw = resizeFrame(f, 'nw', { x: 300, y: 250 }, 2);
   near(nw.x + nw.w, 500); near(nw.y + nw.h, 300);
   near(nw.w, 200); near(nw.h, 100);
   const ne = resizeFrame(f, 'ne', { x: 900, y: 0 }, 2);
@@ -162,7 +162,7 @@ function rig({ tokens = [], clips = [] } = {}) {
     addEventListener(type, fn, opts) { handlers.set(`${type}|${!!opts}`, fn); },
     removeEventListener(type, fn, opts) { if (handlers.get(`${type}|${!!opts}`) === fn) handlers.delete(`${type}|${!!opts}`); },
   };
-  const view = { setPointerCapture() {}, hasPointerCapture: () => false, releasePointerCapture() {} };
+  const view = { style: {}, setPointerCapture() {}, hasPointerCapture: () => false, releasePointerCapture() {} };
   const placeables = tokens.map((t) => ({ id: t.id, w: 100, h: 100, visible: true, document: { x: t.x, y: t.y, sort: 0 }, getSnappedPosition: (p) => ({ x: Math.round(p.x / 100) * 100, y: Math.round(p.y / 100) * 100 }) }));
   const saved = { window: globalThis.window, canvas: globalThis.canvas };
   globalThis.window = win;
@@ -175,7 +175,7 @@ function rig({ tokens = [], clips = [] } = {}) {
   const cs = newCutscene('rig');
   cs.clips.push(...clips);
   const state = { cs, t: 1, view: 'dir', sel: null, hidden: false, follow: true };
-  const log = { keys: [], ended: [], drops: [] };
+  const log = { keys: [], ended: [], drops: [], dropped: [] };
   const api = {
     state, cs, insets: EDITOR_INSETS,
     stage: () => ({ objectAt: () => null, missing: new Set() }),
@@ -183,6 +183,7 @@ function rig({ tokens = [], clips = [] } = {}) {
     endGesture: (key) => log.ended.push(key),
     select: (s) => { state.sel = s; },
     hint() {}, holdView() {},
+    dropGesture: (key) => { log.dropped.push(key); return true; },
     addClipFromPayload: (payload, at) => { log.drops.push({ payload, at }); return { id: 'n', type: 'fx' }; },
   };
   const plug = canvasEdit(api);
@@ -194,7 +195,7 @@ function rig({ tokens = [], clips = [] } = {}) {
     fire('pointerup', { clientX: to.x, clientY: to.y, buttons: 0 });
   };
   const done = () => { plug.destroy(); globalThis.window = saved.window; globalThis.canvas = saved.canvas; };
-  return { cs, state, log, plug, fire, drag, handlers, done };
+  return { cs, state, log, plug, fire, drag, handlers, done, view };
 }
 
 test('canvasEdit: a box on empty map sets a camera key at the playhead, one undo step', () => {
@@ -224,7 +225,7 @@ test('canvasEdit: dragging the frame edge slides it; a corner sizes it about the
     r.drag({ x: 1000, y: 3 }, { x: 1100, y: 53 });
     assert.deepEqual([r.cs.cam[0].x, r.cs.cam[0].y, r.cs.cam[0].scale], [1100, 550, 1]);
     // Frame now 100..2100 x 50..1050: drag the se corner in to x 1100 -> width 1000, nw corner stays.
-    r.drag({ x: 2100, y: 1050 }, { x: 1100, y: 900 });
+    r.drag({ x: 2100, y: 1050 }, { x: 1100, y: 500 });
     assert.deepEqual([r.cs.cam[0].x, r.cs.cam[0].y, r.cs.cam[0].scale], [600, 300, 2]);
     assert.equal(r.cs.cam.length, 1);
   } finally { r.done(); }
@@ -282,4 +283,87 @@ test('canvasEdit: destroy removes every listener', () => {
   assert.ok(r.handlers.size >= 4);
   r.done();
   assert.equal(r.handlers.size, 0);
+});
+
+test('resizeFrame: a straight vertical corner drag sizes the frame by its height', () => {
+  const f = { x: 0, y: 0, w: 2000, h: 1000 };
+  // se corner pulled straight down by 500: height 1500, width follows the aspect.
+  const r = resizeFrame(f, 'se', { x: 0, y: 1500 }, 2);
+  assert.deepEqual([r.x, r.y, r.w, r.h], [0, 0, 3000, 1500]);
+  // nw corner pulled straight up: the se corner stays put.
+  const u = resizeFrame(f, 'nw', { x: 2000, y: -500 }, 2);
+  assert.deepEqual([u.x + u.w, u.y + u.h, u.w, u.h], [2000, 1000, 3000, 1500]);
+});
+
+test('cursorFor: corners size diagonally, the edge moves, tokens and clips grab, empty map draws', () => {
+  assert.equal(cursorFor({ kind: 'handle', corner: 'nw' }), 'nwse-resize');
+  assert.equal(cursorFor({ kind: 'handle', corner: 'se' }), 'nwse-resize');
+  assert.equal(cursorFor({ kind: 'handle', corner: 'ne' }), 'nesw-resize');
+  assert.equal(cursorFor({ kind: 'handle', corner: 'sw' }), 'nesw-resize');
+  assert.equal(cursorFor({ kind: 'edge' }), 'move');
+  assert.equal(cursorFor({ kind: 'token', id: 'T' }), 'grab');
+  assert.equal(cursorFor({ kind: 'clip', id: 'C' }, true), 'grabbing');
+  assert.equal(cursorFor({ kind: 'empty' }), 'crosshair');
+  assert.equal(cursorFor(null), 'crosshair');
+});
+
+test('canvasEdit: hovering the board shows what a press would do; Player view and hiding clear it', () => {
+  const r = rig({ tokens: [{ id: 'T', x: 1000, y: 400 }] });
+  try {
+    setCamKey(r.cs, 1, { x: 1000, y: 500, scale: 1 }); // frame 0..2000 x 0..1000
+    const hover = (x, y) => r.fire('pointermove', { clientX: x, clientY: y, buttons: 0 }, false);
+    hover(2, 2);
+    assert.equal(r.view.style.cursor, 'nwse-resize');
+    hover(1998, 2);
+    assert.equal(r.view.style.cursor, 'nesw-resize');
+    hover(1000, 3);
+    assert.equal(r.view.style.cursor, 'move');
+    hover(1050, 450);
+    assert.equal(r.view.style.cursor, 'grab');
+    hover(500, 700);
+    assert.equal(r.view.style.cursor, 'crosshair');
+    r.state.view = 'pl';
+    hover(500, 700);
+    assert.equal(r.view.style.cursor, '');
+    r.state.view = 'dir';
+    hover(500, 700);
+    r.plug.hidden(true);
+    assert.equal(r.view.style.cursor, '');
+  } finally { r.done(); }
+});
+
+test('canvasEdit: a cancelled box sets no camera key; a release outside the browser still does', () => {
+  const r = rig();
+  try {
+    r.fire('pointerdown', { clientX: 100, clientY: 100 });
+    r.fire('pointermove', { clientX: 500, clientY: 200 });
+    r.fire('pointercancel', {});
+    assert.equal(r.cs.cam.length, 0);
+    // Let go outside the window: the next move arrives with no button down, and the box counts.
+    r.fire('pointerdown', { clientX: 100, clientY: 100 });
+    r.fire('pointermove', { clientX: 500, clientY: 200 });
+    r.fire('pointermove', { clientX: 500, clientY: 200, buttons: 0 });
+    assert.equal(r.cs.cam.length, 1);
+  } finally { r.done(); }
+});
+
+test('canvasEdit: cancelGesture (Escape) ends a drag as lost and asks the editor to take its step back', () => {
+  const r = rig({ tokens: [{ id: 'T', x: 1000, y: 400 }] });
+  try {
+    assert.equal(r.plug.cancelGesture(), false);
+    r.fire('pointerdown', { clientX: 1050, clientY: 450 });
+    r.fire('pointermove', { clientX: 1287, clientY: 463 });
+    const key = r.log.keys.at(-1);
+    assert.equal(r.plug.cancelGesture(), true);
+    assert.deepEqual(r.log.dropped, [key]);
+    // The gesture is over: later moves do nothing.
+    const n = r.log.keys.length;
+    r.fire('pointermove', { clientX: 1500, clientY: 463 });
+    assert.equal(r.log.keys.length, n);
+    // A box cancelled mid-draw sets no key.
+    r.fire('pointerdown', { clientX: 100, clientY: 100 });
+    r.fire('pointermove', { clientX: 500, clientY: 200 });
+    r.plug.cancelGesture();
+    assert.equal(r.cs.cam.length, 0);
+  } finally { r.done(); }
 });

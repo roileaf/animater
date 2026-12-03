@@ -197,6 +197,12 @@ test("clockAt runs from the server clock unless held", () => {
   assert.equal(clockAt({ held: true, from: 2, startedAt: 1000 }, 4000), 2);
 });
 
+test("clockAt holds at from while the start is still ahead (the present's lead)", () => {
+  assert.equal(clockAt({ held: false, from: 0, startedAt: 5000 }, 3500), 0);
+  assert.equal(clockAt({ held: false, from: 2, startedAt: 5000 }, 4999), 2);
+  assert.equal(clockAt({ held: false, from: 0, startedAt: 5000 }, 6000), 1);
+});
+
 test("splitClip refuses a cut that would leave a half under 0.3 s", () => {
   const cs = newCutscene("a");
   const c = addClip(cs, { type: "img", t: 2, d: 4, file: "a.png", x: 0, y: 0, scale: 1 });

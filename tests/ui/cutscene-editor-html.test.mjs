@@ -404,3 +404,16 @@ test("library: the sound tab has a search box that filters by name", () => {
   assert.match(h, /data-drag="sound:a.ogg"/);
   assert.doesNotMatch(h, /data-drag="sound:b.ogg"/);
 });
+
+test("top bar fits: it never wraps or clips, the cutscene list is capped, Follow is short, views shrink to icons", () => {
+  assert.match(EDITOR_CSS, /\.ce-top\{[^}]*overflow:hidden/);
+  assert.match(EDITOR_CSS, /\.ce-top>\*\{flex:none;white-space:nowrap\}/);
+  assert.match(EDITOR_CSS, /\.ce-top select\{max-width:180px/);
+  assert.match(EDITOR_CSS, /@media \(max-width:1400px\)\{[^}]*\.ce-top \.lbl\{display:none\}/);
+  const h = topBarHtml({ ...base(), follow: false });
+  assert.match(h, /<button data-act="follow" title="Follow the camera again">🎥 Follow<\/button>/);
+  assert.doesNotMatch(h, />🎥 Follow the camera again</);
+  // Each view keeps its name in its tooltip for when only its icon shows.
+  assert.match(h, /data-val="dir"[^>]*title="Director view: [^"]+"><span class="ico">[^<]+<\/span><span class="lbl">Director view<\/span>/);
+  assert.match(h, /data-val="pl"[^>]*title="Player view: [^"]+"><span class="ico">[^<]+<\/span><span class="lbl">Player view<\/span>/);
+});
