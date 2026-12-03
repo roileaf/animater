@@ -49,8 +49,9 @@ export function rockLumps(solid, w, h) {
 // `mound` the smooth pressure bulge piled up ahead of it; `arm` a V of two lines leaving its flanks, spreading and soon fading;
 // `pocket` the slack water right behind it; `eddy` where the two sides close again; `band` the wet edge on the rock where the
 // water strikes it. `solid` 1 on a rock, `wet(i)` whether a cell is water, `flowAt(x, y)` the unit way it runs ([0, 0] still),
-// `cell` cells to a square, `run` how hard it runs (rockRun).
-export function rockShapes(solid, w, h, wet, flowAt, cell, run) {
+// `cell` cells to a square, `run` how hard it runs (rockRun), `way` the unit way the river runs, for a rock with no current read round
+// it (by a bank, say): it still breaks the water, the river's way.
+export function rockShapes(solid, w, h, wet, flowAt, cell, run, way = null) {
   const n = w * h, mound = new Float32Array(n), arm = new Float32Array(n), pocket = new Float32Array(n), eddy = new Float32Array(n), band = new Float32Array(n);
   // Each cell's place in the wake of the rock it belongs to (the nearest): squares down the way the water runs past that rock, and
   // squares off its middle line. The foam is carried along it, so it streams down the wake and never shears where the river bends.
@@ -60,8 +61,8 @@ export function rockShapes(solid, w, h, wet, flowAt, cell, run) {
     // The way the water runs past it: what it does just round it.
     let fx = 0, fy = 0;
     for (let a = 0; a < 16; a++) { const t = (a / 16) * Math.PI * 2, sx = Math.round(r.x + Math.cos(t) * (r.rx + 2)), sy = Math.round(r.y + Math.sin(t) * (r.ry + 2)); if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue; const [u, v] = flowAt(sx, sy); fx += u; fy += v; }
-    const length = Math.hypot(fx, fy); if (length < 0.5) continue;
-    fx /= length; fy /= length;
+    const length = Math.hypot(fx, fy);
+    if (length >= 0.5) { fx /= length; fy /= length; } else if (way && Math.hypot(way[0], way[1]) > 0.5 && c > 0) { const l = Math.hypot(way[0], way[1]); fx = way[0] / l; fy = way[1] / l; } else continue;
     const hw = Math.hypot(r.rx * fy, r.ry * fx), hl = Math.hypot(r.rx * fx, r.ry * fy), held = Math.min(hw, cell * 1.5);
     const fade = cell * (0.45 + 1.3 * c), armLen = fade * 3, pocketLen = held * (1.6 + 1.6 * c) + cell * 0.2, lead = cell * (0.45 + 0.4 * c), spread = 0.3;
     const reach = Math.ceil(hl + hw + armLen * (1 + spread) + cell);
@@ -69,11 +70,10 @@ export function rockShapes(solid, w, h, wet, flowAt, cell, run) {
     for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) {
       const i = y * w + x;
       const ahead = (x - r.x) * fx + (y - r.y) * fy, side = (y - r.y) * fx - (x - r.x) * fy, b = Math.abs(side), s = ahead - hl * 0.55;
-      if (s > armLen) continue;
-      // (The rock itself has its place too, so where the foam meets it the place runs on and reads no jump.)
+      // (Its place in the wake goes all round it, the rock too and past where the wake ends, so the foam never meets an edge of it.)
       const dn = Math.hypot(ahead / (hl + cell), b / (hw + cell));
       if (dn < nearest[i]) { nearest[i] = dn; along[i] = frameAlong(ahead / cell); across[i] = frameAcross(side / cell); }
-      if (solid[i] || !wet(i)) continue;
+      if (s > armLen || solid[i] || !wet(i)) continue;
       const mu = ahead / (hl + (ahead < 0 ? lead : cell * 0.1)), mv = b / (hw + lead * 0.55), md = Math.hypot(mu, mv);
       const m = (1 - Math.min(1, Math.max(0, (md - 0.45) / 0.55))) ** 2 * (ahead < 0 ? 1 : Math.max(0, 1 - ahead / (hl * 0.6 + px)));
       const on = Math.min(1, Math.max(0, (s + hl * 0.6) / Math.max(px, hl * 0.6))), past = Math.max(0, s);

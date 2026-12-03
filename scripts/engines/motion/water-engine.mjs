@@ -128,23 +128,32 @@ vec2 rockBubbles(vec2 p, float t){
   near = sqrt(near);
   return vec2(near, sqrt(next) - near);
 }
-// Foam carried down off a rock, q along the current and across it: streaks drawn out along it where thin, bubbles packing into white where thick.
-float rockFoamAt(vec2 q, float thick, float boil, float t){
-  if (thick < 0.02) return 0.0;
-  vec2 warp = vec2(rockFbm(q * 0.9 + t * 0.05), rockFbm(q * 0.9 + 3.3 - t * 0.04)) - 0.5;
-  // Where it lies: ragged clots that keep changing shape; packed solid where it boils.
-  float cut = 0.78 - 0.62 * thick, lies = max(smoothstep(cut, cut + 0.3, rockFbm(q * 0.75 + warp * 1.4)), min(1.0, boil * 1.2));
+// Foam carried down off a rock, q along the current and across it: white crests drawn out along it that tear and re-form all the
+// time, bubbles packing into white where thick. Back as how much foam (x) and how bright its crests (y), both 0 to 1.
+vec2 rockFoamAt(vec2 q, float thick, float boil, float t){
+  if (thick < 0.02) return vec2(0.0);
+  // Drawn out along the current (q.x) about three times its width; the warp churns fast, so no clot keeps its shape for long.
+  vec2 drawn = q * vec2(0.34, 1.0);
+  vec2 warp = vec2(rockFbm(drawn * 1.1 + vec2(t * 0.35, 0.0)), rockFbm(drawn * 1.1 + 3.3 - vec2(0.0, t * 0.3))) - 0.5;
+  // Where it lies: streaks along the water that keep tearing apart and joining; packed solid where it boils.
+  float cut = 0.78 - 0.62 * thick, lies = max(smoothstep(cut - 0.3, cut + 0.3, rockFbm(drawn * 0.9 + warp * 1.2)), min(1.0, boil * 1.2));
   // What it is made of: bubbles jostling, and among them bubbles that swell and burst, so it is never still.
-  vec2 bub = rockBubbles(q * vec2(3.2, 3.6) + warp * 2.0, t);
-  float size = 0.1 + 0.48 * thick, specks = 1.0 - smoothstep(size - 0.08, size + 0.04, bub.x);
-  specks = max(specks, rockBoil(q * 2.4 + warp, t * (1.2 + 2.5 * boil), 0.32 + 0.3 * thick));
+  vec2 bub = rockBubbles(q * vec2(1.8, 3.6) + warp * 2.0, t);
+  float size = 0.1 + 0.48 * thick, specks = 1.0 - smoothstep(size - 0.2, size + 0.12, bub.x) * 0.75;
+  specks = max(specks, rockBoil(q * vec2(1.4, 2.4) + warp, t * (1.2 + 2.5 * boil), 0.32 + 0.3 * thick));
 #if FULL
   // A fizz of fine bubbles at its edges, coming and going.
   specks = max(specks, rockBoil(q * 7.5 + 7.0, t * 2.6, 0.38) * 0.8);
 #endif
   // Packed, it is never a flat sheet: small holes keep opening in it and closing, as bubbles burst.
   float holes = rockBoil(q * 6.0 + 3.0, t * 2.2, 0.22) * smoothstep(0.35, 0.8, thick) * (1.0 - boil * 0.6);
-  return clamp(specks * lies * (1.0 - holes * 0.35), 0.0, 1.0);
+  float foam = clamp(specks * lies * (1.0 - holes * 0.35), 0.0, 1.0);
+  // Never a flat sheet: fine striations run along the water through it, thin strings of white and the water between.
+  float striae = smoothstep(0.38, 0.68, rockFbm(q * vec2(0.45, 4.5) + warp * vec2(1.0, 3.0) + vec2(t * 0.6, 0.0)));
+  // Crests: thin bright strings along the current where it tumbles, flickering as they break.
+  float strings = smoothstep(0.5, 0.72, rockFbm(q * vec2(0.3, 3.2) + warp * 2.0 + vec2(t * 0.4, t * 0.15) + 5.0));
+  float crest = foam * strings * (0.5 + 0.5 * rockBoil(q * vec2(0.8, 3.0) + 11.0, t * 3.0, 0.45)) * smoothstep(0.2, 0.6, thick + boil);
+  return vec2(foam * mix(0.3 + 0.7 * striae, 1.0, boil * 0.5) * smoothstep(0.0, 0.7, thick), crest);
 }
 // Sea foam, one field from new to old. Fresh it is a dense white rope, its edge broken up by the bubbles; as it ages it draws back into clumps and strings, then threads around wide patches of dark water, then nothing. It goes by getting thinner, never by going see-through, so there is no grey film. Three sizes of bubble, bent so no wall runs straight, carried slowly along and always jostling.
 vec2 foamWeb(vec2 w, float fresh){
@@ -304,7 +313,7 @@ void main(){
   // Breaking on rocks, seen from above: a smooth, lighter bulge piled up ahead of each, muted foam breaking in ragged clumps on
   // its face, peeling off its flanks into a V that spreads and soon fades, slack darker water right behind it, eddies where the two
   // sides close. Harder, wider and longer as it runs faster. Never over the rock: there only a darker wet band where the water hits.
-  float rockPale = 0.0, rockDark = 0.0, rockFoam = 0.0, rockSolid = 0.0, rockBand = 0.0;
+  float rockPale = 0.0, rockDark = 0.0, rockFoam = 0.0, rockCrest = 0.0, rockSolid = 0.0, rockBand = 0.0;
   if (uRockOn > 0.5) {
     vec2 rockTop = vec2(uv.x, uv.y * 0.5), rockLow = rockTop + vec2(0.0, 0.5);
     vec4 rock = texture2D(uRock, rockTop), lee = texture2D(uRock, rockLow);
@@ -318,17 +327,13 @@ void main(){
     rockBand = lee.b * rockSolid * (0.3 + 0.2 * power) * calm;
     float arm = rock.g, pocket = lee.r, eddy = lee.g, bulge = lee.b * (1.0 - rockSolid) * (0.55 + 0.45 * power);
     vec2 rw = vWorld / uGrid;
-    // The face: a ragged rim of clumps and gaps on top of the bulge, never a smooth arc.
-    float clumps = smoothstep(0.33, 0.58, rockFbm(rw / 0.16 + vec2(uTime * 0.15, 0.0)));
-    float rim = (0.12 + 0.27 * power) * (0.6 + 0.8 * rockFbm(rw / 0.1 + 3.0));
-    float face = upstream * (1.0 - smoothstep(rim * 0.4, rim, off)) * clumps;
     // A bank the current runs into breaks it too, a little: only at the water's edge, only where it turns into it.
     vec2 me = vec2(uGrid * 0.2) / uBox.zw, inward = vec2(texture2D(uMask, uv + vec2(me.x, 0.0)).g - texture2D(uMask, uv - vec2(me.x, 0.0)).g, texture2D(uMask, uv + vec2(0.0, me.y)).g - texture2D(uMask, uv - vec2(0.0, me.y)).g);
     float bank = length(inward) > 0.002 ? smoothstep(0.15, 0.55, -dot(normalize(inward), rockWay)) * (1.0 - smoothstep(0.0, 0.35, mask.g)) * smoothstep(0.3, 1.0, run) * 0.6 : 0.0;
     slope *= 1.0 - pocket * 0.85;
     rockPale = bulge * 0.85 * calm;
     rockDark = pocket * (0.17 + 0.15 * power) * calm;
-    float still = face * (0.75 + 0.6 * power) + bank * 0.5, shed = (1.0 - abs(rockFacing)) * (1.0 - smoothstep(0.04, 0.22, off)) * step(0.002, near);
+    float shed = (1.0 - abs(rockFacing)) * (1.0 - smoothstep(0.04, 0.22, off)) * step(0.002, near);
     // The foam is carried down each rock's own wake: its place there (squares down the way the water runs past that rock, and off
     // its middle line) comes with the picture, so it streams straight down the wake and never shears where the river bends.
     // Water no rock's wake reaches (a bank) has the map's own place, drifting slowly.
@@ -337,17 +342,23 @@ void main(){
     // so the foam fades out there instead: a fifth of a square either way, it should move a fifth at most.)
     vec2 seamStep = vec2(uGrid * 0.1) / uBox.zw * vec2(1.0, 0.5);
     float seamJump = max(max(abs(texture2D(uRock, rockTop + vec2(seamStep.x, 0.0)).a - texture2D(uRock, rockTop - vec2(seamStep.x, 0.0)).a), abs(texture2D(uRock, rockTop + vec2(0.0, seamStep.y)).a - texture2D(uRock, rockTop - vec2(0.0, seamStep.y)).a)) * ${(255 * FRAME.span / 254).toFixed(3)}, max(abs(texture2D(uRock, rockLow + vec2(seamStep.x, 0.0)).a - texture2D(uRock, rockLow - vec2(seamStep.x, 0.0)).a), abs(texture2D(uRock, rockLow + vec2(0.0, seamStep.y)).a - texture2D(uRock, rockLow - vec2(0.0, seamStep.y)).a)) * ${FRAME.side.toFixed(1)});
-    float seam = framed * smoothstep(0.32, 0.55, seamJump);
+    float seam = smoothstep(0.32, 0.55, seamJump);
     vec2 wake = vec2((rock.a * 255.0 - 1.0) / 254.0 * ${FRAME.span.toFixed(1)} + ${FRAME.from.toFixed(1)}, (lee.a - 0.5) * ${FRAME.side.toFixed(1)});
     vec2 at = framed > 0.5 ? vec2(wake.x - uTime * (0.35 + 1.9 * run), wake.y) : rw + vec2(uTime * 0.08, 0.0);
+    // The face: a ragged rim of clumps and gaps on top of the bulge, never a smooth arc, the clumps driven into the rock and round it
+    // as the water comes on (slower than it runs past: it piles up there).
+    vec2 piled = framed > 0.5 ? vec2(wake.x - uTime * (0.2 + 0.8 * run), wake.y) : at;
+    float clumps = 0.3 + 0.7 * smoothstep(0.2, 0.68, rockFbm(piled * vec2(0.45, 1.0) / 0.16));
+    float rim = (0.12 + 0.27 * power) * (0.6 + 0.8 * rockFbm(piled / 0.1 + 3.0));
+    float face = upstream * (1.0 - smoothstep(rim * 0.2, rim * 1.3, off)) * clumps, still = face * (0.75 + 0.6 * power) + bank * 0.5;
     // Whirls in the eddies, turning opposite ways by turns.
     vec2 whirlSize = vec2(0.7, 0.6), whirlCell = floor(at / whirlSize), local = (fract(at / whirlSize) - 0.5) * whirlSize;
     float spin = (mod(whirlCell.x + whirlCell.y, 2.0) < 1.0 ? 1.0 : -1.0) * (2.6 + sin(uTime * 0.7 + rockHash(whirlCell) * 6.0));
     float twist = spin * pow(max(0.0, 1.0 - length(local) / 0.35), 2.0) * eddy;
     vec2 whirled = vec2(cos(twist) * local.x - sin(twist) * local.y, sin(twist) * local.x + cos(twist) * local.y) + (whirlCell + 0.5) * whirlSize;
     // Round the flanks it peels off into the two arms of the V; the arms stream down in clots and strings.
-    float sides = shed * smoothstep(0.35, 0.62, rockFbm(at * vec2(1.0, 1.7) + 4.0)), armFoam = arm * smoothstep(0.26, 0.52, rockFbm(at * vec2(0.8, 1.7)));
-    float thick = still + sides * (0.3 + 0.6 * power) + armFoam * (0.35 + 0.85 * power);
+    float sides = shed * (0.3 + 0.7 * smoothstep(0.22, 0.7, rockFbm(at * vec2(1.1, 2.2) + 4.0))), armFoam = arm * (0.3 + 0.7 * smoothstep(0.15, 0.62, rockFbm(at * vec2(1.0, 2.2))));
+    float thick = still + sides * (0.3 + 0.8 * power) + armFoam * (0.35 + 1.1 * power);
     thick += eddy * smoothstep(0.6, 0.8, rockFbm(whirled * 1.8)) * (0.1 + 0.4 * power);
     thick *= smoothstep(0.1, 0.6, run + 0.15);
     // Only on the water side of the waterline, never over the rock's inked edge.
@@ -355,12 +366,13 @@ void main(){
     thick *= 1.0 - seam;
     // Where it strikes, it boils: bubbles swelling and bursting all the time, faster the harder it runs.
     float boil = face * (0.5 + 0.5 * power);
-    rockFoam = rockFoamAt(mix(at, whirled, eddy) * 2.5 + 13.0, clamp(thick + boil * 0.3, 0.0, 1.0), boil, uTime * (0.6 + run));
+    vec2 foamed = rockFoamAt(mix(at, whirled, eddy) * 2.5 + 13.0, clamp(thick + boil * 0.3, 0.0, 1.0), boil, uTime * (0.6 + run));
+    rockFoam = foamed.x; rockCrest = foamed.y * (0.4 + 0.6 * power);
     // (The whirls twist what is seen through them; the lee is calm. The bulge bends nothing: bent, the water's glints read as glass.)
     slope += (whirled - at) * 0.1 * eddy * calm;
     // Swift water throws a few specks off the face, in and out in a blink.
     if (run > 0.6) { vec2 dropAt = vWorld / (uGrid * 0.07), sc = floor(dropAt); float h = rockHash(sc), life = fract(uTime * 2.3 + h), id = floor(uTime * 2.3 + h); vec2 dh = rockHash2(sc + id * 3.1); float drop = 1.0 - smoothstep(0.12 + 0.18 * (1.0 - life), 0.2 + 0.18 * (1.0 - life), length(fract(dropAt) - 0.25 - 0.5 * dh)); rockFoam = max(rockFoam, step(0.9, rockHash(sc + id * 3.1)) * drop * (1.0 - life) * upstream * (1.0 - smoothstep(0.08, 0.3, off)) * smoothstep(0.08, 0.14, off) * smoothstep(0.6, 1.0, run) * 0.75); }
-    rockFoam *= calm * (1.0 - rockSolid);
+    rockFoam *= calm * (1.0 - rockSolid); rockCrest *= calm * (1.0 - rockSolid);
   }
   // The map seen through it, bent; deep water holds less of its bed and more of its own colour.
   vec2 seen = vWorld + (slope + heave) * uGrid * 0.55 * (0.4 + 0.6 * deep);
@@ -621,8 +633,10 @@ void main(){
     }
     col = mix(col, uSea > 0.5 ? vec3(0.93, 0.96, 0.97) * foamTone : vec3(0.86, 0.9, 0.92) * (0.93 + 0.1 * clots), min(1.0, foam) * calm);
   }
-  // Muted, painted foam: off-white tinted by the water's own green, at about 60% of full white.
-  col = mix(col, mix(vec3(0.84, 0.88, 0.83), col * 1.5 + vec3(0.12, 0.16, 0.14), 0.32) * (0.9 + 0.1 * noise(vWorld / (uGrid * 0.2))), min(0.62, rockFoam * 0.6));
+  // Muted, painted foam: off-white tinted by the water's own green, up to about 80%; it thins out softly through grey froth.
+  col = mix(col, mix(vec3(0.84, 0.88, 0.83), col * 1.5 + vec3(0.12, 0.16, 0.14), 0.32) * (0.9 + 0.1 * noise(vWorld / (uGrid * 0.2))), min(0.8, rockFoam * 0.85));
+  // Its crests white where it tumbles, as white water is.
+  col = mix(col, vec3(0.95, 0.97, 0.95), min(0.85, rockCrest * 0.9));
   // Where it has frozen, the map's own water is under the ice; this stops and fades.
   if (uOverWatery > 0.5) { col = mix(col, col * vec3(0.3, 0.4, 0.48) + vec3(0.0, 0.004, 0.01), min(1.0, overShade * 2.1)); col *= 1.0 - overUnder * 0.34; }
   else col *= (1.0 - overShade) * (1.0 - overUnder);
@@ -782,7 +796,7 @@ const rockPicture = (PIXI, spec, box, k, w, h, wet, soft, flowPixels, size) => {
     const dx = (flowPixels[j] - 127.5) / 127.5, dy = (flowPixels[j + 1] - 127.5) / 127.5, length = Math.hypot(dx, dy);
     return length > 0.1 ? [dx / length, dy / length] : [0, 0];
   };
-  const shape = rockShapes(solid, w, h, (i) => wet[i] > 0, flowAt, size * k, run), pixels = new Uint8ClampedArray(w * h * 8), low = w * h * 4;
+  const shape = rockShapes(solid, w, h, (i) => wet[i] > 0, flowAt, size * k, run, [Math.cos(spec.angle), Math.sin(spec.angle)]), pixels = new Uint8ClampedArray(w * h * 8), low = w * h * 4;
   // The rock's edge and its wet band softened a couple of cells, so read back between cells the waterline is a smooth curve.
   const edge = softEdge(cover, w, h), rim = softEdge(Float32Array.from(solid, (on, i) => (on ? shape.band[i] : shape.mound[i]) / 255), w, h);
   for (let i = 0; i < w * h; i++) {

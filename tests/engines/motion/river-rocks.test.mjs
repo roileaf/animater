@@ -119,7 +119,9 @@ test('the water engine draws the rocks: cushion, foam, wake, cut out where the r
     assert.match(frag, /float rockFacing = dot\(toRock, rockWay\)/, 'upstream is where the water runs into it');
     assert.match(frag, /a \*= 1\.0 - rockSolid;/, 'the map\'s own rock shows, not water over it');
     assert.match(frag, /thick \*= smoothstep\(0\.03, 0\.07, off\) \* \(1\.0 - rockSolid\);/, 'foam only on the water side of the waterline');
-    assert.match(frag, /min\(0\.62, rockFoam \* 0\.6\)/, 'muted foam, never full white');
+    assert.match(frag, /min\(0\.8, rockFoam \* 0\.85\)/, 'the froth tinted by the water, short of white');
+    assert.match(frag, /min\(0\.85, rockCrest \* 0\.9\)/, 'its crests white where it tumbles, as white water is');
+    assert.match(frag, /vec2 drawn = q \* vec2\(0\.34, 1\.0\);/, 'foam drawn out along the current, not round blobs');
     assert.match(frag, /texture2D\(uRock, rockLow\)/, 'the lee, eddies and bulge from the picture\'s lower half');
   }
   const engine = readFileSync(new URL('../../../scripts/engines/motion/water-engine.mjs', import.meta.url), 'utf8');
@@ -172,10 +174,15 @@ test('each cell knows its place in its rock\'s wake, so the foam can stream down
   assert.ok(at(along, 30, 50) < at(along, 40, 50), 'upstream, less');
   assert.equal(at(across, 75, 50), frameAcross(0));
   assert.ok(at(across, 75, 60) > frameAcross(0) && at(across, 75, 40) < frameAcross(0), 'either side of its middle line');
-  assert.equal(at(along, 199, 99), 0, 'beyond any wake, none');
+  assert.equal(shapesOf([0, 0], 1).along.reduce((m, v) => Math.max(m, v), 0), 0, 'still water: no wake, none');
   assert.equal(frameAlong(-50), 1, 'held to its range, never read as none');
   const south = shapesOf([0, 1]);
   assert.equal(south.along[75 * south.w + 50], frameAlong(1), 'down the way the water runs');
+  // A rock by a bank, no current read round it: it breaks the water the river's way all the same.
+  const W2 = 200, H2 = 100, byBank = rockShapes(solidIn(W2, H2, 50, 50, 6), W2, H2, () => true, () => [0, 0], 25, 1, [1, 0]);
+  assert.equal(byBank.along[50 * W2 + 75], frameAlong(1));
+  assert.ok(byBank.mound[50 * W2 + 40] > 100, 'its bulge ahead, upstream of it the river\'s way');
+  assert.equal(rockShapes(solidIn(W2, H2, 50, 50, 6), W2, H2, () => true, () => [0, 0], 25, 0, [1, 0]).arm.reduce((m, v) => Math.max(m, v), 0), 0, 'unless the river does not run');
 });
 
 test('the slack water behind a rock fades out along its length, never ending in a hard point', () => {
