@@ -339,3 +339,41 @@ test('an undo entry brings back the shots and the selection, with the playhead a
   assert.equal(readUndo('not json'), null);
   assert.equal(readUndo('{"cur":1}'), null);
 });
+
+test('frameOf is the world rectangle a camera shows, centred on it', async () => {
+  const { frameOf } = await import('../../scripts/shell/cutscene-shell.mjs');
+  assert.deepEqual(frameOf({ x: 1000, y: 500, scale: 2 }, { w: 1600, h: 900 }), { x: 600, y: 275, w: 800, h: 450 });
+  assert.deepEqual(frameOf({ x: 0, y: 0, scale: 0.5 }, { w: 100, h: 50 }), { x: -100, y: -50, w: 200, h: 100 });
+});
+
+test('camFromBox centres on the box at the zoom that fits it, clamped both ends, any corner order', async () => {
+  const { camFromBox } = await import('../../scripts/shell/cutscene-shell.mjs');
+  const screen = { w: 1600, h: 900 }, zoom = { min: 0.25, max: 3 };
+  assert.deepEqual(camFromBox({ x: 0, y: 0 }, { x: 800, y: 900 }, screen, zoom), { x: 400, y: 450, scale: 1 });
+  assert.deepEqual(camFromBox({ x: 800, y: 900 }, { x: 0, y: 0 }, screen, zoom), { x: 400, y: 450, scale: 1 }, 'swapped corners');
+  assert.deepEqual(camFromBox({ x: 100, y: 100 }, { x: 110, y: 105 }, screen, zoom), { x: 105, y: 102.5, scale: 3 }, 'clamped to max');
+  assert.deepEqual(camFromBox({ x: 0, y: 0 }, { x: 64000, y: 100 }, screen, zoom), { x: 32000, y: 50, scale: 0.25 }, 'clamped to min');
+  assert.equal(camFromBox({ x: 0, y: 0 }, { x: 0, y: 0 }, screen, zoom).scale, 3, 'an empty box is the max zoom');
+});
+
+test('inside says whether a point is in a rectangle', async () => {
+  const { inside } = await import('../../scripts/shell/cutscene-shell.mjs');
+  const r = { x: 10, y: 20, w: 100, h: 50 };
+  assert.equal(inside({ x: 50, y: 40 }, r), true);
+  assert.equal(inside({ x: 10, y: 20 }, r), true);
+  assert.equal(inside({ x: 110, y: 70 }, r), true);
+  assert.equal(inside({ x: 9, y: 40 }, r), false);
+  assert.equal(inside({ x: 50, y: 71 }, r), false);
+  assert.equal(inside(null, r), false);
+  assert.equal(inside({ x: 50, y: 40 }, null), false);
+});
+
+test('boxBigEnough wants at least 24 x 18 screen px, at the stage scale', async () => {
+  const { boxBigEnough } = await import('../../scripts/shell/cutscene-shell.mjs');
+  assert.equal(boxBigEnough({ x: 0, y: 0 }, { x: 24, y: 18 }, 1), true);
+  assert.equal(boxBigEnough({ x: 24, y: 18 }, { x: 0, y: 0 }, 1), true, 'any corner order');
+  assert.equal(boxBigEnough({ x: 0, y: 0 }, { x: 23, y: 18 }, 1), false);
+  assert.equal(boxBigEnough({ x: 0, y: 0 }, { x: 24, y: 17 }, 1), false);
+  assert.equal(boxBigEnough({ x: 0, y: 0 }, { x: 12, y: 9 }, 2), true, 'zoomed in, a small world box is big on screen');
+  assert.equal(boxBigEnough({ x: 0, y: 0 }, { x: 40, y: 30 }, 0.5), false);
+});

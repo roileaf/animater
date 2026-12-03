@@ -14,7 +14,7 @@ import { ID } from "../core/model.mjs";
 import {
   newCutscene, newShot, cameraAt, tokenAt, lineAt, titleAt, startsBetween, beatBetween, appearsBetween, clockAt,
   REVEAL_FADE_S, packCutscene, unpackCutscene, packTimeline, unpackTimeline, compileShots, shotStarts, shotsLength,
-  cutsceneNote,
+  cutsceneNote, endState, driftPose,
 } from "../engines/cutscene/cutscene-model.mjs";
 import { cutscenePanelHtml, esc } from "../ui/cutscene-panel.mjs";
 
@@ -180,6 +180,29 @@ export function wideCam(rect, screen, minZoom, maxZoom) {
   return { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2, scale: Math.min(hi, Math.max(lo, fit)) };
 }
 
+// The world rectangle a camera shows on a screen of `screen` px: centred on the camera, the screen over its zoom.
+export function frameOf(cam, screen) {
+  const w = screen.w / cam.scale, h = screen.h / cam.scale;
+  return { x: cam.x - w / 2, y: cam.y - h / 2, w, h };
+}
+
+// The framing a box drawn on the map asks for (corners in world px, either order): its centre, at the larger zoom that
+// still fits it on the screen, inside the zoom limits. An empty box fits at any zoom, so it is the largest.
+export function camFromBox(a, b, screen, zoom = {}) {
+  const bw = Math.abs(b.x - a.x), bh = Math.abs(b.y - a.y);
+  const fit = Math.min(bw > 0 ? screen.w / bw : Infinity, bh > 0 ? screen.h / bh : Infinity);
+  const lo = Number.isFinite(zoom.min) ? zoom.min : 0, hi = Number.isFinite(zoom.max) ? zoom.max : Infinity;
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, scale: Math.min(hi, Math.max(lo, fit)) };
+}
+
+export const inside = (p, r) => !!p && !!r && p.x >= r.x && p.y >= r.y && p.x <= r.x + r.w && p.y <= r.y + r.h;
+
+// A box drawn on the map counts once it is at least this big on the screen (world px times the stage's zoom); smaller is
+// a slip of the hand, not a framing.
+export const BOX_MIN_PX = { w: 24, h: 18 };
+export const boxBigEnough = (a, b, stageScale) =>
+  Math.abs(b.x - a.x) * stageScale >= BOX_MIN_PX.w && Math.abs(b.y - a.y) * stageScale >= BOX_MIN_PX.h;
+
 // Where each token stands at the end, for "Tokens stay where it ends". A token still hidden in the cutscene at that
 // moment (alpha 0) is left where it is, unless its document is visible now: then it vanished during the cutscene, and
 // it is written hidden at its end position, or it would be left standing in view.
@@ -271,8 +294,18 @@ let loop = null;
 let hold = null;
 let overlay = null;
 let sounds = [];
-// A map pick waiting for its click: { kind: "fx" | "frame", down, key, menu }.
+// A map pick waiting for its click: { kind: "fx" | "frame", forId, forShot }. The map press handler answers it.
 let picking = null;
+// Editing on the map: the press listener on the board while it is live ({ view, down, menu }), the press being dragged,
+// the token menu, the PIXI overlay, and where each token stands on the edit stage (id -> { x, y, hidden }).
+let mapEdit = null;
+let gesture = null;
+let pop = null;
+let editGfx = null;
+let editPos = {};
+let editStaged = false;
+// The GM's last press was a director press on the map (captured there), so Ctrl+Z is the director's undo.
+let lastPressWasDirector = false;
 let saveTimer = null;
 let saveScene = null;
 let inWindow = false;
@@ -337,8 +370,13 @@ function panelHtml() {
 }
 
 // The whole window again. A field that had focus (a length just changed with Enter or the spinner) gets it back.
+// The map follows too: editing on it starts, refreshes or stops with what the window now shows.
 function redraw() {
   pendingRedraw = null;
+  try { redrawWindow(); } finally { syncEditing(); }
+}
+
+function redrawWindow() {
   const content = app?.element?.querySelector?.(".window-content");
   if (!content) return;
   const had = globalThis.document?.activeElement;
@@ -616,6 +654,8 @@ function frameBody() {
 function startPreview() {
   const canvas = globalThis.canvas;
   if (previewing || present || !canvas?.ready || !canvas.app?.ticker) return false;
+  // The edit stage lets go first, so the preview grabs the tokens where they really stand.
+  stopEditing();
   previewing = true;
   liveIds = new Set((canvas.tokens?.placeables ?? []).map((tk) => tk.id));
   savedView = { x: canvas.stage.pivot.x, y: canvas.stage.pivot.y, scale: canvas.stage.scale.x };
@@ -879,7 +919,7 @@ function beginPresent(state, fresh) {
   const canvas = globalThis.canvas;
   if (!canvas?.ready || !canvas.app?.ticker) { present = null; return; }
   stopPreview();
-  stopPicking();
+  stopEditing();
   liveIds = new Set((canvas.tokens?.placeables ?? []).map((tk) => tk.id));
   presentView = { x: canvas.stage.pivot.x, y: canvas.stage.pivot.y, scale: canvas.stage.scale.x };
   // A fresh present fires what sits right at its start; a late joiner fires only what is still ahead.
@@ -1132,52 +1172,448 @@ function pickSound() {
   }).render(true);
 }
 
-// "+ Effect" and "Frame a token…": the next click on the map is the answer, Escape (or a right-click) cancels.
-// (Minimal for now; editing on the map replaces it.)
+// ---- Editing on the map ----
+//
+// While the window is open (not minimized) on a shot, and nothing previews or presents, the GM's left presses on the
+// board are the director's: captured before Foundry, they frame the shot (a box, or sliding the frame) and walk tokens
+// (dragging a token's end position; a press without moving opens its menu). Right button and wheel stay Foundry's.
+// Tokens stand where the shot leaves them (the edit stage), and a PIXI overlay in the controls layer shows the frame.
+// Every way out (minimize, close, preview, present, a scene change) takes all of it down, so Foundry's left click works.
+
+const EDIT_INK = 0xff6a3d;
+const WALK_INK = 0xffd68c;
+const FX_INK = 0xc792ff;
+const HIDDEN_ON_STAGE = 0.3;
+const MOVE_PX = 5;
+
+function editing() {
+  const cs = current();
+  return !!(app?.rendered && !app.minimized && cs?.shots?.length && Number.isInteger(cur) && cs.shots[cur]
+    && !previewing && !present && globalThis.canvas?.ready);
+}
+
+// Starts, refreshes or stops editing on the map to match the window, the canvas and what is playing.
+function syncEditing() {
+  if (!editing()) { if (mapEdit || editStaged || editGfx || pop) stopEditing(); return; }
+  if (!mapEdit) startEditing();
+  refreshEdit();
+}
+
+function startEditing() {
+  const view = globalThis.canvas?.app?.view;
+  if (!view) return;
+  const down = (event) => onMapDown(event);
+  // A right press that cancelled a pick also cancels its context menu.
+  const menu = (event) => { if (mapEdit?.swallowMenu) { mapEdit.swallowMenu = false; event.preventDefault(); event.stopImmediatePropagation(); } };
+  mapEdit = { view, down, menu, swallowMenu: false };
+  view.addEventListener("pointerdown", down, true);
+  view.addEventListener("contextmenu", menu, true);
+}
+
+function stopEditing() {
+  endGesture(false);
+  closePop();
+  stopPicking();
+  if (mapEdit) {
+    try {
+      mapEdit.view.removeEventListener("pointerdown", mapEdit.down, true);
+      mapEdit.view.removeEventListener("contextmenu", mapEdit.menu, true);
+    } catch { /* the board went away */ }
+    mapEdit = null;
+  }
+  removeEditOverlay();
+  editPos = {};
+  if (editStaged) { editStaged = false; releaseStage(); }
+}
+
+// The edit stage and the overlay again, after any change to the shots, the selected shot, or the view.
+function refreshEdit() {
+  if (!mapEdit) return;
+  const cs = current();
+  if (!cs?.shots?.[cur]) return;
+  const start = sceneStart();
+  const end = endState(cs, start, cur).tokens;
+  editPos = end;
+  const hold = {};
+  for (const [id, at] of Object.entries(end)) hold[id] = { x: at.x, y: at.y, alpha: at.hidden ? HIDDEN_ON_STAGE : 1 };
+  // A hidden token no shot names is hidden at the end too: dimmed the same way, where it stands.
+  for (const tk of globalThis.canvas?.tokens?.placeables ?? []) {
+    const d = tk?.document;
+    if (d?.hidden && !(tk.id in hold) && Number.isFinite(d.x) && Number.isFinite(d.y)) hold[tk.id] = { x: d.x, y: d.y, alpha: HIDDEN_ON_STAGE };
+  }
+  holdTokens(hold);
+  editStaged = true;
+  drawEditOverlay(cs, start);
+}
+
+// Where a token stands on the edit stage: its end of the selected shot if any shot names it, else where it is.
+function stagePos(tk) {
+  const at = editPos[tk.id];
+  return at ? { x: at.x, y: at.y } : { x: tk.document?.x ?? tk.x, y: tk.document?.y ?? tk.y };
+}
+
+// The topmost token under a world point, at its edit-stage position.
+function tokenUnder(p) {
+  let best = null, bestSort = -Infinity;
+  for (const tk of globalThis.canvas?.tokens?.placeables ?? []) {
+    if (!tk?.document || (!tk.visible && !held.has(tk.id))) continue;
+    const at = stagePos(tk);
+    if (!inside(p, { x: at.x, y: at.y, w: tk.w, h: tk.h })) continue;
+    const sort = tk.document.sort ?? 0;
+    if (sort >= bestSort) { best = tk; bestSort = sort; }
+  }
+  return best;
+}
+
+const stageScale = () => globalThis.canvas?.stage?.scale?.x || 1;
+const worldPoint = (event) => globalThis.canvas.canvasCoordinatesFromClient({ x: event.clientX, y: event.clientY });
+const tokenName = (tk) => tk?.document?.name ?? tk?.name ?? "the token";
+const tokenCentre = (tk) => { const at = stagePos(tk); return { x: Math.round(at.x + tk.w / 2), y: Math.round(at.y + tk.h / 2) }; };
+
+function consume(event) {
+  event.stopImmediatePropagation();
+  event.preventDefault();
+}
+
+function onMapDown(event) {
+  if (!editing()) { stopEditing(); return; }
+  if (event.button === 2 && picking) {
+    consume(event);
+    mapEdit.swallowMenu = true;
+    stopPicking();
+    redraw();
+    return;
+  }
+  if (event.button !== 0 || gesture) return;
+  consume(event);
+  lastPressWasDirector = true;
+  closePop();
+  const w = worldPoint(event);
+  if (picking) { pickAt(w); return; }
+  const cs = current(), sh = cs.shots[cur];
+  const tk = tokenUnder(w);
+  const g = { i: cur, shot: sh, client: { x: event.clientX, y: event.clientY }, w0: w, snapped: false };
+  if (tk) {
+    const at = stagePos(tk);
+    Object.assign(g, { type: "tok", tk, id: tk.id, grab: { x: w.x - at.x, y: w.y - at.y }, moved: false });
+  } else if (inside(w, frameOf(sh.cam, screenSize()))) {
+    Object.assign(g, { type: "frame", c0: { ...sh.cam } });
+  } else {
+    Object.assign(g, { type: "box", w1: null });
+  }
+  beginGesture(g);
+}
+
+function beginGesture(g) {
+  gesture = g;
+  g.move = (event) => onGestureMove(event);
+  g.up = (event) => onGestureUp(event);
+  g.cancel = () => { endGesture(); refreshEdit(); };
+  globalThis.addEventListener("pointermove", g.move, true);
+  globalThis.addEventListener("pointerup", g.up, true);
+  globalThis.addEventListener("pointercancel", g.cancel, true);
+}
+
+// `draw` false: taken down on the way out, so nothing draws the window (and starts editing again) from here.
+function endGesture(draw = true) {
+  const g = gesture;
+  if (!g) return;
+  gesture = null;
+  globalThis.removeEventListener("pointermove", g.move, true);
+  globalThis.removeEventListener("pointerup", g.up, true);
+  globalThis.removeEventListener("pointercancel", g.cancel, true);
+  // A gesture that changed the shot saves it and draws the window once, at its end.
+  if (g.snapped) { scheduleSave(); if (draw) redrawSoon(); }
+}
+
+// The shot changes under the pointer: one undo snapshot for the whole gesture, taken at its first real change.
+function gestureChange(g, fn) {
+  const cs = current();
+  if (!cs || cs.shots[g.i] !== g.shot || !editable()) return;
+  const before = undoEntry(cs.shots, cur);
+  fn(g.shot);
+  if (undoEntry(cs.shots, cur) === before) return;
+  if (!g.snapped) { undo.push(before); g.snapped = true; redrawTools(false); }
+  refreshEdit();
+}
+
+function onGestureMove(event) {
+  const g = gesture;
+  if (!g || !globalThis.canvas?.ready) return;
+  const w = worldPoint(event);
+  if (g.type === "tok") {
+    if (!g.moved && Math.hypot(event.clientX - g.client.x, event.clientY - g.client.y) < MOVE_PX) return;
+    g.moved = true;
+    const x = Math.round(w.x - g.grab.x), y = Math.round(w.y - g.grab.y);
+    gestureChange(g, (sh) => { sh.moves ??= {}; sh.moves[g.id] = { x, y }; });
+  } else if (g.type === "frame") {
+    const x = Math.round(g.c0.x + (w.x - g.w0.x)), y = Math.round(g.c0.y + (w.y - g.w0.y));
+    gestureChange(g, (sh) => { sh.cam = { ...sh.cam, x, y }; });
+  } else {
+    g.w1 = w;
+    drawEditOverlay(current(), sceneStart());
+  }
+}
+
+function onGestureUp(event) {
+  const g = gesture;
+  if (!g) return;
+  endGesture();
+  if (!editing()) return;
+  if (g.type === "tok" && !g.moved) { openPop(g.tk, event.clientX, event.clientY); refreshEdit(); return; }
+  if (g.type === "box" && g.w1 && boxBigEnough(g.w0, g.w1, stageScale())) {
+    const [min, max] = zoomLimits();
+    const cam = camFromBox(g.w0, g.w1, screenSize(), { min, max });
+    const i = current()?.shots?.indexOf(g.shot) ?? -1;
+    if (i >= 0) edit((c, sh) => { sh.cam = { x: Math.round(cam.x), y: Math.round(cam.y), scale: Math.round(cam.scale * 1000) / 1000 }; }, { i });
+  }
+  refreshEdit();
+}
+
+// "+ Effect" and "Frame a token…": the next left press on the map answers (the edit stage's token under it, or the
+// spot); Escape or a right press cancels.
 function startPicking(kind) {
   stopPicking();
-  const canvas = globalThis.canvas;
   const cs = current();
-  if (!canvas?.ready || !cs?.shots?.[cur]) return;
-  const forId = currentId, forShot = cs.shots[cur];
-  const down = (event) => {
-    if (event.target !== canvas.app.view) return;
-    event.stopImmediatePropagation();
-    event.preventDefault();
-    if (event.button !== 0) { stopPicking(); redraw(); return; }
-    const p = canvas.canvasCoordinatesFromClient({ x: event.clientX, y: event.clientY });
-    const token = (canvas.tokens?.placeables ?? [])
-      .filter((tk) => tk.visible && p.x >= tk.x && p.y >= tk.y && p.x <= tk.x + tk.w && p.y <= tk.y + tk.h)
-      .sort((a, b) => (b.document.sort ?? 0) - (a.document.sort ?? 0))[0];
-    if (kind === "frame" && !token) return;
-    stopPicking();
-    const now = current();
-    const i = now && now.id === forId ? now.shots.indexOf(forShot) : -1;
-    if (i < 0) { redraw(); return; }
-    if (kind === "frame") {
-      edit((c, sh) => { sh.cam = { x: Math.round(token.x + token.w / 2), y: Math.round(token.y + token.h / 2), scale: 1.6 }; }, { i });
-      return;
-    }
-    edit((c, sh) => {
-      sh.fx.push(token ? { effect: "", when: "middle", attach: token.id } : { effect: "", when: "middle", x: Math.round(p.x), y: Math.round(p.y) });
-    }, { i });
-    globalThis.ui?.notifications?.info(token ? `Effect on ${token.document?.name ?? "the token"}. Name the effect or recipe in the window.` : "Effect placed. Name the effect or recipe in the window.");
-  };
-  const key = (event) => { if (event.key === "Escape") { event.stopImmediatePropagation(); event.preventDefault(); stopPicking(); redraw(); } };
-  const menu = (event) => { if (event.target === canvas.app.view) event.preventDefault(); };
-  picking = { kind, down, key, menu };
-  globalThis.addEventListener("pointerdown", down, true);
-  globalThis.addEventListener("keydown", key, true);
-  globalThis.addEventListener("contextmenu", menu, true);
+  if (!editing() || !cs?.shots?.[cur]) return;
+  closePop();
+  picking = { kind, forId: currentId, forShot: cs.shots[cur] };
   redraw();
 }
 
 function stopPicking() {
-  if (!picking) return;
-  globalThis.removeEventListener("pointerdown", picking.down, true);
-  globalThis.removeEventListener("keydown", picking.key, true);
-  globalThis.removeEventListener("contextmenu", picking.menu, true);
   picking = null;
+}
+
+function pickAt(p) {
+  const { kind, forId, forShot } = picking;
+  const token = tokenUnder(p);
+  if (kind === "frame" && !token) return;
+  stopPicking();
+  const now = current();
+  const i = now && now.id === forId ? now.shots.indexOf(forShot) : -1;
+  if (i < 0) { redraw(); return; }
+  if (kind === "frame") { frameOn(token, i); return; }
+  addEffect(token, p, i);
+}
+
+function frameOn(token, i) {
+  const c = tokenCentre(token);
+  edit((cs, sh) => { sh.cam = { x: c.x, y: c.y, scale: 1.6 }; }, { i });
+}
+
+function addEffect(token, p, i) {
+  edit((cs, sh) => {
+    sh.fx.push(token ? { effect: "", when: "middle", attach: token.id } : { effect: "", when: "middle", x: Math.round(p.x), y: Math.round(p.y) });
+  }, { i });
+  globalThis.ui?.notifications?.info(token ? `Effect on ${tokenName(token)}. Name the effect or recipe in the window.` : "Effect placed. Name the effect or recipe in the window.");
+}
+
+// ---- The token menu ----
+
+const POP_CSS = `
+.animater-cutscene-pop { position: fixed; z-index: 9999; background: #24262d; border: 1px solid #45474f; border-radius: 6px; padding: 4px; box-shadow: 0 6px 18px #000a; min-width: 190px; font: 13px system-ui, sans-serif; color: #ddd; }
+.animater-cutscene-pop .t { color: #c9a26b; padding: 4px 12px 2px; font-size: 11px; }
+.animater-cutscene-pop button { display: block; width: 100%; text-align: left; border: 0; background: none; color: inherit; padding: 6px 12px; cursor: pointer; font: inherit; line-height: normal; border-radius: 4px; }
+.animater-cutscene-pop button:hover { background: #33363e; }
+.animater-cutscene-pop button.on::after { content: " ✓"; color: #c9a26b; }
+`;
+
+// Whether the token is hidden as the shot begins: at the end of the shot before, or as it stands now for the first.
+function hiddenBefore(cs, start, id) {
+  const prev = cur > 0 ? endState(cs, start, cur - 1).tokens[id] : null;
+  return !!(prev ? prev.hidden : start[id]?.hidden);
+}
+
+function openPop(tk, clientX, clientY) {
+  closePop();
+  const doc = globalThis.document, cs = current(), sh = cs?.shots?.[cur];
+  if (!doc?.createElement || !sh || !tk) return;
+  const id = tk.id, name = esc(tokenName(tk));
+  const wasHidden = hiddenBefore(cs, sceneStart(), id);
+  const show = wasHidden ? true : false;
+  const showLabel = cur === 0 ? (wasHidden ? "👁 Starts visible" : "🚫 Starts hidden") : (wasHidden ? "👁 Appears in this shot" : "🚫 Vanishes in this shot");
+  const el = doc.createElement("div");
+  el.className = "animater-cutscene-pop";
+  el.innerHTML = `<style>${POP_CSS}</style><div class="t">${name} in shot ${cur + 1}</div>`
+    + `<button type="button" data-p="show" class="${sh.show?.[id] === show ? "on" : ""}">${showLabel}</button>`
+    + `<button type="button" data-p="fx">✦ Effect on ${name}</button>`
+    + `<button type="button" data-p="frame">🎥 Frame the shot on ${name}</button>`
+    + (sh.moves?.[id] ? `<button type="button" data-p="stay">⏹ Doesn't walk in this shot</button>` : "");
+  doc.body.append(el);
+  const wide = globalThis.innerWidth || 1600, tall = globalThis.innerHeight || 900;
+  const box = el.getBoundingClientRect?.() ?? { width: 220, height: 160 };
+  el.style.left = `${Math.max(4, Math.min(clientX + 12, wide - box.width - 8))}px`;
+  el.style.top = `${Math.max(4, Math.min(clientY, tall - box.height - 8))}px`;
+  const forShot = sh, forId = currentId;
+  el.addEventListener("click", (event) => {
+    const what = event.target?.closest?.("[data-p]")?.dataset?.p;
+    if (!what) return;
+    closePop();
+    const now = current();
+    const i = now && now.id === forId ? now.shots.indexOf(forShot) : -1;
+    if (i < 0) return;
+    lastPressWasDirector = true;
+    if (what === "show") edit((c, s) => { s.show ??= {}; if (s.show[id] === show) delete s.show[id]; else s.show[id] = show; }, { i });
+    else if (what === "fx") addEffect(tk, null, i);
+    else if (what === "frame") frameOn(tk, i);
+    else if (what === "stay") edit((c, s) => { if (!s.moves?.[id]) return false; delete s.moves[id]; }, { i });
+  });
+  // Any press outside closes it (and goes on to do what it does).
+  const outside = (event) => { if (!el.contains(event.target)) closePop(); };
+  globalThis.addEventListener("pointerdown", outside, true);
+  pop = { el, outside };
+}
+
+function closePop() {
+  if (!pop) return;
+  globalThis.removeEventListener("pointerdown", pop.outside, true);
+  try { pop.el.remove(); } catch { /* already gone */ }
+  pop = null;
+}
+
+// ---- The overlay: frame, dim, drift, box, walks, effect spots (world coordinates, line widths in screen px) ----
+
+function textClass() {
+  return globalThis.foundry?.canvas?.containers?.PreciseText ?? globalThis.PIXI?.Text;
+}
+
+function ensureEditOverlay() {
+  const PIXI = globalThis.PIXI, layer = globalThis.canvas?.controls;
+  if (!PIXI || !layer) return null;
+  if (editGfx && !editGfx.root.destroyed && editGfx.root.parent === layer) return editGfx;
+  removeEditOverlay();
+  const root = new PIXI.Container();
+  root.eventMode = "none";
+  root.interactiveChildren = false;
+  const g = new PIXI.Graphics();
+  const labels = new PIXI.Container();
+  root.addChild(g, labels);
+  layer.addChild(root);
+  editGfx = { root, g, labels, pool: [] };
+  return editGfx;
+}
+
+function removeEditOverlay() {
+  const gfx = editGfx;
+  editGfx = null;
+  if (!gfx) return;
+  try { gfx.root.parent?.removeChild(gfx.root); } catch { /* layer gone */ }
+  try { if (!gfx.root.destroyed) gfx.root.destroy({ children: true }); } catch { /* already gone */ }
+}
+
+// A text label from the pool (made once, reused on every redraw: pans redraw often).
+function label(gfx, k, text, color, size) {
+  let t = gfx.pool[k];
+  if (!t || t.destroyed) {
+    const Text = textClass();
+    t = new Text("", { fontFamily: "system-ui, sans-serif", fontSize: size, fontWeight: "600", fill: color, stroke: 0x000000, strokeThickness: 3 });
+    gfx.pool[k] = t;
+    gfx.labels.addChild(t);
+  }
+  if (t.text !== text) t.text = text;
+  if (t.style && t.style.fill !== color) t.style.fill = color;
+  t.visible = true;
+  return t;
+}
+
+// Dashes along a line, as short segments (PIXI draws no dashed lines).
+function dashLine(g, a, b, dash, gap) {
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  if (!(len > 0)) return;
+  const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+  for (let s = 0; s < len; s += dash + gap) {
+    const e = Math.min(len, s + dash);
+    g.moveTo(a.x + ux * s, a.y + uy * s);
+    g.lineTo(a.x + ux * e, a.y + uy * e);
+  }
+}
+
+function dashRect(g, r, dash, gap) {
+  const tl = { x: r.x, y: r.y }, tr = { x: r.x + r.w, y: r.y }, br = { x: r.x + r.w, y: r.y + r.h }, bl = { x: r.x, y: r.y + r.h };
+  dashLine(g, tl, tr, dash, gap); dashLine(g, tr, br, dash, gap); dashLine(g, br, bl, dash, gap); dashLine(g, bl, tl, dash, gap);
+}
+
+function drawEditOverlay(cs, start) {
+  const sh = cs?.shots?.[cur];
+  const canvas = globalThis.canvas;
+  if (!mapEdit || !sh || !canvas?.ready) return;
+  const gfx = ensureEditOverlay();
+  if (!gfx) return;
+  const { g } = gfx;
+  const k = 1 / stageScale();
+  const screen = screenSize();
+  g.clear();
+  for (const t of gfx.pool) if (t && !t.destroyed) t.visible = false;
+  let used = 0;
+
+  // Everything outside the frame dimmed, over the whole canvas: four bands around the frame, clipped to it.
+  const d = canvas.dimensions?.rect;
+  const all = d ? { x: d.x, y: d.y, w: d.width ?? d.w, h: d.height ?? d.h } : null;
+  const f = frameOf(sh.cam, screen);
+  if (all) {
+    const x0 = all.x, y0 = all.y, x1 = all.x + all.w, y1 = all.y + all.h;
+    const fx0 = Math.max(x0, Math.min(x1, f.x)), fy0 = Math.max(y0, Math.min(y1, f.y));
+    const fx1 = Math.max(x0, Math.min(x1, f.x + f.w)), fy1 = Math.max(y0, Math.min(y1, f.y + f.h));
+    g.beginFill(0x000000, 0.5);
+    if (fy0 > y0) g.drawRect(x0, y0, all.w, fy0 - y0);
+    if (y1 > fy1) g.drawRect(x0, fy1, all.w, y1 - fy1);
+    if (fx0 > x0 && fy1 > fy0) g.drawRect(x0, fy0, fx0 - x0, fy1 - fy0);
+    if (x1 > fx1 && fy1 > fy0) g.drawRect(fx1, fy0, x1 - fx1, fy1 - fy0);
+    g.endFill();
+  }
+
+  // The frame, and its label.
+  g.lineStyle(2.5 * k, EDIT_INK, 1);
+  g.drawRect(f.x, f.y, f.w, f.h);
+  const drift = sh.drift === "in" ? " (pushes in to the dashed box)" : sh.drift === "out" ? " (pulls out to the dashed box)" : "";
+  const name = label(gfx, used++, `Shot ${cur + 1}: what players see${drift}`, EDIT_INK, 13);
+  name.scale.set(k);
+  name.position.set(f.x + 8 * k, f.y + 5 * k);
+
+  // Where a drifting shot ends, dashed.
+  if (sh.drift && sh.drift !== "none") {
+    g.lineStyle(1.5 * k, EDIT_INK, 0.9);
+    dashRect(g, frameOf(driftPose(sh, 1), screen), 8 * k, 6 * k);
+  }
+
+  // Each walking token: a dashed arrow from where it stands as the shot begins to where it ends, centre to centre.
+  const before = cur > 0 ? endState(cs, start, cur - 1).tokens : {};
+  for (const [id, to] of Object.entries(sh.moves ?? {})) {
+    const tk = canvas.tokens?.get?.(id);
+    const from = before[id] ?? start[id];
+    if (!tk || !from) continue;
+    const a = { x: from.x + tk.w / 2, y: from.y + tk.h / 2 }, b = { x: to.x + tk.w / 2, y: to.y + tk.h / 2 };
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len < 2) continue;
+    g.lineStyle(2.5 * k, WALK_INK, 0.85);
+    dashLine(g, a, b, 7 * k, 6 * k);
+    const an = Math.atan2(b.y - a.y, b.x - a.x), head = 14 * k;
+    g.lineStyle(0);
+    g.beginFill(WALK_INK, 0.95);
+    g.drawPolygon([b.x, b.y, b.x - head * Math.cos(an - 0.45), b.y - head * Math.sin(an - 0.45), b.x - head * Math.cos(an + 0.45), b.y - head * Math.sin(an + 0.45)]);
+    g.endFill();
+  }
+
+  // Effects placed on a spot of the map.
+  for (const fx of sh.fx ?? []) {
+    if (fx.attach || !Number.isFinite(fx.x) || !Number.isFinite(fx.y)) continue;
+    const star = label(gfx, used++, "✦", FX_INK, 22);
+    star.scale.set(k);
+    star.anchor?.set?.(0.5, 0.5);
+    star.position.set(fx.x, fx.y);
+  }
+
+  // The box being drawn.
+  if (gesture?.type === "box" && gesture.w1) {
+    const a = gesture.w0, b = gesture.w1;
+    g.lineStyle(1.5 * k, 0xffffff, 1);
+    dashRect(g, { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) }, 6 * k, 5 * k);
+  }
+}
+
+function onCanvasPan() {
+  if (mapEdit && editGfx) drawEditOverlay(current(), sceneStart());
 }
 
 async function newOne() {
@@ -1347,13 +1783,21 @@ function flushPending() {
   fn?.();
 }
 
-// Ctrl+Z undoes a director edit, but only when the GM's last press was in this window: elsewhere it is Foundry's.
+// Ctrl+Z undoes a director edit, but only when the GM's last press was in this window or a director press on the map:
+// elsewhere it is Foundry's.
 // A text field keeps its own typing undo. (KeyZ too: on another keyboard layout the key may not say "z".)
 function onKey(event) {
   if (pendingRedraw) { pressing = false; flushPending(); }
+  // Escape closes the token menu, or cancels a pick waiting for its click on the map.
+  if (event.key === "Escape" && (pop || picking)) {
+    consume(event);
+    closePop();
+    if (picking) { stopPicking(); redraw(); }
+    return;
+  }
   if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return;
   if (event.code !== "KeyZ" && String(event.key).toLowerCase() !== "z") return;
-  if (!inWindow || !app?.rendered || app.minimized) return;
+  if (!(inWindow || lastPressWasDirector) || !app?.rendered || app.minimized) return;
   if (event.target?.closest?.("input:not([type=checkbox]), textarea, [contenteditable]")) return;
   event.stopImmediatePropagation();
   event.preventDefault();
@@ -1364,6 +1808,8 @@ function onAnyPointer(event) {
   const root = app?.element;
   inWindow = !!root && root.contains(event.target);
   pressing = inWindow;
+  // The map's own press handler runs after this one and marks a press it takes as the director's.
+  lastPressWasDirector = false;
   // A press whose release never reached the page (a native select's popup, a cancelled touch) left a redraw waiting.
   if (!inWindow && pendingRedraw) flushPending();
 }
@@ -1398,9 +1844,25 @@ function windowClass() {
       this.element.addEventListener("change", onChange);
       this.element.addEventListener("focusout", (event) => { if (event.target) typedIn.delete(event.target); });
     }
+    _onRender(context, options) {
+      super._onRender?.(context, options);
+      syncEditing();
+    }
+    // Minimized, the map is Foundry's again; restored, editing comes back. (v14 has no minimize hook: the flag flips
+    // synchronously at the start of both, so editing follows right away.)
+    async minimize() {
+      const done = super.minimize();
+      syncEditing();
+      return done;
+    }
+    async maximize() {
+      const done = super.maximize();
+      syncEditing();
+      return done;
+    }
     async close(options) {
       stopPreview();
-      stopPicking();
+      stopEditing();
       flushSave();
       return super.close(options);
     }
@@ -1458,8 +1920,11 @@ export function initCutscenes(given = {}) {
         applyPresent({ ...present, ended: "scene" });
       } finally { tearingDown = false; }
     }
-    stopPreview(); stopPicking(); flushSave();
+    stopPreview(); stopEditing(); flushSave();
   });
+  // The overlay's line widths and labels follow the zoom; the edit stage follows token documents that move meanwhile.
+  Hooks?.on("canvasPan", onCanvasPan);
+  Hooks?.on("updateToken", () => { if (mapEdit && !gesture) refreshEdit(); });
   Hooks?.on("canvasReady", () => {
     if (app?.rendered) { reload(); redraw(); }
     else undo.clear();
