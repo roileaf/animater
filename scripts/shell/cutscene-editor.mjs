@@ -19,6 +19,7 @@ import {
 } from "../engines/cutscene/cutscene-model.mjs";
 import { stageAt, createStage } from "./cutscene-stage.mjs";
 import { canvasEdit } from "./cutscene-canvas-edit.mjs";
+import { libraryFactory } from "./cutscene-library.mjs";
 import { presentCutscene, presenting, loadCutscenes, saveCutscene, deleteCutscene, initPresent } from "./cutscene-present.mjs";
 import { EDITOR_CSS, editorHtml, topBarHtml, libraryHtml, inspectorHtml, timelineHtml, esc } from "../ui/cutscene-editor-html.mjs";
 import {
@@ -56,6 +57,8 @@ export const setCanvasEdit = (factory) => { plugins.canvasEdit = typeof factory 
 export const setEditorLibrary = (factory) => { plugins.library = typeof factory === "function" ? factory : null; };
 // Editing on the map (Task 6) is built in: active whenever the editor opens.
 setCanvasEdit(canvasEdit);
+// The library's data and thumbnails (Task 7) are built in too.
+setEditorLibrary(libraryFactory);
 
 // main.mjs (Task 8) lends findRecipe, playLocal and listRecipes. The present module is told to step the editor aside
 // while a cutscene is presented (its deps merge, so main.mjs's own initPresent call keeps its findRecipe/playLocal).

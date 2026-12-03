@@ -221,7 +221,13 @@ const TEXT_STYLES = [
   ['hand', 'Handwritten', 'font-family:Segoe Print,Comic Sans MS,cursive;font-size:18px'],
   ['rune', 'Arcane', 'font-family:Courier New,monospace;color:#c58cff;font-size:18px'],
 ];
-const JB_QUICK = ['All', 'Explosion', 'Fire', 'Lightning', 'Energy', 'Impact', 'Magic Signs', 'Smoke', 'Portals', 'Healing', 'Nature', 'Liquid', 'Ice', 'Marker', 'On Token'];
+// Quick categories are the installed library's own biggest ones, so every chip matches something.
+const JB_QUICK_MAX = 14;
+const jbQuick = (list) => {
+  const n = new Map();
+  for (const g of list) n.set(g.cat, (n.get(g.cat) ?? 0) + 1);
+  return ['All', ...[...n].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, JB_QUICK_MAX).map(([c]) => c)];
+};
 
 const vtag = (src) => `<video muted loop playsinline preload="none" data-vsrc="${esc(src)}"></video>`;
 const catChips = (cats, cur) => `<div class="cats">${cats.map((c) => `<span data-act="lib-cat" data-val="${esc(c)}" class="${c === cur ? 'on' : ''}">${esc(c)}</span>`).join('')}</div>`;
@@ -247,7 +253,7 @@ function fxLibrary(lib) {
   }
   const folders = [...new Set(jbList.map((g) => g.cat))].sort();
   h += `<input class="search" data-field="lib-q" placeholder="Search all ${jbList.length} JB2A effects…" value="${esc(q)}">`
-    + catChips(JB_QUICK, cat)
+    + catChips(jbQuick(jbList), cat)
     + `<select data-field="lib-cat" style="width:100%;margin-bottom:8px"><option value="All">Every folder…</option>${folders.map((c) => `<option value="${esc(c)}"${c === cat ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>`;
   const open = lib.open ? jbList.find((g) => g.key === lib.open) : null;
   if (open) {

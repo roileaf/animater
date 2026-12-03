@@ -383,3 +383,11 @@ test("the ruler has a length handle at X(length)", () => {
   const s = base();
   assert.match(timelineHtml(s), /<div class="lenend" data-len="1" style="left:970px"/);
 });
+
+test("library: jb2a quick categories are the library's own, biggest first", () => {
+  const s = base();
+  s.lib.jb2a = [...jb(), { key: "jb2a.z", name: "Z", cat: "Ice", rep: 0, files: [{ file: "z.webm", label: "A" }] }];
+  s.lib.fxSrc = "jb2a";
+  const chips = [...libraryHtml(s).matchAll(/data-act="lib-cat" data-val="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(chips, ["All", "Fire", "Ice"]);
+});
