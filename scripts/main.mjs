@@ -6609,7 +6609,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
       onChange: () => aimBreach() });
     add({ name: "animaterMoments", title: "Moments: call a shudder, a pulse, a grey world — on every screen, changing nothing", icon: "fa-solid fa-wand-sparkles", order: order + 1.8, button: true, visible: toolShown("toolMoments"),
       onChange: () => openMomentsPanel() });
-    add({ name: "animaterCutscenes", title: "Cutscenes: stage a short scene on the map (camera, tokens, effects, lines, sounds) and play it", icon: "fa-solid fa-clapperboard", order: order + 1.82, button: true,
+    add({ name: "animaterCutscenes", title: "Cutscenes: stage a short scene on the map (camera, tokens, effects, lines, sounds) and play it", icon: "fa-solid fa-clapperboard", order: order + 1.82, button: true, visible: toolShown("toolCutscenes"),
       onChange: () => openCutsceneDirector() });
     // A boss's entrance: the panel for the selected creature (or the next one selected), pressed again to close.
     add({ name: "animaterBossEntrance", title: "Boss entrance: a creature arrives the way it moves, then its title card, on every screen", icon: "fa-solid fa-crown", order: order + 1.85, button: true, visible: !!game.user?.isGM && toolShown("toolBossEntrance"),
@@ -15217,6 +15217,7 @@ Hooks.once("init", () => {
     ['toolBreachWall','Show the Breach wall button','In the Animater controls, for the GM: click on a wall marked Breakable wall: Yes to breach it there at once.'],
     ['toolMoments','Show the Moments button','In the Animater controls, for the GM: a panel that calls a shudder, a colour over everything, a grey world or a view that will not settle, on every screen at once. It changes nothing in the world and it all stops.'],
     ['toolBossEntrance','Show the Boss entrance button','In the Animater controls, for the GM: a small panel where the selected creature arrives the way it moves, then its title card, on every screen.'],
+    ['toolCutscenes','Show the Cutscenes button','In the Animater controls, for the GM: a window where you stage a short scene on the map (camera, tokens, effects, lines, sounds) and play it.'],
     ['toolClearBlood','Show the Clear blood button','In the Animater controls, under Blood. Blood still fades by itself.'],
     ['toolSplatBlood','Show the Splat blood button','In the Animater controls, under Blood, for the GM: old blood on the ground around the selected tokens, kept with the scene until Clear blood.'],
     ['toolBakeBlood','Show the Bake blood button','In the Animater controls, under Blood, for the GM: the blood on the floor becomes one tile the scene keeps, saved in the world\'s files.'],

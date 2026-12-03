@@ -167,7 +167,7 @@ function pickerHtml(list, cs) {
     + '<button data-act="new" title="New cutscene">＋</button><button data-act="rename" title="Rename">✎</button><button data-act="delete-cutscene" title="Delete cutscene">🗑</button></div>';
 }
 
-export function cutscenePanelHtml({ list = [], cs: given = null, t = 0, tokens = {}, open = true, sel = null, recording = false, held = false } = {}) {
+export function cutscenePanelHtml({ list = [], cs: given = null, t = 0, tokens = {}, open = true, sel = null, recording = false, held = false, playing = false } = {}) {
   const cs = given && { ...given, length: given.length > 0 && Number.isFinite(given.length) ? given.length : 16 };
   const head = `<style>${CUTSCENE_CSS}</style>${pickerHtml(list, cs)}`;
   if (!cs) {
@@ -175,7 +175,7 @@ export function cutscenePanelHtml({ list = [], cs: given = null, t = 0, tokens =
   }
   const bar = '<div class="tools">'
     + `<button class="recb${recording ? ' on' : ''}" data-act="record">${recording ? '■ Stop recording' : '● Record'}</button>`
-    + `<button class="main" data-act="play">${held ? '▶ Continue' : '▶ Play'}</button>`
+    + `<button class="main" data-act="play">${held ? '▶ Continue' : playing && !recording ? '❚❚ Pause' : '▶ Play'}</button>`
     + '<button data-act="stop">■</button>'
     + `<span class="time">${secs(t)} / ${secs(cs.length)} s</span>`
     + '<button data-act="add">+ Add ▾</button>'

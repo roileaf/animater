@@ -37,3 +37,14 @@ test('line and title pass through at t', () => {
   assert.equal(at4.line, null);
   assert.equal(at4.title, null);
 });
+
+test('seeking while playing pauses at the new time, so nothing skipped fires', async () => {
+  const { seek } = await import('../../scripts/shell/cutscene-shell.mjs');
+  const { startsBetween } = await import('../../scripts/engines/cutscene/cutscene-model.mjs');
+  const effects = [{ t: 2, d: 1 }, { t: 5, d: 1 }];
+  const playing = { t: 1, lastT: 1, playing: true, heldAtBeat: false };
+  const after = seek(playing, 7);
+  assert.deepEqual(after, { t: 7, lastT: 7, playing: false, heldAtBeat: false });
+  assert.deepEqual(startsBetween(effects, after.lastT, after.t + 0.016), []);
+  assert.deepEqual(seek({ t: 2, lastT: 2, playing: false, heldAtBeat: true }, 1), { t: 1, lastT: 1, playing: false, heldAtBeat: false });
+});

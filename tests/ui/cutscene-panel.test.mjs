@@ -51,6 +51,14 @@ test('play button text', () => {
   assert.ok(cutscenePanelHtml(base()).includes('● Record'));
 });
 
+test('play button reads Pause while playing, Continue at a beat, Play otherwise', () => {
+  const play = (over) => cutscenePanelHtml(base(over)).match(/data-act="play">([^<]*)</)[1];
+  assert.equal(play({ playing: true }), '❚❚ Pause');
+  assert.equal(play({ playing: true, held: true }), '▶ Continue');
+  assert.equal(play({ playing: true, recording: true }), '▶ Play');
+  assert.equal(play({}), '▶ Play');
+});
+
 test('inspector with nothing selected shows name and the keep-end checkbox', () => {
   const html = cutscenePanelHtml(base());
   assert.ok(html.includes('Tokens stay where the cutscene leaves them'));

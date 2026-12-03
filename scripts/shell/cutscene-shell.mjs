@@ -30,6 +30,10 @@ export function stageAt(cs, t, view = {}) {
   return { camera: cameraAt(cs, t), tokens, line: lineAt(cs, t), title: titleAt(cs, t) };
 }
 
+// Moving the playhead by hand (a scrub, or pressing an item) pauses there. lastT follows t, so the next frame fires
+// only what starts after the new time: nothing in the skipped stretch goes off at once, and no beat is passed over.
+export const seek = (state, to) => ({ ...state, t: to, lastT: to, playing: false, heldAtBeat: false });
+
 // ---- What main.mjs lends the shell ----
 
 let deps = { findRecipe: () => null, playLocal: () => null };
@@ -96,7 +100,7 @@ const tokenNames = () => {
 const round1 = (n) => Math.round(n * 10) / 10;
 
 function panelHtml() {
-  return cutscenePanelHtml({ list: sortedList(), cs: current(), t, tokens: tokenNames(), open, sel, recording: false, held: heldAtBeat });
+  return cutscenePanelHtml({ list: sortedList(), cs: current(), t, tokens: tokenNames(), open, sel, recording: false, held: heldAtBeat, playing });
 }
 
 function redraw() {
@@ -598,15 +602,14 @@ function onPointerDown(event) {
   event.preventDefault();
   if (!el) {
     const left = lane.getBoundingClientRect().left;
+    const wasPlaying = playing || heldAtBeat;
     const scrub = (e) => {
-      t = Math.max(0, Math.min(cs.length, (e.clientX - left) / perSecond));
-      if (playing) playing = false;
-      heldAtBeat = false;
+      seekTo(Math.max(0, Math.min(cs.length, (e.clientX - left) / perSecond)));
       if (previewing) paint(stageAt(cs, t, { tokens: liveIds }));
       redrawClock();
     };
-    if (sel) { sel = null; redraw(); }
     scrub(event);
+    if (sel || wasPlaying) { sel = null; redraw(); }
     track(scrub);
     return;
   }
@@ -617,7 +620,7 @@ function onPointerDown(event) {
   if (kind === "take") {
     const keys = (trackId === "camera" ? cs.camera : cs.tokens?.[trackId]) ?? [];
     const own = keys.filter((k) => k.take === take);
-    t = own.length ? Math.min(...own.map((k) => k.t)) : t;
+    seekTo(own.length ? Math.min(...own.map((k) => k.t)) : t);
     let moved = 0;
     redraw();
     track((e) => {
@@ -625,23 +628,27 @@ function onPointerDown(event) {
       slideTake(cs, trackId, take, want - moved);
       const now = own.length ? Math.min(...own.map((k) => k.t)) : t;
       moved += now - t;
-      t = now;
+      seekTo(now);
       redraw();
     }, scheduleSave);
     return;
   }
   const item = selectedItem(cs);
-  if (!item) { redraw(); return; }
+  if (!item) { seekTo(t); redraw(); return; }
   const grip = !!event.target.closest("[data-grip]");
   const t0 = item.t, d0 = item.d;
-  t = item.t;
+  seekTo(item.t);
   redraw();
   track((e) => {
     const dt = (e.clientX - x0) / perSecond;
     if (grip && d0 != null) item.d = Math.max(0.3, round1(d0 + dt));
-    else { item.t = Math.max(0, Math.min(cs.length - (item.d ?? 0), round1(t0 + dt))); t = item.t; }
+    else { item.t = Math.max(0, Math.min(cs.length - (item.d ?? 0), round1(t0 + dt))); seekTo(item.t); }
     redraw();
   }, scheduleSave);
+}
+
+function seekTo(to) {
+  ({ t, lastT, playing, heldAtBeat } = seek({ t, lastT, playing, heldAtBeat }, to));
 }
 
 function track(move, done) {
@@ -727,6 +734,7 @@ export function cutsceneApi() {
       const cs = all[nameOrId] ?? Object.values(all).find((c) => String(c.name).trim().toLowerCase() === wanted);
       if (!cs) return false;
       stopPreview();
+      if (app?.rendered) flushSave();
       list = all;
       currentId = cs.id;
       t = 0;
@@ -745,7 +753,7 @@ export function initCutscenes(given = {}) {
   if (wired) return;
   wired = true;
   const Hooks = globalThis.Hooks;
-  Hooks?.on("canvasTearDown", () => { stopPreview(); stopPlacing(); flushSave(); });
+  Hooks?.on("canvasTearDown", () => { stopPreview(); stopPlacing(); dragging?.(); flushSave(); });
   Hooks?.on("canvasReady", () => { if (app?.rendered) { reload(); redraw(); } });
   globalThis.addEventListener?.("keydown", onKey, true);
   globalThis.addEventListener?.("pointerdown", onAnyPointer, true);
