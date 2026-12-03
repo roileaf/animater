@@ -1,0 +1,348 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { EDITOR_CSS, esc, topBarHtml, libraryHtml, inspectorHtml, timelineHtml, editorHtml } from "../../scripts/ui/cutscene-editor-html.mjs";
+
+const base = () => ({
+  list: [{ id: "a", name: "The Lich wakes" }, { id: "b", name: "Second" }],
+  cs: {
+    id: "a", name: "The Lich wakes", keepEnd: false, length: 12,
+    cam: [
+      { id: "c1", t: 0, x: 10, y: 10, scale: 1, mode: "glide", glide: 0 },
+      { id: "c2", t: 3, x: 20, y: 20, scale: 2, mode: "glide", glide: 2 },
+      { id: "c3", t: 8, x: 30, y: 30, scale: 1.5, mode: "cut", glide: 0 },
+    ],
+    tokens: {
+      T1: [{ id: "k1", t: 0, x: 1, y: 1, hidden: true }, { id: "k2", t: 4, x: 2, y: 2, hidden: false }],
+      T2: [{ id: "k3", t: 0, x: 1, y: 1, hidden: false }],
+    },
+    clips: [
+      { id: "w1", type: "text", t: 0.5, d: 2.5, text: "Hello <b>", x: 0, y: 0, font: "title", size: 48, color: "#ffffff", anim: "fade" },
+      { id: "f1", type: "fx", t: 1, d: 2, source: "animater", recipe: "fire", x: 0, y: 0, scale: 1, loop: false },
+      { id: "f2", type: "fx", t: 2, d: 2, source: "animater", recipe: "fire", x: 0, y: 0, scale: 1, loop: false },
+      { id: "i1", type: "img", t: 1, d: 3, file: "art/scroll.webp", x: 0, y: 0, scale: 0.8 },
+      { id: "s1", type: "sound", t: 3.4, d: 3, file: "sounds/rumble.ogg", volume: 0.8, fadeOut: 0 },
+    ],
+    waits: [7.6],
+  },
+  t: 3.2, playing: false, held: false, view: "dir", follow: true, canUndo: true, canRedo: false, sel: null, pps: 80,
+  lib: {
+    tab: "fx", fxSrc: "own", q: "", cat: "All", open: null, shown: 2,
+    recipes: [{ id: "fire", name: "Fire burst", group: "Fire" }, { id: "rain", name: "Rain squall", group: "Weather" }],
+    jb2a: null,
+    images: [{ file: "art/scroll.webp", name: "Scroll" }],
+    sounds: [{ file: "sounds/rumble.ogg", name: "Low rumble" }],
+  },
+  tokens: { T1: { name: "Lich", img: "l.webp", gone: false }, T2: { name: "Valeros", img: "v.webp", gone: false } },
+  missing: new Set(),
+});
+
+const jb = () => [1, 2, 3, 4, 5].map((n) => ({
+  key: "jb2a.k" + n, name: "Effect " + n, cat: "Fire", rep: 0,
+  files: [{ file: `jb/${n}/red.webm`, label: "Red" }, { file: `jb/${n}/blue.webm`, label: "Blue" }],
+}));
+
+test("esc escapes the five characters", () => {
+  assert.equal(esc(`<a href="x" t='y'>&`), "&lt;a href=&quot;x&quot; t=&#39;y&#39;&gt;&amp;");
+  assert.equal(esc(null), "");
+});
+
+test("EDITOR_CSS is scoped and holds the panel sizes", () => {
+  assert.match(EDITOR_CSS, /\.anim-cut-editor/);
+  for (const px of ["44px", "250px", "300px"]) assert.ok(EDITOR_CSS.includes(px), px);
+  assert.match(EDITOR_CSS, /pointer-events:\s*none/);
+  // every rule is under the root class: no bare element selectors that could leak
+  const sels = EDITOR_CSS.replace(/\/\*[\s\S]*?\*\//g, "").split("}").map((r) => r.split("{")[0].trim()).filter((s) => s && !s.startsWith("@"));
+  for (const s of sels) for (const part of s.split(",")) assert.ok(part.trim().startsWith(".anim-cut-editor"), part);
+});
+
+test("top bar: picker, play, time, undo/redo, views, keepEnd, present", () => {
+  const h = topBarHtml(base());
+  assert.match(h, /The Lich wakes/);
+  assert.match(h, /data-act="play"/);
+  assert.match(h, /3\.2 \/ 12\.0 s/);
+  assert.match(h, /data-act="undo"(?![^>]*disabled)/);
+  assert.match(h, /data-act="redo"[^>]*disabled/);
+  assert.match(h, /Director view/);
+  assert.match(h, /Player view/);
+  assert.match(h, /Tokens stay where it ends/);
+  assert.match(h, /Present to players/);
+  assert.match(h, /data-act="close"/);
+  assert.doesNotMatch(h, /data-act="continue"/);
+});
+
+test("top bar: playing, held and unfollowed states", () => {
+  const s = base();
+  s.playing = true;
+  assert.match(topBarHtml(s), /❚❚ Pause/);
+  s.held = true;
+  s.follow = false;
+  const h = topBarHtml(s);
+  assert.match(h, /data-act="continue"/);
+  assert.match(h, /data-act="follow"/);
+  s.view = "pl";
+  assert.doesNotMatch(topBarHtml(s), /data-act="follow"/);
+});
+
+test("top bar escapes cutscene names", () => {
+  const s = base();
+  s.list = [{ id: "a", name: "<img onerror=x>" }];
+  const h = topBarHtml(s);
+  assert.doesNotMatch(h, /<img onerror/);
+  assert.match(h, /&lt;img onerror=x&gt;/);
+});
+
+test("camera key inspector: Cut/Glide and glide slider max is the gap", () => {
+  const s = base();
+  s.sel = { kind: "cam", id: "c2" };
+  const h = inspectorHtml(s);
+  assert.match(h, /Camera at 3\.0s/);
+  assert.match(h, /data-act="cam-mode" data-val="cut"/);
+  assert.match(h, /data-act="cam-mode" data-val="glide"/);
+  assert.match(h, /data-field="glide"[^>]*max="3\.0"/);
+  assert.match(h, /200%/);
+  assert.match(h, /data-act="key-delete"/);
+  assert.match(h, /data-act="cam-frame" data-val="T1"/);
+});
+
+test("camera key inspector: first key has no mode, cut key has no slider", () => {
+  const s = base();
+  s.sel = { kind: "cam", id: "c1" };
+  let h = inspectorHtml(s);
+  assert.match(h, /Where the cutscene opens/);
+  assert.doesNotMatch(h, /cam-mode/);
+  assert.doesNotMatch(h, /key-delete/);
+  s.sel = { kind: "cam", id: "c3" };
+  h = inspectorHtml(s);
+  assert.doesNotMatch(h, /data-field="glide"/);
+  assert.match(h, /jumps here at once/);
+});
+
+test("token key inspector: Visible/Hidden and effect on token", () => {
+  const s = base();
+  s.sel = { kind: "tokkey", tok: "T1", id: "k2" };
+  const h = inspectorHtml(s);
+  assert.match(h, /Lich/);
+  assert.match(h, /data-act="tok-vis" data-val="1" class="on"/);
+  assert.match(h, /data-act="tok-vis" data-val="0"/);
+  assert.match(h, /Effect on Lich/);
+  assert.match(h, /key-delete/);
+  s.sel = { kind: "tokkey", tok: "T1", id: "k1" };
+  assert.doesNotMatch(inspectorHtml(s), /key-delete/);
+});
+
+test("token selected with no key near the playhead offers Appear and Vanish", () => {
+  const s = base();
+  s.sel = { kind: "tok", tok: "T1" };
+  const h = inspectorHtml(s);
+  assert.match(h, /data-act="tok-appear"/);
+  assert.match(h, /data-act="tok-vanish"/);
+  s.t = 4.02;
+  assert.match(inspectorHtml(s), /data-act="tok-vis"/);
+});
+
+test("nothing selected shows How it works", () => {
+  assert.match(inspectorHtml(base()), /How it works/);
+});
+
+test("text clip inspector", () => {
+  const s = base();
+  s.sel = { kind: "clip", id: "w1" };
+  const h = inspectorHtml(s);
+  assert.match(h, /<textarea[^>]*data-field="text"[^>]*>Hello &lt;b&gt;<\/textarea>/);
+  for (const f of ["font", "size", "who"]) assert.match(h, new RegExp(`data-field="${f}"`));
+  assert.match(h, /data-act="text-color"/);
+  assert.match(h, /data-act="text-anim" data-val="type"/);
+  assert.match(h, /data-field="t"/);
+  assert.match(h, /data-field="d"/);
+  assert.match(h, /data-act="clip-dup"/);
+  assert.match(h, /data-act="clip-delete"/);
+  assert.match(h, /Lich/);
+});
+
+test("animater fx clip inspector", () => {
+  const s = base();
+  s.sel = { kind: "clip", id: "f1" };
+  const h = inspectorHtml(s);
+  assert.match(h, /Fire burst/);
+  assert.match(h, /data-field="fx-scale"/);
+  assert.match(h, /data-field="fx-recipe"/);
+  assert.match(h, /At a spot/);
+});
+
+test("jb2a fx clip inspector: look select and loop", () => {
+  const s = base();
+  s.lib.jb2a = jb();
+  s.cs.clips.push({ id: "j1", type: "fx", t: 5, d: 2, source: "jb2a", key: "jb2a.k2", look: "jb/2/blue.webm", file: "jb/2/blue.webm", x: 0, y: 0, scale: 1, loop: true, on: "T2" });
+  s.sel = { kind: "clip", id: "j1" };
+  const h = inspectorHtml(s);
+  assert.match(h, /Effect 2/);
+  assert.match(h, /data-field="jb-look"/);
+  assert.match(h, /<option value="jb\/2\/blue.webm" selected>Blue/);
+  assert.match(h, /data-act="fx-loop" data-val="1" class="on"/);
+  assert.match(h, /On Valeros/);
+  assert.match(h, /<video muted loop playsinline preload="none" data-vsrc="jb\/2\/blue.webm"/);
+});
+
+test("picture and sound clip inspectors", () => {
+  const s = base();
+  s.sel = { kind: "clip", id: "i1" };
+  assert.match(inspectorHtml(s), /data-field="img-scale"/);
+  s.sel = { kind: "clip", id: "s1" };
+  const h = inspectorHtml(s);
+  assert.match(h, /data-field="volume"/);
+  assert.match(h, /data-field="fadeOut"/);
+});
+
+test("user text is escaped everywhere", () => {
+  const s = base();
+  const evil = `"><script>alert(1)</script>`;
+  s.cs.clips[0].text = evil;
+  s.cs.clips[0].color = evil;
+  s.cs.clips[3].file = evil;
+  s.tokens.T1.name = evil;
+  s.lib.recipes[0].name = evil;
+  s.lib.images[0].name = evil;
+  s.lib.sounds[0].name = evil;
+  s.lib.q = evil;
+  s.sel = { kind: "clip", id: "w1" };
+  for (const tab of ["fx", "text", "img", "sound"]) {
+    s.lib.tab = tab;
+    for (const h of [libraryHtml(s), inspectorHtml(s), timelineHtml(s), topBarHtml(s)]) assert.doesNotMatch(h, /<script>/);
+  }
+  assert.match(timelineHtml(s), /&lt;script&gt;/);
+});
+
+test("timeline rows are in spec order", () => {
+  const h = timelineHtml(base());
+  const at = (s) => h.indexOf(s);
+  const order = ["Camera", "Lich", "Valeros", "Words", "Effects", "Pictures", "Sound"].map(at);
+  assert.ok(order.every((n) => n >= 0), String(order));
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  assert.match(h, /data-row="ruler"/);
+});
+
+test("a gone token gets a (gone) row", () => {
+  const s = base();
+  s.tokens.T1 = { name: "Lich", gone: true };
+  delete s.tokens.T2;
+  const h = timelineHtml(s);
+  assert.match(h, /Lich \(gone\)/);
+  assert.match(h, />♟ \(gone\)</);
+});
+
+test("overlapping clips go to lane 2 and X(t) = 10 + t * pps", () => {
+  const h = timelineHtml(base());
+  assert.match(h, /data-clip="f1"[^>]*data-lane="0"/);
+  assert.match(h, /data-clip="f2"[^>]*data-lane="1"/);
+  assert.match(h, /data-clip="f2"[^>]*style="left:170px;width:160px;top:31px"/);
+  assert.match(h, /data-clip="f1"[^>]*style="left:90px;width:160px;top:3px"/);
+  // a non-overlapping clip stays on lane 0
+  assert.match(h, /data-clip="w1"[^>]*data-lane="0"/);
+});
+
+test("wait marker sits at X(w), playhead at X(t)", () => {
+  const h = timelineHtml(base());
+  assert.match(h, /data-wait="7.6"[^>]*style="left:618px"/);
+  assert.match(h, /class="playhead" style="left:266px"/);
+});
+
+test("keys: camera cut, token hidden, selection", () => {
+  const s = base();
+  s.sel = { kind: "tokkey", tok: "T1", id: "k1" };
+  const h = timelineHtml(s);
+  assert.match(h, /data-key="cam:c3"[^>]*>/);
+  assert.match(h, /class="key cam cut"[^>]*data-key="cam:c3"/);
+  assert.match(h, /class="key tk hid sel"[^>]*data-key="tok:T1:k1"/);
+  assert.match(h, /data-edge="l"/);
+  assert.match(h, /data-edge="r"/);
+});
+
+test("missing clip gets the missing class and a warning icon", () => {
+  const s = base();
+  s.missing = new Set(["i1"]);
+  const h = timelineHtml(s);
+  assert.match(h, /class="clip img missing"[^>]*data-clip="i1"/);
+  assert.match(h, /⚠/);
+  assert.doesNotMatch(timelineHtml(base()), /⚠/);
+});
+
+test("timeline toolbar", () => {
+  const h = timelineHtml(base());
+  for (const a of ["wait-add", "split", "delete-selection"]) assert.match(h, new RegExp(`data-act="${a}"`));
+  assert.match(h, /data-field="pps"[^>]*value="80"/);
+});
+
+test("library: animater effects filter by search and category", () => {
+  const s = base();
+  let h = libraryHtml(s);
+  assert.match(h, /data-drag="fx:fire"/);
+  assert.match(h, /data-drag="fx:rain"/);
+  assert.doesNotMatch(h, /data-act="lib-src"/);
+  s.lib.q = "rain";
+  h = libraryHtml(s);
+  assert.doesNotMatch(h, /data-drag="fx:fire"/);
+  s.lib.q = "";
+  s.lib.cat = "Fire";
+  h = libraryHtml(s);
+  assert.doesNotMatch(h, /data-drag="fx:rain"/);
+});
+
+test("library: no jb2a hides the switch", () => {
+  const s = base();
+  s.lib.jb2a = null;
+  s.lib.fxSrc = "jb2a";
+  const h = libraryHtml(s);
+  assert.doesNotMatch(h, /JB2A/);
+  assert.match(h, /data-drag="fx:fire"/);
+});
+
+test("library: jb2a grid shows `shown` items plus Show more", () => {
+  const s = base();
+  s.lib.jb2a = jb();
+  s.lib.fxSrc = "jb2a";
+  s.lib.shown = 2;
+  const h = libraryHtml(s);
+  assert.match(h, /data-act="lib-src" data-val="jb2a"[^>]*>JB2A/);
+  assert.equal((h.match(/data-act="jb-open"/g) || []).length, 2);
+  assert.match(h, /Show more \(3 left\)/);
+  assert.match(h, /<video muted loop playsinline preload="none" data-vsrc="jb\/1\/red.webm"/);
+  assert.doesNotMatch(h, /data-src=/);
+  s.lib.shown = 40;
+  assert.doesNotMatch(libraryHtml(s), /Show more/);
+});
+
+test("library: open jb2a entry lists all looks", () => {
+  const s = base();
+  s.lib.jb2a = jb();
+  s.lib.fxSrc = "jb2a";
+  s.lib.open = "jb2a.k3";
+  const h = libraryHtml(s);
+  assert.match(h, /Effect 3/);
+  assert.match(h, /2 looks/);
+  assert.match(h, /data-drag="jb2a\|jb2a\.k3\|jb\/3\/red\.webm"/);
+  assert.match(h, /data-drag="jb2a\|jb2a\.k3\|jb\/3\/blue\.webm"/);
+  assert.match(h, /data-act="jb-back"/);
+  assert.doesNotMatch(h, /Show more/);
+});
+
+test("library: text, images and sound tabs", () => {
+  const s = base();
+  s.lib.tab = "text";
+  let h = libraryHtml(s);
+  for (const k of ["title", "speech", "hand", "rune"]) assert.match(h, new RegExp(`data-drag="text:${k}"`));
+  s.lib.tab = "img";
+  h = libraryHtml(s);
+  assert.match(h, /data-drag="img:art\/scroll.webp"/);
+  assert.match(h, /data-act="pick-image"/);
+  s.lib.tab = "sound";
+  h = libraryHtml(s);
+  assert.match(h, /data-drag="sound:sounds\/rumble.ogg"/);
+  assert.match(h, /data-act="sound-preview" data-val="sounds\/rumble.ogg"/);
+  assert.match(h, /data-act="pick-sound"/);
+});
+
+test("editorHtml wraps the four panels in the root class", () => {
+  const h = editorHtml(base());
+  assert.match(h, /^<div class="anim-cut-editor"/);
+  for (const c of ["ce-top", "ce-lib", "ce-mid", "ce-insp", "ce-tl"]) assert.match(h, new RegExp(`class="${c}"`));
+});
