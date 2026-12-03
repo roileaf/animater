@@ -4,7 +4,7 @@
 
 import { OVER_SHADOWS as OVER_SHADOW_CODES } from './region-steps.mjs';
 import { floorLights, glareAt, SHORE_LINE, skyForFloors, SUN_REACH, sunUniforms } from './floor-looks.mjs';
-import { ROCK_REACH, rockKey, rockNear, rockRun, rockShapes, rocksBreak } from './river-rocks.mjs';
+import { ROCK_REACH, rockKey, rockNear, rockRun, rockShapes, rocksBreak, smoothOutline } from './river-rocks.mjs';
 
 // How each kind of water moves: rough how big its waves, pace how fast it runs, foam how white it breaks, swell how long its waves, streak (a fall) drawn out the way it falls.
 export const WATER_MOTION = Object.freeze({
@@ -714,7 +714,14 @@ const rockPicture = (PIXI, spec, box, k, w, h, wet, soft, flowPixels, size) => {
   if (rocks.stones?.length) {
     const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
     const x = canvas.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff';
-    for (const r of rocks.stones) { x.beginPath(); x.ellipse((r.x - box.x) * k, (r.y - box.y) * k, Math.max(0.5, r.rx * k), Math.max(0.5, r.ry * k), 0, 0, Math.PI * 2); x.fill(); }
+    for (const r of rocks.stones) {
+      x.beginPath();
+      // A drawn outline fills its own smoothed edge; a found or added rock is its ellipse.
+      const edge = r.ctrl ? smoothOutline(r.ctrl) : null;
+      if (edge?.length >= 3) { edge.forEach((q, j) => x[j ? 'lineTo' : 'moveTo']((q.x - box.x) * k, (q.y - box.y) * k)); x.closePath(); }
+      else x.ellipse((r.x - box.x) * k, (r.y - box.y) * k, Math.max(0.5, r.rx * k), Math.max(0.5, r.ry * k), 0, 0, Math.PI * 2);
+      x.fill();
+    }
     mark(x.getImageData(0, 0, w, h).data, 4);
   }
   if (!any) return run >= 0.3 ? textureOf(PIXI, new Uint8ClampedArray([0, 0, 0, 255, 0, 0, 0, 255]), 1, 2) : null;

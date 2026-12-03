@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ROCK_REACH, rocksBreak, rockRun, rockNear, rockLumps, rockShapes, findRocks, cleanRocks, keptRocks, rockKey, mergeFound, onRock } from '../../../scripts/engines/motion/river-rocks.mjs';
+import { ROCK_REACH, rocksBreak, rockRun, rockNear, rockLumps, rockShapes, findRocks, cleanRocks, keptRocks, rockKey, mergeFound, onRock, outlineRock, smoothOutline, insideOutline } from '../../../scripts/engines/motion/river-rocks.mjs';
 
 const W = 60, H = 30;
 const solidAt = (cx, cy, r) => { const s = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (Math.hypot(x - cx, y - cy) <= r) s[y * W + x] = 1; return s; };
@@ -130,4 +130,52 @@ test('the water engine draws the rocks: cushion, foam, wake, cut out where the r
 test('a click on a ring reaches the checking, not the ring drawn over it', () => {
   const marking = readFileSync(new URL('../../../scripts/ui/rock-marking.mjs', import.meta.url), 'utf8');
   assert.match(marking, /rings\.eventMode = 'none';/);
+});
+
+// A rough hand-drawn loop round a rock: a wobbly circle traced point by point.
+const traced = (cx, cy, r, n = 60) => Array.from({ length: n }, (_, j) => { const t = (j / n) * Math.PI * 2, wob = r * (1 + 0.08 * Math.sin(j * 1.7)); return { x: cx + Math.cos(t) * wob, y: cy + Math.sin(t) * wob }; });
+
+test('an outline drawn round a rock by hand becomes a few points to adjust and a smooth edge', () => {
+  const r = outlineRock(traced(500, 300, 40));
+  assert.ok(r.ctrl.length / 2 >= 6 && r.ctrl.length / 2 <= 16, `${r.ctrl.length / 2} points`);
+  assert.equal(r.added, true); assert.equal(r.kept, true);
+  assert.ok(Math.abs(r.x - 500) < 6 && Math.abs(r.y - 300) < 6 && r.rx > 30 && r.rx < 45, JSON.stringify([r.x, r.y, r.rx]));
+  // Smooth: round the edge, it never turns sharply from one stretch to the next (pixel steps would turn 90 degrees).
+  const edge = smoothOutline(r.ctrl); let sharpest = 0;
+  edge.forEach((a, j) => { const b = edge[(j + 1) % edge.length], c = edge[(j + 2) % edge.length], t1 = Math.atan2(b.y - a.y, b.x - a.x), t2 = Math.atan2(c.y - b.y, c.x - b.x); sharpest = Math.max(sharpest, Math.abs(Math.atan2(Math.sin(t2 - t1), Math.cos(t2 - t1)))); });
+  assert.ok(sharpest < 0.5, `turns ${sharpest.toFixed(2)} rad at most`);
+  assert.ok(insideOutline(edge, 500, 300) && !insideOutline(edge, 560, 300));
+  assert.equal(onRock(r, 500, 300), true, 'clicking inside it');
+  assert.equal(onRock(r, 500, 300 - r.ry - 4, 6), true, 'just past its edge still clicks');
+  assert.equal(onRock(r, 500, 300 - r.ry - 30, 6), false);
+  assert.equal(outlineRock([{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 0, y: 3 }]), null, 'a scribble too small for a rock');
+  assert.equal(outlineRock([{ x: 0, y: 0 }]), null);
+});
+
+test('a drawn outline is kept safely, stands for the found rock under it, and moving a point builds the water again', () => {
+  const r = outlineRock(traced(500, 300, 40)), found = { x: 500, y: 300, rx: 30, ry: 30, added: false, kept: false, replaced: true };
+  const clean = cleanRocks([r, found, { ...r, ctrl: [1, 2, 3, 4] }, { ...r, ctrl: [1, 2, 3, 'x', 5, 6] }, { ...r, ctrl: 'junk' }, { ...r, ctrl: Array(80).fill(1) }, { ...r, ctrl: [0, 0, 5000, 0, 0, 5000] }]);
+  assert.equal(clean.length, 2, 'junk outlines are no rock');
+  assert.deepEqual(clean[0].ctrl, r.ctrl); assert.equal(clean[0].added, true);
+  assert.equal(clean[1].replaced, true, 'the found one it stands for stays put, dropped, so finding again never brings it back');
+  assert.deepEqual(keptRocks({ rocksOn: true, rocks: clean }).map((k) => !!k.ctrl), [true], 'the water breaks on the drawn one only');
+  const moved = { ...clean[0], ctrl: clean[0].ctrl.map((v, j) => (j === 0 ? v + 10 : v)) };
+  assert.notDeepEqual(rockKey([clean[0]]), rockKey([moved]), 'reshaped, built again');
+  assert.equal(mergeFound(clean, [{ x: 502, y: 301, rx: 30, ry: 30 }]).length, 2, 'the rock under it is not found anew');
+});
+
+test('the slack water behind a rock fades out along its length, never ending in a hard point', () => {
+  const { w, pocket } = shapesOf([1, 0]), at = (x, y) => pocket[y * w + x];
+  let len = 0; for (let x = 57; x < 200; x++) if (at(x, 50) > 0) len = x - 57;
+  assert.ok(at(57 + Math.round(len * 0.85), 50) < at(60, 50) * 0.25, 'faint near its end');
+  assert.ok(at(60, 54) > 0, 'soft at its sides');
+});
+
+test('the water fills a drawn outline by its smoothed edge, and the check has a draw tool', () => {
+  const engine = readFileSync(new URL('../../../scripts/engines/motion/water-engine.mjs', import.meta.url), 'utf8');
+  assert.match(engine, /const edge = r\.ctrl \? smoothOutline\(r\.ctrl\) : null;/);
+  const marking = readFileSync(new URL('../../../scripts/ui/rock-marking.mjs', import.meta.url), 'utf8');
+  assert.match(marking, /button\('Draw outline'/);
+  assert.match(marking, /if \(o\.added\) state\.rocks\.splice\(j, 1\); else \{ o\.replaced = true; o\.kept = false; \}/, 'a drawn outline stands for the rocks it encloses');
+  assert.match(marking, /if \(r\.replaced\) continue;/, 'their rings are hidden');
 });

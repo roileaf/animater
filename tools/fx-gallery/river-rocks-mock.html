@@ -26,6 +26,10 @@
   .float .help { color: var(--dim); }
   .float button { background: var(--accent); color: #0d2224; border: none; border-radius: 5px; padding: 4px 12px; font: inherit; font-weight: 600; cursor: pointer; }
   .float.hidden { display: none; }
+  .float button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  .float button.ghost.on { background: var(--accent); color: #0d2224; }
+  .float.pinned { position: fixed; z-index: 5; }
+  .stage svg.drawing * { pointer-events: none; }
   .config { margin-top: 18px; max-width: 620px; background: #e9e4da; color: #191813; border-radius: 6px; padding: 10px 14px 12px; font: 13px/1.5 "Signika", system-ui, sans-serif; box-shadow: 0 4px 18px rgba(0,0,0,.4); }
   .config h3 { margin: 0 0 6px; font-size: 14px; border-bottom: 1px solid #b9b2a3; padding-bottom: 4px; }
   .row { display: grid; grid-template-columns: 170px 1fr; gap: 8px; align-items: start; padding: 4px 0; }
@@ -48,7 +52,7 @@
 <div class="stage" id="stage">
   <canvas id="gl" width="1550" height="500"></canvas>
   <svg id="marks" viewBox="0 0 1550 500"></svg>
-  <div class="float" id="float"><b>Rocks in this water</b><span id="count"></span><span class="help">Click a ring to drop it · click water to add one · drag yours to move, wheel to size</span><button id="done">Done</button></div>
+  <div class="float" id="float"><b>Rocks in this water</b><span id="count"></span><span class="help" id="help"></span><button id="drawBtn" class="ghost" type="button">Draw outline</button><button id="done" type="button">Done</button></div>
 </div>
 <p class="caption" id="caption"></p>
 
@@ -135,12 +139,18 @@ function threshold(a, t) { const o = new Uint8Array(a.length); for (let i = 0; i
 let fieldTex, wakeTex, gl, prog;
 function rebuildField() {
   if (!gl) return;
-  const solid = new Uint8Array(W * H);
+  // The rocks the water breaks on, with smooth edges: a found rock's pixels softened and cut again (no stair steps), a drawn
+  // outline or an added ellipse filled as a shape.
+  const solid = new Uint8Array(W * H), found = new Float32Array(W * H);
+  const pen = document.createElement('canvas'); pen.width = W; pen.height = H; const pg = pen.getContext('2d', { willReadFrequently: true }); pg.fillStyle = '#fff';
   if (state.art) for (const r of rocks) {
     if (!r.kept) continue;
-    if (r.cells) for (const i of r.cells) solid[i] = 1;
-    else for (let y = Math.floor(r.y - r.ry); y <= r.y + r.ry; y++) for (let x = Math.floor(r.x - r.rx); x <= r.x + r.rx; x++) { if (x < 0 || y < 0 || x >= W || y >= H) continue; const dx = (x - r.x) / r.rx, dy = (y - r.y) / r.ry; if (dx * dx + dy * dy <= 1) solid[y * W + x] = 1; }
+    if (r.cells) for (const i of r.cells) found[i] = 1;
+    else if (r.poly) { pg.beginPath(); r.poly.forEach((q, j) => (j ? pg.lineTo(q.x, q.y) : pg.moveTo(q.x, q.y))); pg.closePath(); pg.fill(); }
+    else { pg.beginPath(); pg.ellipse(r.x, r.y, r.rx, r.ry, 0, 0, Math.PI * 2); pg.fill(); }
   }
+  const soft = boxBlur(found, 2), shapes = pg.getImageData(0, 0, W, H).data;
+  for (let i = 0; i < W * H; i++) solid[i] = soft[i] > 0.45 || shapes[i * 4 + 3] > 127 ? 1 : 0;
   // Two-pass chamfer distance from the rocks, px.
   const d = new Float32Array(W * H), FAR = 1e6, D = Math.SQRT2;
   for (let i = 0; i < W * H; i++) d[i] = solid[i] ? 0 : FAR;
@@ -169,7 +179,8 @@ function rebuildField() {
       const on = Math.min(1, Math.max(0, (s + hl * 0.6) / (hl * 0.6)));
       const off = hw * 0.92 + Math.max(0, s) * spreadK, width = 3.2 + Math.max(0, s) * 0.05;
       const arm = Math.exp(-(((b - off) / width) ** 2)) * on * Math.exp(-Math.max(0, s) / fade);
-      const room = hw * 0.95 * (1 - Math.max(0, s) / pocketLen), pocket = s > pocketLen ? 0 : Math.max(0, 1 - Math.max(0, b - room * 0.55) / Math.max(1, room * 0.45)) * on;
+      // The lee pocket: soft at its sides however narrow it gets, and fading out along its length, so it never ends in a hard point.
+  const room = hw * 0.95 * (1 - Math.max(0, s) / pocketLen), feather = Math.max(room * 0.45, GRID * 0.12), pocket = s > pocketLen ? 0 : Math.max(0, 1 - Math.max(0, b - room * 0.55) / feather) * on * (1 - Math.min(1, Math.max(0, (s - pocketLen * 0.35) / (pocketLen * 0.65)))) ** 1.5;
       const eddy = Math.exp(-(((s - pocketLen * 1.25) / (pocketLen * 0.55)) ** 2)) * Math.max(0, 1 - b / (hw * 1.1));
       const ahead = (x - r.x) * fx + (y - r.y) * fy, lead = GRID * (0.45 + 0.4 * c), mu = ahead / (hl + (ahead < 0 ? lead : GRID * 0.1)), mv = b / (hw + lead * 0.55), md = Math.hypot(mu, mv);
       const mound = (1 - Math.min(1, Math.max(0, (md - 0.45) / 0.55))) ** 2 * (ahead < 0 ? 1 : Math.max(0, 1 - ahead / (hl * 0.6 + 1)));
@@ -187,7 +198,7 @@ function rebuildField() {
   gl.bindTexture(gl.TEXTURE_2D, wakeTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, wout);
   const kept = rocks.filter((r) => r.kept).length;
-  document.getElementById('count').textContent = `${rocks.filter((r) => r.kind === 'found').length} found in the map · ${kept} kept`;
+  document.getElementById('count').textContent = `${rocks.filter((r) => r.kind === 'found').length} found in the map · ${kept} kept${rocks.some((r) => r.poly) ? ` (${rocks.filter((r) => r.poly).length} drawn)` : ''}`;
   document.getElementById('cfgCount').textContent = `(${kept} kept)`;
 }
 
@@ -308,33 +319,124 @@ function frame() {
 
 // The marks: rings over the rocks while the GM checks them.
 const svg = document.getElementById('marks'), NS = 'http://www.w3.org/2000/svg';
+const put = (tag, attrs) => { const el = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); svg.append(el); return el; };
+const pathOf = (pts, closed = true) => pts.map((q, j) => `${j ? 'L' : 'M'}${q.x.toFixed(1)} ${q.y.toFixed(1)}`).join(' ') + (closed ? ' Z' : '');
 function drawMarks() {
   svg.innerHTML = '';
+  // Marks keep their size on screen at any zoom: px of the map to one on screen.
+  const u = W / Math.max(1, svg.getBoundingClientRect().width);
   svg.classList.toggle('play', !state.mark);
+  svg.classList.toggle('drawing', !!state.draw);
   document.getElementById('float').classList.toggle('hidden', !state.mark);
+  document.getElementById('drawBtn').classList.toggle('on', !!state.draw);
+  document.getElementById('help').textContent = state.draw ? 'Drag round a rock, or click points round it and click the first one to close · Esc to stop' : 'Click a ring to drop it · Draw outline to trace a rock by hand · drag a drawn one\'s dots to adjust it, click it to take it away';
   if (!state.mark || !state.art) return;
   rocks.forEach((r, i) => {
+    if (r.replaced) return; // a found rock the GM drew round: the drawn one stands for it
+    if (r.poly) {
+      put('path', { d: pathOf(r.poly), fill: 'rgba(79,195,199,0.10)', stroke: '#4fc3c7', 'stroke-width': 2.2 * u, 'stroke-linejoin': 'round', 'data-i': i, style: 'cursor:pointer' });
+      if (!state.draw) r.ctrl.forEach((q, h) => put('circle', { cx: q.x, cy: q.y, r: 5 * u, fill: '#0d2224', stroke: '#4fc3c7', 'stroke-width': 1.8 * u, 'data-i': i, 'data-h': h, style: 'cursor:move' }));
+      return;
+    }
     const el = document.createElementNS(NS, 'ellipse');
-    Object.entries({ cx: r.x, cy: r.y, rx: r.rx + 5, ry: r.ry + 5, fill: r.kept ? 'rgba(79,195,199,0.08)' : 'rgba(0,0,0,0.25)', stroke: r.kept ? '#4fc3c7' : '#c9ced4', 'stroke-width': 2.5, 'stroke-dasharray': r.kept ? '' : '6 5', 'data-i': i, style: 'cursor:pointer' }).forEach(([k, v]) => el.setAttribute(k, v));
+    Object.entries({ cx: r.x, cy: r.y, rx: r.rx + 4, ry: r.ry + 4, fill: r.kept ? 'rgba(79,195,199,0.08)' : 'rgba(0,0,0,0.25)', stroke: r.kept ? '#4fc3c7' : '#c9ced4', 'stroke-width': 2.5 * u, 'stroke-dasharray': r.kept ? '' : `${6 * u} ${5 * u}`, 'data-i': i, style: 'cursor:pointer' }).forEach(([k, v]) => el.setAttribute(k, v));
     svg.append(el);
     if (!r.kept) { const t = document.createElementNS(NS, 'text'); Object.entries({ x: r.x, y: r.y + 5, 'text-anchor': 'middle', fill: '#fff', 'font-size': 15, 'pointer-events': 'none' }).forEach(([k, v]) => t.setAttribute(k, v)); t.textContent = '×'; svg.append(t); }
     if (r.kind === 'added') { const h = document.createElementNS(NS, 'text'); Object.entries({ x: r.x, y: r.y - r.ry - 10, 'text-anchor': 'middle', fill: '#4fc3c7', 'font-size': 11, 'pointer-events': 'none' }).forEach(([k, v]) => h.setAttribute(k, v)); h.textContent = 'yours'; svg.append(h); }
   });
+  // The outline being drawn: its line so far, the first point to close on, the stretch to the pointer.
+  if (pen) {
+    put('path', { d: pathOf(pen.pts, false), fill: 'none', stroke: '#ffffff', 'stroke-width': 2 * u, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'pointer-events': 'none' });
+    if (pen.hover && !pen.down) put('path', { d: pathOf([pen.pts[pen.pts.length - 1], pen.hover], false), stroke: '#ffffff', 'stroke-width': 1.5 * u, 'stroke-dasharray': `${4 * u} ${4 * u}`, 'pointer-events': 'none' });
+    put('circle', { cx: pen.pts[0].x, cy: pen.pts[0].y, r: (pen.pts.length >= 3 ? 7 : 4) * u, fill: '#4fc3c7', stroke: '#fff', 'stroke-width': 1.5 * u, 'pointer-events': 'none' });
+  }
 }
 const toMap = (ev) => { const b = svg.getBoundingClientRect(); return { x: ((ev.clientX - b.left) / b.width) * W, y: ((ev.clientY - b.top) / b.height) * H }; };
-let drag = null;
+// Freehand outlines. A drag traces the line; clicks lay points; clicking the first point (or double-clicking, or Enter) closes it.
+// Either way it is evened out and smoothed, so its edge is a curve, not pixel steps.
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+function resample(pts, step) {
+  const out = [pts[0]]; let carry = 0;
+  for (let j = 1; j <= pts.length; j++) {
+    const a = pts[j - 1], b = pts[j % pts.length], d = dist(a, b); let t = step - carry;
+    while (t <= d) { out.push({ x: a.x + ((b.x - a.x) * t) / d, y: a.y + ((b.y - a.y) * t) / d }); t += step; }
+    carry = d - (t - step);
+  }
+  return out;
+}
+const perimeter = (pts) => pts.reduce((s, q, j) => s + dist(q, pts[(j + 1) % pts.length]), 0);
+// Chaikin, closed: each pass cuts every corner, three passes make a smooth curve through the points' hull.
+function smooth(pts, passes = 3) {
+  let p = pts;
+  for (let k = 0; k < passes; k++) { const n = []; p.forEach((a, j) => { const b = p[(j + 1) % p.length]; n.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 }, { x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 }); }); p = n; }
+  return p;
+}
+const inside = (pts, x, y) => { let c = false; for (let j = 0, k = pts.length - 1; j < pts.length; k = j++) if ((pts[j].y > y) !== (pts[k].y > y) && x < ((pts[k].x - pts[j].x) * (y - pts[j].y)) / (pts[k].y - pts[j].y) + pts[j].x) c = !c; return c; };
+function shapeRock(r) {
+  r.poly = smooth(r.ctrl);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const q of r.poly) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
+  Object.assign(r, { x: (x0 + x1) / 2, y: (y0 + y1) / 2, rx: (x1 - x0) / 2, ry: (y1 - y0) / 2 });
+}
+function finishPen() {
+  const pts = pen?.pts ?? []; pen = null;
+  if (pts.length < 3 || perimeter(pts) < 24) { drawMarks(); return; }
+  // The points to adjust it by: about one every 20 px of its edge, 6 to 16 of them.
+  const count = Math.max(6, Math.min(16, Math.round(perimeter(pts) / 20))), ctrl = resample(pts, perimeter(pts) / count).slice(0, count);
+  const r = { kind: 'drawn', kept: true, ctrl }; shapeRock(r);
+  // It stands for any found rock (or added ellipse) whose middle it encloses.
+  for (let j = rocks.length - 1; j >= 0; j--) { const o = rocks[j]; if (o.poly || !inside(r.poly, o.x, o.y)) continue; if (o.kind === 'added') rocks.splice(j, 1); else { o.replaced = true; o.kept = false; } }
+  rocks.push(r); state.draw = false; drawMarks(); rebuildField();
+}
+let drag = null, pen = null, lastDown = 0;
+const capture = (ev) => { try { svg.setPointerCapture(ev.pointerId); } catch { /* a pointer the page did not see go down */ } };
 svg.addEventListener('pointerdown', (ev) => {
-  const p = toMap(ev), i = ev.target.dataset?.i;
+  const p = toMap(ev);
+  if (state.draw) {
+    capture(ev);
+    // (A double-click is two on the same spot, not two quick clicks laying points.)
+    const now = performance.now(), double = now - lastDown < 350 && pen && dist(p, pen.pts[pen.pts.length - 1]) < 5; lastDown = now;
+    if (pen && pen.pts.length >= 3 && (dist(p, pen.pts[0]) < 9 * W / svg.getBoundingClientRect().width || double)) { finishPen(); return; }
+    if (!pen) pen = { pts: [p] }; else pen.pts.push(p);
+    pen.down = true; pen.from = p; pen.dragged = false; drawMarks(); return;
+  }
+  const i = ev.target.dataset?.i, h = ev.target.dataset?.h;
   if (i != null) {
     const r = rocks[+i];
-    if (r.kind === 'added') { drag = { r, dx: p.x - r.x, dy: p.y - r.y, moved: false }; svg.setPointerCapture(ev.pointerId); return; }
+    if (h != null) { drag = { r, h: +h, moved: false }; capture(ev); return; }
+    if (r.kind === 'added' || r.poly) { drag = { r, from: p, moved: false }; capture(ev); return; }
     r.kept = !r.kept; drawMarks(); rebuildField(); return;
   }
   if (!water[Math.round(p.y) * W + Math.round(p.x)]) return;
   rocks.push({ x: p.x, y: p.y, rx: 14, ry: 12, kind: 'added', kept: true }); drawMarks(); rebuildField();
 });
-svg.addEventListener('pointermove', (ev) => { if (!drag) return; const p = toMap(ev); drag.r.x = p.x - drag.dx; drag.r.y = p.y - drag.dy; drag.moved = true; drawMarks(); });
-svg.addEventListener('pointerup', () => { if (!drag) return; const d = drag; drag = null; if (!d.moved) { rocks.splice(rocks.indexOf(d.r), 1); drawMarks(); } rebuildField(); });
+svg.addEventListener('pointermove', (ev) => {
+  const p = toMap(ev);
+  if (state.draw && pen) {
+    if (pen.down) { if (dist(p, pen.from) > 4) pen.dragged = true; if (pen.dragged && dist(p, pen.pts[pen.pts.length - 1]) > 2) pen.pts.push(p); }
+    pen.hover = p; drawMarks(); return;
+  }
+  if (!drag) return;
+  if (drag.h != null) { drag.r.ctrl[drag.h] = p; shapeRock(drag.r); }
+  else if (drag.r.poly) { const dx = p.x - drag.from.x, dy = p.y - drag.from.y; if (Math.hypot(dx, dy) < 3 && !drag.moved) return; drag.r.ctrl = drag.r.ctrl.map((q) => ({ x: q.x + dx, y: q.y + dy })); drag.from = p; shapeRock(drag.r); }
+  else { if (!drag.dx && drag.dx !== 0) { drag.dx = drag.from.x - drag.r.x; drag.dy = drag.from.y - drag.r.y; } drag.r.x = p.x - drag.dx; drag.r.y = p.y - drag.dy; }
+  drag.moved = true; drawMarks();
+});
+svg.addEventListener('pointerup', () => {
+  if (state.draw && pen) { pen.down = false; if (pen.dragged && perimeter(pen.pts) > 40) finishPen(); else drawMarks(); return; }
+  if (!drag) return; const d = drag; drag = null;
+  if (!d.moved && d.h == null) {
+    rocks.splice(rocks.indexOf(d.r), 1);
+    // Taking away a drawn outline brings back the found rocks it stood for.
+    if (d.r.poly) for (const o of rocks) if (o.replaced && inside(d.r.poly, o.x, o.y)) { o.replaced = false; o.kept = true; }
+  }
+  drawMarks(); rebuildField();
+});
+window.addEventListener('keydown', (ev) => {
+  if (!state.draw) return;
+  if (ev.key === 'Escape') { pen = null; state.draw = false; drawMarks(); }
+  if (ev.key === 'Enter') finishPen();
+});
+document.getElementById('drawBtn').onclick = () => { state.draw = !state.draw; pen = null; drawMarks(); };
 svg.addEventListener('wheel', (ev) => { const i = ev.target.dataset?.i; if (i == null || rocks[+i].kind !== 'added') return; ev.preventDefault(); const r = rocks[+i], k = ev.deltaY < 0 ? 1.12 : 0.89; r.rx = Math.min(60, Math.max(6, r.rx * k)); r.ry = Math.min(60, Math.max(6, r.ry * k)); drawMarks(); rebuildField(); }, { passive: false });
 
 const pick = (id, fn) => document.getElementById(id).addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (!b) return; for (const o of b.parentElement.querySelectorAll('button')) o.classList.toggle('on', o === b); fn(Number(b.dataset.v)); caption(); });
@@ -350,7 +452,7 @@ caption();
 { const q = new URLSearchParams(location.search);
   if (q.has('current')) document.querySelector(`#current button[data-v="${q.get('current')}"]`)?.click();
   if (q.get('marks') === '0') document.getElementById('done').click();
-  if (q.has('zoom')) { const st = document.getElementById('stage'); st.style.width = 1550 * Number(q.get('zoom')) + 'px'; st.style.maxWidth = 'none'; document.body.style.padding = '0'; for (const el of document.querySelectorAll('h1,.sub,.bar,.caption,.config')) el.style.display = 'none'; st.style.border = 'none'; st.style.borderRadius = '0'; st.style.marginLeft = -Number(q.get('left') || 0) + 'px'; st.style.marginTop = -Number(q.get('top') || 0) + 'px'; document.body.style.overflow = 'hidden'; } }
+  if (q.has('zoom')) { const st = document.getElementById('stage'); st.style.width = 1550 * Number(q.get('zoom')) + 'px'; st.style.maxWidth = 'none'; document.body.style.padding = '0'; for (const el of document.querySelectorAll('h1,.sub,.bar,.caption,.config')) el.style.display = 'none'; st.style.border = 'none'; st.style.borderRadius = '0'; st.style.marginLeft = -Number(q.get('left') || 0) + 'px'; st.style.marginTop = -Number(q.get('top') || 0) + 'px'; document.body.style.overflow = 'hidden'; document.getElementById('float').classList.add('pinned'); } }
 </script>
 </body>
 </html>

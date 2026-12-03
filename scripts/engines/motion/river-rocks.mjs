@@ -72,7 +72,9 @@ export function rockShapes(solid, w, h, wet, flowAt, cell, run) {
       const on = Math.min(1, Math.max(0, (s + hl * 0.6) / Math.max(px, hl * 0.6))), past = Math.max(0, s);
       const width = 3.2 * px + past * 0.05, off = hw * 0.92 + past * spread;
       const v = Math.exp(-(((b - off) / width) ** 2)) * on * Math.exp(-past / fade);
-      const room = hw * 0.95 * (1 - past / pocketLen), p = s > pocketLen ? 0 : Math.max(0, 1 - Math.max(0, b - room * 0.55) / Math.max(px, room * 0.45)) * on;
+      // The slack pocket: soft at its sides however narrow it gets, and fading out along its length, so it never ends in a hard point.
+      const room = hw * 0.95 * (1 - past / pocketLen), feather = Math.max(room * 0.45, cell * 0.12);
+      const p = s > pocketLen ? 0 : Math.max(0, 1 - Math.max(0, b - room * 0.55) / feather) * on * (1 - Math.min(1, Math.max(0, (s - pocketLen * 0.35) / (pocketLen * 0.65)))) ** 1.5;
       const e = Math.exp(-(((s - pocketLen * 1.25) / (pocketLen * 0.55)) ** 2)) * Math.max(0, 1 - b / (hw * 1.1));
       if (m > mound[i]) mound[i] = m; if (v > arm[i]) arm[i] = v; if (p > pocket[i]) pocket[i] = p; if (e > eddy[i]) eddy[i] = e;
     }
@@ -124,23 +126,66 @@ export function findRocks(pixels, w, h, inside, cell) {
   return out;
 }
 
+// Outlines the GM draws round a rock by hand. Kept as a few points to adjust it by (`ctrl`, flat x, y pairs in scene px); the edge
+// itself is those points smoothed (Chaikin, closed: each pass cuts every corner), so it is a curve, never pixel steps.
+export const OUTLINE_POINTS = [3, 32];
+export function smoothOutline(ctrl, passes = 3) {
+  let p = []; for (let i = 0; i + 1 < (ctrl?.length ?? 0); i += 2) p.push({ x: ctrl[i], y: ctrl[i + 1] });
+  if (p.length < 3) return p;
+  for (let k = 0; k < passes; k++) { const n = []; p.forEach((a, j) => { const b = p[(j + 1) % p.length]; n.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 }, { x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 }); }); p = n; }
+  return p;
+}
+// Whether a point lies inside an outline ([{ x, y }]) (pure).
+export const insideOutline = (pts, x, y) => { let c = false; for (let j = 0, k = pts.length - 1; j < pts.length; k = j++) if ((pts[j].y > y) !== (pts[k].y > y) && x < ((pts[k].x - pts[j].x) * (y - pts[j].y)) / (pts[k].y - pts[j].y) + pts[j].x) c = !c; return c; };
+const lengthOf = (pts) => pts.reduce((s, q, j) => { const b = pts[(j + 1) % pts.length]; return s + Math.hypot(b.x - q.x, b.y - q.y); }, 0);
+// A drawn rock from the line the GM traced or the points they laid (pure, [{ x, y }] in scene px): evened out to a point every
+// `step` px of its edge, 6 to 16 of them, with its middle and half sizes from the smoothed edge. Null if too small to be a rock.
+export function outlineRock(line, step = 20) {
+  if (!Array.isArray(line) || line.length < 3) return null;
+  const total = lengthOf(line); if (!(total >= 24)) return null;
+  const count = Math.max(6, Math.min(16, Math.round(total / step))), gap = total / count, ctrl = [line[0].x, line[0].y];
+  let carry = 0;
+  for (let j = 1; j <= line.length && ctrl.length < count * 2; j++) {
+    const a = line[j - 1], b = line[j % line.length], d = Math.hypot(b.x - a.x, b.y - a.y); let t = gap - carry;
+    while (t <= d && ctrl.length < count * 2) { ctrl.push(a.x + ((b.x - a.x) * t) / d, a.y + ((b.y - a.y) * t) / d); t += gap; }
+    carry = d - (t - gap);
+  }
+  return withBounds({ ctrl, added: true, kept: true });
+}
+// Its middle and half sizes from its smoothed edge (pure): rings, keys and nearness all read those.
+export function withBounds(r) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const q of smoothOutline(r.ctrl)) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
+  return Object.assign(r, { x: (x0 + x1) / 2, y: (y0 + y1) / 2, rx: Math.max(0.5, (x1 - x0) / 2), ry: Math.max(0.5, (y1 - y0) / 2) });
+}
+
 // The rocks a region keeps (pure): its saved list made safe, in scene pixels. Each { x, y, rx, ry, added (the GM put it there),
-// kept (false: found in the map but dropped) }. Junk is left out, sizes held to a few squares, at most 200.
+// kept (false: found in the map but dropped), replaced (a found rock a drawn outline stands for), ctrl (a drawn one's points) }.
+// Junk is left out, sizes held to a few squares, at most 200.
 export const MOST_ROCKS = 200;
 export function cleanRocks(saved) {
   const list = Array.isArray(saved) ? saved : [], out = [];
   for (const r of list) {
     const x = Number(r?.x), y = Number(r?.y), rx = Number(r?.rx), ry = Number(r?.ry);
     if (![x, y, rx, ry].every(Number.isFinite) || rx <= 0 || ry <= 0) continue;
-    out.push({ x, y, rx: Math.min(rx, 1000), ry: Math.min(ry, 1000), added: r.added === true, kept: r.kept !== false });
+    const rock = { x, y, rx: Math.min(rx, 1000), ry: Math.min(ry, 1000), added: r.added === true, kept: r.kept !== false };
+    if (r.replaced === true) rock.replaced = true;
+    if (r.ctrl !== undefined) {
+      // A drawn outline: its points, all numbers, 3 to 32 of them, no wider than a rock may be. Anything else is no rock.
+      const ctrl = Array.isArray(r.ctrl) ? r.ctrl.map(Number) : [];
+      if (ctrl.length % 2 || ctrl.length < OUTLINE_POINTS[0] * 2 || ctrl.length > OUTLINE_POINTS[1] * 2 || !ctrl.every(Number.isFinite)) continue;
+      withBounds(Object.assign(rock, { ctrl, added: true }));
+      if (rock.rx > 1000 || rock.ry > 1000) continue;
+    }
+    out.push(rock);
     if (out.length >= MOST_ROCKS) break;
   }
   return out;
 }
 // The rocks the water breaks on (pure): the region's own, kept, when "Rocks painted in the map" is ticked.
 export const keptRocks = (own) => (own?.rocksOn === true ? cleanRocks(own.rocks).filter((r) => r.kept) : []);
-// What of them goes into the water's key (pure): it builds again when one is kept, dropped, moved or resized.
-export const rockKey = (rocks = []) => rocks.map((r) => [Math.round(r.x), Math.round(r.y), Math.round(r.rx), Math.round(r.ry)]);
+// What of them goes into the water's key (pure): it builds again when one is kept, dropped, moved, resized or reshaped.
+export const rockKey = (rocks = []) => rocks.map((r) => [Math.round(r.x), Math.round(r.y), Math.round(r.rx), Math.round(r.ry), ...(r.ctrl ?? []).map(Math.round)]);
 // Found rocks merged into a saved list (pure): what the GM already kept, dropped or added stays as it is; a found rock lying on
 // one already there is that one; the rest are new and kept.
 export function mergeFound(saved, found) {
@@ -149,4 +194,9 @@ export function mergeFound(saved, found) {
   return out.slice(0, MOST_ROCKS);
 }
 // Whether a point lies on a rock (pure), its ring a little wider than it so it is easy to click.
-export const onRock = (r, x, y, slack = 6) => { const dx = (x - r.x) / (r.rx + slack), dy = (y - r.y) / (r.ry + slack); return dx * dx + dy * dy <= 1; };
+// How far a point lies from a stretch of line a to b (pure).
+export const nearLine = (a, b, x, y) => { const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(a.x + dx * t - x, a.y + dy * t - y); };
+// A drawn one: inside its edge, or within `slack` of it.
+export const onRock = (r, x, y, slack = 6) => {
+  if (r.ctrl) { const pts = smoothOutline(r.ctrl); return insideOutline(pts, x, y) || pts.some((q, j) => nearLine(q, pts[(j + 1) % pts.length], x, y) <= slack); }
+  const dx = (x - r.x) / (r.rx + slack), dy = (y - r.y) / (r.ry + slack); return dx * dx + dy * dy <= 1; };
