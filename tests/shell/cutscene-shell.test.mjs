@@ -48,3 +48,80 @@ test('seeking while playing pauses at the new time, so nothing skipped fires', a
   assert.deepEqual(startsBetween(effects, after.lastT, after.t + 0.016), []);
   assert.deepEqual(seek({ t: 2, lastT: 2, playing: false, heldAtBeat: true }, 1), { t: 1, lastT: 1, playing: false, heldAtBeat: false });
 });
+
+// ---- Presenting: the pure state machine every client runs ----
+
+const presentParts = async () => {
+  const { presentReducer, presentTime } = await import('../../scripts/shell/cutscene-shell.mjs');
+  const { clockAt, packCutscene } = await import('../../scripts/engines/cutscene/cutscene-model.mjs');
+  const ctx = (over = {}) => ({ isGM: false, senderIsGM: true, gmOnline: true, sceneId: 's1', now: 0, ...over });
+  const packed = packCutscene({ ...newCutscene('Intro'), id: 'c1', length: 20, beats: [{ t: 4 }] });
+  const present = { type: 'cutscene-present', sceneId: 's1', cs: packed, startedAt: 1000, from: 0 };
+  return { presentReducer, presentTime, clockAt, ctx, packed, present };
+};
+
+test('ignores present from a non-GM sender', async () => {
+  const { presentReducer, ctx, present } = await presentParts();
+  assert.equal(presentReducer(null, present, ctx({ senderIsGM: false })), null);
+  const running = presentReducer(null, present, ctx());
+  assert.equal(presentReducer(running, { type: 'cutscene-stop' }, ctx({ senderIsGM: false })), running);
+  assert.equal(presentReducer(running, { type: 'cutscene-hold', at: 2 }, ctx({ senderIsGM: false })), running);
+});
+
+test('present starts, hold freezes the clock, go resumes from the new start', async () => {
+  const { presentReducer, clockAt, ctx, present } = await presentParts();
+  let s = presentReducer(null, present, ctx({ now: 1000 }));
+  assert.equal(s.cs.id, 'c1');
+  assert.equal(s.ended, undefined);
+  assert.equal(clockAt(s, 3000), 2);
+  s = presentReducer(s, { type: 'cutscene-hold', at: 2.5 }, ctx({ now: 3500 }));
+  assert.equal(s.held, true);
+  assert.equal(clockAt(s, 9999), 2.5);
+  s = presentReducer(s, { type: 'cutscene-go', startedAt: 10000, from: 2.5 }, ctx({ now: 10000 }));
+  assert.equal(s.held, false);
+  assert.equal(clockAt(s, 11000), 3.5);
+});
+
+test('ends after 5 s with no active GM', async () => {
+  const { presentReducer, ctx, present } = await presentParts();
+  let s = presentReducer(null, present, ctx({ now: 1000 }));
+  s = presentReducer(s, { type: 'tick' }, ctx({ now: 1000, gmOnline: false }));
+  assert.equal(s.ended, undefined);
+  s = presentReducer(s, { type: 'tick' }, ctx({ now: 5999, gmOnline: false }));
+  assert.equal(s.ended, undefined);
+  s = presentReducer(s, { type: 'tick' }, ctx({ now: 6000, gmOnline: false }));
+  assert.ok(s.ended);
+  // A GM back in time resets the wait.
+  let t = presentReducer(null, present, ctx({ now: 1000 }));
+  t = presentReducer(t, { type: 'tick' }, ctx({ now: 1000, gmOnline: false }));
+  t = presentReducer(t, { type: 'tick' }, ctx({ now: 4000, gmOnline: true }));
+  t = presentReducer(t, { type: 'tick' }, ctx({ now: 6500, gmOnline: false }));
+  assert.equal(t.ended, undefined);
+});
+
+test('ends when the scene changes', async () => {
+  const { presentReducer, ctx, present } = await presentParts();
+  const s = presentReducer(null, present, ctx({ now: 1000 }));
+  assert.ok(presentReducer(s, { type: 'tick' }, ctx({ now: 1100, sceneId: 's2' })).ended);
+  // A present for another scene is not for this screen.
+  assert.equal(presentReducer(null, present, ctx({ sceneId: 's2' })), null);
+});
+
+test('state message joins mid-way at the right time', async () => {
+  const { presentReducer, clockAt, ctx, packed } = await presentParts();
+  const s = presentReducer(null, { type: 'cutscene-state', sceneId: 's1', cs: packed, startedAt: 0, from: 3, held: false }, ctx({ now: 2000 }));
+  assert.equal(clockAt(s, 2000), 5);
+  const held = presentReducer(null, { type: 'cutscene-state', sceneId: 's1', cs: packed, startedAt: 0, from: 4, held: true }, ctx({ now: 9000 }));
+  assert.equal(clockAt(held, 9000), 4);
+});
+
+test('stop ends it, and every screen waits at the next beat on its own', async () => {
+  const { presentReducer, presentTime, ctx, present } = await presentParts();
+  const s = presentReducer(null, present, ctx({ now: 1000 }));
+  assert.equal(presentTime(s, 3000), 2);
+  assert.equal(presentTime(s, 7000), 4);
+  assert.equal(presentReducer(s, { type: 'cutscene-stop' }, ctx({ now: 2000 })).ended, 'stopped');
+  const after = presentReducer(s, { type: 'cutscene-go', startedAt: 8000, from: 4 }, ctx({ now: 8000 }));
+  assert.equal(presentTime(after, 9000), 5);
+  assert.equal(presentReducer(after, { type: 'tick' }, ctx({ now: 8000 + 16000 })).ended, 'done');
+});

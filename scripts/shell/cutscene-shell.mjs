@@ -10,8 +10,8 @@
 
 import { ID } from "../core/model.mjs";
 import {
-  newCutscene, cameraAt, tokenAt, lineAt, titleAt, startsBetween, beatBetween,
-  slideTake, deleteTake, packCutscene, unpackCutscene,
+  newCutscene, cameraAt, tokenAt, lineAt, titleAt, startsBetween, beatBetween, appearsBetween, clockAt,
+  takeStart, recordCamera, recordToken, takeEnd, slideTake, deleteTake, packCutscene, unpackCutscene,
 } from "../engines/cutscene/cutscene-model.mjs";
 import { cutscenePanelHtml } from "../ui/cutscene-panel.mjs";
 
@@ -33,6 +33,60 @@ export function stageAt(cs, t, view = {}) {
 // Moving the playhead by hand (a scrub, or pressing an item) pauses there. lastT follows t, so the next frame fires
 // only what starts after the new time: nothing in the skipped stretch goes off at once, and no beat is passed over.
 export const seek = (state, to) => ({ ...state, t: to, lastT: to, playing: false, heldAtBeat: false });
+
+// ---- Pure: presenting, as every screen runs it ----
+//
+// One state per screen: null when nothing is presented, else { sceneId, cs, startedAt, from, held, gmGoneSince }, and
+// `ended` (a reason) once it is over, until the shell has put everything back. Messages come from the socket (only a
+// GM's count) plus a { type: "tick" } every frame, which is where the screen notices the GM gone or the scene changed.
+
+export const NO_GM_GRACE_MS = 5000;
+
+// The time this screen shows. Every screen stops at the next beat by itself, so none runs past it while the GM's
+// "hold" is on its way; the GM's "go" restarts from the beat (beats count only after `from`).
+export function presentTime(state, now) {
+  const at = clockAt(state, now);
+  if (state.held) return at;
+  const beat = beatBetween(state.cs, state.from, Infinity);
+  return beat && at > beat.t ? beat.t : at;
+}
+
+function startState(message, held) {
+  return {
+    sceneId: message.sceneId,
+    cs: unpackCutscene(message.cs),
+    startedAt: Number(message.startedAt) || 0,
+    from: Number(message.from) || 0,
+    held: !!held,
+    gmGoneSince: null,
+  };
+}
+
+export function presentReducer(state, message, ctx = {}) {
+  const type = message?.type;
+  if (type === "cutscene-present" || type === "cutscene-state") {
+    if (!ctx.senderIsGM || message.sceneId !== ctx.sceneId || !message.cs) return state;
+    return startState(message, type === "cutscene-state" && message.held);
+  }
+  if (!state || state.ended) return state;
+  if (type === "cutscene-hold" || type === "cutscene-go" || type === "cutscene-stop") {
+    if (!ctx.senderIsGM) return state;
+    if (type === "cutscene-stop") return { ...state, ended: "stopped" };
+    if (type === "cutscene-hold") return { ...state, held: true, from: Number(message.at) || 0 };
+    return { ...state, held: false, startedAt: Number(message.startedAt) || 0, from: Number(message.from) || 0 };
+  }
+  if (type !== "tick") return state;
+  if (ctx.sceneId !== state.sceneId) return { ...state, ended: "scene" };
+  if (ctx.gmOnline) {
+    if (state.gmGoneSince != null) state = { ...state, gmGoneSince: null };
+  } else {
+    const since = state.gmGoneSince ?? ctx.now;
+    if (ctx.now - since >= NO_GM_GRACE_MS) return { ...state, ended: "no-gm" };
+    if (state.gmGoneSince == null) state = { ...state, gmGoneSince: since };
+  }
+  if (!state.held && presentTime(state, ctx.now) >= state.cs.length) return { ...state, ended: "done" };
+  return state;
+}
 
 // ---- What main.mjs lends the shell ----
 
@@ -89,6 +143,19 @@ let saveTimer = null;
 let saveScene = null;
 let inWindow = false;
 let dragging = null;
+// Recording: { rec (the model's take), touched (the GM moved the camera), drags (tokenId -> drag), lastSample }.
+let recording = null;
+let ownPan = false;
+// Presenting: the reducer's state; `directing` on the screen that sent it (it holds at beats, reveals, keeps the end).
+let present = null;
+let directing = false;
+let presentLoop = null;
+let presentLastT = 0;
+let presentView = null;
+let visionTruth = null;
+let blockers = null;
+let frameEl = null;
+let tearingDown = false;
 
 const current = () => (currentId ? list[currentId] ?? null : null);
 const sortedList = () => Object.values(list).sort((a, b) => String(a.name).localeCompare(String(b.name)));
@@ -100,7 +167,7 @@ const tokenNames = () => {
 const round1 = (n) => Math.round(n * 10) / 10;
 
 function panelHtml() {
-  return cutscenePanelHtml({ list: sortedList(), cs: current(), t, tokens: tokenNames(), open, sel, recording: false, held: heldAtBeat, playing });
+  return cutscenePanelHtml({ list: sortedList(), cs: current(), t, tokens: tokenNames(), open, sel, recording: !!recording, held: heldAtBeat, playing });
 }
 
 function redraw() {
@@ -164,6 +231,10 @@ const applyHold = () => {
     token.position.set(x, y);
     token.mesh.position.set(x + token.w / 2, y + token.h / 2);
     token.mesh.alpha = h.alpha * alpha;
+    // The picture is only the mesh: the nameplate, border, bars and effect icons live on the token itself, so a
+    // stand-in that is not there yet fades and hides those too.
+    token.alpha = h.tokenAlpha * alpha;
+    token.renderable = h.renderable && alpha > 0;
   }
 };
 
@@ -175,7 +246,7 @@ function holdTokens(tokens) {
     if (!token?.mesh) continue;
     let h = held.get(id);
     if (!h || h.token !== token) {
-      h = { token, x: token.position.x, y: token.position.y, meshX: token.mesh.position.x, meshY: token.mesh.position.y, alpha: token.mesh.alpha, at };
+      h = { token, x: token.position.x, y: token.position.y, meshX: token.mesh.position.x, meshY: token.mesh.position.y, alpha: token.mesh.alpha, tokenAlpha: token.alpha, renderable: token.renderable, at };
       held.set(id, h);
     }
     h.at = at;
@@ -196,7 +267,9 @@ function releaseToken(id) {
   try {
     token.position.set(h.x, h.y);
     if (token.mesh && !token.mesh.destroyed) { token.mesh.position.set(h.meshX, h.meshY); token.mesh.alpha = h.alpha; }
-    token.renderFlags?.set?.({ refreshPosition: true, refreshMesh: true });
+    token.alpha = h.tokenAlpha;
+    token.renderable = h.renderable;
+    token.renderFlags?.set?.({ refreshPosition: true, refreshMesh: true, refreshState: true, refreshVisibility: true });
   } catch { /* the token went away meanwhile */ }
 }
 
@@ -206,6 +279,7 @@ const OVERLAY_CSS = `
 #animater-cutscene-overlay .an-cs-line b { color: #c9a26b; font-weight: normal; font-style: italic; }
 #animater-cutscene-overlay .an-cs-title { position: absolute; left: 50%; top: 30%; transform: translate(-50%, -50%); font: 40px Georgia, serif; letter-spacing: 3px; color: #f4ead6; text-shadow: 0 3px 10px #000; opacity: 0; transition: opacity .6s; white-space: nowrap; }
 #animater-cutscene-overlay .on { opacity: 1; }
+body.animater-cutscene-on #animater-cutscene-overlay .an-cs-line { bottom: 3.5vh; background: none; }
 `;
 
 function showOverlay(line, title) {
@@ -222,7 +296,8 @@ function showOverlay(line, title) {
   lineEl.classList.toggle("on", !!line);
   titleEl.classList.toggle("on", !!title);
   // In the GM's preview the director window sits low on the screen: the subtitle goes just above it, not under it.
-  const box = app?.rendered && !app.minimized ? app.element?.getBoundingClientRect?.() : null;
+  // Presenting, the line sits in the bottom bar instead (the window is hidden then).
+  const box = !present && app?.rendered && !app.minimized ? app.element?.getBoundingClientRect?.() : null;
   const tall = globalThis.innerHeight || 900;
   lineEl.style.bottom = box && box.top < tall * 0.9 ? `${Math.round(tall - box.top + 12)}px` : "";
   if (line) {
@@ -301,21 +376,98 @@ function frame() {
   if (!cs || !previewing) { stopPreview(); return; }
   if (playing) {
     let next = t + Math.min(0.1, (ticker?.deltaMS ?? 16) / 1000);
-    const beat = beatBetween(cs, t, next);
+    // Recording runs past beats: the GM is acting against the clock, not presenting.
+    const beat = recording ? null : beatBetween(cs, t, next);
     if (beat) { next = beat.t; playing = false; heldAtBeat = true; }
     fire(cs, lastT, next);
     lastT = next;
     t = next;
+    if (recording) sampleTake(cs);
+    // A take that keeps recording keeps pushing the end out (the model grows the length); one with nothing moving ends there.
     if (t >= cs.length) { t = cs.length; stopPreview(); redraw(); return; }
     if (beat) redraw();
   }
-  paint(stageAt(cs, t, { tokens: liveIds }));
+  const stage = stageAt(cs, t, { tokens: liveIds });
+  // Once the GM pans or zooms in a take, the take owns the camera: old keys no longer pull it back.
+  if (recording?.touched) stage.camera = null;
+  ownPan = true;
+  try { paint(stage); } finally { ownPan = false; }
   redrawClock();
+}
+
+// ---- Recording a take ----
+
+// The GM is the only one who records, so only the GM's own drags are cancelled; keyboard moves still go through.
+const cancelDrop = (doc, move) => (recording && move?.method === "dragging" ? false : undefined);
+
+function onCanvasPan() {
+  if (recording && !ownPan) recording.touched = true;
+}
+
+// Where each held token's drag preview is now: its top-left, the same corner stageAt and paint place a token by.
+// (Foundry puts the preview under the pointer, so grabbing a stand-in where it stands drags it from there.)
+// The first frames of a drag can repeat the start or a stale spot from the last drag: a token counts once it has moved.
+function readDrags(r) {
+  const dragged = globalThis.canvas?.tokens?._draggedToken;
+  const contexts = dragged ? Object.values(dragged.mouseInteractionManager?.interactionData?.contexts ?? {}) : [];
+  const seen = new Set();
+  for (const ctx of contexts) {
+    const id = ctx?.token?.id, doc = ctx?.clonedToken?.document;
+    if (!id || !doc || !Number.isFinite(doc.x) || !Number.isFinite(doc.y)) continue;
+    seen.add(id);
+    let d = r.drags.get(id);
+    if (!d) { d = { x0: doc.x, y0: doc.y, live: false }; r.drags.set(id, d); }
+    if (!d.live && (doc.x !== d.x0 || doc.y !== d.y0)) d.live = true;
+    d.x = doc.x;
+    d.y = doc.y;
+  }
+  for (const id of [...r.drags.keys()]) if (!seen.has(id)) r.drags.delete(id);
+}
+
+// Samples go in at 10 per second: the camera from the moment it was touched, a token while it is held.
+function sampleTake(cs) {
+  const r = recording;
+  readDrags(r);
+  if (t - r.lastSample < 0.1 - 1e-6) return;
+  r.lastSample = t;
+  if (r.touched) {
+    const pose = cameraNow();
+    if (pose) recordCamera(cs, r.rec, t, pose);
+  }
+  for (const [id, d] of r.drags) if (d.live) recordToken(cs, r.rec, id, t, { x: Math.round(d.x), y: Math.round(d.y) });
+}
+
+function pressRecord() {
+  const cs = current();
+  if (!cs || !globalThis.game?.user?.isGM) return;
+  if (recording) { stopPreview(); redraw(); return; }
+  if (present) return;
+  if (previewing) stopPreview();
+  if (!startPreview()) return;
+  recording = { rec: takeStart(cs), touched: false, drags: new Map(), lastSample: -Infinity };
+  // Record starts the clock at the playhead and plays what is already there, so things right here go off too.
+  lastT = t - 1e-6;
+  playing = true;
+  heldAtBeat = false;
+  redraw();
+}
+
+// Says what the take kept. Called whenever recording ends: Stop, the end of the cutscene, closing, a scene change.
+function finishTake(r) {
+  const cs = current();
+  if (!cs) return;
+  const kept = takeEnd(cs, r.rec);
+  const names = [
+    ...(kept.camera ? ["camera"] : []),
+    ...kept.tokens.map((id) => globalThis.canvas?.tokens?.get?.(id)?.document?.name ?? globalThis.canvas?.scene?.tokens?.get?.(id)?.name ?? id),
+  ];
+  globalThis.ui?.notifications?.info(names.length ? `Take ${r.rec.take} kept: ${names.join(", ")}` : "Nothing moved, so nothing was kept");
+  if (names.length) scheduleSave();
 }
 
 function startPreview() {
   const canvas = globalThis.canvas;
-  if (previewing || !canvas?.ready || !canvas.app?.ticker) return false;
+  if (previewing || present || !canvas?.ready || !canvas.app?.ticker) return false;
   previewing = true;
   liveIds = new Set((canvas.tokens?.placeables ?? []).map((tk) => tk.id));
   savedView = { x: canvas.stage.pivot.x, y: canvas.stage.pivot.y, scale: canvas.stage.scale.x };
@@ -328,6 +480,7 @@ function stopPreview() {
   const canvas = globalThis.canvas;
   playing = false;
   heldAtBeat = false;
+  if (recording) { const r = recording; recording = null; finishTake(r); }
   if (!previewing) return;
   previewing = false;
   if (loop) { try { canvas?.app?.ticker?.remove(loop); } catch { /* canvas gone */ } loop = null; }
@@ -340,7 +493,7 @@ function stopPreview() {
 
 function pressPlay() {
   const cs = current();
-  if (!cs) return;
+  if (!cs || recording || present) return;
   if (heldAtBeat) { heldAtBeat = false; playing = true; lastT = t; redraw(); return; }
   if (playing) { playing = false; redraw(); return; }
   if (t >= cs.length - 0.05) t = 0;
@@ -355,6 +508,288 @@ function pressStop() {
   stopPreview();
   t = 0;
   redraw();
+}
+
+// ---- Presenting to everyone ----
+//
+// The GM's screen sends "present" with the start on the server clock; every screen (the GM's too) then runs the same
+// timeline from its own server clock, with the same paint/fire/hold machinery as the preview. Only the directing screen
+// writes anything: the hold at a beat, the unhide at a reveal, and the end positions when the tokens stay.
+
+const PRESENT_TYPES = new Set(["cutscene-present", "cutscene-hold", "cutscene-go", "cutscene-stop", "cutscene-state"]);
+const serverNow = () => globalThis.game?.time?.serverTime ?? Date.now();
+
+function ctxFor(senderId) {
+  const game = globalThis.game;
+  const isGM = !!game?.user?.isGM;
+  return {
+    isGM,
+    senderIsGM: senderId == null ? isGM : !!game?.users?.get?.(senderId)?.isGM,
+    gmOnline: !!game?.users?.activeGM,
+    sceneId: globalThis.canvas?.scene?.id ?? null,
+    now: serverNow(),
+  };
+}
+
+function emit(message) {
+  try { globalThis.game?.socket?.emit(`module.${ID}`, message); } catch (error) { console.warn("Animater | cutscene message", error); }
+}
+
+// A message this screen sends goes to the others by socket and to itself here (the socket does not echo).
+function sendAndApply(message) {
+  emit(message);
+  receive(message, null);
+}
+
+function receive(message, senderId) {
+  const ctx = ctxFor(senderId);
+  // A new present while one runs: the old one ends first, then the new one starts clean.
+  if (message.type === "cutscene-present" && present && ctx.senderIsGM && message.sceneId === ctx.sceneId) applyPresent({ ...present, ended: "replaced" });
+  applyPresent(presentReducer(present, message, ctx), message.type === "cutscene-present");
+}
+
+// main.mjs hands every "cutscene-…" socket message here, with the sender's user id.
+export function cutsceneHeard(data, senderId) {
+  const type = data?.type;
+  if (type === "cutscene-ask") { answerAsk(senderId); return; }
+  if (type === "cutscene-state" && data.to && data.to !== globalThis.game?.user?.id) return;
+  if (!PRESENT_TYPES.has(type)) return;
+  receive(data, senderId);
+}
+
+// A screen that joins late asks; the screen directing it answers with where it is now.
+function answerAsk(senderId) {
+  if (!directing || !present || present.ended || !senderId) return;
+  emit({ type: "cutscene-state", to: senderId, sceneId: present.sceneId, cs: packCutscene(present.cs), startedAt: present.startedAt, from: present.from, held: present.held });
+}
+
+function applyPresent(next, fresh = false) {
+  const was = present;
+  if (next === was) return;
+  present = next;
+  if (!next) return;
+  if (next.ended) { void finishPresent(next); return; }
+  if (!presentLoop) beginPresent(next, fresh);
+  else if (!was || was.held !== next.held) drawFrame();
+}
+
+const FRAME_CSS = `
+body.animater-cutscene-on #ui-left, body.animater-cutscene-on #ui-right, body.animater-cutscene-on #hotbar,
+body.animater-cutscene-on #players, body.animater-cutscene-on #sidebar, body.animater-cutscene-on #${ID}-cutscenes { visibility: hidden !important; }
+#animater-cutscene-frame { position: fixed; inset: 0; pointer-events: none; z-index: 99980; }
+#animater-cutscene-frame .bar { position: absolute; left: 0; right: 0; height: 11vh; background: #000; }
+#animater-cutscene-frame .bar.top { top: 0; display: flex; align-items: center; justify-content: center; }
+#animater-cutscene-frame .bar.bottom { bottom: 0; }
+#animater-cutscene-frame .wait { color: #f4ead6; font: 34px Georgia, serif; letter-spacing: 4px; opacity: 0; transition: opacity .3s; }
+#animater-cutscene-frame.held .wait { opacity: .8; }
+#animater-cutscene-frame .gm { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); display: flex; gap: 6px; pointer-events: auto; }
+#animater-cutscene-frame .gm button { background: #2a2c33; color: #ddd; border: 1px solid #45474f; border-radius: 6px; padding: 5px 12px; cursor: pointer; font: 13px system-ui, sans-serif; width: auto; line-height: normal; }
+#animater-cutscene-frame .gm button.go { background: #6b4f2a; border-color: #a77b3f; color: #fff; display: none; }
+#animater-cutscene-frame.held .gm button.go { display: inline-block; }
+`;
+
+function onFrameClick(event) {
+  const act = event.target?.closest?.("[data-cs]")?.dataset?.cs;
+  if (act === "go") pressContinue();
+  else if (act === "stop") stopPresenting();
+}
+
+function drawFrame() {
+  const doc = globalThis.document;
+  if (!doc?.createElement) return;
+  if (!frameEl) {
+    frameEl = doc.createElement("div");
+    frameEl.id = "animater-cutscene-frame";
+    const gm = globalThis.game?.user?.isGM
+      ? '<span class="gm"><button class="go" data-cs="go">▶ Continue</button><button data-cs="stop">■ Stop</button></span>' : "";
+    frameEl.innerHTML = `<style>${FRAME_CSS}</style><div class="bar top"><span class="wait">…</span>${gm}</div><div class="bar bottom"></div>`;
+    frameEl.addEventListener("click", onFrameClick);
+    doc.body.append(frameEl);
+    doc.body.classList.add("animater-cutscene-on");
+  }
+  frameEl.classList.toggle("held", !!present?.held);
+}
+
+function removeFrame() {
+  try { frameEl?.remove(); } catch { /* already gone */ }
+  frameEl = null;
+  globalThis.document?.body?.classList?.remove("animater-cutscene-on");
+}
+
+// Player input does not move the camera while it runs: the board's wheel, presses and menu, and the pan/zoom keys.
+function blockInput() {
+  if (blockers) return;
+  const canvas = globalThis.canvas;
+  const onBoard = (e) => e.target === canvas?.app?.view || !!e.target?.closest?.("#board");
+  const block = (e) => { if (onBoard(e)) { e.stopImmediatePropagation(); e.preventDefault(); } };
+  const keys = new Set();
+  for (const action of ["panUp", "panDown", "panLeft", "panRight", "zoomIn", "zoomOut"]) {
+    let bound = [];
+    try { bound = globalThis.game?.keybindings?.get?.("core", action) ?? []; } catch { /* no such binding */ }
+    for (const b of bound) if (b?.key) keys.add(b.key);
+  }
+  const key = (e) => {
+    if (e.target?.closest?.("input, textarea, select, [contenteditable]")) return;
+    if (keys.has(e.code)) { e.stopImmediatePropagation(); e.preventDefault(); }
+  };
+  blockers = { block, key };
+  for (const type of ["wheel", "pointerdown", "contextmenu"]) globalThis.addEventListener(type, block, { capture: true, passive: false });
+  globalThis.addEventListener("keydown", key, true);
+  globalThis.addEventListener("keyup", key, true);
+}
+
+function unblockInput() {
+  if (!blockers) return;
+  for (const type of ["wheel", "pointerdown", "contextmenu"]) globalThis.removeEventListener(type, blockers.block, { capture: true });
+  globalThis.removeEventListener("keydown", blockers.key, true);
+  globalThis.removeEventListener("keyup", blockers.key, true);
+  blockers = null;
+}
+
+// Vision is suspended on this screen only (a source change, no database write): every token that isn't hidden shows,
+// darkness does not black out the ground, and fog exploration pauses. `visionTruth.value` follows the scene's real
+// setting: if the GM changes it meanwhile, the update hook notes the new value and suspends it again.
+function refreshVision() {
+  const canvas = globalThis.canvas;
+  if (!canvas?.ready) return;
+  try {
+    canvas.perception.initialize();
+    for (const token of canvas.tokens?.placeables ?? []) token.initializeVisionSource?.();
+  } catch (error) { console.warn("Animater | cutscene vision", error); }
+}
+
+function suspendVision() {
+  const scene = globalThis.canvas?.scene;
+  if (!scene || visionTruth) return;
+  visionTruth = { sceneId: scene.id, value: scene._source?.tokenVision };
+  if (scene._source?.tokenVision === false) return;
+  scene.updateSource({ tokenVision: false });
+  refreshVision();
+}
+
+function restoreVision() {
+  const truth = visionTruth;
+  visionTruth = null;
+  if (!truth) return;
+  const scene = globalThis.game?.scenes?.get?.(truth.sceneId);
+  if (!scene || scene._source?.tokenVision === truth.value) return;
+  try { scene.updateSource({ tokenVision: truth.value }); } catch (error) { console.warn("Animater | cutscene vision", error); }
+  if (!tearingDown && globalThis.canvas?.scene === scene) refreshVision();
+}
+
+function onSceneUpdate(scene, changes) {
+  if (!visionTruth || scene?.id !== visionTruth.sceneId || !changes || !("tokenVision" in changes)) return;
+  visionTruth.value = changes.tokenVision;
+  if (scene._source?.tokenVision !== false) { scene.updateSource({ tokenVision: false }); refreshVision(); }
+}
+
+function beginPresent(state, fresh) {
+  const canvas = globalThis.canvas;
+  if (!canvas?.ready || !canvas.app?.ticker) { present = null; return; }
+  stopPreview();
+  stopPlacing();
+  liveIds = new Set((canvas.tokens?.placeables ?? []).map((tk) => tk.id));
+  presentView = { x: canvas.stage.pivot.x, y: canvas.stage.pivot.y, scale: canvas.stage.scale.x };
+  // A fresh present fires what sits right at its start; a late joiner fires only what is still ahead.
+  presentLastT = (fresh ? state.from : presentTime(state, serverNow())) - 1e-6;
+  drawFrame();
+  blockInput();
+  suspendVision();
+  presentLoop = presentFrame;
+  canvas.app.ticker.add(presentLoop, null, globalThis.PIXI?.UPDATE_PRIORITY?.NORMAL ?? 0);
+  if (app?.rendered) redraw();
+}
+
+function presentFrame() {
+  if (!present) return;
+  const now = serverNow();
+  applyPresent(presentReducer(present, { type: "tick" }, ctxFor(null)));
+  const s = present;
+  if (!s || s.ended) return;
+  const at = presentTime(s, now);
+  if (directing) {
+    for (const id of appearsBetween(s.cs, presentLastT, at)) reveal(id);
+    if (!s.held) {
+      const beat = beatBetween(s.cs, s.from, Infinity);
+      if (beat && clockAt(s, now) >= beat.t) sendAndApply({ type: "cutscene-hold", at: beat.t });
+    }
+  }
+  fire(s.cs, presentLastT, at);
+  presentLastT = Math.max(presentLastT, at);
+  paint(stageAt(s.cs, at, { tokens: liveIds }));
+}
+
+// The one real change a cutscene always makes: a hidden token that fades in is unhidden for good.
+function reveal(id) {
+  const doc = globalThis.canvas?.scene?.tokens?.get?.(id);
+  if (!doc?.hidden) return;
+  doc.update({ hidden: false }).catch((error) => console.warn("Animater | cutscene reveal", error));
+}
+
+function pressContinue() {
+  if (!present?.held || !globalThis.game?.user?.isGM) return;
+  sendAndApply({ type: "cutscene-go", startedAt: serverNow(), from: present.from });
+}
+
+function stopPresenting() {
+  if (!present || !globalThis.game?.user?.isGM) return;
+  sendAndApply({ type: "cutscene-stop" });
+}
+
+// Ends on every screen the same way: bars and UI back, vision back, camera back, stand-ins back. When the tokens stay,
+// the directing screen writes where they are at the moment it ended (the end, or wherever Stop caught them) in one
+// update, while they are still held there, and only then lets go of them, so nothing jumps back and forth.
+async function finishPresent(state) {
+  const canvas = globalThis.canvas;
+  const director = directing;
+  directing = false;
+  present = null;
+  if (presentLoop) { try { canvas?.app?.ticker?.remove(presentLoop); } catch { /* canvas gone */ } presentLoop = null; }
+  const endT = state.ended === "done" ? state.cs.length : Math.max(0, presentLastT);
+  const ids = liveIds;
+  liveIds = null;
+  unblockInput();
+  removeFrame();
+  restoreVision();
+  stopSounds();
+  if (presentView && canvas?.ready && !tearingDown) { try { canvas.pan(presentView); } catch { /* canvas going away */ } }
+  presentView = null;
+  if (director && state.cs.keepEnd) {
+    const scene = globalThis.game?.scenes?.get?.(state.sceneId);
+    const updates = [];
+    for (const [id, at] of Object.entries(stageAt(state.cs, endT, { tokens: ids ?? undefined }).tokens)) {
+      const doc = scene?.tokens?.get?.(id);
+      const x = Math.round(at.x), y = Math.round(at.y);
+      if (doc && (doc.x !== x || doc.y !== y)) updates.push({ _id: id, x, y });
+    }
+    if (updates.length) {
+      // The GM staged the path, walls and all: without these Foundry v14 stops the move at the first wall (checked live).
+      const options = { animate: false, teleport: true, constrainOptions: { ignoreWalls: true, ignoreCost: true } };
+      try { await scene.updateEmbeddedDocuments("Token", updates, options); } catch (error) { console.warn("Animater | cutscene keep end", error); }
+    }
+  }
+  if (!present && !previewing) releaseStage();
+  if (director) globalThis.ui?.notifications?.info(state.cs.keepEnd ? "Tokens stay where the cutscene left them" : "Tokens back where they stood");
+  if (app?.rendered) redraw();
+}
+
+function findCutscene(nameOrId) {
+  const all = app?.rendered ? list : loadCutscenes(globalThis.canvas?.scene);
+  const wanted = String(nameOrId ?? "").trim().toLowerCase();
+  const cs = all[nameOrId] ?? Object.values(all).find((c) => String(c.name).trim().toLowerCase() === wanted);
+  return { all, cs: cs ?? null };
+}
+
+function presentCutscene(cs) {
+  const game = globalThis.game, canvas = globalThis.canvas;
+  if (!game?.user?.isGM || !canvas?.ready || !canvas.scene || !cs) return false;
+  stopPreview();
+  if (app?.rendered) flushSave();
+  if (present) applyPresent({ ...present, ended: "replaced" });
+  directing = true;
+  sendAndApply({ type: "cutscene-present", sceneId: canvas.scene.id, cs: packCutscene(cs), startedAt: serverNow(), from: 0 });
+  if (!present) directing = false;
+  return !!present;
 }
 
 // ---- Editing ----
@@ -581,8 +1016,8 @@ function onClick(event) {
     case "rename": rename(); break;
     case "delete-cutscene": void deleteOne(); break;
     case "delete": removeSelected(); break;
-    // Recording and presenting to players come with the socket work; until then these buttons do nothing.
-    case "record": case "present": break;
+    case "record": pressRecord(); break;
+    case "present": presentCutscene(current()); break;
     default: break;
   }
 }
@@ -592,7 +1027,8 @@ function onClick(event) {
 function onPointerDown(event) {
   const root = app?.element;
   const cs = current();
-  if (!cs || event.button !== 0) return;
+  // A take's clock and a presented cutscene's clock are not the GM's to scrub.
+  if (!cs || event.button !== 0 || recording || present) return;
   const rows = event.target?.closest?.(".animater-cutscene .rows");
   if (!rows || !root?.contains(rows) || event.target.closest(".lab")) return;
   const lane = rows.querySelector(".lane");
@@ -722,16 +1158,16 @@ export function openCutsceneDirector() {
   void app.render({ force: true, position: { left: Math.max(8, Math.round((wide - 820) / 2)), top: Math.max(8, tall - 420) } });
 }
 
-// For api.cutscene: open the window, list this scene's cutscenes, preview one on this screen, stop the preview.
+// For api.cutscene: open the window, list this scene's cutscenes, preview one on this screen, present one to everyone,
+// stop whichever is running.
 export function cutsceneApi() {
   return {
     open: () => openCutsceneDirector(),
     list: () => Object.values(loadCutscenes(globalThis.canvas?.scene)).map((cs) => ({ id: cs.id, name: cs.name, length: cs.length })),
+    present: (nameOrId) => presentCutscene(findCutscene(nameOrId).cs),
     preview: (nameOrId) => {
-      if (!globalThis.game?.user?.isGM) return false;
-      const all = app?.rendered ? list : loadCutscenes(globalThis.canvas?.scene);
-      const wanted = String(nameOrId ?? "").trim().toLowerCase();
-      const cs = all[nameOrId] ?? Object.values(all).find((c) => String(c.name).trim().toLowerCase() === wanted);
+      if (!globalThis.game?.user?.isGM || present) return false;
+      const { all, cs } = findCutscene(nameOrId);
       if (!cs) return false;
       stopPreview();
       if (app?.rendered) flushSave();
@@ -742,7 +1178,7 @@ export function cutsceneApi() {
       if (app?.rendered) redraw();
       return previewing;
     },
-    stop: () => { stopPreview(); if (app?.rendered) redraw(); },
+    stop: () => { stopPreview(); stopPresenting(); if (app?.rendered) redraw(); },
   };
 }
 
@@ -753,8 +1189,25 @@ export function initCutscenes(given = {}) {
   if (wired) return;
   wired = true;
   const Hooks = globalThis.Hooks;
-  Hooks?.on("canvasTearDown", () => { stopPreview(); stopPlacing(); dragging?.(); flushSave(); });
-  Hooks?.on("canvasReady", () => { if (app?.rendered) { reload(); redraw(); } });
+  Hooks?.on("canvasTearDown", () => {
+    // Leaving the scene ends a presented cutscene everywhere: the directing GM tells the others, every screen ends its own.
+    if (present) {
+      tearingDown = true;
+      try {
+        if (directing) emit({ type: "cutscene-stop" });
+        applyPresent({ ...present, ended: "scene" });
+      } finally { tearingDown = false; }
+    }
+    stopPreview(); stopPlacing(); dragging?.(); flushSave();
+  });
+  Hooks?.on("canvasReady", () => {
+    if (app?.rendered) { reload(); redraw(); }
+    // Joined (or came back) while a cutscene may be running on this scene: ask the GM directing it where it is.
+    if (!present && !directing) emit({ type: "cutscene-ask" });
+  });
+  Hooks?.on("preMoveToken", cancelDrop);
+  Hooks?.on("canvasPan", onCanvasPan);
+  Hooks?.on("updateScene", onSceneUpdate);
   globalThis.addEventListener?.("keydown", onKey, true);
   globalThis.addEventListener?.("pointerdown", onAnyPointer, true);
 }

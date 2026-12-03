@@ -407,7 +407,7 @@ import { createMapPainting, NEW_DECOR_REGION } from "./shell/map-painting.mjs";
 import { createMapBuilder } from "./shell/map-builder.mjs";
 import { createSkyLook } from "./shell/sky-look.mjs";
 import { createSmoke } from "./shell/smoke.mjs";
-import { initCutscenes, openCutsceneDirector, cutsceneHolds, cutsceneApi } from "./shell/cutscene-shell.mjs";
+import { initCutscenes, openCutsceneDirector, cutsceneHolds, cutsceneApi, cutsceneHeard } from "./shell/cutscene-shell.mjs";
 let conditionBody;
 let idleLife;
 let woundedLooks;
@@ -6609,7 +6609,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
       onChange: () => aimBreach() });
     add({ name: "animaterMoments", title: "Moments: call a shudder, a pulse, a grey world — on every screen, changing nothing", icon: "fa-solid fa-wand-sparkles", order: order + 1.8, button: true, visible: toolShown("toolMoments"),
       onChange: () => openMomentsPanel() });
-    add({ name: "animaterCutscenes", title: "Cutscenes: stage a short scene on the map (camera, tokens, effects, lines, sounds) and play it", icon: "fa-solid fa-clapperboard", order: order + 1.82, button: true, visible: toolShown("toolCutscenes"),
+    add({ name: "animaterCutscenes", title: "Cutscenes: stage a short scene on the map (camera, tokens, effects, lines, sounds) and play it", icon: "fa-solid fa-clapperboard", order: order + 1.82, button: true, visible: !!game.user?.isGM && toolShown("toolCutscenes"),
       onChange: () => openCutsceneDirector() });
     // A boss's entrance: the panel for the selected creature (or the next one selected), pressed again to close.
     add({ name: "animaterBossEntrance", title: "Boss entrance: a creature arrives the way it moves, then its title card, on every screen", icon: "fa-solid fa-crown", order: order + 1.85, button: true, visible: !!game.user?.isGM && toolShown("toolBossEntrance"),
@@ -17542,6 +17542,8 @@ Hooks.once("ready", () => {
     if (data?.type === BLAST_MESSAGE) { if (data.blast?.sceneId === canvas?.scene?.id && game.users.get(senderId)?.isGM) playBlast(data.blast); return; }
     if (data?.type === BOSS_MESSAGE && data.kind === "stop") { receiveBoss(data, senderId, { isGM: (id) => game.users.get(id)?.isGM, play: () => false, stop: (c) => bossStopHere(c) }); return; }
     if (data?.type === BOSS_MESSAGE) { receiveBoss(data, senderId, { isGM: (id) => game.users.get(id)?.isGM, play: (c) => bossPlay(c) }); return; }
+    // Cutscenes: the shell checks the sender is a GM for everything but "ask" (shell/cutscene-shell.mjs presentReducer).
+    if (typeof data?.type === "string" && data.type.startsWith("cutscene-")) { cutsceneHeard(data, senderId); return; }
     if (data?.type === MOMENT_MESSAGE) { if (data.sender !== clientId) momentHeard(data, senderId); return; }
     if (data?.type === WEATHER_BURST_MESSAGE) { if (data.sender !== clientId) weatherBurstHeard(data, senderId); return; }
     if (data?.type === FLYOVER_MESSAGE) { if (data.sender !== clientId) flyoverHeard(data, senderId); return; }
