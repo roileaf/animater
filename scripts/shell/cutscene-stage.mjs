@@ -25,6 +25,7 @@ export function stageAt(cs, t, opts = {}) {
     if (live && !live.has(id)) continue;
     const at = tokenAt(cs, id, t);
     if (!at) continue;
+    // The GM's floor applies to every token on purpose: director view shows hidden ones faintly (visible ones are 1).
     tokens[id] = { x: at.x, y: at.y, alpha: gm ? Math.max(GM_HIDDEN_ALPHA, at.alpha) : at.alpha };
   }
   const camWidth = (opts?.screenWidth ?? DEFAULT_SCREEN_W) / (camera?.scale ?? opts?.fallbackScale ?? 1);
@@ -190,7 +191,9 @@ const FONT_STYLES = {
 
 function paintText(entry, obj) {
   const PIXI = globalThis.PIXI;
-  const key = `${obj.font}|${obj.size}|${obj.color}`;
+  // Rounded to 2 px, so a camera zoom does not re-rasterise the text every frame.
+  const size = Math.max(2, Math.round(obj.size / 2) * 2);
+  const key = `${obj.font}|${size}|${obj.color}`;
   if (!entry.text) {
     entry.text = new PIXI.Text('', new PIXI.TextStyle({ fill: '#ffffff' }));
     entry.text.anchor.set(0.5);
@@ -202,7 +205,7 @@ function paintText(entry, obj) {
   if (entry.styleKey !== key) {
     entry.styleKey = key;
     const make = FONT_STYLES[obj.font] ?? FONT_STYLES.title;
-    entry.text.style = new PIXI.TextStyle({ ...make(obj.size, obj.color), fontSize: obj.size });
+    entry.text.style = new PIXI.TextStyle({ ...make(size, obj.color), fontSize: size });
     entry.boxed = null;
   }
   const shown = obj.font === 'speech' && obj.who ? `${obj.who}: ${obj.text}` : obj.text;
@@ -210,8 +213,8 @@ function paintText(entry, obj) {
   // Speech sits in a dark rounded box sized to the words.
   if (obj.font === 'speech' && entry.boxed !== shown + key) {
     entry.boxed = shown + key;
-    const w = (entry.text.width ?? 0), h = (entry.text.height ?? 0), pad = obj.size * 0.45;
-    entry.bg.clear().beginFill(0x10101a, 0.78).drawRoundedRect(-w / 2 - pad, -h / 2 - pad * 0.7, w + pad * 2, h + pad * 1.4, obj.size * 0.5).endFill();
+    const w = (entry.text.width ?? 0), h = (entry.text.height ?? 0), pad = size * 0.45;
+    entry.bg.clear().beginFill(0x10101a, 0.78).drawRoundedRect(-w / 2 - pad, -h / 2 - pad * 0.7, w + pad * 2, h + pad * 1.4, size * 0.5).endFill();
   } else if (obj.font !== 'speech' && entry.boxed !== 'none') {
     entry.boxed = 'none';
     entry.bg.clear();
@@ -233,6 +236,8 @@ export function createStage(deps = {}) {
     const PIXI = globalThis.PIXI;
     if (!cv?.interface || !PIXI?.Container) return null;
     if (layer && !layer.destroyed && layer.parent === cv.interface) return layer;
+    // A new layer means the canvas was redrawn: the old one took its containers with it, so drop their entries.
+    for (const entry of [...entries.values()]) disposeEntry(entry);
     layer = new PIXI.Container();
     layer.sortableChildren = true;
     layer.zIndex = 400;
@@ -257,11 +262,12 @@ export function createStage(deps = {}) {
         try { if (video) { video.pause(); video.removeAttribute('src'); video.load(); texture?.destroy?.(true); } } catch { /* gone */ }
         return;
       }
+      // Held before anything can throw, so disposeEntry always finds the video to release.
+      if (video) { entry.video = video; entry.ownTexture = texture; video.addEventListener('seeked', () => { try { texture.baseTexture?.resource?.update?.(); } catch { /* texture gone */ } }); }
       const sprite = new globalThis.PIXI.Sprite(texture);
       sprite.anchor.set(0.5);
       entry.container.addChild(sprite);
       entry.sprite = sprite;
-      if (video) { entry.video = video; entry.ownTexture = texture; video.addEventListener('seeked', () => { try { texture.baseTexture?.resource?.update?.(); } catch { /* texture gone */ } }); }
       entry.loaded = true;
     }).catch((error) => {
       if (released || entries.get(entry.id) !== entry) return;
@@ -276,6 +282,12 @@ export function createStage(deps = {}) {
     if (!v) return;
     v.loop = !!obj.loop;
     const want = mediaTarget(obj.mediaTime, v.duration, obj.loop);
+    // A once-only video at its end holds the last frame: play() would restart it and it would end again at once.
+    if (!obj.loop && Number.isFinite(v.duration) && want >= v.duration - 0.01) {
+      if (!v.paused) v.pause();
+      if (Math.abs(v.currentTime - want) > 0.02) { try { v.currentTime = want; } catch { /* not seekable */ } }
+      return;
+    }
     if (playing) {
       if (v.paused) { try { v.currentTime = want; } catch { /* not seekable yet */ } Promise.resolve(v.play()).catch(() => {}); }
       else if (Math.abs(v.currentTime - want) > 0.5 && !(obj.loop && v.duration && Math.abs(Math.abs(v.currentTime - want) - v.duration) < 0.5)) { try { v.currentTime = want; } catch { /* not seekable */ } }
@@ -302,6 +314,7 @@ export function createStage(deps = {}) {
     for (const entry of [...entries.values()]) if (!live.has(entry.id)) { missing.delete(entry.id); disposeEntry(entry); }
     (stage.objects ?? []).forEach((obj, i) => {
       let entry = entries.get(obj.id);
+      if (entry && entry.container.destroyed) { missing.delete(obj.id); disposeEntry(entry); entry = null; }
       if (entry && (entry.kind !== obj.type || entry.file !== obj.file)) { missing.delete(obj.id); disposeEntry(entry); entry = null; }
       if (!entry) {
         entry = { id: obj.id, kind: obj.type, file: obj.file, container: new globalThis.PIXI.Container(), loaded: false, failed: false };
@@ -359,6 +372,7 @@ export function createStage(deps = {}) {
       const fade = Math.min(Math.max(0, clip.fadeOut || 0), clip.d);
       rec.timers.push(setTimeout(() => {
         playing.then((s) => s?.stop?.(fade > 0 ? { fade: fade * 1000, volume: 0 } : undefined)).catch(() => {});
+        sounds = sounds.filter((k) => k !== rec);
       }, Math.max(0, (clip.d - fade) * 1000)));
     } catch (error) { console.warn(`Animater | cutscene sound "${src}"`, error); }
   }

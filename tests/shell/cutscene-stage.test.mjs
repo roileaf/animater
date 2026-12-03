@@ -202,3 +202,82 @@ test("mediaTarget wraps when looping and clamps at the last frame when not", () 
   assert.ok(mediaTarget(7, 3, false) < 3 && mediaTarget(7, 3, false) > 2.99);
   assert.equal(mediaTarget(2, NaN, true), 2);
 });
+
+// ---- videos on the fake canvas ----
+function fakeVideoEnv(duration = 3) {
+  const made = [];
+  globalThis.document = { createElement: () => {
+    const handlers = {};
+    const v = { duration, paused: true, currentTime: 0, playCalls: 0, pauseCalls: 0, released: false,
+      addEventListener(n, f) { handlers[n] = f; },
+      play() { this.playCalls++; this.paused = false; return Promise.resolve(); },
+      pause() { this.pauseCalls++; this.paused = true; },
+      removeAttribute() { this.released = true; }, load() {},
+      set src(_) { queueMicrotask(() => handlers.loadeddata?.()); } };
+    made.push(v);
+    return v;
+  } };
+  globalThis.PIXI.Texture = { from: () => ({ baseTexture: {}, destroy() {} }) };
+  return made;
+}
+
+const videoCs = (over = {}) => {
+  const cs = base();
+  cs.clips = [fx({ t: 0, d: 10, loop: false, ...over })];
+  return cs;
+};
+
+test("an ended once-only video holds its last frame: no play() again, no pile of seeks", async () => {
+  await withFakeCanvas(async () => null, async () => {
+    const made = fakeVideoEnv(3);
+    const cs = videoCs();
+    const stage = createStage({});
+    stage.paint(stageAt(cs, 1, { tokens: new Set() }), { playing: true });
+    await wait();
+    stage.paint(stageAt(cs, 1, { tokens: new Set() }), { playing: true });
+    const v = made[0];
+    assert.equal(v.playCalls, 1);
+    v.paused = true; // it ended on its own
+    v.currentTime = 3;
+    for (const t of [3.5, 4, 4.5, 5]) stage.paint(stageAt(cs, t, { tokens: new Set() }), { playing: true });
+    assert.equal(v.playCalls, 1);
+    assert.ok(v.paused);
+    assert.ok(v.currentTime >= 2.99);
+    stage.release();
+  });
+});
+
+test("a canvas redraw (a new interface layer) disposes the old entries and repaints cleanly", async () => {
+  await withFakeCanvas(async () => null, async () => {
+    const made = fakeVideoEnv(3);
+    const cs = videoCs({ loop: true });
+    const stage = createStage({});
+    stage.paint(stageAt(cs, 1, { tokens: new Set() }), { playing: false });
+    await wait();
+    stage.paint(stageAt(cs, 1, { tokens: new Set() }), { playing: false });
+    assert.equal(made.length, 1);
+    // the canvas redraws: a fresh interface layer, the old container gone with the old one
+    const Container = globalThis.PIXI.Container;
+    globalThis.canvas.interface = new Container();
+    stage.paint(stageAt(cs, 1.1, { tokens: new Set() }), { playing: false });
+    assert.ok(made[0].released, "the old video is released");
+    assert.equal(made.length, 2, "the clip is rebuilt");
+    await wait();
+    stage.paint(stageAt(cs, 1.2, { tokens: new Set() }), { playing: false });
+    assert.equal(globalThis.canvas.interface.children[0].children.length, 1);
+    stage.release();
+  });
+});
+
+test("an entry whose container was destroyed is rebuilt, not painted dead", async () => {
+  await withFakeCanvas(async () => null, async () => {
+    const cs = base();
+    cs.clips = [text()];
+    const stage = createStage({});
+    stage.paint(stageAt(cs, 2, { tokens: new Set() }), { playing: false });
+    globalThis.canvas.interface.children[0].children[0].destroy();
+    stage.paint(stageAt(cs, 2.1, { tokens: new Set() }), { playing: false });
+    assert.equal(globalThis.canvas.interface.children[0].children.length, 1);
+    stage.release();
+  });
+});
