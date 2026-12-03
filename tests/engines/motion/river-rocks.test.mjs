@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ROCK_REACH, rocksBreak, rockRun, wakeLength, rockNear, rockWake, findRocks, cleanRocks, keptRocks, rockKey, mergeFound, onRock } from '../../../scripts/engines/motion/river-rocks.mjs';
+import { ROCK_REACH, rocksBreak, rockRun, rockNear, rockLumps, rockShapes, findRocks, cleanRocks, keptRocks, rockKey, mergeFound, onRock } from '../../../scripts/engines/motion/river-rocks.mjs';
 
 const W = 60, H = 30;
 const solidAt = (cx, cy, r) => { const s = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (Math.hypot(x - cx, y - cy) <= r) s[y * W + x] = 1; return s; };
@@ -15,8 +15,6 @@ test('only running water breaks on rocks, and harder the faster it runs', () => 
   assert.ok(rockRun('rapids', 0.2) >= 0.85, 'rapids always break hard');
   assert.equal(rockRun('still', 1), 0);
   assert.equal(rockRun('river', 'junk'), 0.4, 'junk is the usual current');
-  assert.ok(wakeLength(1) > wakeLength(0.4) && wakeLength(0.4) > wakeLength(0.2), 'a longer wake in faster water');
-  assert.ok(wakeLength(1) >= 6.5, 'five squares and more when swift');
 });
 
 test('a small rock reaches as far round itself as a big one', () => {
@@ -28,16 +26,35 @@ test('a small rock reaches as far round itself as a big one', () => {
   assert.equal(ROCK_REACH, 0.9);
 });
 
-test('a rock leaves its wake downstream, never upstream, and a longer one in faster water', () => {
-  const near = rockNear(solidAt(20, 15, 2), W, H, 6), east = () => [1, 0];
-  const slow = rockWake(near, W, H, east, 8, 2), fast = rockWake(near, W, H, east, 30, 4);
-  assert.ok(slow[15 * W + 27] > 60, 'behind it');
-  assert.equal(slow[15 * W + 10], 0, 'nothing in front of it');
-  assert.ok(fast[15 * W + 45] > slow[15 * W + 45], 'reaching further when fast');
-  assert.ok(slow[15 * W + 24] > slow[15 * W + 28], 'fading as it goes');
-  assert.equal(rockWake(near, W, H, () => [0, 0], 8, 2)[15 * W + 27], 0, 'still water leaves none');
-  const south = rockWake(near, W, H, () => [0, 1], 8, 2);
-  assert.ok(south[21 * W + 20] > 60 && south[6 * W + 20] === 0, 'the way the water runs there');
+// One rock in wide water; 25 cells to a square.
+const solidIn = (w, h, cx, cy, r) => { const s = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (Math.hypot(x - cx, y - cy) <= r) s[y * w + x] = 1; return s; };
+const shapesOf = (way, run = 1) => { const w = 200, h = 100; return { w, h, ...rockShapes(solidIn(w, h, 50, 50, 6), w, h, () => true, () => way, 25, run) }; };
+
+test('each lump of rock is found with its middle and size', () => {
+  const w = 60, h = 30, solid = solidIn(w, h, 15, 15, 3); for (let x = 40; x < 50; x++) solid[15 * w + x] = 1;
+  const lumps = rockLumps(solid, w, h).sort((a, b) => a.x - b.x);
+  assert.equal(lumps.length, 2);
+  assert.ok(Math.abs(lumps[0].x - 15) < 1 && Math.abs(lumps[0].rx - 3.5) < 1);
+  assert.ok(lumps[1].rx > lumps[1].ry, 'a pier, long');
+});
+
+test('the water piles up ahead of a rock, leaves a V off its flanks and slack water behind, never upstream', () => {
+  const { w, mound, arm, pocket, eddy, band } = shapesOf([1, 0]), at = (a, x, y) => a[y * w + x];
+  assert.ok(at(mound, 40, 50) > 100, 'a bulge just ahead');
+  assert.equal(at(mound, 75, 50), 0, 'none behind');
+  // The V: off its flanks, wider further down, not one streak down the middle.
+  const armRow = (a, x) => { let best = 0, y0 = 50; for (let y = 50; y < 100; y++) if (at(a, x, y) > best) { best = at(a, x, y); y0 = y; } return y0; };
+  assert.ok(armRow(arm, 80) > armRow(arm, 62), 'the arms spread');
+  assert.ok(at(arm, 80, 50) < 40, 'nothing straight behind it there');
+  assert.equal(at(arm, 30, 56), 0, 'nothing upstream');
+  assert.ok(at(pocket, 60, 50) > 150, 'slack water right behind it');
+  assert.ok(at(eddy, 90, 50) > at(eddy, 60, 50), 'eddies further on, where the sides close');
+  assert.ok(at(band, 44, 50) > 200 && at(band, 56, 50) === 0, 'the wet band on the side the water hits');
+  const slow = shapesOf([1, 0], 0.2), y = armRow(arm, 110);
+  assert.ok(at(slow.arm, 110, y) < at(arm, 110, y), 'fading sooner in slow water');
+  const south = shapesOf([0, 1]);
+  assert.ok(at(south.mound, 50, 40) > 100 && at(south.mound, 40, 50) < at(mound, 40, 50), 'the way the water runs');
+  assert.equal(shapesOf([0, 0]).arm.reduce((m, v) => Math.max(m, v), 0), 0, 'still water leaves none');
 });
 
 // A teal stream with two grey rocks, a green lily pad and a pale strip along its bank.
@@ -101,6 +118,9 @@ test('the water engine draws the rocks: cushion, foam, wake, cut out where the r
     assert.match(frag, /uniform sampler2D uRock;/);
     assert.match(frag, /float rockFacing = dot\(toRock, rockWay\)/, 'upstream is where the water runs into it');
     assert.match(frag, /a \*= 1\.0 - rockSolid;/, 'the map\'s own rock shows, not water over it');
+    assert.match(frag, /thick \*= smoothstep\(0\.03, 0\.07, off\) \* \(1\.0 - rockSolid\);/, 'foam only on the water side of the waterline');
+    assert.match(frag, /min\(0\.62, rockFoam \* 0\.6\)/, 'muted foam, never full white');
+    assert.match(frag, /texture2D\(uRock, rockLow\)/, 'the lee, eddies and bulge from the picture\'s lower half');
   }
   const engine = readFileSync(new URL('../../../scripts/engines/motion/water-engine.mjs', import.meta.url), 'utf8');
   assert.match(engine, /rockKey\(spec\.rocks\?\.stones\)/, 'moving a rock builds the water again');

@@ -132,8 +132,9 @@ function boxBlur(src, r) {
 function threshold(a, t) { const o = new Uint8Array(a.length); for (let i = 0; i < a.length; i++) o[i] = a[i] > t ? 1 : 0; return o; }
 
 // What the shader reads: red how near a kept rock is (by distance, so a small rock reaches as far as a big one), green the rock itself, blue the water.
-let fieldTex, gl, prog;
+let fieldTex, wakeTex, gl, prog;
 function rebuildField() {
+  if (!gl) return;
   const solid = new Uint8Array(W * H);
   if (state.art) for (const r of rocks) {
     if (!r.kept) continue;
@@ -148,10 +149,43 @@ function rebuildField() {
   const reach = GRID * 0.9, wetSoft = boxBlur(Float32Array.from(water), 2), out = new Uint8Array(W * H * 4);
   for (let i = 0; i < W * H; i++) {
     const t = Math.max(0, 1 - d[i] / reach);
-    out[i * 4] = Math.round(t * t * 255); out[i * 4 + 1] = solid[i] ? 255 : 0; out[i * 4 + 2] = Math.round(Math.min(1, wetSoft[i]) * 255); out[i * 4 + 3] = 255;
+    out[i * 4] = Math.round(t * t * 255); out[i * 4 + 1] = solid[i] ? 255 : 0; out[i * 4 + 2] = Math.round(Math.min(1, wetSoft[i]) * 255); out[i * 4 + 3] = Math.min(255, Math.round(d[i] * 4));
   }
   gl.bindTexture(gl.TEXTURE_2D, fieldTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, out);
+  // The wake, by each rock's own shape in the flow: red a V of two arms leaving its flanks and spreading, green the slack lee
+  // pocket right behind it, blue the eddies where the two sides close again; alpha the wet band on the rock's upstream rim.
+  const c = state.current, fx = state.flow, fy = 0, wk = new Float32Array(W * H * 4);
+  if (state.art) for (const r of rocks) {
+    if (!r.kept) continue;
+    const hw = Math.hypot(r.rx * fy, r.ry * fx), hl = Math.hypot(r.rx * fx, r.ry * fy);
+    const fade = GRID * (0.45 + 1.3 * c), armLen = fade * 3, pocketLen = hw * (1.6 + 1.6 * c) + GRID * 0.2, spreadK = 0.3;
+    const x0 = Math.max(0, Math.floor(Math.min(r.x - hl - GRID, r.x + fx * (armLen + hl)) - hw - armLen * spreadK)), x1 = Math.min(W - 1, Math.ceil(Math.max(r.x + hl + GRID, r.x + fx * (armLen + hl)) + hw + armLen * spreadK));
+    const y0 = Math.max(0, Math.floor(r.y - hw - armLen * spreadK - 6)), y1 = Math.min(H - 1, Math.ceil(r.y + hw + armLen * spreadK + 6));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * W + x; if (solid[i] || !water[i]) continue;
+      const s = (x - r.x) * fx + (y - r.y) * fy - hl * 0.55, b = Math.abs((x - r.x) * -fy + (y - r.y) * fx);
+      if (s > armLen) continue;
+      const on = Math.min(1, Math.max(0, (s + hl * 0.6) / (hl * 0.6)));
+      const off = hw * 0.92 + Math.max(0, s) * spreadK, width = 3.2 + Math.max(0, s) * 0.05;
+      const arm = Math.exp(-(((b - off) / width) ** 2)) * on * Math.exp(-Math.max(0, s) / fade);
+      const room = hw * 0.95 * (1 - Math.max(0, s) / pocketLen), pocket = s > pocketLen ? 0 : Math.max(0, 1 - Math.max(0, b - room * 0.55) / Math.max(1, room * 0.45)) * on;
+      const eddy = Math.exp(-(((s - pocketLen * 1.25) / (pocketLen * 0.55)) ** 2)) * Math.max(0, 1 - b / (hw * 1.1));
+      const ahead = (x - r.x) * fx + (y - r.y) * fy, lead = GRID * (0.45 + 0.4 * c), mu = ahead / (hl + (ahead < 0 ? lead : GRID * 0.1)), mv = b / (hw + lead * 0.55), md = Math.hypot(mu, mv);
+      const mound = (1 - Math.min(1, Math.max(0, (md - 0.45) / 0.55))) ** 2 * (ahead < 0 ? 1 : Math.max(0, 1 - ahead / (hl * 0.6 + 1)));
+      wk[i * 4 + 3] = Math.max(wk[i * 4 + 3], mound);
+      wk[i * 4] = Math.max(wk[i * 4], arm); wk[i * 4 + 1] = Math.max(wk[i * 4 + 1], pocket); wk[i * 4 + 2] = Math.max(wk[i * 4 + 2], eddy);
+    }
+  }
+  // Wet band: rock within a few px of water upstream of it.
+  for (let i = 0; i < W * H; i++) {
+    if (!solid[i]) continue;
+    const x = i % W, y = (i / W) | 0;
+    for (let k = 1; k <= 4; k++) { const ux = x - fx * k, uy = y - fy * k; if (ux < 0 || ux >= W) break; const j = uy * W + ux; if (!solid[j]) { wk[i * 4 + 3] = 1 - (k - 1) / 4; break; } }
+  }
+  const wout = new Uint8Array(W * H * 4); for (let i = 0; i < wout.length; i++) wout[i] = Math.round(Math.min(1, wk[i]) * 255);
+  gl.bindTexture(gl.TEXTURE_2D, wakeTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, wout);
   const kept = rocks.filter((r) => r.kept).length;
   document.getElementById('count').textContent = `${rocks.filter((r) => r.kind === 'found').length} found in the map · ${kept} kept`;
   document.getElementById('cfgCount').textContent = `(${kept} kept)`;
@@ -159,7 +193,7 @@ function rebuildField() {
 
 const FRAG = `precision highp float;
 varying vec2 vUv;
-uniform sampler2D uMap, uField;
+uniform sampler2D uMap, uField, uWake;
 uniform vec2 uSize, uFlow;
 uniform float uGrid, uTime, uCurrent, uOn;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -190,64 +224,61 @@ float foamAt(vec2 q, float thick, float t){
 }
 void main(){
   vec2 px = vUv * uSize;
-  vec4 f = texture2D(uField, vUv);
-  float wet = f.b * (1.0 - f.g);
-  if (uOn < 0.5 || wet < 0.02) { gl_FragColor = vec4(texture2D(uMap, vUv).rgb, 1.0); return; }
+  vec4 f = texture2D(uField, vUv), k = texture2D(uWake, vUv);
+  vec3 base = texture2D(uMap, vUv).rgb;
   float c = uCurrent, power = smoothstep(0.05, 1.0, c);
+  // On the rock: the map's own rock, with a thin darker wet band where the water hits it.
+  if (uOn > 0.5 && f.g > 0.5) { gl_FragColor = vec4(base * (1.0 - k.a * (0.3 + 0.2 * power)), 1.0); return; }
+  float wet = f.b * (1.0 - f.g);
+  if (uOn < 0.5 || wet < 0.02) { gl_FragColor = vec4(base, 1.0); return; }
   vec2 flow = uFlow, side = vec2(-flow.y, flow.x);
-  float n = f.r;
-  vec2 e = vec2(uGrid * 0.12, 0.0);
+  float n = f.r, d = f.a * 255.0 / 4.0, G = uGrid; // d: px from the rock
+  vec2 e = vec2(G * 0.12, 0.0);
   vec2 g = vec2(near(px + e.xy) - near(px - e.xy), near(px + e.yx) - near(px - e.yx));
   float gLen = length(g); vec2 toRock = gLen > 0.0005 ? g / gLen : vec2(0.0);
   float facing = dot(toRock, flow); // above 0: the rock lies downstream of here, the water runs into it
-  // The wake: is there a rock upstream, within a reach that grows with the current, spreading as it goes.
-  float L = uGrid * (1.4 + 5.5 * c), wake = 0.0, wakeEdge = 0.0;
-  for (int i = 1; i <= 16; i++) {
-    float k = float(i) / 16.0; vec2 back = px - flow * L * k; float spread = uGrid * (0.12 + 0.3 * c) * k;
-    float mid = near(back), s = max(mid, max(near(back + side * spread), near(back - side * spread)) * 0.85);
-    wake = max(wake, s * pow(1.0 - k, 0.7));
-  }
-  float upstream = smoothstep(0.0, 0.45, facing);
-  wake *= 1.0 - upstream * smoothstep(0.15, 0.6, n);
+  float upstream = smoothstep(0.0, 0.45, facing) * step(0.001, n);
+  float arm = k.r, pocket = k.g, eddy = k.b;
   // Flow frame, in squares: along it and across it. The foam is carried downstream.
-  float along = dot(px, flow) / uGrid, across = dot(px, side) / uGrid, speed = 0.35 + 1.9 * c, t = uTime;
+  float along = dot(px, flow) / G, across = dot(px, side) / G, speed = 0.35 + 1.9 * c, t = uTime;
   vec2 carried = vec2(along - t * speed, across);
-  // Eddies: little whirls carried down the wake, turning opposite ways each side.
-  vec2 cellSize = vec2(0.9, 0.7), cell = floor(carried / cellSize), local = (fract(carried / cellSize) - 0.5) * cellSize;
+  // Eddies where the two sides close again: little whirls, turning opposite ways by turns.
+  vec2 cellSize = vec2(0.7, 0.6), cell = floor(carried / cellSize), local = (fract(carried / cellSize) - 0.5) * cellSize;
   float r = length(local), spin = (mod(cell.x + cell.y, 2.0) < 1.0 ? 1.0 : -1.0) * (2.6 + 1.0 * sin(t * 0.7 + hash(cell) * 6.0));
-  float twist = spin * pow(max(0.0, 1.0 - r / 0.45), 2.0) * smoothstep(0.15, 0.6, wake);
+  float twist = spin * pow(max(0.0, 1.0 - r / 0.35), 2.0) * eddy;
   vec2 whirled = vec2(cos(twist) * local.x - sin(twist) * local.y, sin(twist) * local.x + cos(twist) * local.y) + (cell + 0.5) * cellSize;
-  // The pressure cushion: water piling up against the upstream face.
-  float cushion = upstream * smoothstep(0.12, 0.75, n) * (0.35 + 0.65 * power);
-  float face = upstream * smoothstep(mix(0.45, 0.2, power), 0.92, n);
-  // Round the sides it peels off, and the wake's two edges carry it on as streaks.
-  float sides = (1.0 - abs(facing)) * smoothstep(0.35, 0.8, n);
-  wakeEdge = exp(-pow((wake - 0.32) / 0.13, 2.0)) * smoothstep(0.05, 0.2, wake);
-  float pocket = smoothstep(0.45, 0.85, wake) * (1.0 - upstream);
-  // Bent light: the cushion's rise, the whirls, a gentle run over the whole river.
+  // The pressure bulge: a smooth mound of water piled up ahead of the rock, wider than the foam that breaks on it.
+  float bulge = k.a * (0.55 + 0.45 * power);
+  // Bent light: the bulge's rise pushes the view outward, the whirls twist it; the lee pocket is calm, so no drift there.
   vec2 drift = vec2(noise(carried * 1.3), noise(carried * 1.3 + 7.0)) - 0.5;
-  vec2 bend = -toRock * cushion * 2.4 + (whirled - carried) * 3.0 * pocket + drift * (1.2 + 2.5 * wakeEdge * c);
+  vec2 bend = -toRock * bulge * 2.6 + (whirled - carried) * 2.5 * eddy + drift * (1.2 + 1.5 * arm * c) * (1.0 - pocket * 0.85);
   vec3 col = texture2D(uMap, (px + bend) / uSize).rgb;
-  // The cushion is raised and pale with churned water; the pocket behind is smooth and dark.
-  col = mix(col, col * 0.5 + vec3(0.3, 0.4, 0.38), cushion * (0.45 + 0.35 * power));
-  col *= 1.0 - pocket * (0.12 + 0.12 * power);
-  // Standing ribs just behind the rock in faster water.
-  float rib = sin(along * 6.283 / 0.32 + noise(vec2(along, across) * 2.0) * 2.0) * smoothstep(0.2, 0.55, wake) * (1.0 - smoothstep(0.75, 1.0, wake)) * smoothstep(0.3, 1.0, c);
-  col *= 1.0 + rib * 0.07;
-  // Foam: thick on the face, peeling round, trailing in the wake, broken by the whirls in the pocket.
-  float thick = face * (0.5 + 0.6 * power) + sides * (0.18 + 0.45 * power) * smoothstep(0.3, 0.6, fbm(carried * vec2(0.8, 2.0) + 4.0)) + wakeEdge * (0.14 + 0.66 * power) * smoothstep(0.3, 0.62, fbm(carried * vec2(0.45, 1.6)));
-  thick += pocket * smoothstep(0.58, 0.78, fbm(whirled * 1.6)) * (0.15 + 0.55 * power);
+  vec3 water = col;
+  col = mix(col, col * 1.45 + vec3(0.05, 0.085, 0.075), bulge * 0.85);
+  // The lee: slack water, smoother and darker.
+  col *= 1.0 - pocket * (0.17 + 0.15 * power);
+  // Foam breaks on top of the bulge, against the face: a ragged rim of clumps and gaps, never a smooth arc.
+  float clumps = smoothstep(0.33, 0.58, fbm(px / (G * 0.16) + vec2(t * 0.15, 0.0)));
+  float rimW = G * (0.12 + 0.27 * power) * (0.6 + 0.8 * fbm(px / (G * 0.1) + 3.0));
+  float face = upstream * (1.0 - smoothstep(rimW * 0.4, rimW, d)) * clumps;
+  // Round the flanks it peels off into the two arms of the V.
+  float sides = (1.0 - abs(facing)) * (1.0 - smoothstep(G * 0.04, G * 0.22, d)) * smoothstep(0.35, 0.62, fbm(carried * vec2(0.8, 2.2) + 4.0));
+  float armFoam = arm * smoothstep(0.26, 0.52, fbm(carried * vec2(0.55, 2.0)));
+  float thick = face * (0.75 + 0.6 * power) + sides * (0.3 + 0.6 * power) + armFoam * (0.35 + 0.85 * power);
+  thick += eddy * smoothstep(0.6, 0.8, fbm(whirled * 1.8)) * (0.1 + 0.4 * power);
   thick *= smoothstep(0.1, 0.6, c + 0.15);
-  float foam = foamAt(mix(carried, whirled, pocket) * 2.5 + 13.0, clamp(thick, 0.0, 1.0), t * (0.6 + c));
-  // Spray in swift water: specks thrown up off the face, in and out in a blink.
+  // Only on the water side of the waterline: never over the rock's inked edge.
+  thick *= smoothstep(1.5, 3.5, d);
+  float foam = foamAt(mix(carried, whirled, eddy) * 2.5 + 13.0, clamp(thick, 0.0, 1.0), t * (0.6 + c));
+  // Spray in swift water: a few specks off the face, in and out in a blink.
   float spray = 0.0;
   if (c > 0.6) {
-    vec2 sc = floor(px / (uGrid * 0.07)); float life = fract(t * 2.3 + hash(sc)), id = floor(t * 2.3 + hash(sc));
-    spray = step(0.86, hash(sc + id * 3.1)) * (1.0 - life) * upstream * smoothstep(0.3, 0.75, n) * (1.0 - smoothstep(0.92, 1.0, n)) * smoothstep(0.6, 1.0, c);
+    vec2 sc = floor(px / (G * 0.07)); float life = fract(t * 2.3 + hash(sc)), id = floor(t * 2.3 + hash(sc));
+    spray = step(0.9, hash(sc + id * 3.1)) * (1.0 - life) * upstream * (1.0 - smoothstep(G * 0.08, G * 0.3, d)) * smoothstep(4.0, 7.0, d) * smoothstep(0.6, 1.0, c);
   }
-  vec3 white = vec3(0.9, 0.95, 0.93);
-  col = mix(col, white * (0.84 + 0.16 * noise(px / (uGrid * 0.2))), clamp(foam * 0.88 + spray, 0.0, 1.0));
-  vec3 base = texture2D(uMap, vUv).rgb;
+  // Muted, painted foam: off-white tinted by the water's own green, at about 60% of full white.
+  vec3 foamCol = mix(vec3(0.84, 0.88, 0.83), water * 1.5 + vec3(0.12, 0.16, 0.14), 0.32) * (0.9 + 0.1 * noise(px / (G * 0.2)));
+  col = mix(col, foamCol, clamp(foam * 0.6 + spray * 0.45, 0.0, 0.62));
   gl_FragColor = vec4(mix(base, col, smoothstep(0.02, 0.6, wet)), 1.0);
 }`;
 const VERT = `attribute vec2 p; varying vec2 vUv; void main(){ vUv = p * 0.5 + 0.5; vUv.y = 1.0 - vUv.y; gl_Position = vec4(p, 0.0, 1.0); }`;
@@ -262,9 +293,9 @@ function initGL(mapCanvas) {
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const tex = (unit) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
   tex(0); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, mapCanvas);
-  fieldTex = tex(1);
-  for (const name of ['uMap', 'uField', 'uSize', 'uFlow', 'uGrid', 'uTime', 'uCurrent', 'uOn']) U[name] = gl.getUniformLocation(prog, name);
-  gl.uniform1i(U.uMap, 0); gl.uniform1i(U.uField, 1); gl.uniform2f(U.uSize, W, H); gl.uniform1f(U.uGrid, GRID);
+  fieldTex = tex(1); wakeTex = tex(2);
+  for (const name of ['uMap', 'uField', 'uWake', 'uSize', 'uFlow', 'uGrid', 'uTime', 'uCurrent', 'uOn']) U[name] = gl.getUniformLocation(prog, name);
+  gl.uniform1i(U.uMap, 0); gl.uniform1i(U.uField, 1); gl.uniform1i(U.uWake, 2); gl.uniform2f(U.uSize, W, H); gl.uniform1f(U.uGrid, GRID);
 }
 const t0 = performance.now();
 function frame() {
@@ -307,8 +338,8 @@ svg.addEventListener('pointerup', () => { if (!drag) return; const d = drag; dra
 svg.addEventListener('wheel', (ev) => { const i = ev.target.dataset?.i; if (i == null || rocks[+i].kind !== 'added') return; ev.preventDefault(); const r = rocks[+i], k = ev.deltaY < 0 ? 1.12 : 0.89; r.rx = Math.min(60, Math.max(6, r.rx * k)); r.ry = Math.min(60, Math.max(6, r.ry * k)); drawMarks(); rebuildField(); }, { passive: false });
 
 const pick = (id, fn) => document.getElementById(id).addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (!b) return; for (const o of b.parentElement.querySelectorAll('button')) o.classList.toggle('on', o === b); fn(Number(b.dataset.v)); caption(); });
-pick('current', (v) => { state.current = v; });
-pick('flow', (v) => { state.flow = v; });
+pick('current', (v) => { state.current = v; rebuildField(); });
+pick('flow', (v) => { state.flow = v; rebuildField(); });
 pick('show', (v) => { state.on = v; });
 document.getElementById('done').onclick = () => { state.mark = false; drawMarks(); };
 document.getElementById('edit').onclick = () => { state.mark = true; state.art = true; document.getElementById('artRocks').checked = true; drawMarks(); rebuildField(); };

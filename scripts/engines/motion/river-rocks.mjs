@@ -1,7 +1,7 @@
 // Running water breaking on what stands in it: rocks, an island, a pier, a tile ticked "Waves break on it". Seen from straight above:
-// the water piles into a pale cushion against the side it comes from and breaks white there, peels round the sides, and leaves a
-// calm dark pocket with whirls and trailing foam downstream. All of it grows with the current. The water engine draws it
-// (water-engine.mjs); this works out where: how near a rock is, where its wake lies, and which rocks the map's own picture shows.
+// the water piles into a smooth bulge ahead of it and breaks in ragged, muted foam there, peels off its flanks into a V, and leaves
+// slack dark water behind it with eddies where the sides close. All of it grows with the current. The water engine draws it
+// (water-engine.mjs); this works out where: how near a rock is, how the water lies round it, and which rocks the map's own picture shows.
 
 // How far round a rock its cushion and foam reach, in squares.
 export const ROCK_REACH = 0.9;
@@ -12,9 +12,6 @@ export function rockRun(kind, current = 0.4) {
   const c = Math.min(1, Math.max(0, Number.isFinite(Number(current)) ? Number(current) : 0.4));
   return kind === 'rapids' ? Math.max(c, 0.85) : kind === 'river' ? c : 0;
 }
-// How long a rock's wake is, in squares (pure): short and smooth in a slow stream, five squares and more in a swift one.
-export const wakeLength = (run) => 1.4 + 5.5 * Math.min(1, Math.max(0, Number(run) || 0));
-
 // How near a rock each cell is (pure): 255 on it, falling to 0 at `reach` cells off, eased so the cushion hugs it. By distance,
 // not by blurring, so a small rock reaches as far as a big one. `solid` 1 on a rock, `w` by `h`.
 export function rockNear(solid, w, h, reach) {
@@ -27,22 +24,67 @@ export function rockNear(solid, w, h, reach) {
   return out;
 }
 
-// Where the wakes lie (pure): for each cell, whether a rock stands upstream of it, along the way the water runs there, within
-// `length` cells, the wake spreading `spread` cells to each side by its end and fading as it goes. 0-255. `near` from rockNear,
-// `flowAt(x, y)` the unit way the water runs at a cell ([0, 0] still).
-export function rockWake(near, w, h, flowAt, length, spread, steps = 16) {
-  const out = new Uint8Array(w * h), at = (x, y) => { const i = Math.round(x), j = Math.round(y); return i < 0 || j < 0 || i >= w || j >= h ? 0 : near[j * w + i]; };
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const [fx, fy] = flowAt(x, y); if (!fx && !fy) continue;
-    let most = 0;
-    for (let s = 1; s <= steps; s++) {
-      const k = s / steps, bx = x - fx * length * k, by = y - fy * length * k, side = spread * k, fade = Math.pow(1 - k, 0.7);
-      const v = Math.max(at(bx, by), Math.max(at(bx - fy * side, by + fx * side), at(bx + fy * side, by - fx * side)) * 0.85) * fade;
-      if (v > most) most = v;
+// Each lump of rock in a picture of them (pure): a rock, an island, a pier, as its middle and half sizes, and its cells. `solid`
+// 1 on a rock, `w` by `h`.
+export function rockLumps(solid, w, h) {
+  const seen = new Uint8Array(w * h), out = [];
+  for (let start = 0; start < w * h; start++) {
+    if (!solid[start] || seen[start]) continue;
+    const stack = [start], cells = []; seen[start] = 1;
+    let x0 = w, y0 = h, x1 = 0, y1 = 0;
+    while (stack.length) {
+      const i = stack.pop(), x = i % w, y = (i / w) | 0; cells.push(i);
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (x > 0 && solid[i - 1] && !seen[i - 1]) { seen[i - 1] = 1; stack.push(i - 1); }
+      if (x < w - 1 && solid[i + 1] && !seen[i + 1]) { seen[i + 1] = 1; stack.push(i + 1); }
+      if (y > 0 && solid[i - w] && !seen[i - w]) { seen[i - w] = 1; stack.push(i - w); }
+      if (y < h - 1 && solid[i + w] && !seen[i + w]) { seen[i + w] = 1; stack.push(i + w); }
     }
-    out[y * w + x] = Math.round(most);
+    out.push({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, rx: (x1 - x0 + 1) / 2, ry: (y1 - y0 + 1) / 2, cells });
   }
   return out;
+}
+
+// How the water lies round each rock (pure), by the rock's own shape in the current, 0-255 a cell:
+// `mound` the smooth pressure bulge piled up ahead of it; `arm` a V of two lines leaving its flanks, spreading and soon fading;
+// `pocket` the slack water right behind it; `eddy` where the two sides close again; `band` the wet edge on the rock where the
+// water strikes it. `solid` 1 on a rock, `wet(i)` whether a cell is water, `flowAt(x, y)` the unit way it runs ([0, 0] still),
+// `cell` cells to a square, `run` how hard it runs (rockRun).
+export function rockShapes(solid, w, h, wet, flowAt, cell, run) {
+  const n = w * h, mound = new Float32Array(n), arm = new Float32Array(n), pocket = new Float32Array(n), eddy = new Float32Array(n), band = new Float32Array(n);
+  const c = Math.min(1, Math.max(0, Number(run) || 0)), px = cell / 50; // the look was drawn at 50 px a square
+  for (const r of rockLumps(solid, w, h)) {
+    // The way the water runs past it: what it does just round it.
+    let fx = 0, fy = 0;
+    for (let a = 0; a < 16; a++) { const t = (a / 16) * Math.PI * 2, sx = Math.round(r.x + Math.cos(t) * (r.rx + 2)), sy = Math.round(r.y + Math.sin(t) * (r.ry + 2)); if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue; const [u, v] = flowAt(sx, sy); fx += u; fy += v; }
+    const length = Math.hypot(fx, fy); if (length < 0.5) continue;
+    fx /= length; fy /= length;
+    const hw = Math.hypot(r.rx * fy, r.ry * fx), hl = Math.hypot(r.rx * fx, r.ry * fy), held = Math.min(hw, cell * 1.5);
+    const fade = cell * (0.45 + 1.3 * c), armLen = fade * 3, pocketLen = held * (1.6 + 1.6 * c) + cell * 0.2, lead = cell * (0.45 + 0.4 * c), spread = 0.3;
+    const reach = Math.ceil(hl + hw + armLen * (1 + spread) + cell);
+    const xa = Math.max(0, Math.floor(r.x - reach)), xb = Math.min(w - 1, Math.ceil(r.x + reach)), ya = Math.max(0, Math.floor(r.y - reach)), yb = Math.min(h - 1, Math.ceil(r.y + reach));
+    for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) {
+      const i = y * w + x; if (solid[i] || !wet(i)) continue;
+      const ahead = (x - r.x) * fx + (y - r.y) * fy, b = Math.abs((y - r.y) * fx - (x - r.x) * fy), s = ahead - hl * 0.55;
+      if (s > armLen) continue;
+      const mu = ahead / (hl + (ahead < 0 ? lead : cell * 0.1)), mv = b / (hw + lead * 0.55), md = Math.hypot(mu, mv);
+      const m = (1 - Math.min(1, Math.max(0, (md - 0.45) / 0.55))) ** 2 * (ahead < 0 ? 1 : Math.max(0, 1 - ahead / (hl * 0.6 + px)));
+      const on = Math.min(1, Math.max(0, (s + hl * 0.6) / Math.max(px, hl * 0.6))), past = Math.max(0, s);
+      const width = 3.2 * px + past * 0.05, off = hw * 0.92 + past * spread;
+      const v = Math.exp(-(((b - off) / width) ** 2)) * on * Math.exp(-past / fade);
+      const room = hw * 0.95 * (1 - past / pocketLen), p = s > pocketLen ? 0 : Math.max(0, 1 - Math.max(0, b - room * 0.55) / Math.max(px, room * 0.45)) * on;
+      const e = Math.exp(-(((s - pocketLen * 1.25) / (pocketLen * 0.55)) ** 2)) * Math.max(0, 1 - b / (hw * 1.1));
+      if (m > mound[i]) mound[i] = m; if (v > arm[i]) arm[i] = v; if (p > pocket[i]) pocket[i] = p; if (e > eddy[i]) eddy[i] = e;
+    }
+    // The wet band: the rock's own edge, a few px in from where the water meets it, on the side it comes from.
+    const deep = Math.max(1, Math.round(4 * px));
+    for (const i of r.cells) {
+      const x = i % w, y = (i / w) | 0;
+      for (let k = 1; k <= deep; k++) { const ux = Math.round(x - fx * k), uy = Math.round(y - fy * k); if (ux < 0 || uy < 0 || ux >= w || uy >= h) break; if (!solid[uy * w + ux]) { band[i] = Math.max(band[i], 1 - (k - 1) / deep); break; } }
+    }
+  }
+  const byte = (a) => { const o = new Uint8Array(n); for (let i = 0; i < n; i++) o[i] = Math.round(Math.min(1, a[i]) * 255); return o; };
+  return { mound: byte(mound), arm: byte(arm), pocket: byte(pocket), eddy: byte(eddy), band: byte(band) };
 }
 
 // Rocks the map's own picture shows in the water (pure): grey (little colour for their brightness), light enough, in a lump of
