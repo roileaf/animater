@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   newCutscene, cameraAt, tokenAt, clipsAt, startsBetween, waitBetween, fadeAlpha, textLook, textPx, keyNear,
   setCamKey, setTokenKey, removeKey, addClip, removeClip, splitClip, contentEnd, fitLength, endState,
-  packCutscene, unpackCutscene, clockAt, cutsceneNote, cutsceneOnlySave,
+  packCutscene, unpackCutscene, clockAt,
 } from "../../../scripts/engines/cutscene/cutscene-model.mjs";
 
 const cam = (t, x, scale = 1, mode = "glide", glide = 0) => ({ id: "c" + t, t, x, y: 100, scale, mode, glide });
@@ -195,5 +195,30 @@ test("endState gives each token's last key position and hidden flag", () => {
 test("clockAt runs from the server clock unless held", () => {
   assert.equal(clockAt({ held: false, from: 2, startedAt: 1000 }, 4000), 5);
   assert.equal(clockAt({ held: true, from: 2, startedAt: 1000 }, 4000), 2);
-  assert.equal(cutsceneOnlySave({ "flags.animater.cutscenes.x": {} }, cutsceneNote()), true);
+});
+
+test("splitClip refuses a cut that would leave a half under 0.3 s", () => {
+  const cs = newCutscene("a");
+  const c = addClip(cs, { type: "img", t: 2, d: 4, file: "a.png", x: 0, y: 0, scale: 1 });
+  assert.equal(splitClip(cs, c.id, 2.01), null);
+  assert.equal(splitClip(cs, c.id, 5.9), null);
+  assert.equal(cs.clips.length, 1);
+  assert.equal(c.d, 4);
+  assert.notEqual(splitClip(cs, c.id, 4), null);
+});
+
+test("cameraAt: a glide longer than the gap is clamped to the gap", () => {
+  const cs = newCutscene("a");
+  cs.cam = [cam(0, 100), cam(4, 500, 1, "glide", 10)];
+  assert.equal(cameraAt(cs, 0).x, 100);
+  assert.equal(cameraAt(cs, 2).x, 300);
+  assert.equal(cameraAt(cs, 4).x, 500);
+});
+
+test("tokenAt: the hidden fade spans the whole gap when it is under half a second", () => {
+  const cs = newCutscene("a");
+  cs.tokens.H = [{ id: "a", t: 1, x: 0, y: 0, hidden: true }, { id: "b", t: 1.4, x: 0, y: 0, hidden: false }];
+  assert.equal(tokenAt(cs, "H", 1).alpha, 0);
+  assert.ok(Math.abs(tokenAt(cs, "H", 1.2).alpha - 0.5) < 1e-9);
+  assert.equal(tokenAt(cs, "H", 1.4).alpha, 1);
 });

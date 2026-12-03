@@ -167,10 +167,10 @@ export function removeClip(cs, id) {
   return true;
 }
 
-// Cuts a clip in two at t; the halves cover exactly what the whole did. Null when t is not inside the clip.
+// Cuts a clip in two at t; the halves cover exactly what the whole did. Null unless both halves stay at least MIN_CLIP long (unpack would stretch shorter ones).
 export function splitClip(cs, clipId, t) {
   const c = cs.clips.find((k) => k.id === clipId);
-  if (!c || !(t > c.t && t < c.t + c.d)) return null;
+  if (!c || !(t - c.t >= MIN_CLIP - 1e-9 && c.t + c.d - t >= MIN_CLIP - 1e-9)) return null;
   const end = c.t + c.d;
   c.d = t - c.t;
   return insertSorted(cs.clips, { ...c, id: newId(), t, d: end - t });
