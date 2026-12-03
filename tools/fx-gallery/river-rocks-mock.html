@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>River Rocks</title>
+<style>
+  :root { --bg: #15171a; --panel: #1f2328; --line: #343a42; --text: #dfe3e8; --dim: #9aa3ad; --accent: #4fc3c7; --warn: #e0a84a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, sans-serif; padding: 14px 16px 40px; }
+  h1 { font-size: 16px; margin: 0 0 4px; font-weight: 600; }
+  .sub { color: var(--dim); margin: 0 0 12px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 10px; }
+  .group { display: flex; gap: 0; align-items: center; }
+  .group > span { color: var(--dim); margin-right: 8px; }
+  .group button { background: var(--panel); color: var(--text); border: 1px solid var(--line); padding: 5px 11px; cursor: pointer; font: inherit; }
+  .group button:first-of-type { border-radius: 6px 0 0 6px; }
+  .group button:last-of-type { border-radius: 0 6px 6px 0; }
+  .group button + button { border-left: none; }
+  .group button.on { background: #2b4f55; border-color: #3f7d84; }
+  .stage { position: relative; width: 100%; max-width: 1550px; aspect-ratio: 1550 / 500; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); }
+  .stage canvas, .stage svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .stage svg { cursor: crosshair; }
+  .stage svg.play { pointer-events: none; }
+  .float { position: absolute; left: 12px; top: 12px; background: rgba(20, 23, 27, 0.92); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; display: flex; gap: 10px; align-items: center; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+  .float b { font-weight: 600; }
+  .float .help { color: var(--dim); }
+  .float button { background: var(--accent); color: #0d2224; border: none; border-radius: 5px; padding: 4px 12px; font: inherit; font-weight: 600; cursor: pointer; }
+  .float.hidden { display: none; }
+  .config { margin-top: 18px; max-width: 620px; background: #e9e4da; color: #191813; border-radius: 6px; padding: 10px 14px 12px; font: 13px/1.5 "Signika", system-ui, sans-serif; box-shadow: 0 4px 18px rgba(0,0,0,.4); }
+  .config h3 { margin: 0 0 6px; font-size: 14px; border-bottom: 1px solid #b9b2a3; padding-bottom: 4px; }
+  .row { display: grid; grid-template-columns: 170px 1fr; gap: 8px; align-items: start; padding: 4px 0; }
+  .row label { font-weight: 600; }
+  .row .opts label { font-weight: 400; display: block; }
+  .row .hint { color: #5b574d; font-size: 12px; }
+  .row a { color: #7a3b12; cursor: pointer; text-decoration: underline; }
+  .caption { color: var(--dim); margin: 8px 0 0; }
+  @media (max-width: 700px) { .row { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<h1>Water breaking on rocks — mock</h1>
+<p class="sub">Kingmaker "creek" map, its own rocks. Seen from straight above: a pale pressure cushion and white foam where the current hits a rock, foam peeling round its sides, a calm dark pocket and eddies trailing downstream. All of it grows with the current.</p>
+<div class="bar">
+  <div class="group" id="current"><span>Current</span><button data-v="0.2">Slow</button><button data-v="0.4" class="on">Medium</button><button data-v="1">Swift</button></div>
+  <div class="group" id="flow"><span>Flows</span><button data-v="-1">← West</button><button data-v="1" class="on">East →</button></div>
+  <div class="group" id="show"><span>Show</span><button data-v="1" class="on">With rocks breaking</button><button data-v="0">Map only</button></div>
+</div>
+<div class="stage" id="stage">
+  <canvas id="gl" width="1550" height="500"></canvas>
+  <svg id="marks" viewBox="0 0 1550 500"></svg>
+  <div class="float" id="float"><b>Rocks in this water</b><span id="count"></span><span class="help">Click a ring to drop it · click water to add one · drag yours to move, wheel to size</span><button id="done">Done</button></div>
+</div>
+<p class="caption" id="caption"></p>
+
+<div class="config">
+  <h3>Region configuration → Animater → Water</h3>
+  <div class="row"><label>Kind of water</label><div>River · flows East · Medium</div></div>
+  <div class="row"><label>Breaks on</label>
+    <div class="opts">
+      <label><input type="checkbox" checked disabled> Islands (holes in this region) and tiles ticked "Waves break on it"</label>
+      <label><input type="checkbox" id="artRocks" checked> Rocks painted in the map <span class="hint" id="cfgCount"></span> · <a id="edit">Check them on the map</a></label>
+      <div class="hint">Off until you tick it. Rocks are found in the map picture; you keep or drop each one.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const W = 1550, H = 500, GRID = 50; // the map at half size: its 100 px squares are 50 here
+const state = { current: 0.4, flow: 1, on: 1, mark: true, art: true };
+const img = new Image();
+img.src = 'river-rocks-creek.jpg';
+img.onload = start;
+
+let pixels, water, rocks = [];
+function start() {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, W, H);
+  pixels = x.getImageData(0, 0, W, H).data;
+  water = waterMask(pixels);
+  rocks = findRocks(pixels, water).map((r) => ({ ...r, kind: 'found', kept: true }));
+  initGL(c);
+  // ?demo=1: as a GM leaves it: the ring at the map's edge dropped, the rock it missed added by hand.
+  if (new URLSearchParams(location.search).get('demo') === '1') { for (const r of rocks) if (r.x < 60) r.kept = false; rocks.push({ x: 1162, y: 196, rx: 26, ry: 18, kind: 'added', kept: true }); }
+  drawMarks(); rebuildField(); frame();
+}
+
+// Water by its colour: teal, not too bright. Small gaps (lily pads, specks) closed by a light blur.
+function waterMask(p) {
+  const raw = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    const r = p[i * 4], g = p[i * 4 + 1], b = p[i * 4 + 2], lum = (r + g + b) / 3;
+    raw[i] = g > r + 12 && b > r + 4 && b > g - 40 && lum < 150 ? 1 : 0;
+  }
+  return threshold(boxBlur(raw, 5), 0.42);
+}
+// Rocks: grey (little colour), light enough, in a lump the water goes all round.
+function findRocks(p, wet) {
+  // Only well inside the river (in Foundry: the water region, its edge pulled in), so the pale line along a bank is never a rock.
+  const closed = threshold(boxBlur(Float32Array.from(wet), 60), 0.3), inside = threshold(boxBlur(Float32Array.from(closed), 6), 0.95);
+  const grey = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    const r = p[i * 4], g = p[i * 4 + 1], b = p[i * 4 + 2], hi = Math.max(r, g, b), lo = Math.min(r, g, b), lum = (r + g + b) / 3;
+    grey[i] = inside[i] && (hi - lo) / Math.max(1, hi) < 0.24 && lum > 88 ? 1 : 0;
+  }
+  // Grown a little so a rock's light and dark sides join.
+  const grown = threshold(boxBlur(Float32Array.from(grey), 2), 0.12), seen = new Uint8Array(W * H), out = [];
+  for (let start = 0; start < W * H; start++) {
+    if (!grown[start] || seen[start]) continue;
+    const stack = [start], list = []; seen[start] = 1;
+    let x0 = W, y0 = H, x1 = 0, y1 = 0;
+    while (stack.length) {
+      const i = stack.pop(), x = i % W, y = (i / W) | 0; list.push(i);
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (const n of [i - 1, i + 1, i - W, i + W]) if (n >= 0 && n < W * H && grown[n] && !seen[n] && Math.abs((n % W) - x) <= 1) { seen[n] = 1; stack.push(n); }
+    }
+    const w = x1 - x0 + 1, h = y1 - y0 + 1;
+    if (list.length < GRID * GRID * 0.12 || w > GRID * 2.5 || h > GRID * 2.5) continue;
+    // The water all round it: most of a ring just outside it is water.
+    let wetCount = 0, total = 0;
+    for (let a = 0; a < 32; a++) { const t = (a / 32) * Math.PI * 2, rx = w / 2 + 7, ry = h / 2 + 7, sx = Math.round(x0 + w / 2 + Math.cos(t) * rx), sy = Math.round(y0 + h / 2 + Math.sin(t) * ry); if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue; total++; wetCount += wet[sy * W + sx]; }
+    if (total < 24 || wetCount / total < 0.5) continue;
+    out.push({ x: x0 + w / 2, y: y0 + h / 2, rx: w / 2 + 3, ry: h / 2 + 3, cells: list });
+  }
+  return out;
+}
+function boxBlur(src, r) {
+  const tmp = new Float32Array(W * H), out = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) { let s = 0; for (let x = -r; x <= r; x++) s += src[y * W + Math.min(W - 1, Math.max(0, x))]; for (let x = 0; x < W; x++) { tmp[y * W + x] = s / (2 * r + 1); s += src[y * W + Math.min(W - 1, x + r + 1)] - src[y * W + Math.max(0, x - r)]; } }
+  for (let x = 0; x < W; x++) { let s = 0; for (let y = -r; y <= r; y++) s += tmp[Math.min(H - 1, Math.max(0, y)) * W + x]; for (let y = 0; y < H; y++) { out[y * W + x] = s / (2 * r + 1); s += tmp[Math.min(H - 1, y + r + 1) * W + x] - tmp[Math.max(0, y - r) * W + x]; } }
+  return out;
+}
+function threshold(a, t) { const o = new Uint8Array(a.length); for (let i = 0; i < a.length; i++) o[i] = a[i] > t ? 1 : 0; return o; }
+
+// What the shader reads: red how near a kept rock is (by distance, so a small rock reaches as far as a big one), green the rock itself, blue the water.
+let fieldTex, gl, prog;
+function rebuildField() {
+  const solid = new Uint8Array(W * H);
+  if (state.art) for (const r of rocks) {
+    if (!r.kept) continue;
+    if (r.cells) for (const i of r.cells) solid[i] = 1;
+    else for (let y = Math.floor(r.y - r.ry); y <= r.y + r.ry; y++) for (let x = Math.floor(r.x - r.rx); x <= r.x + r.rx; x++) { if (x < 0 || y < 0 || x >= W || y >= H) continue; const dx = (x - r.x) / r.rx, dy = (y - r.y) / r.ry; if (dx * dx + dy * dy <= 1) solid[y * W + x] = 1; }
+  }
+  // Two-pass chamfer distance from the rocks, px.
+  const d = new Float32Array(W * H), FAR = 1e6, D = Math.SQRT2;
+  for (let i = 0; i < W * H; i++) d[i] = solid[i] ? 0 : FAR;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; let v = d[i]; if (x > 0) v = Math.min(v, d[i - 1] + 1); if (y > 0) { v = Math.min(v, d[i - W] + 1); if (x > 0) v = Math.min(v, d[i - W - 1] + D); if (x < W - 1) v = Math.min(v, d[i - W + 1] + D); } d[i] = v; }
+  for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) { const i = y * W + x; let v = d[i]; if (x < W - 1) v = Math.min(v, d[i + 1] + 1); if (y < H - 1) { v = Math.min(v, d[i + W] + 1); if (x < W - 1) v = Math.min(v, d[i + W + 1] + D); if (x > 0) v = Math.min(v, d[i + W - 1] + D); } d[i] = v; }
+  const reach = GRID * 0.9, wetSoft = boxBlur(Float32Array.from(water), 2), out = new Uint8Array(W * H * 4);
+  for (let i = 0; i < W * H; i++) {
+    const t = Math.max(0, 1 - d[i] / reach);
+    out[i * 4] = Math.round(t * t * 255); out[i * 4 + 1] = solid[i] ? 255 : 0; out[i * 4 + 2] = Math.round(Math.min(1, wetSoft[i]) * 255); out[i * 4 + 3] = 255;
+  }
+  gl.bindTexture(gl.TEXTURE_2D, fieldTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, out);
+  const kept = rocks.filter((r) => r.kept).length;
+  document.getElementById('count').textContent = `${rocks.filter((r) => r.kind === 'found').length} found in the map · ${kept} kept`;
+  document.getElementById('cfgCount').textContent = `(${kept} kept)`;
+}
+
+const FRAG = `precision highp float;
+varying vec2 vUv;
+uniform sampler2D uMap, uField;
+uniform vec2 uSize, uFlow;
+uniform float uGrid, uTime, uCurrent, uOn;
+float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+// Packed bubbles: distance to the nearest middle, and how near the wall to the next.
+vec2 bubbles(vec2 p, float t){
+  vec2 cell = floor(p), inner = fract(p); float a = 8.0, b = 8.0;
+  for (float j = -1.0; j <= 1.0; j += 1.0) for (float i = -1.0; i <= 1.0; i += 1.0) {
+    vec2 g = vec2(i, j), c = cell + g, h = vec2(hash(c), hash(c + 19.1));
+    vec2 r = g + 0.5 + 0.4 * sin(t * (0.6 + h.yx) + h * 6.283) - inner; float d = dot(r, r);
+    if (d < a) { b = a; a = d; } else if (d < b) b = d;
+  }
+  a = sqrt(a); return vec2(a, sqrt(b) - a);
+}
+float near(vec2 px){ return texture2D(uField, px / uSize).r; }
+float fbm(vec2 p){ return noise(p) * 0.5 + noise(p * 2.03 + 5.1) * 0.3 + noise(p * 4.1 + 9.7) * 0.2; }
+// Foam carried on the current (q: along it, across it): streaks drawn out along it where thin, packed bubbles where thick, solid white where thickest.
+float foamAt(vec2 q, float thick, float t){
+  if (thick < 0.02) return 0.0;
+  vec2 warp = vec2(fbm(q * 0.9), fbm(q * 0.9 + 3.3)) - 0.5;
+  // Where there is any: drawn out in streaks along the current, more of them as it thickens.
+  float streak = fbm(vec2(q.x * 0.9, q.y * 4.5) + warp * vec2(1.5, 3.0)), cut = 0.78 - 0.62 * thick;
+  float lies = smoothstep(cut, cut + 0.2, streak);
+  // What it is made of: bubbles, single specks where thin, packed into white with small dark gaps where thick.
+  float big = bubbles(q * vec2(3.0, 4.5) + warp * 2.0, t).x, small = bubbles(q * vec2(8.0, 11.0) + 7.0, t * 1.4).x;
+  float size = 0.1 + 0.48 * thick, specks = max(1.0 - smoothstep(size - 0.08, size + 0.04, big), (1.0 - smoothstep(size * 0.9 - 0.06, size * 0.9 + 0.04, small)) * 0.8);
+  return clamp(specks * lies, 0.0, 1.0);
+}
+void main(){
+  vec2 px = vUv * uSize;
+  vec4 f = texture2D(uField, vUv);
+  float wet = f.b * (1.0 - f.g);
+  if (uOn < 0.5 || wet < 0.02) { gl_FragColor = vec4(texture2D(uMap, vUv).rgb, 1.0); return; }
+  float c = uCurrent, power = smoothstep(0.05, 1.0, c);
+  vec2 flow = uFlow, side = vec2(-flow.y, flow.x);
+  float n = f.r;
+  vec2 e = vec2(uGrid * 0.12, 0.0);
+  vec2 g = vec2(near(px + e.xy) - near(px - e.xy), near(px + e.yx) - near(px - e.yx));
+  float gLen = length(g); vec2 toRock = gLen > 0.0005 ? g / gLen : vec2(0.0);
+  float facing = dot(toRock, flow); // above 0: the rock lies downstream of here, the water runs into it
+  // The wake: is there a rock upstream, within a reach that grows with the current, spreading as it goes.
+  float L = uGrid * (1.4 + 5.5 * c), wake = 0.0, wakeEdge = 0.0;
+  for (int i = 1; i <= 16; i++) {
+    float k = float(i) / 16.0; vec2 back = px - flow * L * k; float spread = uGrid * (0.12 + 0.3 * c) * k;
+    float mid = near(back), s = max(mid, max(near(back + side * spread), near(back - side * spread)) * 0.85);
+    wake = max(wake, s * pow(1.0 - k, 0.7));
+  }
+  float upstream = smoothstep(0.0, 0.45, facing);
+  wake *= 1.0 - upstream * smoothstep(0.15, 0.6, n);
+  // Flow frame, in squares: along it and across it. The foam is carried downstream.
+  float along = dot(px, flow) / uGrid, across = dot(px, side) / uGrid, speed = 0.35 + 1.9 * c, t = uTime;
+  vec2 carried = vec2(along - t * speed, across);
+  // Eddies: little whirls carried down the wake, turning opposite ways each side.
+  vec2 cellSize = vec2(0.9, 0.7), cell = floor(carried / cellSize), local = (fract(carried / cellSize) - 0.5) * cellSize;
+  float r = length(local), spin = (mod(cell.x + cell.y, 2.0) < 1.0 ? 1.0 : -1.0) * (2.6 + 1.0 * sin(t * 0.7 + hash(cell) * 6.0));
+  float twist = spin * pow(max(0.0, 1.0 - r / 0.45), 2.0) * smoothstep(0.15, 0.6, wake);
+  vec2 whirled = vec2(cos(twist) * local.x - sin(twist) * local.y, sin(twist) * local.x + cos(twist) * local.y) + (cell + 0.5) * cellSize;
+  // The pressure cushion: water piling up against the upstream face.
+  float cushion = upstream * smoothstep(0.12, 0.75, n) * (0.35 + 0.65 * power);
+  float face = upstream * smoothstep(mix(0.45, 0.2, power), 0.92, n);
+  // Round the sides it peels off, and the wake's two edges carry it on as streaks.
+  float sides = (1.0 - abs(facing)) * smoothstep(0.35, 0.8, n);
+  wakeEdge = exp(-pow((wake - 0.32) / 0.13, 2.0)) * smoothstep(0.05, 0.2, wake);
+  float pocket = smoothstep(0.45, 0.85, wake) * (1.0 - upstream);
+  // Bent light: the cushion's rise, the whirls, a gentle run over the whole river.
+  vec2 drift = vec2(noise(carried * 1.3), noise(carried * 1.3 + 7.0)) - 0.5;
+  vec2 bend = -toRock * cushion * 2.4 + (whirled - carried) * 3.0 * pocket + drift * (1.2 + 2.5 * wakeEdge * c);
+  vec3 col = texture2D(uMap, (px + bend) / uSize).rgb;
+  // The cushion is raised and pale with churned water; the pocket behind is smooth and dark.
+  col = mix(col, col * 0.5 + vec3(0.3, 0.4, 0.38), cushion * (0.45 + 0.35 * power));
+  col *= 1.0 - pocket * (0.12 + 0.12 * power);
+  // Standing ribs just behind the rock in faster water.
+  float rib = sin(along * 6.283 / 0.32 + noise(vec2(along, across) * 2.0) * 2.0) * smoothstep(0.2, 0.55, wake) * (1.0 - smoothstep(0.75, 1.0, wake)) * smoothstep(0.3, 1.0, c);
+  col *= 1.0 + rib * 0.07;
+  // Foam: thick on the face, peeling round, trailing in the wake, broken by the whirls in the pocket.
+  float thick = face * (0.5 + 0.6 * power) + sides * (0.18 + 0.45 * power) * smoothstep(0.3, 0.6, fbm(carried * vec2(0.8, 2.0) + 4.0)) + wakeEdge * (0.14 + 0.66 * power) * smoothstep(0.3, 0.62, fbm(carried * vec2(0.45, 1.6)));
+  thick += pocket * smoothstep(0.58, 0.78, fbm(whirled * 1.6)) * (0.15 + 0.55 * power);
+  thick *= smoothstep(0.1, 0.6, c + 0.15);
+  float foam = foamAt(mix(carried, whirled, pocket) * 2.5 + 13.0, clamp(thick, 0.0, 1.0), t * (0.6 + c));
+  // Spray in swift water: specks thrown up off the face, in and out in a blink.
+  float spray = 0.0;
+  if (c > 0.6) {
+    vec2 sc = floor(px / (uGrid * 0.07)); float life = fract(t * 2.3 + hash(sc)), id = floor(t * 2.3 + hash(sc));
+    spray = step(0.86, hash(sc + id * 3.1)) * (1.0 - life) * upstream * smoothstep(0.3, 0.75, n) * (1.0 - smoothstep(0.92, 1.0, n)) * smoothstep(0.6, 1.0, c);
+  }
+  vec3 white = vec3(0.9, 0.95, 0.93);
+  col = mix(col, white * (0.84 + 0.16 * noise(px / (uGrid * 0.2))), clamp(foam * 0.88 + spray, 0.0, 1.0));
+  vec3 base = texture2D(uMap, vUv).rgb;
+  gl_FragColor = vec4(mix(base, col, smoothstep(0.02, 0.6, wet)), 1.0);
+}`;
+const VERT = `attribute vec2 p; varying vec2 vUv; void main(){ vUv = p * 0.5 + 0.5; vUv.y = 1.0 - vUv.y; gl_Position = vec4(p, 0.0, 1.0); }`;
+let U = {};
+function initGL(mapCanvas) {
+  gl = document.getElementById('gl').getContext('webgl', { preserveDrawingBuffer: true });
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+  prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERT)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG)); gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const tex = (unit) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
+  tex(0); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, mapCanvas);
+  fieldTex = tex(1);
+  for (const name of ['uMap', 'uField', 'uSize', 'uFlow', 'uGrid', 'uTime', 'uCurrent', 'uOn']) U[name] = gl.getUniformLocation(prog, name);
+  gl.uniform1i(U.uMap, 0); gl.uniform1i(U.uField, 1); gl.uniform2f(U.uSize, W, H); gl.uniform1f(U.uGrid, GRID);
+}
+const t0 = performance.now();
+function frame() {
+  gl.viewport(0, 0, W, H);
+  gl.uniform1f(U.uTime, (performance.now() - t0) / 1000);
+  gl.uniform1f(U.uCurrent, state.current); gl.uniform2f(U.uFlow, state.flow, 0); gl.uniform1f(U.uOn, state.on);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  requestAnimationFrame(frame);
+}
+
+// The marks: rings over the rocks while the GM checks them.
+const svg = document.getElementById('marks'), NS = 'http://www.w3.org/2000/svg';
+function drawMarks() {
+  svg.innerHTML = '';
+  svg.classList.toggle('play', !state.mark);
+  document.getElementById('float').classList.toggle('hidden', !state.mark);
+  if (!state.mark || !state.art) return;
+  rocks.forEach((r, i) => {
+    const el = document.createElementNS(NS, 'ellipse');
+    Object.entries({ cx: r.x, cy: r.y, rx: r.rx + 5, ry: r.ry + 5, fill: r.kept ? 'rgba(79,195,199,0.08)' : 'rgba(0,0,0,0.25)', stroke: r.kept ? '#4fc3c7' : '#c9ced4', 'stroke-width': 2.5, 'stroke-dasharray': r.kept ? '' : '6 5', 'data-i': i, style: 'cursor:pointer' }).forEach(([k, v]) => el.setAttribute(k, v));
+    svg.append(el);
+    if (!r.kept) { const t = document.createElementNS(NS, 'text'); Object.entries({ x: r.x, y: r.y + 5, 'text-anchor': 'middle', fill: '#fff', 'font-size': 15, 'pointer-events': 'none' }).forEach(([k, v]) => t.setAttribute(k, v)); t.textContent = '×'; svg.append(t); }
+    if (r.kind === 'added') { const h = document.createElementNS(NS, 'text'); Object.entries({ x: r.x, y: r.y - r.ry - 10, 'text-anchor': 'middle', fill: '#4fc3c7', 'font-size': 11, 'pointer-events': 'none' }).forEach(([k, v]) => h.setAttribute(k, v)); h.textContent = 'yours'; svg.append(h); }
+  });
+}
+const toMap = (ev) => { const b = svg.getBoundingClientRect(); return { x: ((ev.clientX - b.left) / b.width) * W, y: ((ev.clientY - b.top) / b.height) * H }; };
+let drag = null;
+svg.addEventListener('pointerdown', (ev) => {
+  const p = toMap(ev), i = ev.target.dataset?.i;
+  if (i != null) {
+    const r = rocks[+i];
+    if (r.kind === 'added') { drag = { r, dx: p.x - r.x, dy: p.y - r.y, moved: false }; svg.setPointerCapture(ev.pointerId); return; }
+    r.kept = !r.kept; drawMarks(); rebuildField(); return;
+  }
+  if (!water[Math.round(p.y) * W + Math.round(p.x)]) return;
+  rocks.push({ x: p.x, y: p.y, rx: 14, ry: 12, kind: 'added', kept: true }); drawMarks(); rebuildField();
+});
+svg.addEventListener('pointermove', (ev) => { if (!drag) return; const p = toMap(ev); drag.r.x = p.x - drag.dx; drag.r.y = p.y - drag.dy; drag.moved = true; drawMarks(); });
+svg.addEventListener('pointerup', () => { if (!drag) return; const d = drag; drag = null; if (!d.moved) { rocks.splice(rocks.indexOf(d.r), 1); drawMarks(); } rebuildField(); });
+svg.addEventListener('wheel', (ev) => { const i = ev.target.dataset?.i; if (i == null || rocks[+i].kind !== 'added') return; ev.preventDefault(); const r = rocks[+i], k = ev.deltaY < 0 ? 1.12 : 0.89; r.rx = Math.min(60, Math.max(6, r.rx * k)); r.ry = Math.min(60, Math.max(6, r.ry * k)); drawMarks(); rebuildField(); }, { passive: false });
+
+const pick = (id, fn) => document.getElementById(id).addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (!b) return; for (const o of b.parentElement.querySelectorAll('button')) o.classList.toggle('on', o === b); fn(Number(b.dataset.v)); caption(); });
+pick('current', (v) => { state.current = v; });
+pick('flow', (v) => { state.flow = v; });
+pick('show', (v) => { state.on = v; });
+document.getElementById('done').onclick = () => { state.mark = false; drawMarks(); };
+document.getElementById('edit').onclick = () => { state.mark = true; state.art = true; document.getElementById('artRocks').checked = true; drawMarks(); rebuildField(); };
+document.getElementById('artRocks').onchange = (ev) => { state.art = ev.target.checked; if (!state.art) state.mark = false; drawMarks(); rebuildField(); };
+function caption() { document.getElementById('caption').textContent = ({ 0.2: 'Slow: a faint pale ring upstream, a short smooth wake. No white water.', 0.4: 'Medium: a white rim on the upstream face, foam peeling round, a wake about two squares long.', 1: 'Swift: a full white cushion with spray, thick foam streaks and whirls trailing five squares or more.' })[state.current]; }
+caption();
+// For pictures: ?current=0.2|0.4|1&marks=0&zoom=2&left=px&top=px (a stage shown bigger, scrolled to a spot).
+{ const q = new URLSearchParams(location.search);
+  if (q.has('current')) document.querySelector(`#current button[data-v="${q.get('current')}"]`)?.click();
+  if (q.get('marks') === '0') document.getElementById('done').click();
+  if (q.has('zoom')) { const st = document.getElementById('stage'); st.style.width = 1550 * Number(q.get('zoom')) + 'px'; st.style.maxWidth = 'none'; document.body.style.padding = '0'; for (const el of document.querySelectorAll('h1,.sub,.bar,.caption,.config')) el.style.display = 'none'; st.style.border = 'none'; st.style.borderRadius = '0'; st.style.marginLeft = -Number(q.get('left') || 0) + 'px'; st.style.marginTop = -Number(q.get('top') || 0) + 'px'; document.body.style.overflow = 'hidden'; } }
+</script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>River Rocks Preview</title>
+<style>body { margin: 0; background: #111; color: #ddd; font: 13px system-ui; } #out { position: absolute; left: 8px; top: 4px; pointer-events: none; text-shadow: 0 0 3px #000; white-space: pre; z-index: 2; } canvas { display: block; }</style>
+</head>
+<body>
+<div id="out">loading</div>
+<script type="module">
+// Development tool, not shipped: the real water engine on the Kingmaker creek (half size, 50 px squares), its river region traced
+// from the picture, its rocks found by river-rocks.mjs, at swift, medium and slow. ?quality=simple for the simple shader.
+import * as PIXI from '/preview-pixi.mjs';
+import { createWaterEngine } from '/modules/animater/scripts/engines/motion/water-engine.mjs';
+import { findRocks } from '/modules/animater/scripts/engines/motion/river-rocks.mjs';
+const q = new URLSearchParams(location.search), QUALITY = q.get('quality') || 'full', GRID = 50, W = 1550, H = 500;
+const runs = (q.get('runs') || '1,0.4,0.2').split(',').map(Number);
+const img = new Image(); img.src = 'river-rocks-creek.jpg'; await img.decode();
+const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, W, H);
+const px = g.getImageData(0, 0, W, H).data;
+// The river region, traced from the picture: per column, the teal run's top and bottom.
+const teal = (x, y) => { const i = (y * W + x) * 4, r = px[i], gg = px[i + 1], b = px[i + 2]; return gg > r + 12 && b > r + 4 && (r + gg + b) / 3 < 150; };
+const top = [], bottom = [];
+for (let x = 0; x <= W; x += 25) {
+  const cx = Math.min(W - 1, x); let best = [0, 0], run = null;
+  for (let y = 0; y < H; y++) { if (teal(cx, y)) { run ??= y; if (y - run > best[1] - best[0]) best = [run, y]; } else if (run != null && ![12, 30, 50, 70].some((d) => teal(cx, Math.min(H - 1, y + d)))) run = null; }
+  top.push(cx, best[0] + 2); bottom.unshift(cx, best[1] - 2);
+}
+const area = [...top, ...bottom];
+// Inside the water, its edge pulled in a little: what findRocks looks within.
+const m = document.createElement('canvas'); m.width = W; m.height = H; const mg = m.getContext('2d', { willReadFrequently: true });
+mg.fillStyle = '#fff'; mg.beginPath(); mg.moveTo(area[0], area[1]); for (let i = 2; i < area.length; i += 2) mg.lineTo(area[i], area[i + 1]); mg.closePath(); mg.fill();
+mg.globalCompositeOperation = 'destination-out'; mg.lineWidth = GRID * 0.35; mg.stroke();
+const md = mg.getImageData(0, 0, W, H).data, inside = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) inside[i] = md[i * 4 + 3] > 127 ? 1 : 0;
+const stones = findRocks(px, W, H, inside, GRID).map((r) => ({ x: r.x, y: r.y, rx: r.rx + 2, ry: r.ry + 2 }));
+const app = new PIXI.Application({ width: W, height: H * runs.length, background: 0x101010, preserveDrawingBuffer: true });
+document.body.append(app.view);
+const map = PIXI.Texture.from(c), engines = [];
+runs.forEach((current, i) => {
+  const box = new PIXI.Container(); box.position.set(0, i * H); app.stage.addChild(box);
+  box.addChild(new PIXI.Sprite(map));
+  const layer = new PIXI.Container(); box.addChild(layer);
+  const engine = createWaterEngine({ PIXI, root: () => layer, grid: () => GRID });
+  engine.sync([{ id: `r${i}`, areas: [area.slice()], kind: 'river', angle: 0, current, keeps: false, roofed: false, followsWind: false, edge: 1, depth: { hold: 1, dark: 0 }, rocks: { stones, tiles: [], holes: true } }], { floor: { texture: map, rect: { x: 0, y: 0, width: W, height: H } }, quality: QUALITY });
+  engines.push(engine);
+  const t = new PIXI.Text(`river, current ${current}`, { fill: 0xffffff, fontSize: 16, stroke: 0, strokeThickness: 3 }); t.position.set(10, H - 26); box.addChild(t);
+});
+const sky = { x: 0.3, y: 0.5, shine: 0.7, strength: 0.7, color: [1, 1, 1] };
+const tick = (s) => { for (const e of engines) e.tick(s, { wind: 0.15, angle: 0.4, sky: () => sky, weather: () => ({ clouds: 0 }) }); };
+app.ticker.add(() => tick(app.ticker.deltaMS / 1000));
+document.getElementById('out').textContent = `${stones.length} rocks found`;
+globalThis.riverRocks = { stones, area, engines, step: (n = 60) => { for (let i = 0; i < n; i++) tick(1 / 30); app.render(); return 'ok'; } };
+</script>
+</body>
+</html>

@@ -333,6 +333,8 @@ import { createFloorMotion } from "./engines/motion/floor-motion.mjs";
 import { openStepsWindow, refreshStepsWindow } from "./ui/region-steps-ui.mjs";
 import { createRegionPanel } from "./ui/region-panel.mjs";
 import { shownFloorOf, movedShapes } from "./ui/region-panel-model.mjs";
+import { cleanRocks, keptRocks, rocksBreak } from "./engines/motion/river-rocks.mjs";
+import { createRockMarking, rocksInPicture } from "./ui/rock-marking.mjs";
 import { strokeRing, strokeLength, ringMask, ringAsk, fittedHole, clickedHole, maskRing, ringToImage, ringToScene, holedShapes } from "./engines/regions/region-hole.mjs";
 import { createFarmLife } from "./engines/motion/farm-life.mjs";
 import { loadAnimalArt, restyle as restyleAnimals, litPIXI, setAnimalLight, artFrame } from "./engines/motion/animal-art.mjs";
@@ -3899,6 +3901,23 @@ const hullsOver = (areas) => {
   }
   return out;
 };
+// Checking a river's rocks on the map (ui/rock-marking.mjs): the rocks the map's picture shows in its water, kept or dropped by the GM,
+// and their own added. Saved on the region (flags.animater.rocks, rocksOn), so the water breaks on the kept ones as they change.
+let rockMarking = null;
+const startRockCheck = async (doc) => {
+  if (!game.user?.isGM || !doc || !canvas?.ready) return;
+  rockMarking ??= createRockMarking({ PIXI, layer: () => canvas.controls ?? canvas.stage });
+  const saved = cleanRocks(doc.flags?.[ID]?.rocks), areas = regionAreasKept(doc), grid = canvas.grid?.size ?? 100, rect = canvas.dimensions.sceneRect;
+  let found = [];
+  // Only the first time: after that the GM's own choices stand, and a rock they dropped stays dropped.
+  if (!saved.some((r) => !r.added)) try {
+    // (The map's own picture, as the level shows it; read whole, as the region may lie anywhere on it.)
+    const src = canvas.level?.background?.src ?? canvas.scene?.background?.src;
+    if (src) { const source = new Image(); source.crossOrigin = "anonymous"; source.src = src; await source.decode(); found = rocksInPicture({ source, rect, areas, grid }); }
+  } catch (err) { runtime?.trace?.("river rocks", err?.message ?? err); }
+  const level = Number.isFinite(doc.elevation?.bottom) ? doc.elevation.bottom : Number.isFinite(doc.elevation?.top) ? doc.elevation.top : 0;
+  rockMarking.start({ doc, saved, found, grid, inside: (x, y) => { try { return doc.testPoint({ x, y, elevation: level }); } catch { return false; } }, save: (list) => void doc.update({ [`flags.${ID}.rocks`]: list, [`flags.${ID}.rocksOn`]: true }) });
+};
 const movingWaterList = () => {
   const list = [], sceneChoice = canvas.scene?.flags?.[ID]?.floorTextures;
   const on = movingWaterOn();
@@ -3918,7 +3937,7 @@ const movingWaterList = () => {
       const bed = under ? { texture: floorTextures.tile(under.floor, textureStyleOf(own, under.floor)), key: `${under.floor}/${textureStyleOf(own, under.floor)}`, edge: under.edge, colourOnly: under.floor === "water" } : null;
       // (Its shadow by how far above this water it stands; with several, the highest that reaches it.)
       const above = over.filter((r) => r.id !== region.id && boxesMeet(regionAreasKept(r), areas));
-      list.push({ id: region.id, areas, watery: true, over: above.map((r) => { const shape = regionAreasKept(r); return { areas: shape, ...overShadowOf(r.flags?.[ID], plainFloorOf(r) ?? ""), contact: false, cut: r.flags?.[ID]?.overWater === true, casts: castsShadow(r.flags?.[ID]), painted: !!plainFloorOf(r) && regionStepsOn() && !!floorLevel.show && showsTexture(r.flags?.[ID] ?? {}, sceneChoice), across: acrossOf(shape) }; }), lift: Math.max(0, ...above.filter((r) => castsShadow(r.flags?.[ID])).map((r) => overLiftOf({ above: r.elevation?.bottom, water: region.elevation?.bottom, distance: canvas.dimensions?.distance, grid: canvas.grid.size }))) || undefined, bed, kind, followsWind: toward === "wind", edge: stepEdge(own), depth: waterDepthLook(own.waterDepth), beach: own.seaBeach !== "off", sand: kind === "sea" && own.seaBeach !== "off" ? floorTextures.tile("sand", "beach") : null, map: mapRect, waves: kind === "sea" && own.waveTo in WIND_FROM ? ((WIND_FROM[own.waveTo] - 90) * Math.PI) / 180 : null, angle: toward in WIND_FROM ? ((WIND_FROM[toward] - 90) * Math.PI) / 180 : kind === "falls" ? fallWindAngle(skyWindAngle) : null, current: riverCurrent(stepFlags(own)?.current), keeps: !!own.noFreeze, roofed: roofedRegion(areas), hulls: kind === "sea" ? hullsOver(areas) : undefined });
+      list.push({ id: region.id, areas, watery: true, over: above.map((r) => { const shape = regionAreasKept(r); return { areas: shape, ...overShadowOf(r.flags?.[ID], plainFloorOf(r) ?? ""), contact: false, cut: r.flags?.[ID]?.overWater === true, casts: castsShadow(r.flags?.[ID]), painted: !!plainFloorOf(r) && regionStepsOn() && !!floorLevel.show && showsTexture(r.flags?.[ID] ?? {}, sceneChoice), across: acrossOf(shape) }; }), lift: Math.max(0, ...above.filter((r) => castsShadow(r.flags?.[ID])).map((r) => overLiftOf({ above: r.elevation?.bottom, water: region.elevation?.bottom, distance: canvas.dimensions?.distance, grid: canvas.grid.size }))) || undefined, bed, kind, followsWind: toward === "wind", edge: stepEdge(own), depth: waterDepthLook(own.waterDepth), beach: own.seaBeach !== "off", sand: kind === "sea" && own.seaBeach !== "off" ? floorTextures.tile("sand", "beach") : null, map: mapRect, waves: kind === "sea" && own.waveTo in WIND_FROM ? ((WIND_FROM[own.waveTo] - 90) * Math.PI) / 180 : null, angle: toward in WIND_FROM ? ((WIND_FROM[toward] - 90) * Math.PI) / 180 : kind === "falls" ? fallWindAngle(skyWindAngle) : null, current: riverCurrent(stepFlags(own)?.current), keeps: !!own.noFreeze, roofed: roofedRegion(areas), hulls: kind === "sea" ? hullsOver(areas) : undefined, rocks: rocksBreak(kind) ? { stones: keptRocks(own), tiles: hullsOver(areas), holes: true } : undefined });
     } catch (err) { runtime?.trace?.("moving water", `${region?.id ?? "?"}: ${err?.message ?? err}`); /* a broken region never breaks the rest */ }
   }
   // The decorations' puddles and cave pools: still water in the outline their painted rim goes round, deep, the colour of a painted water floor.
@@ -4969,7 +4988,7 @@ const liftedSoon = () => { clearTimeout(liftedTimer); liftedTimer = setTimeout((
 // (Not for a write that only stores a decoration's break: that changes nothing a lifted thing takes.)
 for (const hook of ["createTile", "updateTile", "createRegion", "updateRegion", "deleteRegion"]) Hooks.on(hook, (first, changes, options) => { if (first?.parent === canvas?.scene && !quietSave(first, changes, options)) liftedSoon(); });
 Hooks.on("canvasReady", () => { liftedSoon(); });
-const regionPanel = createRegionPanel({ brush: (doc) => startDecorBrush(doc), repairDecor: (doc) => repairDecorRegionAsk(doc), lifted: (doc) => liftedIn(doc).length, refreezeIce: (doc) => refreezeIceAsk(doc), cliffWalls: { get: () => heightsSceneOn("walls"), set: (on) => void canvas.scene?.update({ [`flags.${ID}.cliffWalls`]: on }) }, addCrossing: (kind) => { startDecorBrush(); decorBrushing?.bar?.setCrossing?.(kind); }, cliffView: { get: () => (cliffsTopDown() ? "topdown" : "side"), set: (v) => void canvas.scene?.update({ [`flags.${ID}.cliffView`]: v === "topdown" ? "topdown" : "side" }) }, shows: outlinePanelRegion, flagsOf: stepFlagsOf, save: saveStepFlags, edit: openSteps, season: regionTakesSeason, fireSpreads: () => canvas.scene?.flags?.[ID]?.fireSpreads === true, texture: (own) => showsTexture(own, canvas.scene?.flags?.[ID]?.floorTextures), presets: () => tokenFx.getPresets("tokenshade").map((p) => p.name).filter((n) => !/^[a-z]/.test(n)).sort((a, b) => a.localeCompare(b)), weathers: () => WEATHERS.map((w) => [w, weatherLabel(w)]), configure: (doc) => doc.sheet?.render({ force: true }), remove: (doc) => doc.deleteDialog?.(), hole: (doc) => startRegionHole(doc), confirm: (text) => foundry.applications.api.DialogV2.confirm({ window: { title: "Animater: None" }, content: `<p>${foundry.utils.escapeHTML?.(text) ?? text}</p>`, rejectClose: false }).then((yes) => yes === true) });
+const regionPanel = createRegionPanel({ brush: (doc) => startDecorBrush(doc), markRocks: (doc) => void startRockCheck(doc), repairDecor: (doc) => repairDecorRegionAsk(doc), lifted: (doc) => liftedIn(doc).length, refreezeIce: (doc) => refreezeIceAsk(doc), cliffWalls: { get: () => heightsSceneOn("walls"), set: (on) => void canvas.scene?.update({ [`flags.${ID}.cliffWalls`]: on }) }, addCrossing: (kind) => { startDecorBrush(); decorBrushing?.bar?.setCrossing?.(kind); }, cliffView: { get: () => (cliffsTopDown() ? "topdown" : "side"), set: (v) => void canvas.scene?.update({ [`flags.${ID}.cliffView`]: v === "topdown" ? "topdown" : "side" }) }, shows: outlinePanelRegion, flagsOf: stepFlagsOf, save: saveStepFlags, edit: openSteps, season: regionTakesSeason, fireSpreads: () => canvas.scene?.flags?.[ID]?.fireSpreads === true, texture: (own) => showsTexture(own, canvas.scene?.flags?.[ID]?.floorTextures), presets: () => tokenFx.getPresets("tokenshade").map((p) => p.name).filter((n) => !/^[a-z]/.test(n)).sort((a, b) => a.localeCompare(b)), weathers: () => WEATHERS.map((w) => [w, weatherLabel(w)]), configure: (doc) => doc.sheet?.render({ force: true }), remove: (doc) => doc.deleteDialog?.(), hole: (doc) => startRegionHole(doc), confirm: (text) => foundry.applications.api.DialogV2.confirm({ window: { title: "Animater: None" }, content: `<p>${foundry.utils.escapeHTML?.(text) ?? text}</p>`, rejectClose: false }).then((yes) => yes === true) });
 Hooks.on("updateRegion", (doc, change) => { const flags = change?.flags?.[ID]; if (flags && "step" in flags) refreshStepsWindow(doc.id); });
 // With a region's panel open, a left-drag inside that region moves it: its outline follows the pointer, and on letting go the
 // region is moved by as much (its decorations, heights and crossings go with it, by their own hooks). Shift lays it off the grid.

@@ -4,6 +4,7 @@
 
 import { OVER_SHADOWS as OVER_SHADOW_CODES } from './region-steps.mjs';
 import { floorLights, glareAt, SHORE_LINE, skyForFloors, SUN_REACH, sunUniforms } from './floor-looks.mjs';
+import { ROCK_REACH, rockKey, rockNear, rockRun, rockWake, rocksBreak, wakeLength } from './river-rocks.mjs';
 
 // How each kind of water moves: rough how big its waves, pace how fast it runs, foam how white it breaks, swell how long its waves, streak (a fall) drawn out the way it falls.
 export const WATER_MOTION = Object.freeze({
@@ -71,6 +72,8 @@ uniform float uOverWatery; // 1: shade on water is a deeper blue with the waves 
 uniform float uOverSoft; // how soft the patterns in its shadow are
 uniform sampler2D uHull; // a tile the waves break on, a ship's hull: red how near it is, spread out over about a square past its edge
 uniform float uHullOn;
+uniform sampler2D uRock; // running water breaking on rocks (river-rocks.mjs): red how near a rock is, green its wake downstream, blue the rock itself
+uniform float uRockOn, uRockRun; // and how hard it breaks, 0 to 1, by the current
 uniform sampler2D uMap, uMask, uFlow, uWaves, uBed; // uBed: a painted floor seen through it instead of the map, one every uBedSize px
 uniform vec4 uMapRect, uBox;
 uniform float uPix; // how many screen pixels a grid square is right now
@@ -99,6 +102,18 @@ vec2 bubbles(vec2 p, float t){
 }
 ${SHORE_LINE}
 ${SUN_REACH}
+float rockFbm(vec2 p){ return noise(p) * 0.5 + noise(p * 2.03 + 5.1) * 0.3 + noise(p * 4.1 + 9.7) * 0.2; }
+// Foam carried down off a rock, q along the current and across it: streaks drawn out along it where thin, bubbles packing into white where thick.
+float rockFoamAt(vec2 q, float thick, float t){
+  if (thick < 0.02) return 0.0;
+  vec2 warp = vec2(rockFbm(q * 0.9), rockFbm(q * 0.9 + 3.3)) - 0.5;
+  float cut = 0.78 - 0.62 * thick, lies = smoothstep(cut, cut + 0.2, rockFbm(vec2(q.x * 0.9, q.y * 4.5) + warp * vec2(1.5, 3.0)));
+  float size = 0.1 + 0.48 * thick, specks = 1.0 - smoothstep(size - 0.08, size + 0.04, bubbles(q * vec2(3.0, 4.5) + warp * 2.0, t).x);
+#if FULL
+  specks = max(specks, (1.0 - smoothstep(size * 0.9 - 0.06, size * 0.9 + 0.04, bubbles(q * vec2(8.0, 11.0) + 7.0, t * 1.4).x)) * 0.8);
+#endif
+  return clamp(specks * lies, 0.0, 1.0);
+}
 // Sea foam, one field from new to old. Fresh it is a dense white rope, its edge broken up by the bubbles; as it ages it draws back into clumps and strings, then threads around wide patches of dark water, then nothing. It goes by getting thinner, never by going see-through, so there is no grey film. Three sizes of bubble, bent so no wall runs straight, carried slowly along and always jostling.
 vec2 foamWeb(vec2 w, float fresh){
   vec2 at = vec2(dot(w, vec2(-uSwellDir.y, uSwellDir.x)), dot(w, uSwellDir) * 0.8 - uTime * 0.07);
@@ -254,6 +269,42 @@ void main(){
     slope += exp(-pow((off + g * 0.25) / wid, 2.0)) * exp(-s * 1.2) * sin(off * 26.0 / g) * 0.5 * p / max(d, 0.001);
   }
 #endif
+  // Breaking on rocks, seen from above: a pale cushion piled against the side the water comes from, white where it strikes,
+  // peeling round the sides, then a calm dark pocket with whirls and foam trailing downstream. Harder, wider and longer as it runs faster.
+  float rockPale = 0.0, rockDark = 0.0, rockFoam = 0.0, rockSolid = 0.0;
+  if (uRockOn > 0.5) {
+    vec3 rock = texture2D(uRock, uv).rgb;
+    vec2 re = vec2(uGrid * 0.12) / uBox.zw, rockWay = length(along) > 0.01 ? normalize(along) : vec2(0.0), rockSide = vec2(-rockWay.y, rockWay.x);
+    vec2 toRock = vec2(texture2D(uRock, uv + vec2(re.x, 0.0)).r - texture2D(uRock, uv - vec2(re.x, 0.0)).r, texture2D(uRock, uv + vec2(0.0, re.y)).r - texture2D(uRock, uv - vec2(0.0, re.y)).r);
+    float toLength = length(toRock); toRock = toLength > 0.0005 ? toRock / toLength : vec2(0.0);
+    // (Above 0 the rock lies downstream of here: the water runs into it.)
+    float rockFacing = dot(toRock, rockWay), run = uRockRun, power = smoothstep(0.05, 1.0, run), near = rock.r, upstream = smoothstep(0.0, 0.45, rockFacing);
+    float wake = rock.g * (1.0 - upstream * smoothstep(0.15, 0.6, near));
+    rockSolid = smoothstep(0.4, 0.6, rock.b);
+    vec2 rw = vWorld / uGrid, carried = vec2(dot(rw, rockWay) - uTime * (0.35 + 1.9 * run), dot(rw, rockSide));
+    // Whirls carried down the pocket, turning opposite ways by turns.
+    vec2 whirlSize = vec2(0.9, 0.7), whirlCell = floor(carried / whirlSize), local = (fract(carried / whirlSize) - 0.5) * whirlSize;
+    float spin = (mod(whirlCell.x + whirlCell.y, 2.0) < 1.0 ? 1.0 : -1.0) * (2.6 + sin(uTime * 0.7 + fract(sin(dot(whirlCell, vec2(12.9, 78.2))) * 437.5) * 6.0));
+    float twist = spin * pow(max(0.0, 1.0 - length(local) / 0.45), 2.0) * smoothstep(0.15, 0.6, wake);
+    vec2 whirled = vec2(cos(twist) * local.x - sin(twist) * local.y, sin(twist) * local.x + cos(twist) * local.y) + (whirlCell + 0.5) * whirlSize;
+    float cushion = upstream * smoothstep(0.12, 0.75, near) * (0.35 + 0.65 * power), face = upstream * smoothstep(mix(0.45, 0.2, power), 0.92, near);
+    float sides = (1.0 - abs(rockFacing)) * smoothstep(0.35, 0.8, near), edge = exp(-pow((wake - 0.32) / 0.13, 2.0)) * smoothstep(0.05, 0.2, wake);
+    float pocket = smoothstep(0.45, 0.85, wake) * (1.0 - upstream);
+    // A bank the current runs into breaks it too, a little: only at the water's edge, only where it turns into it.
+    vec2 me = vec2(uGrid * 0.2) / uBox.zw, inward = vec2(texture2D(uMask, uv + vec2(me.x, 0.0)).g - texture2D(uMask, uv - vec2(me.x, 0.0)).g, texture2D(uMask, uv + vec2(0.0, me.y)).g - texture2D(uMask, uv - vec2(0.0, me.y)).g);
+    float bank = length(inward) > 0.002 ? smoothstep(0.15, 0.55, -dot(normalize(inward), rockWay)) * (1.0 - smoothstep(0.0, 0.35, mask.g)) * smoothstep(0.3, 1.0, run) * 0.6 : 0.0;
+    // (The cushion's rise bends what is seen through it outward; the whirls twist it.)
+    slope += (-toRock * cushion * 0.09 + (whirled - carried) * 0.12 * pocket) * calm;
+    rockPale = cushion * (0.45 + 0.35 * power) * calm;
+    rockDark = pocket * (0.12 + 0.12 * power) * calm;
+    float thick = face * (0.5 + 0.6 * power) + bank * 0.5 + sides * (0.18 + 0.45 * power) * smoothstep(0.3, 0.6, rockFbm(carried * vec2(0.8, 2.0) + 4.0)) + edge * (0.14 + 0.66 * power) * smoothstep(0.3, 0.62, rockFbm(carried * vec2(0.45, 1.6)));
+    thick += pocket * smoothstep(0.58, 0.78, rockFbm(whirled * 1.6)) * (0.15 + 0.55 * power);
+    thick *= smoothstep(0.1, 0.6, run + 0.15);
+    rockFoam = rockFoamAt(mix(carried, whirled, pocket) * 2.5 + 13.0, clamp(thick, 0.0, 1.0), uTime * (0.6 + run));
+    // Swift water throws spray off the face, specks in and out in a blink.
+    if (run > 0.6) { vec2 sc = floor(vWorld / (uGrid * 0.07)); float h = fract(sin(dot(sc, vec2(127.1, 311.7))) * 43758.5), life = fract(uTime * 2.3 + h), id = floor(uTime * 2.3 + h); rockFoam = max(rockFoam, step(0.86, fract(sin(dot(sc + id * 3.1, vec2(127.1, 311.7))) * 43758.5)) * (1.0 - life) * upstream * smoothstep(0.3, 0.75, near) * (1.0 - smoothstep(0.92, 1.0, near)) * smoothstep(0.6, 1.0, run)); }
+    rockFoam *= calm * (1.0 - rockSolid);
+  }
   // The map seen through it, bent; deep water holds less of its bed and more of its own colour.
   vec2 seen = vWorld + (slope + heave) * uGrid * 0.55 * (0.4 + 0.6 * deep);
   vec3 col;
@@ -389,6 +440,7 @@ void main(){
     // Into the land: broken up, not a line.
     if (uBeach > 0.5) { vec2 turned = vec2(w.x * 0.8 - w.y * 0.6, w.x * 0.6 + w.y * 0.8); seaEdge = smoothstep(0.0, (0.06 + 0.09 * uSoft) * (0.65 + 0.7 * noise(turned * 1.4)), mask.b + mask.b * (noise(turned * 6.0) - 0.5) * 0.5); }
   }
+  col = mix(col, col * 0.5 + vec3(0.3, 0.4, 0.38), rockPale) * (1.0 - rockDark);
   // Where it runs hard it breaks white: flat on top of the water, after its light, as foam has no waves of its own.
   if (uFoam > 0.0) {
     // Foam: soft clots of bubbles. A fall has it only at its foot, where it lands, boiling in place; the stronger the stream the further up it reaches.
@@ -511,12 +563,15 @@ void main(){
     }
     col = mix(col, uSea > 0.5 ? vec3(0.93, 0.96, 0.97) * foamTone : vec3(0.86, 0.9, 0.92) * (0.93 + 0.1 * clots), min(1.0, foam) * calm);
   }
+  col = mix(col, vec3(0.9, 0.95, 0.93) * (0.84 + 0.16 * noise(vWorld / (uGrid * 0.2))), min(1.0, rockFoam * 0.88));
   // Where it has frozen, the map's own water is under the ice; this stops and fades.
   if (uOverWatery > 0.5) { col = mix(col, col * vec3(0.3, 0.4, 0.48) + vec3(0.0, 0.004, 0.01), min(1.0, overShade * 2.1)); col *= 1.0 - overUnder * 0.34; }
   else col *= (1.0 - overShade) * (1.0 - overUnder);
   // Coloured glass lets its colours through, a pane at a time.
   if (overStained > 0.0) { vec2 pane = floor(overAt / (uGrid * 0.45)); col = mix(col, col * (1.0 + 0.3 * sin(fract(sin(dot(pane, vec2(12.9, 78.2))) * 437.5) * 6.28318 + vec3(0.0, 2.1, 4.2))), min(1.0, overStained * 0.8) * (0.25 + 0.75 * uSun)); }
   float a = smoothstep(uPeak * 0.4, uPeak * 0.7, mask.r) * calm * seaEdge;
+  // On a rock the map's own rock shows, not water over it.
+  a *= 1.0 - rockSolid;
   gl_FragColor = vec4(col * a, a);
 }`;
 
@@ -632,6 +687,35 @@ export const hullField = (hulls, box, k, blur, w, h) => {
   for (let i = 0; i < one.length; i++) one[i] = data[i * 4 + 3];
   return one;
 };
+// What running water breaks on, as a picture of the water's box (river-rocks.mjs): red how near a rock is, green its wake, blue the rock.
+// spec.rocks { stones (the rocks the GM kept, [{ x, y, rx, ry }] in scene px), tiles (as hullField takes them), holes (false: its islands
+// are not rocks) }. `w` by `h` cells at `k`; the wake follows the water's own way (`soft` and `flowPixels`, flowField's), only over
+// water (`wet`). Null when nothing stands in it and it runs too slowly to break on its banks; a blank one when only its banks break it.
+const rockPicture = (PIXI, spec, box, k, w, h, wet, soft, flowPixels, size) => {
+  const solid = new Uint8Array(w * h), rocks = spec.rocks ?? {}, run = rockRun(spec.kind, spec.current); let any = false;
+  const mark = (data, step = 1) => { for (let i = 0; i < solid.length; i++) if (data[i * step + (step - 1)] > 127) { solid[i] = 1; any = true; } };
+  const holes = rocks.holes === false ? [] : spec.areas.flatMap((a) => a.holes ?? []);
+  if (holes.length) mark(shapeOf(holes, box, k, 0).data);
+  if (rocks.tiles?.length) { const near = hullField(rocks.tiles, box, k, 0, w, h); if (near) mark(near); }
+  if (rocks.stones?.length) {
+    const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+    const x = canvas.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff';
+    for (const r of rocks.stones) { x.beginPath(); x.ellipse((r.x - box.x) * k, (r.y - box.y) * k, Math.max(0.5, r.rx * k), Math.max(0.5, r.ry * k), 0, 0, Math.PI * 2); x.fill(); }
+    mark(x.getImageData(0, 0, w, h).data, 4);
+  }
+  if (!any) return run >= 0.3 ? textureOf(PIXI, new Uint8ClampedArray([0, 0, 0, 255]), 1, 1) : null;
+  const near = rockNear(solid, w, h, size * k * ROCK_REACH);
+  const flowAt = (cx, cy) => {
+    if (!wet[cy * w + cx]) return [0, 0];
+    const sx = Math.min(soft.w - 1, Math.floor((cx * soft.w) / w)), sy = Math.min(soft.h - 1, Math.floor((cy * soft.h) / h)), j = (sy * soft.w + sx) * 4;
+    if (flowPixels[j + 2] < 128) return [0, 0];
+    const dx = (flowPixels[j] - 127.5) / 127.5, dy = (flowPixels[j + 1] - 127.5) / 127.5, length = Math.hypot(dx, dy);
+    return length > 0.1 ? [dx / length, dy / length] : [0, 0];
+  };
+  const wake = rockWake(near, w, h, flowAt, wakeLength(run) * size * k, size * k * (0.12 + 0.3 * run)), pixels = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) { pixels[i * 4] = near[i]; pixels[i * 4 + 1] = wake[i]; pixels[i * 4 + 2] = solid[i] ? 255 : 0; pixels[i * 4 + 3] = 255; }
+  return textureOf(PIXI, pixels, w, h);
+};
 // What of the tiles the waves break on goes into the water's key (pure): it builds again when one moves, turns or changes its picture.
 export const hullKey = (hulls = []) => hulls.map((h) => [h.id ?? null, h.src ?? null, h.x, h.y, h.width, h.height, Number(h.rotation) || 0, Number(h.scaleX) || 1, Number(h.scaleY) || 1]);
 // How far the middle of a shape lies from its nearest shore, in cells of its grid (pure). `data` its coverage 0-255, `w` by `h`; `open` { left, right, top, bottom }, the sides that are no shore, as the map ends there.
@@ -704,7 +788,7 @@ export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => 
   const plainFloor = () => { if (!plainWater || plainWater.baseTexture?.destroyed) plainWater = textureOf(PIXI, new Uint8ClampedArray([16, 58, 72, 255]), 1, 1); return { texture: plainWater, rect: { x: 0, y: 0, width: 1, height: 1 } }; };
   const cellsOf = () => { if (!cells || cells.baseTexture?.destroyed) cells = textureOf(PIXI, foamCells(512, 26), 512, 512, { wrapMode: PIXI.WRAP_MODES.REPEAT, mipmap: PIXI.MIPMAP_MODES.ON }); return cells; };
   const sheetOf = () => { if (!sheet || sheet.baseTexture?.destroyed) sheet = textureOf(PIXI, waveSheet(512), 512, 512, { wrapMode: PIXI.WRAP_MODES.REPEAT, mipmap: PIXI.MIPMAP_MODES.ON }); return sheet; };
-  const drop = (entry) => { try { entry.mesh.parent?.removeChild(entry.mesh); entry.mesh.destroy(); entry.mask.destroy(true); entry.flow.destroy(true); entry.over?.destroy(true); entry.hull?.destroy(true); } catch { /* gone with the canvas */ } };
+  const drop = (entry) => { try { entry.mesh.parent?.removeChild(entry.mesh); entry.mesh.destroy(); entry.mask.destroy(true); entry.flow.destroy(true); entry.over?.destroy(true); entry.hull?.destroy(true); entry.rock?.destroy(true); } catch { /* gone with the canvas */ } };
   const make = (spec) => {
     const size = grid() || 100, box = boxOf(spec.areas), motion = WATER_MOTION[spec.kind] ?? WATER_MOTION.still, overs = spec.over ?? [];
     // (What stands over it only hides it, sharply: the water, its waves and its shores run on beneath as if nothing were there.)
@@ -723,6 +807,8 @@ export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => 
     // A sea keeps in its red how deep it is: how far from a real shore, up to some squares out.
     if (motion.sea) { const deep = shapeOf(spec.areas, box, f, f * blurs.deep, spec.map); for (let i = 0; i < deep.data.length; i++) flowPixels[i * 4] = (deep.data[i] - 128) * 2; }
     const flow = textureOf(PIXI, flowPixels, soft.w, soft.h);
+    // Running water breaks on its rocks, islands and the tiles ticked to take it, and a little on a bank it runs into.
+    const rock = rocksBreak(spec.kind) && Number.isFinite(spec.angle) ? rockPicture(PIXI, spec, box, k, crisp.w, crisp.h, held.data, soft, flowPixels, size) : null;
     const points = [box.x, box.y, box.x + box.w, box.y, box.x + box.w, box.y + box.h, box.x, box.y + box.h];
     const geometry = new PIXI.Geometry().addAttribute('aVertexPosition', new PIXI.Buffer(new Float32Array(points), true), 2).addIndex(new Uint16Array([0, 1, 2, 0, 2, 3]));
     // What stands over it, for the light: its shadow and the dark under it.
@@ -738,12 +824,12 @@ export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => 
       }
       over = textureOf(PIXI, overPixels, w, h);
     }
-    const uniforms = { uOverWatery: spec.watery ? 1 : 0, uOverSoft: Math.max(0, ...overs.map((o) => o.soft ?? 0)) * 0.3, uOver: over ?? PIXI.Texture.WHITE, uOverOn: over ? 1 : 0, uHull: hull ?? PIXI.Texture.WHITE, uHullOn: hull ? 1 : 0, uOverLift: spec.lift ?? size * 0.45, uPeak: held.peak, uAimed: blurs && (Number.isFinite(spec.waves) || blurs.deep < size * 3.5) ? 1 : 0, uWaveClock: 0, uWaveGap: WAVE_SPEED * wavePeriod(0), uSeaState: 0, uSwellLong: swellLength(0), uSwellClock: 0, uBreakSize: 1, uCells: cellsOf(), uMap: floorNow.texture, uMask: mask, uFlow: flow, uWaves: sheetOf(), uBed: spec.bed?.texture ?? PIXI.Texture.WHITE, uSand: spec.sand ?? PIXI.Texture.WHITE, uSandSize: spec.sand ? size * 4 : 0, uBedSize: spec.bed?.texture ? size * 4 : 0, uBedColour: spec.bed?.colourOnly ? 1 : 0, uMapRect: [floorNow.rect.x, floorNow.rect.y, floorNow.rect.width, floorNow.rect.height], uBox: [box.x, box.y, box.w, box.h], uTime: clock, uWind: 0.2, uGrid: size, uCurrent: Number.isFinite(spec.angle) ? (spec.current ?? 0.4) * 1.4 * motion.pace : 0, ...sunUniforms(PIXI), uPix: size, uFish: fishes, uFishSwing: swings, uFishCount: 0, uFishDim: 1, uFishLook: PIXI.Texture.EMPTY, uFishLookOn: 0, uStill: motion.streak ? 0 : spec.followsWind ? 0.35 + 1.3 * (spec.current ?? 0.4) : Number.isFinite(spec.angle) ? 0.12 : 1, uRough: motion.rough, uFoam: waterFoam(spec.kind, spec.current), uStrength: Math.min(1, Math.max(0, spec.current ?? 0.4)), uSwell: motion.swell, uStreak: motion.streak, uSea: motion.sea ? 1 : 0, uBeach: motion.sea && spec.beach !== false ? 1 : 0, uSoft: spec.edge ?? 1, uDepthHold: spec.depth?.hold ?? 1, uDepthDark: spec.depth?.dark ?? 0, uDepthTint: spec.depth?.tint ? 1 : 0, uSwellDir: [0.8, 0.6], uDown: [Math.cos(spec.angle ?? 0), Math.sin(spec.angle ?? 0)], uRun: runOf(spec.areas, spec.angle ?? 0), uSun: 0, uFrozen: 0, uLightCount: 0, uWindDir: [0.8, 0.6], uToSun: [1, 0], uGlare: [box.x, box.y], uSunColor: [1, 1, 1], uLights: lights.lights, uLightColors: lights.colors, uRings: rings };
+    const uniforms = { uOverWatery: spec.watery ? 1 : 0, uOverSoft: Math.max(0, ...overs.map((o) => o.soft ?? 0)) * 0.3, uOver: over ?? PIXI.Texture.WHITE, uOverOn: over ? 1 : 0, uHull: hull ?? PIXI.Texture.WHITE, uHullOn: hull ? 1 : 0, uRock: rock ?? PIXI.Texture.WHITE, uRockOn: rock ? 1 : 0, uRockRun: rockRun(spec.kind, spec.current), uOverLift: spec.lift ?? size * 0.45, uPeak: held.peak, uAimed: blurs && (Number.isFinite(spec.waves) || blurs.deep < size * 3.5) ? 1 : 0, uWaveClock: 0, uWaveGap: WAVE_SPEED * wavePeriod(0), uSeaState: 0, uSwellLong: swellLength(0), uSwellClock: 0, uBreakSize: 1, uCells: cellsOf(), uMap: floorNow.texture, uMask: mask, uFlow: flow, uWaves: sheetOf(), uBed: spec.bed?.texture ?? PIXI.Texture.WHITE, uSand: spec.sand ?? PIXI.Texture.WHITE, uSandSize: spec.sand ? size * 4 : 0, uBedSize: spec.bed?.texture ? size * 4 : 0, uBedColour: spec.bed?.colourOnly ? 1 : 0, uMapRect: [floorNow.rect.x, floorNow.rect.y, floorNow.rect.width, floorNow.rect.height], uBox: [box.x, box.y, box.w, box.h], uTime: clock, uWind: 0.2, uGrid: size, uCurrent: Number.isFinite(spec.angle) ? (spec.current ?? 0.4) * 1.4 * motion.pace : 0, ...sunUniforms(PIXI), uPix: size, uFish: fishes, uFishSwing: swings, uFishCount: 0, uFishDim: 1, uFishLook: PIXI.Texture.EMPTY, uFishLookOn: 0, uStill: motion.streak ? 0 : spec.followsWind ? 0.35 + 1.3 * (spec.current ?? 0.4) : Number.isFinite(spec.angle) ? 0.12 : 1, uRough: motion.rough, uFoam: waterFoam(spec.kind, spec.current), uStrength: Math.min(1, Math.max(0, spec.current ?? 0.4)), uSwell: motion.swell, uStreak: motion.streak, uSea: motion.sea ? 1 : 0, uBeach: motion.sea && spec.beach !== false ? 1 : 0, uSoft: spec.edge ?? 1, uDepthHold: spec.depth?.hold ?? 1, uDepthDark: spec.depth?.dark ?? 0, uDepthTint: spec.depth?.tint ? 1 : 0, uSwellDir: [0.8, 0.6], uDown: [Math.cos(spec.angle ?? 0), Math.sin(spec.angle ?? 0)], uRun: runOf(spec.areas, spec.angle ?? 0), uSun: 0, uFrozen: 0, uLightCount: 0, uWindDir: [0.8, 0.6], uToSun: [1, 0], uGlare: [box.x, box.y], uSunColor: [1, 1, 1], uLights: lights.lights, uLightColors: lights.colors, uRings: rings };
     const mesh = new PIXI.Mesh(geometry, PIXI.Shader.from(VERT, fragOf(qualityNow === 'full'), uniforms));
     mesh.eventMode = 'none'; root().addChild(mesh);
     mesh.renderable = ready(mesh.shader.program); if (!mesh.renderable) shaderWaiting = true;
     skyAt = 0;
-    return { over, hull, mesh, mask, flow, box, roofed: !!spec.roofed, light: litParts(spec), keeps: !!spec.keeps, waves: Number.isFinite(spec.waves) ? [Math.cos(spec.waves), Math.sin(spec.waves)] : null };
+    return { over, hull, rock, mesh, mask, flow, box, roofed: !!spec.roofed, light: litParts(spec), keeps: !!spec.keeps, waves: Number.isFinite(spec.waves) ? [Math.cos(spec.waves), Math.sin(spec.waves)] : null };
   };
   return {
     sync(list = [], { floor = null, quality = 'full' } = {}) {
@@ -752,7 +838,7 @@ export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => 
       const seen = new Set();
       for (const spec of wanted) {
         seen.add(spec.id);
-        const key = JSON.stringify([spec.areas, spec.areas.map((a) => a.holes ?? null), (spec.over ?? []).map((o) => [o.areas, o.areas.map((a) => a.holes ?? null), o.kind, o.soft, o.dark, !!o.across, !!o.painted, o.cut !== false, o.casts !== false, o.contact !== false]), spec.shade !== false, litParts(spec), !!spec.watery, spec.lift ?? null, spec.angle, spec.current, spec.kind, !!spec.followsWind, spec.waves ?? null, spec.map ?? null, spec.beach !== false, !!spec.sand, spec.edge ?? 1, spec.depth?.hold ?? 1, spec.depth?.dark ?? 0, !!spec.depth?.tint, spec.bed?.key ?? null, spec.bed?.edge ?? null, !!spec.bed?.texture, hullKey(spec.hulls), quality]), had = known.get(spec.id);
+        const key = JSON.stringify([spec.areas, spec.areas.map((a) => a.holes ?? null), (spec.over ?? []).map((o) => [o.areas, o.areas.map((a) => a.holes ?? null), o.kind, o.soft, o.dark, !!o.across, !!o.painted, o.cut !== false, o.casts !== false, o.contact !== false]), spec.shade !== false, litParts(spec), !!spec.watery, spec.lift ?? null, spec.angle, spec.current, spec.kind, !!spec.followsWind, spec.waves ?? null, spec.map ?? null, spec.beach !== false, !!spec.sand, spec.edge ?? 1, spec.depth?.hold ?? 1, spec.depth?.dark ?? 0, !!spec.depth?.tint, spec.bed?.key ?? null, spec.bed?.edge ?? null, !!spec.bed?.texture, hullKey(spec.hulls), rocksBreak(spec.kind) && Number.isFinite(spec.angle) ? [rockKey(spec.rocks?.stones), hullKey(spec.rocks?.tiles), spec.rocks?.holes !== false] : null, quality]), had = known.get(spec.id);
         if (had && had.key === key && !changedLook) { had.roofed = !!spec.roofed; had.light = litParts(spec); had.keeps = !!spec.keeps; continue; }
         if (had) { drop(had); known.delete(spec.id); }
         try { const entry = make(spec); if (entry) { entry.key = key; entry.areas = spec.areas; known.set(spec.id, entry); } } catch (error) { console.warn('Animater | moving water', error); }

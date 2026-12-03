@@ -199,6 +199,15 @@ const overriddenCurrent = ({ own, floor, act }) => {
   return [note];
 };
 
+// Running water breaking on the rocks painted in the map (river-rocks.mjs): off until ticked; then a way to check them on the map.
+const rockParts = ({ doc, own, act, markRocks, close }) => {
+  const on = own.rocksOn === true, kept = Array.isArray(own.rocks) ? own.rocks.filter((r) => r?.kept !== false).length : 0;
+  const check = () => { close?.(); markRocks?.(doc); };
+  const parts = [toggle('Breaks on rocks painted in the map', on, (next) => { act({ rocksOn: next }); if (next && !kept) check(); }, 'The current piles up white against the rocks the map shows in this water and trails a wake behind them, stronger the faster it runs. Its islands and tiles ticked "Waves break on it" always count.')];
+  if (on && markRocks) { const line = element('div', 'an-rp-note', `${kept} kept · `); line.append(button('Check them on the map', 'an-rp-link', check)); parts.push(line); }
+  return parts;
+};
+
 export const SECTIONS = {
   decor: decorSection,
   height: heightSection,
@@ -207,6 +216,7 @@ export const SECTIONS = {
     const parts = [row('Kind', seg(WATER_SHORT, kind, (v) => act(waterKindFlags(own, v)), 'Kind of water'), 'How the water engine moves it, and what it sounds like.', true)];
     if (waterFlows(kind)) parts.push(row('Flows toward', compass('Flows toward', own.flowTo || 's', (v) => act({ flowTo: v }), ['wind', 'With the wind']), 'The way the water runs (north is up the map): its ripples, glints and foam are carried downstream.'),
       row('Current', seg(CURRENTS, own.current ?? '', (v) => act({ current: v }), 'Current')), ...overriddenCurrent(c));
+    if (kind === 'river' || kind === 'rapids') parts.push(...rockParts(c));
     if (kind === 'sea') parts.push(row('Waves toward', compass('Waves toward', own.waveTo ?? '', (v) => act({ waveTo: v }), ['', 'With the wind'])),
       toggle('Beach along the shore', own.seaBeach !== 'off', (on) => act({ seaBeach: on ? '' : 'off' })));
     if (kind !== 'falls') parts.push(row('Depth', choice(WATER_DEPTHS, own.waterDepth ?? '', 'How deep the water is', (v) => act({ waterDepth: v }))));

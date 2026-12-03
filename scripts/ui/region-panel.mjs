@@ -19,10 +19,11 @@ const FLOOR_ICONS = Object.freeze({ cavern: 'fa-gem', lava: 'fa-fire', water: 'f
  * `remove(doc)` deletes it (a trash can by the cog; Foundry's own question first), `hole(doc)` starts drawing a hole in
  * it on the map (a ring between the two).
  * `lifted(doc)` how many things lifted from the map stand in the region (they break with its decorations).
+ * `markRocks(doc)` checks the rocks a river breaks on, on the map (rock-marking.mjs).
  * `shows(doc | null)` hears which region it shows now (null once closed), to outline it on the map.
  * Its heading drags it about the screen; it stays where it is put until it closes.
  */
-export function createRegionPanel({ flagsOf, save, edit, roof = { has: hasRoof, set: setRoof }, texture = () => false, season = () => false, fireSpreads = () => false, presets = () => [], weathers = () => [], confirm = async () => true, configure = null, remove = null, hole = null, shows = () => {}, brush = null, repairDecor = null, lifted = null, refreezeIce = null, cliffWalls = null, addCrossing = null, cliffView = null }) {
+export function createRegionPanel({ flagsOf, save, edit, roof = { has: hasRoof, set: setRoof }, texture = () => false, season = () => false, fireSpreads = () => false, presets = () => [], weathers = () => [], confirm = async () => true, configure = null, remove = null, hole = null, shows = () => {}, brush = null, repairDecor = null, lifted = null, refreezeIce = null, cliffWalls = null, addCrossing = null, cliffView = null, markRocks = null }) {
   let shown = null;
   const tell = (doc) => { if (doc === shown) return; shown = doc; try { shows(doc); } catch { /* an outline never breaks the panel */ } };
   let box = null, open_ = null, saving = 0, drag = null;
@@ -83,7 +84,7 @@ export function createRegionPanel({ flagsOf, save, edit, roof = { has: hasRoof, 
       line.setAttribute('aria-expanded', String(on)); line.append(icon(on ? 'fa-caret-down' : 'fa-caret-right'), element('span', '', label));
       return on ? [line, ...build()] : [line];
     };
-    const c = { doc, own, floor, kind, at: open_.at ?? null, act, toFloor, roofed: !!roof.has(doc), setRoof: setRoofNow, more, texture, season, fireSpreads, presets, weathers, close, edit, saving: () => saving > 0, brush, repairDecor, lifted, refreezeIce, cliffWalls, addCrossing, cliffView };
+    const c = { doc, own, floor, kind, at: open_.at ?? null, act, toFloor, roofed: !!roof.has(doc), setRoof: setRoofNow, more, texture, season, fireSpreads, presets, weathers, close, edit, saving: () => saving > 0, brush, repairDecor, lifted, refreezeIce, cliffWalls, addCrossing, cliffView, markRocks };
 
     const head = element('div', 'an-rp-head'), shut = button('', 'an-rp-close', close);
     shut.setAttribute('aria-label', 'Close'); shut.append(icon('fa-xmark'));
