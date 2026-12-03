@@ -10,6 +10,7 @@ const ID = "animater";
 const RECENT_KEY = "cutsceneRecentImages";
 const RECENT_MAX = 12;
 const SOUND_PLAYLIST_MAX = 400;
+const JB2A_RETRY_MS = 2000;
 
 // ---- JB2A: the media library's items (one per Sequencer database key) become one card per entry ----
 // A key ends in the parts that only choose a look: a colour (orange), a playback part (loop, intro), a size
@@ -126,33 +127,39 @@ export function soundRows(bundled, playlist = []) {
 // ---- Foundry part ----
 let loader = null;
 
-async function jb2aGroups() {
-  const { MediaLibraryLoader } = await import("../engines/media/media-library-sources.mjs");
-  // No folder scan and no saved index: Sequencer's database is in memory, and sharing the saved index's key without the
-  // folder scan would overwrite what the workspace saved. The loader still reuses its answer while the database is unchanged.
-  loader ??= new MediaLibraryLoader(() => ({ modules: globalThis.game?.modules, database: globalThis.Sequencer?.Database, folderSources: [] }));
-  const result = await loader.load();
+// deps.mediaLoader is main.mjs's shared MediaLibraryLoader: its cached answer costs nothing. Without it the editor keeps a
+// private loader (no folder scan and no saved index: sharing the saved index's key without the folder scan would overwrite
+// what the workspace saved).
+async function jb2aGroups(shared) {
+  let source = shared;
+  if (!source?.load) {
+    const { MediaLibraryLoader } = await import("../engines/media/media-library-sources.mjs");
+    loader ??= new MediaLibraryLoader(() => ({ modules: globalThis.game?.modules, database: globalThis.Sequencer?.Database, folderSources: [] }));
+    source = loader;
+  }
+  const result = (typeof source.peek === "function" ? source.peek() : null) ?? await source.load();
   return groupJb2a(result?.entries);
 }
 
 const filePicker = () => globalThis.foundry?.applications?.apps?.FilePicker?.implementation ?? null;
 
-function readRecent() {
+// Registered on first use, so nothing is added to the world's settings until someone picks a file, and registered again
+// (idempotently) before every read so a reload still finds what was stored.
+function ensureSetting() {
   try {
     const settings = globalThis.game?.settings;
-    if (!settings?.settings?.has?.(`${ID}.${RECENT_KEY}`)) return [];
-    return pushRecent(settings.get(ID, RECENT_KEY), null);
-  } catch { return []; }
+    if (!settings) return false;
+    if (!settings.settings?.has?.(`${ID}.${RECENT_KEY}`)) settings.register(ID, RECENT_KEY, { scope: "client", config: false, type: Array, default: [] });
+    return true;
+  } catch { return false; }
+}
+
+function readRecent() {
+  try { return ensureSetting() ? pushRecent(globalThis.game.settings.get(ID, RECENT_KEY), null) : []; } catch { return []; }
 }
 
 async function writeRecent(list) {
-  try {
-    const settings = globalThis.game?.settings;
-    if (!settings) return;
-    // Registered on first use, so nothing is added to the world's settings until someone picks a file.
-    if (!settings.settings?.has?.(`${ID}.${RECENT_KEY}`)) settings.register(ID, RECENT_KEY, { scope: "client", config: false, type: Array, default: [] });
-    await settings.set(ID, RECENT_KEY, list);
-  } catch (error) { console.warn("Animater | cutscene recent pictures", error); }
+  try { if (ensureSetting()) await globalThis.game.settings.set(ID, RECENT_KEY, list); } catch (error) { console.warn("Animater | cutscene recent pictures", error); }
 }
 
 function playlistSounds() {
@@ -201,6 +208,8 @@ export function libraryFactory(api) {
   let dead = false;
   let observer = null;
   let preview = null;
+  let retryTimer = null;
+  const picked = []; // sounds picked from files this session, kept when the list reloads
   const setLib = (patch) => { if (api.state) api.state.lib = { ...api.state.lib, ...patch }; };
 
   setLib({ images: imageRows(readRecent()), sounds: [] });
@@ -208,16 +217,20 @@ export function libraryFactory(api) {
     try {
       const { bundledSounds } = await import("../engines/media/bundled-sounds.mjs");
       if (dead) return;
-      setLib({ sounds: soundRows(bundledSounds(), playlistSounds()) });
+      const base = soundRows(bundledSounds(), playlistSounds()).filter((r) => !picked.some((p) => p.file === r.file));
+      setLib({ sounds: [...picked, ...base] });
       api.render("lib");
     } catch (error) { console.warn("Animater | cutscene sounds", error); }
   };
   void loadSounds();
-  void jb2aGroups().then((groups) => {
+  const loadJb2a = (retry) => jb2aGroups(api.deps?.mediaLoader).then((groups) => {
     if (dead) return;
+    // Sequencer registers its database late: try once more shortly after.
+    if (!groups && retry && globalThis.Sequencer) { retryTimer = setTimeout(() => { retryTimer = null; if (!dead) void loadJb2a(false); }, JB2A_RETRY_MS); return; }
     setLib({ jb2a: groups, ...(groups ? {} : { fxSrc: "own" }) });
     api.render("lib");
   }).catch((error) => { console.warn("Animater | cutscene JB2A library", error); });
+  void loadJb2a(true);
 
   const pick = (type, current, done) => {
     const Picker = filePicker();
@@ -237,8 +250,11 @@ export function libraryFactory(api) {
     }
     if (name === "pick-sound") {
       pick("audio", "modules/animater/assets/sounds/", (path) => {
+        const at = picked.findIndex((p) => p.file === path);
+        if (at >= 0) picked.splice(at, 1);
+        picked.unshift({ file: path, name: stem(path) });
         const rest = (api.state?.lib?.sounds ?? []).filter((s) => s.file !== path);
-        setLib({ sounds: [{ file: path, name: stem(path) }, ...rest] });
+        setLib({ sounds: [picked[0], ...rest] });
         api.render("lib");
       });
       return true;
@@ -252,7 +268,8 @@ export function libraryFactory(api) {
       preview = Promise.resolve(helper.play({ src: val, volume: 0.8, loop: false }, false)).catch(() => null);
       return true;
     }
-    if (name === "lib-tab" && val === "sound") void loadSounds();
+    // The search box is shared by Effects and Sound: it starts empty on each tab.
+    if (name === "lib-tab") { if (api.state?.lib?.tab !== val) setLib({ q: "" }); if (val === "sound") void loadSounds(); }
     return false;
   };
 
@@ -268,7 +285,11 @@ export function libraryFactory(api) {
         if (entry.isIntersecting) {
           if (!video.getAttribute("src")) video.src = video.dataset.vsrc;
           video.play?.()?.catch?.(() => {});
-        } else video.pause?.();
+        } else {
+          // Off screen: free the decoder. It reloads from data-vsrc when it scrolls back.
+          video.pause?.();
+          if (video.getAttribute("src")) { video.removeAttribute("src"); video.load?.(); }
+        }
       }
     }, { root: panel.querySelector(".body") ?? null, rootMargin: "80px" });
     for (const video of videos) observer.observe(video);
@@ -276,6 +297,7 @@ export function libraryFactory(api) {
 
   const destroy = () => {
     dead = true;
+    if (retryTimer) clearTimeout(retryTimer);
     observer?.disconnect();
     observer = null;
     Promise.resolve(preview).then((s) => s?.stop?.()).catch(() => {});

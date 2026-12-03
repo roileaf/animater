@@ -927,6 +927,8 @@ const api = {
   get state() { return ed; },
   get cs() { return ed?.cs ?? null; },
   get insets() { return EDITOR_INSETS; },
+  // The deps main.mjs lent (findRecipe, playLocal, listRecipes, and optionally mediaLoader: the shared MediaLibraryLoader).
+  get deps() { return deps; },
   stage: () => ed?.stage ?? null,
   edit,
   endGesture,

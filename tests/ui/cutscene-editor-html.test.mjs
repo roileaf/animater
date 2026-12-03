@@ -391,3 +391,16 @@ test("library: jb2a quick categories are the library's own, biggest first", () =
   const chips = [...libraryHtml(s).matchAll(/data-act="lib-cat" data-val="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(chips, ["All", "Fire", "Ice"]);
 });
+
+test("library: the sound tab has a search box that filters by name", () => {
+  const s = base();
+  s.lib.tab = "sound";
+  s.lib.sounds = [{ file: "a.ogg", name: "Low rumble" }, { file: "b.ogg", name: "Bell" }];
+  let h = libraryHtml(s);
+  assert.match(h, /data-field="lib-q" placeholder="Search sounds/);
+  assert.match(h, /data-drag="sound:b.ogg"/);
+  s.lib.q = "RUM";
+  h = libraryHtml(s);
+  assert.match(h, /data-drag="sound:a.ogg"/);
+  assert.doesNotMatch(h, /data-drag="sound:b.ogg"/);
+});

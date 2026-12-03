@@ -35,7 +35,7 @@
 //   pick-image      open Foundry's FilePicker for an image or video
 //   pick-sound      open the file picker / playlists for a sound
 //   sound-preview   data-val sound file: audition it
-//   data-field "lib-q"    search box text; data-field "lib-cat": JB2A "every folder" <select>
+//   data-field "lib-q"    search box text (effects and sounds; cleared when the tab changes); data-field "lib-cat": JB2A "every folder" <select>
 //
 // ---- data-drag payloads (library items) ----------------------------------------------------------------------------
 //   fx:<recipeId>                       an Animater effect recipe
@@ -287,7 +287,9 @@ export function libraryHtml(s) {
       + `<div class="item" data-act="pick-image" style="cursor:pointer"><div class="ph" style="font-size:28px">＋</div>From your files…</div></div>`
       + `<div class="libhelp">Drag a picture or video onto the map. Drag its corner on the map to size it.</div>`;
   } else if (tab === 'sound') {
-    body = (lib.sounds ?? []).map((n) => `<div class="snd" draggable="true" data-drag="sound:${esc(n.file)}"><button data-act="sound-preview" data-val="${esc(n.file)}" style="padding:1px 7px" title="Listen">▶</button><span>${esc(n.name)}</span><span class="wave"></span></div>`).join('')
+    const sq = String(lib.q ?? '').trim().toLowerCase();
+    body = `<input class="search" data-field="lib-q" placeholder="Search sounds…" value="${esc(lib.q ?? '')}">`
+      + (lib.sounds ?? []).filter((n) => !sq || String(n.name ?? '').toLowerCase().includes(sq)).map((n) => `<div class="snd" draggable="true" data-drag="sound:${esc(n.file)}"><button data-act="sound-preview" data-val="${esc(n.file)}" style="padding:1px 7px" title="Listen">▶</button><span>${esc(n.name)}</span><span class="wave"></span></div>`).join('')
       + `<div class="snd pick" data-act="pick-sound">＋ From your files or playlists…</div>`
       + `<div class="libhelp">Drag a sound onto the timeline. Its clip shows how long it plays.</div>`;
   } else {
