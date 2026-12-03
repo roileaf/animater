@@ -18,6 +18,7 @@ import {
   newCutscene, cameraAt, tokenAt, setTokenKey, removeKey, addClip, removeClip, splitClip, fitLength, keyNear,
 } from "../engines/cutscene/cutscene-model.mjs";
 import { stageAt, createStage } from "./cutscene-stage.mjs";
+import { canvasEdit } from "./cutscene-canvas-edit.mjs";
 import { presentCutscene, presenting, loadCutscenes, saveCutscene, deleteCutscene, initPresent } from "./cutscene-present.mjs";
 import { EDITOR_CSS, editorHtml, topBarHtml, libraryHtml, inspectorHtml, timelineHtml, esc } from "../ui/cutscene-editor-html.mjs";
 import {
@@ -53,6 +54,8 @@ let ed = null; // the open editor, null when closed
 export const editorOpen = () => !!ed;
 export const setCanvasEdit = (factory) => { plugins.canvasEdit = typeof factory === "function" ? factory : null; };
 export const setEditorLibrary = (factory) => { plugins.library = typeof factory === "function" ? factory : null; };
+// Editing on the map (Task 6) is built in: active whenever the editor opens.
+setCanvasEdit(canvasEdit);
 
 // main.mjs (Task 8) lends findRecipe, playLocal and listRecipes. The present module is told to step the editor aside
 // while a cutscene is presented (its deps merge, so main.mjs's own initPresent call keeps its findRecipe/playLocal).
@@ -106,7 +109,7 @@ export function openCutsceneEditor(id) {
       scene, all, cs, t: 0, playing: false, held: false, view: "dir", follow: true, sel: null, pps: 80,
       lib: { tab: "fx", fxSrc: "own", q: "", cat: "All", open: null, shown: 40, recipes: recipeList(), jb2a: null, images: [], sounds: [] },
       history: undoRedo(HISTORY), gesture: null, drag: null, dragOff: null, rdown: null,
-      saveTimer: null, savePending: false, saving: null, stageReleased: false, lastFire: 0, lastPan: null, missingSize: 0, hidden: false, inspPending: false,
+      saveTimer: null, savePending: false, saving: null, stageReleased: false, lastFire: 0, lastPan: null, missingSize: 0, hidden: false, inspPending: false, holdView: false,
       stage: createStage({ findRecipe: (n) => deps.findRecipe?.(n) ?? null, playLocal: (...a) => deps.playLocal?.(...a) }),
       offs: [], host: null, panels: null, canvasEdit: null, library: null,
       priorView: { x: canvas.stage.pivot.x, y: canvas.stage.pivot.y, scale: canvas.stage.scale.x },
@@ -494,7 +497,8 @@ function frame() {
 function paint() {
   const screen = screenDims();
   const stage = stageAt(ed.cs, ed.t, { tokens: liveIds(), gm: ed.view === "dir", screenWidth: screen[0] });
-  const target = ed.view === "pl" || ed.follow ? viewFor(stage.camera, { view: ed.view, screen }) : null;
+  // A frame drag on the map holds the view still (holdView), or following would slide the map under the pointer.
+  const target = !ed.holdView && (ed.view === "pl" || ed.follow) ? viewFor(stage.camera, { view: ed.view, screen }) : null;
   const key = target ? `${target.x.toFixed(2)}|${target.y.toFixed(2)}|${target.scale.toFixed(5)}|${screen.join("x")}` : null;
   const pan = key && key !== ed.lastPan ? target : null;
   if (pan) ed.lastPan = key;
@@ -929,4 +933,5 @@ const api = {
   hint,
   viewState: () => (ed ? viewState() : null),
   addClipFromPayload,
+  holdView: (on) => { if (ed) ed.holdView = !!on; },
 };
