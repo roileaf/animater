@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newCutscene, cameraAt, tokenAt, lineAt, titleAt, startsBetween, beatBetween, appearsBetween, clockAt, takeStart, recordCamera, recordToken, takeEnd, takesOf, slideTake, deleteTake, packCutscene, unpackCutscene } from '../../../scripts/engines/cutscene/cutscene-model.mjs';
+import { newCutscene, cameraAt, tokenAt, lineAt, titleAt, startsBetween, beatBetween, appearsBetween, clockAt, REVEAL_FADE_S, takeStart, recordCamera, recordToken, takeEnd, takesOf, slideTake, deleteTake, packCutscene, unpackCutscene } from '../../../scripts/engines/cutscene/cutscene-model.mjs';
 
 const cut = (over = {}) => ({ ...newCutscene('Test'), ...over });
 
@@ -44,8 +44,9 @@ test('cameraAt sorts keys that were recorded out of order', () => {
 
 test('tokenAt fades in from hidden', () => {
   const cs = cut({ tokens: { lich: [{ t: 0, x: 0, y: 0, hidden: true }, { t: 2, x: 100, y: 40 }] } });
-  assert.equal(tokenAt(cs, 'lich', 0.25).alpha, 0.5);
-  assert.equal(tokenAt(cs, 'lich', 1).alpha, 1);
+  assert.equal(tokenAt(cs, 'lich', 1).alpha, 0);
+  assert.ok(Math.abs(tokenAt(cs, 'lich', 1.8).alpha - 0.5) < 1e-9);
+  assert.equal(tokenAt(cs, 'lich', 2).alpha, 1);
   assert.equal(tokenAt(cs, 'lich', 1).x, 50);
   assert.equal(tokenAt(cs, 'lich', 1).y, 20);
   assert.equal(tokenAt(cs, 'lich', 0).alpha, 0);
@@ -212,4 +213,25 @@ test('unpack tolerates missing and garbled fields', () => {
     assert.deepEqual(back.tokens, {});
     assert.equal(back.length, 16);
   }
+});
+
+test('a reveal fades in only during the last REVEAL_FADE_S before the visible key', () => {
+  assert.equal(REVEAL_FADE_S, 0.4);
+  const cs = cut({ tokens: { lich: [{ t: 0, x: 0, y: 0, hidden: true }, { t: 6.6, x: 0, y: 0 }], q: [{ t: 0, x: 0, y: 0, hidden: true }, { t: 0.2, x: 0, y: 0 }] } });
+  assert.equal(tokenAt(cs, 'lich', 3).alpha, 0);
+  assert.ok(Math.abs(tokenAt(cs, 'lich', 6.4).alpha - 0.5) < 1e-9);
+  assert.equal(tokenAt(cs, 'lich', 6.6).alpha, 1);
+  assert.ok(Math.abs(tokenAt(cs, 'q', 0.1).alpha - 0.5) < 1e-9);
+});
+
+test('unpack drops garbled rows and keys, keeps valid ones', () => {
+  const stored = {
+    length: -3,
+    camera: [{ take: 1, s: [[1, 2], ['a', 1, 2, 1], [1, 2, 3, 1]] }, { t: 'x', x: 1, y: 2, scale: 1 }, { t: 0, x: 0, y: 0, scale: 1 }],
+    tokens: { a: [{ take: 1, s: [[1, 2], ['a', 1, 2], [1, 2, 3]] }, { t: 'x', x: 1, y: 2 }, { t: 0, x: 1, y: 1, hidden: true }] },
+  };
+  const back = unpackCutscene(stored, new Set(['a']));
+  assert.deepEqual(back.camera, [{ t: 0, x: 0, y: 0, scale: 1 }, { t: 1, x: 2, y: 3, scale: 1, take: 1 }]);
+  assert.deepEqual(back.tokens.a, [{ t: 0, x: 1, y: 1, hidden: true }, { t: 1, x: 2, y: 3, take: 1 }]);
+  assert.equal(back.length, 16);
 });

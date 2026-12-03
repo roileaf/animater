@@ -37,6 +37,9 @@ export function cameraAt(cs, t) {
   return pose(k[k.length - 1]);
 }
 
+// A hidden token shows up at its next key: it is invisible until this long before that key, then fades in to it.
+export const REVEAL_FADE_S = 0.4;
+
 export function tokenAt(cs, tokenId, t) {
   const list = cs.tokens?.[tokenId];
   if (!list?.length) return null;
@@ -48,8 +51,11 @@ export function tokenAt(cs, tokenId, t) {
     const b = k[i + 1];
     if (t > b.t) continue;
     const u = (t - a.t) / span(a, b);
-    // A token coming out of hiding fades in quickly rather than creeping up over the whole stretch.
-    const alpha = a.hidden ? (b.hidden ? 0 : Math.min(1, u * 4)) : 1;
+    let alpha = 1;
+    if (a.hidden) {
+      const fade = Math.min(REVEAL_FADE_S, span(a, b));
+      alpha = b.hidden ? 0 : Math.max(0, Math.min(1, 1 - (b.t - t) / fade));
+    }
     return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, alpha };
   }
   return rest(k[k.length - 1]);
@@ -174,14 +180,20 @@ export function packCutscene(cs) {
 const arr = (v) => (Array.isArray(v) ? v : []);
 const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
 
-function unpackKeys(list, make) {
+const finite = (o, fields) => fields.every((f) => Number.isFinite(o[f]));
+
+function unpackKeys(list, make, fields) {
   const out = [];
   for (const e of arr(list)) {
     if (!e || typeof e !== 'object') continue;
     if (Array.isArray(e.s)) {
-      for (const row of e.s) if (Array.isArray(row)) out.push({ ...make(row), take: e.take });
+      for (const row of e.s) {
+        if (!Array.isArray(row)) continue;
+        const key = make(row);
+        if (finite(key, fields)) out.push({ ...key, take: e.take });
+      }
     } else {
-      out.push({ ...e });
+      if (finite(e, fields)) out.push({ ...e });
     }
   }
   return out.sort((a, b) => a.t - b.t);
@@ -193,15 +205,15 @@ export function unpackCutscene(stored, liveTokenIds) {
   const src = s.tokens && typeof s.tokens === 'object' && !Array.isArray(s.tokens) ? s.tokens : {};
   for (const [id, list] of Object.entries(src)) {
     if (liveTokenIds && !liveTokenIds.has(id)) continue;
-    tokens[id] = unpackKeys(list, ([t, x, y]) => ({ t, x, y }));
+    tokens[id] = unpackKeys(list, ([t, x, y]) => ({ t, x, y }), ['t', 'x', 'y']);
   }
   return {
     ...s,
     id: typeof s.id === 'string' ? s.id : '',
     name: typeof s.name === 'string' ? s.name : '',
-    length: num(s.length, 16) || 16,
+    length: s.length > 0 && Number.isFinite(s.length) ? s.length : 16,
     keepEnd: !!s.keepEnd,
-    camera: unpackKeys(s.camera, ([t, x, y, scale]) => ({ t, x, y, scale })),
+    camera: unpackKeys(s.camera, ([t, x, y, scale]) => ({ t, x, y, scale }), ['t', 'x', 'y', 'scale']),
     beats: arr(s.beats),
     tokens,
     effects: arr(s.effects),
