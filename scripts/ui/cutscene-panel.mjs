@@ -46,8 +46,9 @@ export const CUTSCENE_CSS = `
 .animater-cutscene .head { position: absolute; top: 0; bottom: 0; width: 2px; background: #ff6a3d; pointer-events: none; z-index: 2; }
 .animater-cutscene .headlane { position: absolute; top: 0; bottom: 0; left: 110px; right: 0; pointer-events: none; }
 .animater-cutscene .insp { padding: 7px 10px; border-top: 1px solid var(--line); color: var(--dim); min-height: 30px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.animater-cutscene .insp input:not([type]), .animater-cutscene .insp select { background: #15161a; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font: inherit; }
+.animater-cutscene .insp input:not([type]), .animater-cutscene .insp input[type="number"], .animater-cutscene .insp select { background: #15161a; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font: inherit; }
 .animater-cutscene .insp input.long { width: 380px; }
+.animater-cutscene .insp input[type="number"] { width: 64px; }
 .animater-cutscene .insp .what { color: var(--gold); }
 `;
 
@@ -115,13 +116,13 @@ function rowsHtml(cs, tokens, open, sel) {
   out += row(`${open ? '▾' : '▸'} ♟ Tokens`, folded, { fold: true });
   if (open) for (const id of ids) out += row(esc(tokName(id)), handKeys(cs.tokens[id], 'token', id, cs, sel) + takeBars(cs.tokens[id], 'token', id, cs, sel), { sub: true });
   out += row('✨ Effects', clips(cs.effects, 'effect', (e) => (e.effect || 'Effect') + (e.attach ? ` → ${tokName(e.attach)}` : ''), cs, sel));
-  out += row('💬 Lines', clips(cs.lines, 'line', (l) => (l.who ? `${l.who}: ` : '') + (l.text ?? ''), cs, sel) + clips(cs.titles, 'title', (l) => `🅣 ${l.text ?? ''}`, cs, sel));
+  out += row('💬 Lines', clips(cs.lines, 'line', (l) => (l.who ? `${l.who}: ` : '') + (l.text || '…'), cs, sel) + clips(cs.titles, 'title', (l) => `🅣 ${l.text ?? ''}`, cs, sel));
   out += row('🔊 Sound', clips(cs.sounds, 'sound', (s) => baseName(s.src), cs, sel));
   return out;
 }
 
-const field = (label, name, value, long = false) =>
-  `<label>${esc(label)} <input value="${esc(value)}" data-field="${name}"${long ? ' class="long"' : ''}></label>`;
+const field = (label, name, value, long = false, placeholder = '') =>
+  `<label>${esc(label)} <input value="${esc(value)}" data-field="${name}"${long ? ' class="long"' : ''}${placeholder ? ` placeholder="${esc(placeholder)}"` : ''}></label>`;
 const what = (txt) => `<span class="what">${esc(txt)}</span>`;
 const hint = (txt) => `<span>${esc(txt)}</span>`;
 
@@ -130,6 +131,7 @@ function inspectorHtml(cs, tokens, sel) {
   const del = '<button data-act="delete" style="margin-left: auto">Delete</button>';
   if (!sel) {
     return what('Cutscene') + field('Name', 'name', cs.name)
+      + `<label>Length (s) <input type="number" min="1" step="0.5" value="${esc(String(Math.round(cs.length * 10) / 10))}" data-field="length"></label>`
       + `<label><input type="checkbox" data-field="keepEnd"${cs.keepEnd ? ' checked' : ''}> Tokens stay where the cutscene leaves them</label>`
       + (cs.keepEnd ? '' : hint('(off: tokens are stand-ins and go back afterwards)'));
   }
@@ -150,7 +152,7 @@ function inspectorHtml(cs, tokens, sel) {
   } else if (sel.kind === 'token') {
     body = what(`${tokName(sel.track)} mark at ${secs(item.t)} s`) + hint(item.hidden ? 'hidden until the next mark' : 'walks to this mark');
   } else if (sel.kind === 'line') {
-    body = what('Line') + field('Speaker', 'who', item.who) + field('Text', 'text', item.text, true);
+    body = what('Line') + field('Speaker', 'who', item.who) + field('Text', 'text', item.text, true, 'New line…');
   } else if (sel.kind === 'title') {
     body = what('Title card') + field('Text', 'text', item.text, true);
   } else if (sel.kind === 'sound') {

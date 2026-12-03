@@ -122,3 +122,21 @@ test('quotes and angle brackets in names are escaped', () => {
   assert.ok(html.includes('value="A&quot;B"') && html.includes('Li&lt;ch') && html.includes('&lt;i&gt;: x'));
   assert.ok(!html.includes('Li<ch') && !html.includes('<i>'));
 });
+
+test('inspector with nothing selected has a Length (s) number field, at least 1', () => {
+  const html = cutscenePanelHtml(base({ cs: { ...newCutscene('Intro'), id: 'x', length: 6.5 } }));
+  const input = html.match(/<input[^>]*data-field="length"[^>]*>/)?.[0];
+  assert.ok(input, 'length input');
+  assert.match(input, /type="number"/);
+  assert.match(input, /min="1"/);
+  assert.match(input, /value="6.5"/);
+  assert.ok(html.includes('Length (s)'));
+});
+
+test('a line with empty text shows the placeholder, not real text', () => {
+  const cs = { ...newCutscene('Intro'), id: 'x', lines: [{ t: 0, d: 2, who: '', text: '' }] };
+  const html = cutscenePanelHtml(base({ cs, sel: { kind: 'line', index: 0 } }));
+  const input = html.match(/<input[^>]*data-field="text"[^>]*>/)?.[0];
+  assert.match(input, /value=""/);
+  assert.match(input, /placeholder="New line…"/);
+});

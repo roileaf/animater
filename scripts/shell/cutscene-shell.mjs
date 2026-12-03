@@ -163,6 +163,7 @@ let visionTruth = null;
 let blockers = null;
 let frameEl = null;
 let tearingDown = false;
+let minimizedForPresent = false;
 
 const current = () => (currentId ? list[currentId] ?? null : null);
 const sortedList = () => Object.values(list).sort((a, b) => String(a.name).localeCompare(String(b.name)));
@@ -237,10 +238,13 @@ const applyHold = () => {
     const { x, y, alpha } = h.at;
     token.position.set(x, y);
     token.mesh.position.set(x + token.w / 2, y + token.h / 2);
-    token.mesh.alpha = h.alpha * alpha;
+    // The cutscene's alpha is absolute (times the token's own configured opacity), not times the look the token had when
+    // it was grabbed: a token grabbed while hidden (0 on a player, 0.5 on the GM) must still fade in fully.
+    const own = Number.isFinite(token.document?.alpha) ? token.document.alpha : 1;
+    token.mesh.alpha = own * alpha;
     // The picture is only the mesh: the nameplate, border, bars and effect icons live on the token itself, so a
     // stand-in that is not there yet fades and hides those too.
-    token.alpha = h.tokenAlpha * alpha;
+    token.alpha = alpha;
     token.renderable = h.renderable && alpha > 0;
   }
 };
@@ -253,7 +257,7 @@ function holdTokens(tokens) {
     if (!token?.mesh) continue;
     let h = held.get(id);
     if (!h || h.token !== token) {
-      h = { token, x: token.position.x, y: token.position.y, meshX: token.mesh.position.x, meshY: token.mesh.position.y, alpha: token.mesh.alpha, tokenAlpha: token.alpha, renderable: token.renderable, docX: token.document?.x, docY: token.document?.y, at };
+      h = { token, x: token.position.x, y: token.position.y, meshX: token.mesh.position.x, meshY: token.mesh.position.y, alpha: token.mesh.alpha, tokenAlpha: token.alpha, renderable: token.renderable, docX: token.document?.x, docY: token.document?.y, hidden: !!token.document?.hidden, at };
       held.set(id, h);
     }
     h.at = at;
@@ -280,9 +284,12 @@ function releaseToken(id) {
     token.position.set(x, y);
     if (token.mesh && !token.mesh.destroyed) {
       if (moved) token.mesh.position.set(x + token.w / 2, y + token.h / 2); else token.mesh.position.set(h.meshX, h.meshY);
-      token.mesh.alpha = h.alpha;
     }
-    token.alpha = h.tokenAlpha;
+    // The alphas saved at the grab were the hidden look if the cutscene revealed the token meanwhile: then Foundry's own
+    // target alpha for it now, or it would blink out for a frame before the refresh.
+    const revealed = h.hidden && !token.document?.hidden;
+    token.alpha = revealed ? (token._getTargetAlpha?.() ?? 1) : h.tokenAlpha;
+    if (token.mesh && !token.mesh.destroyed) token.mesh.alpha = revealed ? token.alpha * (token.document?.alpha ?? 1) : h.alpha;
     token.renderable = h.renderable;
     token.renderFlags?.set?.({ refreshPosition: true, refreshMesh: true, refreshState: true, refreshVisibility: true });
   } catch { /* the token went away meanwhile */ }
@@ -436,7 +443,12 @@ function readDrags(r) {
     d.x = doc.x;
     d.y = doc.y;
   }
-  for (const id of [...r.drags.keys()]) if (!seen.has(id)) r.drags.delete(id);
+  for (const [id, d] of [...r.drags]) {
+    if (seen.has(id)) continue;
+    r.drags.delete(id);
+    // A dragged token stays controlled, which limits the GM's view to its vision and darkens the map: let go of it.
+    if (d.live) { try { globalThis.canvas?.tokens?.get?.(id)?.release?.(); } catch { /* token gone */ } }
+  }
 }
 
 // Samples go in at 10 per second: the camera from the moment it was touched, a token while it is held.
@@ -449,7 +461,7 @@ function sampleTake(cs) {
     const pose = cameraNow();
     if (pose) recordCamera(cs, r.rec, t, pose);
   }
-  for (const [id, d] of r.drags) if (d.live) recordToken(cs, r.rec, id, t, { x: Math.round(d.x), y: Math.round(d.y) });
+  for (const [id, d] of r.drags) if (d.live) recordToken(cs, r.rec, id, t, { x: Math.round(d.x), y: Math.round(d.y) }, { startsHidden: r.hiddenAtStart.has(id) });
 }
 
 function pressRecord() {
@@ -459,7 +471,10 @@ function pressRecord() {
   if (present) return;
   if (previewing) stopPreview();
   if (!startPreview()) return;
-  recording = { rec: takeStart(cs), touched: false, drags: new Map(), lastSample: -Infinity };
+  // Tokens hidden on the map as the take starts: one dragged in this take starts hidden in the cutscene and shows up at
+  // its first sample (the GM's screen unhides it then, when presented).
+  const hiddenAtStart = new Set((globalThis.canvas?.scene?.tokens?.contents ?? []).filter((d) => d.hidden).map((d) => d.id));
+  recording = { rec: takeStart(cs), touched: false, drags: new Map(), lastSample: -Infinity, hiddenAtStart };
   // Record starts the clock at the playhead and plays what is already there, so things right here go off too.
   lastT = t - 1e-6;
   playing = true;
@@ -607,7 +622,8 @@ function applyPresent(next, fresh = false) {
 const FRAME_CSS = `
 body.animater-cutscene-on #ui-left, body.animater-cutscene-on #ui-right, body.animater-cutscene-on #hotbar,
 body.animater-cutscene-on #players, body.animater-cutscene-on #sidebar, body.animater-cutscene-on #pause,
-body.animater-cutscene-on #${ID}-cutscenes { visibility: hidden !important; }
+body.animater-cutscene-on #notifications,
+body.animater-cutscene-player .application, body.animater-cutscene-player .window-app { visibility: hidden !important; }
 #animater-cutscene-frame { position: fixed; inset: 0; pointer-events: none; z-index: 99980; }
 #animater-cutscene-frame .bar { position: absolute; left: 0; right: 0; height: 11vh; background: #000; }
 #animater-cutscene-frame .bar.top { top: 0; display: flex; align-items: center; justify-content: center; }
@@ -638,6 +654,8 @@ function drawFrame() {
     frameEl.addEventListener("click", onFrameClick);
     doc.body.append(frameEl);
     doc.body.classList.add("animater-cutscene-on");
+    // Players' open windows (sheets, journals, a login dialog) would sit over the framed view.
+    if (!globalThis.game?.user?.isGM) doc.body.classList.add("animater-cutscene-player");
   }
   frameEl.classList.toggle("held", !!present?.held);
 }
@@ -645,7 +663,7 @@ function drawFrame() {
 function removeFrame() {
   try { frameEl?.remove(); } catch { /* already gone */ }
   frameEl = null;
-  globalThis.document?.body?.classList?.remove("animater-cutscene-on");
+  globalThis.document?.body?.classList?.remove("animater-cutscene-on", "animater-cutscene-player");
 }
 
 // Player input does not move the camera while it runs: the board's wheel, presses and menu, and the pan/zoom keys.
@@ -729,7 +747,11 @@ function beginPresent(state, fresh) {
   suspendVision();
   presentLoop = presentFrame;
   canvas.app.ticker.add(presentLoop, null, globalThis.PIXI?.UPDATE_PRIORITY?.NORMAL ?? 0);
-  if (app?.rendered) redraw();
+  if (app?.rendered) {
+    redraw();
+    // The director window folds to its header for the cutscene and comes back afterwards (if it was open).
+    if (!app.minimized) { minimizedForPresent = true; void app.minimize?.()?.catch?.(() => {}); }
+  }
 }
 
 function presentFrame() {
@@ -761,7 +783,9 @@ function presentFrame() {
 function reveal(id) {
   const doc = globalThis.canvas?.scene?.tokens?.get?.(id);
   if (!doc?.hidden) return;
-  doc.update({ hidden: false }).catch((error) => console.warn("Animater | cutscene reveal", error));
+  // No Foundry fade: it animates the token's alpha over a second at a priority after the hold, and the cutscene has
+  // already faded it in (checked live: without this the player saw a second fade from 0 after the reveal).
+  doc.update({ hidden: false }, { animate: false }).catch((error) => console.warn("Animater | cutscene reveal", error));
 }
 
 function pressContinue() {
@@ -808,7 +832,11 @@ async function finishPresent(state) {
   }
   if (!present && !previewing) releaseStage();
   if (director) globalThis.ui?.notifications?.info(state.cs.keepEnd ? "Tokens stay where the cutscene left them" : "Tokens back where they stood");
-  if (app?.rendered) redraw();
+  if (app?.rendered) {
+    redraw();
+    if (minimizedForPresent && app.minimized && !present) void app.maximize?.()?.catch?.(() => {});
+  }
+  if (!present) minimizedForPresent = false;
 }
 
 // Where each token stands at the end, for "Tokens stay where the cutscene leaves them". A token still hidden in the
@@ -913,7 +941,7 @@ function addItem(kind) {
     cs.beats.push({ t: at });
     s = { kind: "beat", index: cs.beats.length - 1 };
   } else if (kind === "line") {
-    cs.lines.push({ t: at, d: 2.5, who: "", text: "New line…" });
+    cs.lines.push({ t: at, d: 2.5, who: "", text: "" });
     s = { kind: "line", index: cs.lines.length - 1 };
   } else if (kind === "title") {
     cs.titles.push({ t: at, d: 2, text: "TITLE" });
@@ -1047,6 +1075,16 @@ function onField(input, done) {
   if (!sel) {
     if (field === "name") cs.name = input.value;
     else if (field === "keepEnd") cs.keepEnd = input.checked;
+    else if (field === "length") {
+      // Applied when the GM is done typing ("change"), so typing 12 doesn't clamp to 1 at the first keystroke.
+      if (!done) return;
+      const n = Number(input.value);
+      cs.length = Number.isFinite(n) ? Math.max(1, Math.round(n * 10) / 10) : cs.length;
+      t = Math.min(t, cs.length);
+      scheduleSave();
+      redraw();
+      return;
+    }
   } else {
     const item = selectedItem(cs);
     if (!item || !["who", "text", "src", "effect"].includes(field)) return;

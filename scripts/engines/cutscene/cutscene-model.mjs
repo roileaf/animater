@@ -107,9 +107,16 @@ export function recordCamera(cs, rec, t, pose) {
   growTo(cs, t);
 }
 
-export function recordToken(cs, rec, tokenId, t, pos) {
-  if (rec.tokenFrom[tokenId] == null) rec.tokenFrom[tokenId] = t;
+// `startsHidden`: the token was hidden on the map when the take started. Unless the track already has keys before this
+// take, it then gets a hidden key at 0 at the first sample's spot, so it shows up (fades in) at that first sample.
+export function recordToken(cs, rec, tokenId, t, pos, { startsHidden = false } = {}) {
+  const first = rec.tokenFrom[tokenId] == null;
+  if (first) rec.tokenFrom[tokenId] = t;
   const from = rec.tokenFrom[tokenId];
+  if (first && startsHidden && !(cs.tokens?.[tokenId] || []).some((k) => k.t < t)) {
+    cs.tokens ||= {};
+    (cs.tokens[tokenId] ||= []).push({ t: 0, x: pos.x, y: pos.y, hidden: true });
+  }
   // A reveal (hidden key, then a visible one) swallowed by the overwrite needs no extra key: the hidden key stays and
   // the samples carry no `hidden`, so the first sample of this take is the visible one the token fades in towards.
   cs.tokens ||= {};

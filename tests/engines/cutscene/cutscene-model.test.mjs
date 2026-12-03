@@ -235,3 +235,30 @@ test('unpack drops garbled rows and keys, keeps valid ones', () => {
   assert.deepEqual(back.tokens.a, [{ t: 0, x: 1, y: 1, hidden: true }, { t: 1, x: 2, y: 3, take: 1 }]);
   assert.equal(back.length, 16);
 });
+
+test('a token hidden when its take starts gets a hidden key at 0 at its first sample, and reveals there', () => {
+  const cs = newCutscene('Intro');
+  const rec = takeStart(cs);
+  recordToken(cs, rec, 'g', 2, { x: 100, y: 50 }, { startsHidden: true });
+  recordToken(cs, rec, 'g', 2.1, { x: 120, y: 50 }, { startsHidden: true });
+  const keys = cs.tokens.g;
+  assert.deepEqual(keys.filter((k) => k.hidden), [{ t: 0, x: 100, y: 50, hidden: true }]);
+  assert.equal(keys.filter((k) => k.hidden).length, 1);
+  assert.equal(tokenAt(cs, 'g', 1).alpha, 0);
+  assert.equal(tokenAt(cs, 'g', 2).alpha, 1);
+  assert.deepEqual(appearsBetween(cs, 1.9, 2), ['g']);
+  // The hidden key survives packing and the take's own bar.
+  const back = unpackCutscene(packCutscene(cs));
+  assert.equal(back.tokens.g.filter((k) => k.hidden).length, 1);
+  assert.deepEqual(takeEnd(cs, rec).tokens, ['g']);
+});
+
+test('no hidden key when the token already has keys before the take, or was not hidden', () => {
+  const cs = newCutscene('Intro');
+  cs.tokens.g = [{ t: 0.5, x: 0, y: 0 }];
+  recordToken(cs, takeStart(cs), 'g', 2, { x: 100, y: 50 }, { startsHidden: true });
+  assert.equal(cs.tokens.g.some((k) => k.hidden), false);
+  const plain = newCutscene('Plain');
+  recordToken(plain, takeStart(plain), 'h', 2, { x: 1, y: 1 });
+  assert.equal(plain.tokens.h.some((k) => k.hidden), false);
+});
