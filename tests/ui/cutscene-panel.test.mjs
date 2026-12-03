@@ -91,3 +91,26 @@ test('picker row', () => {
   assert.match(html, /<select[^>]*data-act="pick"/);
   assert.ok(html.includes('selected') && html.includes('data-act="rename"') && html.includes('data-act="delete-cutscene"'));
 });
+
+test('ticks sit across the take bar by their share of the take, not of the cutscene', () => {
+  const cs = { ...newCutscene('Intro'), camera: [2, 3, 4].map((t) => ({ t, x: 0, y: 0, scale: 1, take: 1 })) };
+  const lefts = [...cutscenePanelHtml(base({ cs })).matchAll(/class="tick" style="left: ([\d.]+)%/g)].map((m) => Number(m[1]));
+  assert.deepEqual(lefts, [0, 50, 100]);
+});
+
+test('a bad length never produces NaN or Infinity, and the head stays inside the lane', () => {
+  for (const length of [0, -3, NaN, undefined]) {
+    const cs = { ...newCutscene('Intro'), length, beats: [{ t: 4 }] };
+    const html = cutscenePanelHtml(base({ cs, t: 99 }));
+    assert.ok(!/NaN|Infinity/.test(html), String(length));
+    assert.match(html, /class="head" style="left: 100%/);
+  }
+  assert.match(cutscenePanelHtml(base({ t: -5 })), /class="head" style="left: 0%/);
+});
+
+test('quotes and angle brackets in names are escaped', () => {
+  const cs = { ...newCutscene('A"B'), tokens: { a: [{ t: 1, x: 0, y: 0 }] }, lines: [{ t: 1, d: 1, who: '<i>', text: 'x' }] };
+  const html = cutscenePanelHtml(base({ cs, list: [{ id: 'x', name: 'A"B' }], tokens: { a: { name: 'Li<ch' } } }));
+  assert.ok(html.includes('value="A&quot;B"') && html.includes('Li&lt;ch') && html.includes('&lt;i&gt;: x'));
+  assert.ok(!html.includes('Li<ch') && !html.includes('<i>'));
+});

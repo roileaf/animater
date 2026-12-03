@@ -78,7 +78,7 @@ function takeBars(list, kind, track, cs, sel) {
     .map((tk) => {
       const ticks = (list || [])
         .filter((k) => k.take === tk.take)
-        .map((k) => `<div class="tick" style="left: ${(k.t - tk.t0) / cs.length * 100}%"></div>`)
+        .map((k) => `<div class="tick" style="left: ${tk.t1 > tk.t0 ? (k.t - tk.t0) / (tk.t1 - tk.t0) * 100 : 0}%"></div>`)
         .join('');
       const width = Math.max(0.5, (tk.t1 - tk.t0) / cs.length * 100);
       return `<div class="take${isSel(sel, 'take', null, track, tk.take) ? ' sel' : ''}" ${attrs('take', null, track, tk.take)} style="left: ${pct(tk.t0, cs.length)}; width: ${width}%; background: ${COLS[kind]}55; border-color: ${COLS[kind]}">${ticks}<span>take ${tk.take}</span></div>`;
@@ -167,7 +167,8 @@ function pickerHtml(list, cs) {
     + '<button data-act="new" title="New cutscene">＋</button><button data-act="rename" title="Rename">✎</button><button data-act="delete-cutscene" title="Delete cutscene">🗑</button></div>';
 }
 
-export function cutscenePanelHtml({ list = [], cs = null, t = 0, tokens = {}, open = true, sel = null, recording = false, held = false } = {}) {
+export function cutscenePanelHtml({ list = [], cs: given = null, t = 0, tokens = {}, open = true, sel = null, recording = false, held = false } = {}) {
+  const cs = given && { ...given, length: given.length > 0 && Number.isFinite(given.length) ? given.length : 16 };
   const head = `<style>${CUTSCENE_CSS}</style>${pickerHtml(list, cs)}`;
   if (!cs) {
     return `<div class="animater-cutscene">${head}<div class="empty"><span>No cutscene on this scene yet.</span><button class="main" data-act="new">New cutscene</button></div></div>`;
@@ -185,6 +186,6 @@ export function cutscenePanelHtml({ list = [], cs = null, t = 0, tokens = {}, op
     + '<button data-act="add-camera">🎥 Camera shot here</button><button data-act="add-beat">⏸ Beat (wait for me)</button><button data-act="add-effect">✨ Effect</button>'
     + '<button data-act="add-line">💬 Line</button><button data-act="add-title">🅣 Title card</button><button data-act="add-sound">🔊 Sound</button>'
     + '</div>';
-  const rows = `<div class="rows">${rowsHtml(cs, tokens, open, sel)}<div class="headlane"><div class="head" style="left: ${t / cs.length * 100}%"></div></div></div>`;
+  const rows = `<div class="rows">${rowsHtml(cs, tokens, open, sel)}<div class="headlane"><div class="head" style="left: ${Math.min(100, Math.max(0, t / cs.length * 100))}%"></div></div></div>`;
   return `<div class="animater-cutscene">${head}${bar}${rows}<div class="insp">${inspectorHtml(cs, tokens, sel)}</div></div>`;
 }
