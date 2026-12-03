@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newCutscene, cameraAt, tokenAt, lineAt, titleAt, startsBetween, beatBetween, appearsBetween, clockAt } from '../../../scripts/engines/cutscene/cutscene-model.mjs';
+import { newCutscene, cameraAt, tokenAt, lineAt, titleAt, startsBetween, beatBetween, appearsBetween, clockAt, takeStart, recordCamera, recordToken, takeEnd, takesOf, slideTake, deleteTake, packCutscene, unpackCutscene } from '../../../scripts/engines/cutscene/cutscene-model.mjs';
 
 const cut = (over = {}) => ({ ...newCutscene('Test'), ...over });
 
@@ -96,4 +96,120 @@ test('clockAt', () => {
   const s = { startedAt: 1000, from: 2, held: false };
   assert.equal(clockAt(s, 3500), 4.5);
   assert.equal(clockAt({ ...s, held: true }, 3500), 2);
+});
+
+const cam = (t, x = 0) => ({ t, x, y: 0, scale: 1 });
+
+test('takeStart numbers takes after the highest one', () => {
+  assert.deepEqual(takeStart(cut()), { take: 1, cameraFrom: null, tokenFrom: {} });
+  const cs = cut({ camera: [{ ...cam(0), take: 3 }], tokens: { a: [{ t: 0, x: 0, y: 0, take: 5 }] } });
+  assert.equal(takeStart(cs).take, 6);
+});
+
+test('recordCamera overwrites only inside the take span', () => {
+  const cs = cut({ camera: [cam(1), cam(3), cam(6)] });
+  const rec = takeStart(cs);
+  for (const t of [2.5, 2.6, 3.0, 3.5, 4.0]) recordCamera(cs, rec, t, { x: t * 10, y: 0, scale: 1 });
+  const ts = cs.camera.map((k) => k.t).sort((a, b) => a - b);
+  assert.deepEqual(ts, [1, 2.5, 2.6, 3, 3.5, 4, 6]);
+  assert.equal(rec.cameraFrom, 2.5);
+  assert.equal(cs.camera.filter((k) => k.take == null).length, 3 - 1);
+  assert.ok(cs.camera.some((k) => k.t === 3 && k.take === rec.take));
+});
+
+test('recordToken leaves other tokens alone', () => {
+  const c2 = [{ t: 1, x: 5, y: 5 }];
+  const cs = cut({ tokens: { c2: [...c2], c1: [{ t: 1, x: 0, y: 0 }] } });
+  const rec = takeStart(cs);
+  recordToken(cs, rec, 'c1', 0.5, { x: 1, y: 1 });
+  recordToken(cs, rec, 'c1', 2, { x: 2, y: 2 });
+  assert.deepEqual(cs.tokens.c2, c2);
+  assert.equal(cs.tokens.c1.length, 2);
+  assert.equal(rec.tokenFrom.c1, 0.5);
+});
+
+test('recording extends the length', () => {
+  const cs = cut();
+  const rec = takeStart(cs);
+  recordCamera(cs, rec, 10, { x: 0, y: 0, scale: 1 });
+  assert.equal(cs.length, 16);
+  recordCamera(cs, rec, 15.8, { x: 0, y: 0, scale: 1 });
+  assert.equal(cs.length, 18);
+  recordToken(cs, rec, 'a', 19.1, { x: 0, y: 0 });
+  assert.equal(cs.length, 22);
+});
+
+test('takeEnd reports touched tracks', () => {
+  const cs = cut();
+  assert.deepEqual(takeEnd(cs, takeStart(cs)), { camera: false, tokens: [] });
+  const rec = takeStart(cs);
+  recordCamera(cs, rec, 1, { x: 0, y: 0, scale: 1 });
+  recordToken(cs, rec, 'c1', 1, { x: 0, y: 0 });
+  assert.deepEqual(takeEnd(cs, rec), { camera: true, tokens: ['c1'] });
+});
+
+test('overwriting a reveal keeps the token visible', () => {
+  const cs = cut({ tokens: { lich: [{ t: 0, x: 0, y: 0, hidden: true }, { t: 6.6, x: 0, y: 0 }, { t: 9, x: 0, y: 0 }] } });
+  const rec = takeStart(cs);
+  for (let t = 6; t <= 7.001; t += 0.25) recordToken(cs, rec, 'lich', t, { x: 10, y: 10 });
+  assert.equal(tokenAt(cs, 'lich', 8).alpha, 1);
+  assert.equal(tokenAt(cs, 'lich', 0).alpha, 0);
+  assert.ok(!cs.tokens.lich.some((k) => k.t === 6.6));
+  const first = cs.tokens.lich.find((k) => k.take === rec.take);
+  assert.equal(first.t, 6);
+  assert.ok(!first.hidden);
+  assert.deepEqual(appearsBetween(cs, 5.9, 6.1), ['lich']);
+});
+
+test('takesOf lists the takes of a track', () => {
+  const keys = [{ t: 5, take: 2 }, { t: 1 }, { t: 2, take: 1 }, { t: 4, take: 1 }];
+  assert.deepEqual(takesOf(keys), [{ take: 1, t0: 2, t1: 4, count: 2 }, { take: 2, t0: 5, t1: 5, count: 1 }]);
+});
+
+test('slideTake moves every sample and clamps at 0', () => {
+  const cs = cut({ camera: [{ ...cam(1), take: 1 }, { ...cam(3), take: 1 }, cam(2)], tokens: { a: [{ t: 2, x: 0, y: 0, take: 1 }] } });
+  slideTake(cs, 'camera', 1, 2);
+  assert.deepEqual(cs.camera.map((k) => k.t), [3, 5, 2]);
+  slideTake(cs, 'camera', 1, -10);
+  assert.deepEqual(cs.camera.map((k) => k.t), [0, 2, 2]);
+  slideTake(cs, 'a', 1, 1.5);
+  assert.equal(cs.tokens.a[0].t, 3.5);
+});
+
+test('deleteTake removes only that take', () => {
+  const cs = cut({ camera: [{ ...cam(1), take: 1 }, { ...cam(2), take: 2 }, cam(3)], tokens: { a: [{ t: 1, x: 0, y: 0, take: 1 }] } });
+  deleteTake(cs, 'camera', 1);
+  assert.deepEqual(cs.camera.map((k) => k.t), [2, 3]);
+  deleteTake(cs, 'a', 1);
+  assert.equal(tokenAt(cs, 'a', 1), null);
+});
+
+test('pack/unpack round-trips', () => {
+  const cs = cut({
+    camera: [cam(0), { t: 1.234, x: 10.4, y: 20.6, scale: 1.23456, take: 1 }, { t: 2.5, x: 11, y: 21, scale: 1.5, take: 1 }],
+    tokens: { a: [{ t: 0, x: 0, y: 0, hidden: true }, { t: 3.456, x: 5.5, y: 6.4, take: 2 }, { t: 4, x: 7, y: 8, take: 2 }] },
+    lines: [{ t: 1, d: 2, who: 'x', text: 'hi' }],
+  });
+  const packed = packCutscene(cs);
+  assert.deepEqual(packed.camera[1], { take: 1, s: [[1.23, 10, 21, 1.235], [2.5, 11, 21, 1.5]] });
+  const back = unpackCutscene(JSON.parse(JSON.stringify(packed)), new Set(['a']));
+  assert.deepEqual(back.camera, [cam(0), { t: 1.23, x: 10, y: 21, scale: 1.235, take: 1 }, { t: 2.5, x: 11, y: 21, scale: 1.5, take: 1 }]);
+  assert.deepEqual(back.tokens.a, [{ t: 0, x: 0, y: 0, hidden: true }, { t: 3.46, x: 6, y: 6, take: 2 }, { t: 4, x: 7, y: 8, take: 2 }]);
+  assert.deepEqual(back.lines, cs.lines);
+  assert.equal(back.id, cs.id);
+});
+
+test('unpack drops tokens no longer on the scene', () => {
+  const cs = cut({ tokens: { a: [{ t: 0, x: 0, y: 0 }], b: [{ t: 0, x: 1, y: 1 }] } });
+  const back = unpackCutscene(packCutscene(cs), new Set(['a']));
+  assert.deepEqual(Object.keys(back.tokens), ['a']);
+});
+
+test('unpack tolerates missing and garbled fields', () => {
+  for (const bad of [null, undefined, 5, {}, { camera: 'x', tokens: [], lines: null, length: 'no' }]) {
+    const back = unpackCutscene(bad, new Set());
+    assert.deepEqual([back.camera, back.beats, back.effects, back.lines, back.titles, back.sounds], [[], [], [], [], [], []]);
+    assert.deepEqual(back.tokens, {});
+    assert.equal(back.length, 16);
+  }
 });

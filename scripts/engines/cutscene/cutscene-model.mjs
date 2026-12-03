@@ -76,3 +76,137 @@ export function appearsBetween(cs, t0, t1) {
 
 // Every screen derives the time from the same server clock, so they agree without sending ticks around.
 export const clockAt = (state, serverNow) => (state.held ? state.from : state.from + (serverNow - state.startedAt) / 1000);
+
+// ---- Takes: recording writes samples into the same key lists the hand-placed keys live in ----
+//
+// A take is one pass of recording. Its samples carry the take number, so they can be slid, deleted or kept apart from
+// the hand keys and from other takes. Recording over time that already has keys replaces them, but only inside the
+// stretch this take actually covers.
+
+export function takeStart(cs) {
+  let top = 0;
+  const scan = (list) => { for (const k of list || []) if (k.take != null && k.take > top) top = k.take; };
+  scan(cs.camera);
+  for (const list of Object.values(cs.tokens || {})) scan(list);
+  return { take: top + 1, cameraFrom: null, tokenFrom: {} };
+}
+
+const growTo = (cs, t) => { if (t > cs.length - 0.5) cs.length = Math.ceil(t + 2); };
+const overwritten = (k, rec, from, t) => k.take !== rec.take && k.t > from && k.t <= t;
+
+export function recordCamera(cs, rec, t, pose) {
+  if (rec.cameraFrom == null) rec.cameraFrom = t;
+  cs.camera = (cs.camera || []).filter((k) => !overwritten(k, rec, rec.cameraFrom, t));
+  cs.camera.push({ t, x: pose.x, y: pose.y, scale: pose.scale, take: rec.take });
+  growTo(cs, t);
+}
+
+export function recordToken(cs, rec, tokenId, t, pos) {
+  if (rec.tokenFrom[tokenId] == null) rec.tokenFrom[tokenId] = t;
+  const from = rec.tokenFrom[tokenId];
+  // A reveal (hidden key, then a visible one) swallowed by the overwrite needs no extra key: the hidden key stays and
+  // the samples carry no `hidden`, so the first sample of this take is the visible one the token fades in towards.
+  cs.tokens ||= {};
+  cs.tokens[tokenId] = (cs.tokens[tokenId] || []).filter((k) => !overwritten(k, rec, from, t));
+  cs.tokens[tokenId].push({ t, x: pos.x, y: pos.y, take: rec.take });
+  growTo(cs, t);
+}
+
+export const takeEnd = (cs, rec) => ({ camera: rec.cameraFrom != null, tokens: Object.keys(rec.tokenFrom) });
+
+export function takesOf(keys) {
+  const by = new Map();
+  for (const k of keys || []) {
+    if (k.take == null) continue;
+    const e = by.get(k.take) || { take: k.take, t0: k.t, t1: k.t, count: 0 };
+    e.t0 = Math.min(e.t0, k.t);
+    e.t1 = Math.max(e.t1, k.t);
+    e.count++;
+    by.set(k.take, e);
+  }
+  return [...by.values()].sort((a, b) => a.take - b.take);
+}
+
+const trackOf = (cs, track) => (track === 'camera' ? cs.camera : cs.tokens?.[track]) || [];
+
+export function slideTake(cs, track, take, dt) {
+  const own = trackOf(cs, track).filter((k) => k.take === take);
+  if (!own.length) return;
+  const d = Math.max(dt, -Math.min(...own.map((k) => k.t)));
+  for (const k of own) k.t += d;
+}
+
+export function deleteTake(cs, track, take) {
+  const rest = trackOf(cs, track).filter((k) => k.take !== take);
+  if (track === 'camera') cs.camera = rest;
+  else if (rest.length) cs.tokens[track] = rest;
+  else if (cs.tokens) delete cs.tokens[track];
+}
+
+// ---- Storage: a recorded take is hundreds of samples, so it is stored as bare number rows ----
+
+const r2 = (n) => Math.round(n * 100) / 100;
+const r3 = (n) => Math.round(n * 1000) / 1000;
+const r0 = Math.round;
+
+function packKeys(list, row, round) {
+  const k = byTime(list || []);
+  const hand = k.filter((x) => x.take == null).map(round);
+  const takes = takesOf(k).map(({ take }) => ({ take, s: k.filter((x) => x.take === take).map(row) }));
+  return [...hand, ...takes];
+}
+
+const roundHandCamera = (k) => ({ ...k, t: r2(k.t), x: r0(k.x), y: r0(k.y), scale: r3(k.scale) });
+const roundHandToken = (k) => ({ ...k, t: r2(k.t), x: r0(k.x), y: r0(k.y) });
+
+export function packCutscene(cs) {
+  const tokens = {};
+  for (const [id, list] of Object.entries(cs.tokens || {})) {
+    tokens[id] = packKeys(list, (k) => [r2(k.t), r0(k.x), r0(k.y)], roundHandToken);
+  }
+  return {
+    ...cs,
+    camera: packKeys(cs.camera, (k) => [r2(k.t), r0(k.x), r0(k.y), r3(k.scale)], roundHandCamera),
+    tokens,
+  };
+}
+
+const arr = (v) => (Array.isArray(v) ? v : []);
+const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
+
+function unpackKeys(list, make) {
+  const out = [];
+  for (const e of arr(list)) {
+    if (!e || typeof e !== 'object') continue;
+    if (Array.isArray(e.s)) {
+      for (const row of e.s) if (Array.isArray(row)) out.push({ ...make(row), take: e.take });
+    } else {
+      out.push({ ...e });
+    }
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+export function unpackCutscene(stored, liveTokenIds) {
+  const s = stored && typeof stored === 'object' ? stored : {};
+  const tokens = {};
+  const src = s.tokens && typeof s.tokens === 'object' && !Array.isArray(s.tokens) ? s.tokens : {};
+  for (const [id, list] of Object.entries(src)) {
+    if (liveTokenIds && !liveTokenIds.has(id)) continue;
+    tokens[id] = unpackKeys(list, ([t, x, y]) => ({ t, x, y }));
+  }
+  return {
+    ...s,
+    id: typeof s.id === 'string' ? s.id : '',
+    name: typeof s.name === 'string' ? s.name : '',
+    length: num(s.length, 16) || 16,
+    keepEnd: !!s.keepEnd,
+    camera: unpackKeys(s.camera, ([t, x, y, scale]) => ({ t, x, y, scale })),
+    beats: arr(s.beats),
+    tokens,
+    effects: arr(s.effects),
+    lines: arr(s.lines),
+    titles: arr(s.titles),
+    sounds: arr(s.sounds),
+  };
+}
