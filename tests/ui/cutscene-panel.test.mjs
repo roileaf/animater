@@ -162,7 +162,7 @@ test('a double quote in any user string is &quot; inside attributes', () => {
   const cs = csOf([mk({ who: 'a"w', line: 'a"l', title: 'a"t', show: { a: true }, fx: [{ effect: 'a"fx', when: 'end', attach: 'a' }] })], { name: 'a"n' });
   const h = html({ cs, tokens: { a: { name: 'a"tok' } }, list: [{ id: 'x', name: 'a"n' }] });
   for (const k of ['value="a&quot;w"', 'value="a&quot;l"', 'value="a&quot;t"', 'value="a&quot;fx"', 'value="a&quot;n"']) assert.ok(h.includes(k), k);
-  assert.ok(h.includes('a&quot;tok appears'));
+  assert.ok(h.includes('a&quot;tok starts visible'));
   const idq = html({ cs: csOf([mk({ moves: { 'i"d': { x: 0, y: 0 } } })]) });
   assert.ok(idq.includes('data-id="i&quot;d"'));
 });
@@ -204,4 +204,32 @@ test('with no shots, play, stop and present are disabled', () => {
   const h = html({ cs: csOf([]) });
   for (const a of ['play', 'stop', 'present']) assert.ok(new RegExp('data-act="' + a + '"[^>]*disabled').test(h), a);
   assert.ok(!/data-act="play"[^>]*disabled/.test(html()));
+});
+
+const picUrl = (src) => (html({ scene: { ...scene, src } }).match(/background-image: url\(([^)]*)\);/) || [])[1];
+
+test('an already-encoded scene src is not encoded twice', () => {
+  assert.equal(picUrl('maps/my%20cave.webp'), 'maps/my%20cave.webp');
+  assert.equal(picUrl('maps/my cave.webp'), 'maps/my%20cave.webp');
+  assert.equal(picUrl('maps/100%.webp'), 'maps/100%25.webp', 'a bare percent that is no escape is encoded');
+});
+
+test('a scene src with a lone surrogate renders the window without the card picture', () => {
+  let h;
+  assert.doesNotThrow(() => { h = html({ scene: { ...scene, src: 'maps/bad\uD800.webp' } }); });
+  assert.ok(h.includes('data-act="shot"'));
+  assert.ok(!h.includes('background-image'));
+});
+
+test('the first shot says "starts visible" for a token shown from the start, as the menu does', () => {
+  const h = html({ cs: csOf([mk({ show: { a: true } }), mk()]), cur: 0 });
+  assert.ok(h.includes('Lich starts visible'), 'first shot');
+  assert.ok(!h.includes('Lich appears'));
+  assert.ok(html({ cs: csOf([mk(), mk({ show: { a: true } })]), cur: 1 }).includes('Lich appears'), 'later shot');
+});
+
+test('a join\'s tooltip names the shot it enters', () => {
+  const h = html();
+  assert.ok(/data-act="join" data-index="1" title="How the camera gets to shot 2\./.test(h));
+  assert.ok(/data-act="join" data-index="2" title="How the camera gets to shot 3\./.test(h));
 });

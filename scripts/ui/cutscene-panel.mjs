@@ -60,7 +60,13 @@ const num = (n) => (Number.isFinite(n) ? n : 0);
 const secs = (n) => num(n).toFixed(1);
 const tenth = (n) => Math.round(num(n) * 10) / 10;
 const good = (n) => Number.isFinite(n);
-const cssUrl = (src) => encodeURI(String(src)).replace(/['()]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+// A src that is already encoded is decoded first so it is not encoded twice; one that can't be encoded (a lone
+// surrogate) gives null, and the card goes without its picture.
+function cssUrl(src) {
+  let s = String(src);
+  try { s = decodeURI(s); } catch { /* a bare % that is no escape: encode it as it is */ }
+  try { return encodeURI(s).replace(/['()]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase()); } catch { return null; }
+}
 const baseName = (src) => String(src ?? '').split(/[\\/]/).pop();
 
 // background-size / background-position showing the frame of `cam` cut out of a background that spans `rect`.
@@ -100,7 +106,8 @@ function cardHtml(cs, i, { cur, scene, tokens, start }) {
   let dots = '';
   if (scene?.src && scene?.rect) {
     const pic = cardPicture({ cam, screen, rect: scene.rect });
-    if (pic) style += ` background-image: url(${cssUrl(scene.src)}); background-size: ${pic.size}; background-position: ${pic.position};`;
+    const url = pic && cssUrl(scene.src);
+    if (url) style += ` background-image: url(${url}); background-size: ${pic.size}; background-position: ${pic.position};`;
   }
   if (start) dots = dotsHtml(cam, screen, tokens, endState(cs, start, i).tokens);
   const cap = sh.title ? `🅣 ${esc(sh.title)}` : sh.line ? `💬 ${esc(sh.line)}` : '…';
@@ -111,7 +118,7 @@ function cardHtml(cs, i, { cur, scene, tokens, start }) {
 function boardHtml(cs, ctx) {
   let out = '';
   cs.shots.forEach((sh, i) => {
-    if (i > 0) out += `<div class="join" data-act="join" data-index="${i}" title="How the camera gets to the next shot. Click to switch.">${sh.enter === 'cut' ? '<b>✂</b>Cut' : `<b>⟿</b>Glide ${tenth(sh.glide)}s`}</div>`;
+    if (i > 0) out += `<div class="join" data-act="join" data-index="${i}" title="How the camera gets to shot ${i + 1}. Click to switch.">${sh.enter === 'cut' ? '<b>✂</b>Cut' : `<b>⟿</b>Glide ${tenth(sh.glide)}s`}</div>`;
     out += cardHtml(cs, i, ctx);
   });
   return `<div class="board">${out}<div class="card add" data-act="new-shot" title="Starts from your current view">+ New shot</div></div>`;
@@ -124,7 +131,7 @@ function shotHtml(cs, cur, tokens) {
   const name = (id) => esc(tokens?.[id]?.name ?? id);
   const chips = [];
   for (const id of Object.keys(sh.show || {})) {
-    chips.push(`<span class="chip">${sh.show[id] ? `👁 ${name(id)} appears` : `🚫 ${name(id)}${cur ? ' vanishes' : ' starts hidden'}`}<i data-act="unshow" data-id="${esc(id)}">✕</i></span>`);
+    chips.push(`<span class="chip">${sh.show[id] ? `👁 ${name(id)}${cur ? ' appears' : ' starts visible'}` : `🚫 ${name(id)}${cur ? ' vanishes' : ' starts hidden'}`}<i data-act="unshow" data-id="${esc(id)}">✕</i></span>`);
   }
   for (const id of Object.keys(sh.moves || {})) chips.push(`<span class="chip">♟ ${name(id)} walks<i data-act="unmove" data-id="${esc(id)}">✕</i></span>`);
   const fx = (sh.fx || []).map((f, k) => `<span class="chip">✦ <input data-field="fx-effect" data-index="${k}" value="${esc(f.effect)}" placeholder="Effect">${f.attach ? ` on ${name(f.attach)}` : ''}`
