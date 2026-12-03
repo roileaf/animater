@@ -1,0 +1,245 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  undoRedo, timeFromX, snapTime, dragClip, dragKey, dragWait, dragLength, playStep, editorKey, viewFor, libAct,
+  clipFromPayload, tokenInfo, snapshotOf, restoreSnapshot, EDITOR_INSETS, DIRECTOR_ZOOM_OUT,
+  editorOpen, closeCutsceneEditor, openCutsceneEditor,
+} from '../../scripts/shell/cutscene-editor.mjs';
+import { newCutscene } from '../../scripts/engines/cutscene/cutscene-model.mjs';
+
+const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} != ${b}`);
+
+// ---- undo / redo ----
+test('undoRedo: undo returns the last pushed snapshot and redo brings the current one back', () => {
+  const h = undoRedo(80);
+  assert.equal(h.canUndo, false);
+  h.push('a');
+  h.push('b');
+  assert.equal(h.undo('c'), 'b');
+  assert.equal(h.undo('b'), 'a');
+  assert.equal(h.undo('a'), null);
+  assert.equal(h.redo('a'), 'b');
+  assert.equal(h.redo('b'), 'c');
+  assert.equal(h.redo('c'), null);
+});
+
+test('undoRedo: keeps at most the limit, dropping the oldest', () => {
+  const h = undoRedo(80);
+  for (let i = 0; i < 100; i++) h.push(String(i));
+  assert.equal(h.size, 80);
+  let last = null, n = 0, cur = 'now';
+  for (let s; (s = h.undo(cur)) != null; cur = s) { last = s; n++; }
+  assert.equal(n, 80);
+  assert.equal(last, '20');
+});
+
+test('undoRedo: a new push clears redo', () => {
+  const h = undoRedo(80);
+  h.push('a');
+  h.undo('b');
+  assert.equal(h.canRedo, true);
+  h.push('c');
+  assert.equal(h.canRedo, false);
+  assert.equal(h.redo('x'), null);
+});
+
+test('undoRedo: clear empties both', () => {
+  const h = undoRedo(80);
+  h.push('a');
+  h.undo('b');
+  h.clear();
+  assert.equal(h.canUndo, false);
+  assert.equal(h.canRedo, false);
+});
+
+// ---- time from pixels, snapping ----
+test('timeFromX inverts X(t) = 10 + t * pps and clamps to 0..length', () => {
+  near(timeFromX(10 + 2.5 * 80, 80, 12), 2.5);
+  assert.equal(timeFromX(0, 80, 12), 0);
+  assert.equal(timeFromX(-500, 80, 12), 0);
+  assert.equal(timeFromX(10 + 40 * 80, 80, 12), 12);
+});
+
+test('snapTime: 0.1 s steps, or free', () => {
+  assert.equal(snapTime(1.234, false), 1.2);
+  assert.equal(snapTime(1.26, false), 1.3);
+  assert.equal(snapTime(0.04, false), 0);
+  assert.equal(snapTime(1.234, true), 1.234);
+});
+
+// ---- timeline gestures ----
+test('dragClip move: snaps and stays inside 0..length', () => {
+  assert.deepEqual(dragClip('move', { t0: 2, d0: 3 }, 1.04, 12, false), { t: 3, d: 3 });
+  assert.deepEqual(dragClip('move', { t0: 2, d0: 3 }, -5, 12, false), { t: 0, d: 3 });
+  assert.deepEqual(dragClip('move', { t0: 2, d0: 3 }, 20, 12, false), { t: 9, d: 3 });
+  near(dragClip('move', { t0: 2, d0: 3 }, 1.04, 12, true).t, 3.04);
+});
+
+test('dragClip left edge keeps the end fixed and the clip at least 0.3 s', () => {
+  const a = dragClip('l', { t0: 2, d0: 3 }, 1, 12, false);
+  near(a.t, 3); near(a.d, 2);
+  const b = dragClip('l', { t0: 2, d0: 3 }, 10, 12, false);
+  near(b.t, 4.7); near(b.d, 0.3);
+  const c = dragClip('l', { t0: 2, d0: 3 }, -9, 12, false);
+  near(c.t, 0); near(c.d, 5);
+});
+
+test('dragClip right edge keeps the start, min 0.3 s, ends by the length', () => {
+  near(dragClip('r', { t0: 2, d0: 3 }, 1, 12, false).d, 4);
+  near(dragClip('r', { t0: 2, d0: 3 }, -9, 12, false).d, 0.3);
+  near(dragClip('r', { t0: 2, d0: 3 }, 50, 12, false).d, 10);
+});
+
+test('dragKey and dragWait stay inside the cutscene', () => {
+  near(dragKey(3, 1.06, 12, false), 4.1);
+  near(dragKey(3, -9, 12, false), 0.1);
+  near(dragKey(3, 99, 12, false), 12);
+  near(dragWait(5, 0.5, 12, false), 5.5);
+  near(dragWait(5, -9, 12, false), 0.1);
+  near(dragWait(5, 99, 12, false), 11.9);
+});
+
+test('dragLength: never shorter than the content plus a second, never past an hour', () => {
+  const cs = { ...newCutscene('x'), length: 12, clips: [{ id: 'a', type: 'text', t: 2, d: 3 }] };
+  near(dragLength(12, 2, cs, false), 14);
+  near(dragLength(12, -20, cs, false), 6);
+  near(dragLength(12, 9999, cs, false), 3600);
+  const empty = { ...newCutscene('y'), length: 10 };
+  near(dragLength(10, -20, empty, false), 1);
+});
+
+// ---- play ----
+test('playStep advances, stops at a wait, ends at the length', () => {
+  const cs = { ...newCutscene('x'), length: 10, waits: [4] };
+  assert.deepEqual(playStep(cs, 1, 0.5), { t: 1.5, held: false, playing: true });
+  assert.deepEqual(playStep(cs, 3.9, 0.2), { t: 4, held: true, playing: true });
+  // Continuing from the wait itself does not stop there again.
+  assert.deepEqual(playStep(cs, 4, 0.1).held, false);
+  assert.deepEqual(playStep(cs, 9.95, 0.1), { t: 10, held: false, playing: false });
+});
+
+test('playStep holds at a wait at the length before ending', () => {
+  const cs = { ...newCutscene('x'), length: 10, waits: [10] };
+  assert.deepEqual(playStep(cs, 9.95, 0.1), { t: 10, held: true, playing: true });
+  assert.deepEqual(playStep(cs, 10, 0.016), { t: 10, held: false, playing: false });
+});
+
+// ---- keys ----
+test('editorKey: undo, redo, play and delete only outside text fields', () => {
+  assert.equal(editorKey({ key: 'z', ctrlKey: true }), 'undo');
+  assert.equal(editorKey({ key: 'Z', ctrlKey: true, shiftKey: true }), 'redo');
+  assert.equal(editorKey({ key: 'y', ctrlKey: true }), 'redo');
+  assert.equal(editorKey({ key: 'z', metaKey: true }), 'undo');
+  assert.equal(editorKey({ key: ' ' }), 'play');
+  assert.equal(editorKey({ key: 'Delete' }), 'delete');
+  assert.equal(editorKey({ key: 'z', ctrlKey: true, field: true }), null);
+  assert.equal(editorKey({ key: ' ', field: true }), null);
+  assert.equal(editorKey({ key: 'Delete', field: true }), null);
+  assert.equal(editorKey({ key: 'a' }), null);
+  assert.equal(editorKey({ key: 'z' }), null);
+  assert.equal(editorKey({ key: ' ', repeat: true }), null);
+});
+
+// ---- views ----
+test('viewFor player view: the camera frame fits the middle rectangle, centred in it', () => {
+  const screen = [1920, 1080];
+  const cam = { x: 1000, y: 800, scale: 1 };
+  const v = viewFor(cam, { view: 'pl', screen });
+  const midW = 1920 - EDITOR_INSETS.left - EDITOR_INSETS.right;
+  const midH = 1080 - EDITOR_INSETS.top - EDITOR_INSETS.bottom;
+  near(v.scale, Math.min(midW / 1920, midH / 1080));
+  // The map point at the middle rectangle's centre is the camera centre.
+  const cx = EDITOR_INSETS.left + midW / 2, cy = EDITOR_INSETS.top + midH / 2;
+  near(v.x + (cx - 1920 / 2) / v.scale, 1000);
+  near(v.y + (cy - 1080 / 2) / v.scale, 800);
+});
+
+test('viewFor director view zooms out by 1.75 around the same centre', () => {
+  const screen = [1920, 1080];
+  const cam = { x: 1000, y: 800, scale: 2 };
+  const pl = viewFor(cam, { view: 'pl', screen });
+  const dir = viewFor(cam, { view: 'dir', screen });
+  assert.equal(DIRECTOR_ZOOM_OUT, 1.75);
+  near(dir.scale, pl.scale / 1.75);
+  const cy = EDITOR_INSETS.top + (1080 - EDITOR_INSETS.top - EDITOR_INSETS.bottom) / 2;
+  near(dir.y + (cy - 540) / dir.scale, 800);
+  assert.equal(viewFor(null, { view: 'dir', screen }), null);
+});
+
+// ---- library state ----
+test('libAct: switching source resets the category, open entry and paging', () => {
+  const lib = { tab: 'fx', fxSrc: 'jb2a', cat: 'Fire', open: 'jb2a.x', shown: 120, q: 'boom' };
+  const own = libAct(lib, 'lib-src', 'own');
+  assert.equal(own.fxSrc, 'own');
+  assert.equal(own.cat, 'All');
+  assert.equal(own.open, null);
+  assert.equal(own.shown, 40);
+  assert.equal(lib.cat, 'Fire', 'the old state is not changed');
+  assert.equal(libAct(lib, 'lib-src', 'jb2a'), lib, 'same source: no change');
+});
+
+test('libAct: tabs, categories, open, back, more and search', () => {
+  let lib = { tab: 'fx', fxSrc: 'jb2a', cat: 'All', open: null, shown: 40, q: '' };
+  lib = libAct(lib, 'lib-tab', 'img');
+  assert.equal(lib.tab, 'img');
+  lib = libAct(lib, 'lib-cat', 'Fire');
+  assert.equal(lib.cat, 'Fire');
+  assert.equal(lib.shown, 40);
+  lib = libAct(lib, 'jb-open', 'jb2a.fire');
+  assert.equal(lib.open, 'jb2a.fire');
+  lib = libAct(lib, 'jb-back');
+  assert.equal(lib.open, null);
+  lib = libAct(lib, 'jb-more');
+  assert.equal(lib.shown, 80);
+  lib = libAct(lib, 'lib-q', 'Bolt');
+  assert.equal(lib.q, 'Bolt');
+  assert.equal(lib.shown, 40);
+  assert.equal(libAct(lib, 'nonsense'), lib);
+});
+
+// ---- drops ----
+test('clipFromPayload builds each clip type from a library payload', () => {
+  const at = { t: 2, x: 100, y: 200 };
+  const text = clipFromPayload('text:speech', at);
+  assert.equal(text.type, 'text'); assert.equal(text.font, 'speech'); assert.equal(text.x, 100); assert.equal(text.t, 2);
+  const fx = clipFromPayload('fx:fire-burst', { ...at, on: 'T1' });
+  assert.equal(fx.source, 'animater'); assert.equal(fx.recipe, 'fire-burst'); assert.equal(fx.on, 'T1');
+  const jb = clipFromPayload('jb2a|jb2a.explosion.01|modules/jb2a/x|y.webm', at, { label: 'Orange' });
+  assert.equal(jb.source, 'jb2a'); assert.equal(jb.key, 'jb2a.explosion.01'); assert.equal(jb.file, 'modules/jb2a/x|y.webm'); assert.equal(jb.look, 'Orange'); assert.equal(jb.loop, true);
+  const img = clipFromPayload('img:art/a.webp', at);
+  assert.equal(img.type, 'img'); assert.equal(img.file, 'art/a.webp');
+  const snd = clipFromPayload('sound:s/a.ogg', at);
+  assert.equal(snd.type, 'sound'); assert.equal(snd.file, 's/a.ogg');
+  assert.equal(clipFromPayload('text:bogus', at), null);
+  assert.equal(clipFromPayload('nope', at), null);
+  assert.equal(clipFromPayload('img:', at), null);
+  assert.equal(clipFromPayload(null, at), null);
+});
+
+// ---- tokens ----
+test('tokenInfo marks tokens the cutscene uses but the scene lacks as gone', () => {
+  const cs = { ...newCutscene('x'), tokens: { A: [{ id: 'k', t: 0, x: 0, y: 0, hidden: false }], GONE: [{ id: 'k2', t: 0, x: 0, y: 0, hidden: false }] } };
+  const info = tokenInfo(cs, [{ id: 'A', name: 'Lich', img: 'l.webp' }, { id: 'B', name: null, img: null }]);
+  assert.deepEqual(info.A, { name: 'Lich', img: 'l.webp', gone: false });
+  assert.deepEqual(info.B, { name: '', img: '', gone: false });
+  assert.deepEqual(info.GONE, { name: '', img: '', gone: true });
+});
+
+// ---- snapshots ----
+test('snapshotOf / restoreSnapshot round-trip a cutscene by value', () => {
+  const cs = { ...newCutscene('Intro'), id: 'c1', cam: [{ id: 'k', t: 1, x: 2, y: 3, scale: 1, mode: 'cut', glide: 0 }] };
+  const snap = snapshotOf(cs);
+  cs.cam[0].x = 99;
+  const back = restoreSnapshot(snap);
+  assert.equal(back.cam[0].x, 2);
+  assert.equal(back.id, 'c1');
+  assert.equal(typeof snap, 'string');
+});
+
+// ---- the Foundry part stays inert under node ----
+test('the editor is closed by default and open/close are safe without Foundry', async () => {
+  assert.equal(editorOpen(), false);
+  assert.doesNotThrow(() => closeCutsceneEditor());
+  assert.equal(await openCutsceneEditor(), false);
+  assert.equal(editorOpen(), false);
+});

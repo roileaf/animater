@@ -90,7 +90,6 @@ export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (m) => ESC[m]);
 const f1 = (n) => (Number.isFinite(+n) ? +n : 0).toFixed(1);
 const base = (p) => String(p ?? '').split(/[\\/]/).pop();
 const isVideo = (p) => /\.(mp4|webm|m4v|ogv)$/i.test(String(p ?? ''));
-const safeColor = (c, fallback = '#ffffff') => (/^#[0-9a-fA-F]{3,8}$/.test(String(c)) ? c : fallback);
 const byT = (list) => [...(list ?? [])].sort((a, b) => a.t - b.t);
 
 // ---- CSS: ported from the approved mock, all scoped under the root class ----
@@ -151,7 +150,7 @@ export const EDITOR_CSS = `
 .anim-cut-editor .tlbar{display:flex;align-items:center;gap:8px;padding:5px 10px;border-bottom:1px solid var(--line);color:var(--dim);font-size:12px}
 .anim-cut-editor .tlbar .sp{flex:1}
 .anim-cut-editor .tlbody{flex:1;display:flex;min-height:0;overflow:auto}
-.anim-cut-editor .heads{width:150px;flex:none;border-right:1px solid var(--line);background:var(--panel)}
+.anim-cut-editor .heads{width:150px;flex:none;border-right:1px solid var(--line);background:var(--panel);position:sticky;left:0;z-index:6;height:max-content;min-height:100%}
 .anim-cut-editor .lanes{position:relative;flex:1;min-width:0}
 .anim-cut-editor .head,.anim-cut-editor .lane{height:28px;border-bottom:1px solid #2a2c33}
 .anim-cut-editor .head{display:flex;align-items:center;gap:6px;padding:0 10px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -185,6 +184,7 @@ export const EDITOR_CSS = `
 .anim-cut-editor .playhead{position:absolute;top:0;bottom:0;width:2px;background:#ff3b3b;pointer-events:none;z-index:5}
 .anim-cut-editor .playhead::before{content:"";position:absolute;top:0;left:-6px;border:7px solid transparent;border-top-color:#ff3b3b}
 .anim-cut-editor .wait{position:absolute;top:0;width:16px;margin-left:-8px;height:100%;z-index:4;cursor:grab;color:var(--wait);font-size:13px;text-align:center;line-height:26px}
+.anim-cut-editor .lenend{position:absolute;top:0;width:10px;margin-left:-5px;height:100%;z-index:4;cursor:ew-resize;border-right:3px solid var(--gold)}
 .anim-cut-editor .waitline{position:absolute;top:26px;bottom:0;border-left:2px dashed #ff4d6d88;pointer-events:none;z-index:3}
 `;
 
@@ -239,10 +239,10 @@ function fxLibrary(lib) {
   if (src === 'own') {
     const recipes = lib.recipes ?? [];
     const groups = [...new Set(recipes.map((r) => r.group).filter(Boolean))];
-    const shown = recipes.filter((r) => (cat === 'All' || r.group === cat) && (!q || r.name.toLowerCase().includes(q.toLowerCase())));
+    const shown = recipes.filter((r) => (cat === 'All' || r.group === cat) && (!q || String(r.name ?? '').toLowerCase().includes(q.toLowerCase())));
     return h + `<input class="search" data-field="lib-q" placeholder="Search effects…" value="${esc(q)}">`
       + catChips(['All', ...groups], cat)
-      + `<div class="grid">${shown.map((r) => `<div class="item" draggable="true" data-drag="fx:${esc(r.id)}"><canvas data-thumb="${esc(r.id)}" width="200" height="140"></canvas>${esc(r.name)}</div>`).join('')}</div>`
+      + `<div class="grid">${shown.map((r) => `<div class="item" draggable="true" data-drag="fx:${esc(r.id)}"><canvas data-thumb="${esc(r.id)}" width="200" height="140"></canvas>${esc(String(r.name ?? ''))}</div>`).join('')}</div>`
       + `<div class="libhelp">Drag an effect onto the map, onto a token, or onto the timeline.</div>`;
   }
   const folders = [...new Set(jbList.map((g) => g.cat))].sort();
@@ -296,15 +296,8 @@ const FONT_NAMES = { title: 'Title', speech: 'Speech bubble', hand: 'Handwritten
 
 const tokName = (s, id) => {
   const t = s.tokens?.[id];
-  return t && !t.gone && t.name ? t.name : null;
+  return t && !t.gone ? (t.name || 'Token') : null;
 };
-
-function clipTitle(s, c) {
-  if (c.type === 'text') return 'T Words';
-  if (c.type === 'img') return `🖼 ${base(c.file)}`;
-  if (c.type === 'sound') return `♪ ${base(c.file)}`;
-  return `✦ ${fxName(s, c)}`;
-}
 
 function fxName(s, c) {
   if (c.source === 'jb2a') return (s.lib?.jb2a ?? []).find((g) => g.key === c.key)?.name ?? c.key ?? 'JB2A effect';
@@ -419,6 +412,7 @@ export function inspectorHtml(s) {
 }
 
 // ---- Timeline ----
+const MAX_TICKS = 400;
 const CLIP_ROWS = [['text', 'T Words', 'var(--txt)'], ['fx', '✦ Effects', 'var(--fx)'], ['img', '🖼 Pictures', 'var(--img)'], ['sound', '♪ Sound', 'var(--snd)']];
 
 // Greedy: a clip takes the first line in its row that is free by its start.
@@ -453,12 +447,15 @@ export function timelineHtml(s) {
   let lanes = '';
   const row = (head, lane) => { heads += head; lanes += lane; };
 
-  // ruler
+  // ruler: a labelled tick every second (wider steps on long cutscenes, so it stays at most MAX_TICKS ticks)
   let ruler = '';
-  for (let sec = 0; sec <= Math.floor(cs.length); sec++) {
+  const len = Math.min(Number.isFinite(+cs.length) ? +cs.length : 10, 3600);
+  const step = Math.max(1, Math.ceil(len / MAX_TICKS));
+  for (let sec = 0; sec <= Math.floor(len); sec += step) {
     ruler += `<div class="tick" style="left:${X(sec)}px">${sec}s</div>`;
-    if (sec + 0.5 <= cs.length) ruler += `<div class="tick minor" style="left:${X(sec + 0.5)}px"></div>`;
+    if (step === 1 && sec + 0.5 <= len) ruler += `<div class="tick minor" style="left:${X(sec + 0.5)}px"></div>`;
   }
+  ruler += `<div class="lenend" data-len="1" style="left:${X(cs.length)}px" title="Drag to change how long the cutscene is"></div>`;
   for (const w of cs.waits ?? []) ruler += `<div class="wait" data-wait="${esc(w)}" style="left:${X(w)}px" title="Waits here for you. Drag to move, double-click to remove.">⏸</div>`;
   row('<div class="head ruler">Time</div>', `<div class="lane ruler" data-row="ruler">${ruler}</div>`);
 
@@ -484,7 +481,7 @@ export function timelineHtml(s) {
   for (const [id, list] of Object.entries(cs.tokens ?? {})) {
     const info = s.tokens?.[id];
     const gone = !info || info.gone;
-    const label = gone ? (info?.name ? `${info.name} (gone)` : '(gone)') : info.name;
+    const label = gone ? (info?.name ? `${info.name} (gone)` : '(gone)') : (info.name || 'Token');
     const keys = byT(list);
     let inner = '';
     for (let i = 1; i < keys.length; i++) if (keys[i].x !== keys[i - 1].x || keys[i].y !== keys[i - 1].y) inner += `<div class="walk" style="left:${X(keys[i - 1].t)}px;width:${X(keys[i].t) - X(keys[i - 1].t)}px"></div>`;

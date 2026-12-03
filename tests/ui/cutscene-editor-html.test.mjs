@@ -346,3 +346,40 @@ test("editorHtml wraps the four panels in the root class", () => {
   assert.match(h, /^<div class="anim-cut-editor"/);
   for (const c of ["ce-top", "ce-lib", "ce-mid", "ce-insp", "ce-tl"]) assert.match(h, new RegExp(`class="${c}"`));
 });
+
+// ---- Task 5: deferred review findings ----
+test("heads column stays put when the timeline scrolls sideways", () => {
+  assert.match(EDITOR_CSS, /\.heads\{[^}]*position:sticky;left:0/);
+});
+
+test("a recipe with no name does not throw and lists as blank", () => {
+  const s = base();
+  s.lib.recipes.push({ id: "odd", name: null, group: "Fire" });
+  s.lib.q = "fi";
+  assert.doesNotThrow(() => libraryHtml(s));
+  s.lib.q = "";
+  assert.match(libraryHtml(s), /data-drag="fx:odd"/);
+});
+
+test("a token on the scene with an empty name is labelled Token", () => {
+  const s = base();
+  s.tokens.T2 = { name: "", img: "", gone: false };
+  const tl = timelineHtml(s);
+  assert.match(tl, /♟ Token</);
+  assert.doesNotMatch(tl, /\(gone\)/);
+  s.sel = { kind: "tokkey", tok: "T2", id: "k3" };
+  assert.match(inspectorHtml(s), /<h3>♟ Token<\/h3>/);
+});
+
+test("the ruler stays bounded for a long cutscene", () => {
+  const s = base();
+  s.cs.length = 3600;
+  const ticks = timelineHtml(s).match(/class="tick/g) ?? [];
+  assert.ok(ticks.length <= 1000, `too many ticks: ${ticks.length}`);
+  assert.ok(ticks.length >= 100);
+});
+
+test("the ruler has a length handle at X(length)", () => {
+  const s = base();
+  assert.match(timelineHtml(s), /<div class="lenend" data-len="1" style="left:970px"/);
+});
