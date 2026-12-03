@@ -163,6 +163,8 @@ function walkTokens(shots, start) {
   return { starts, tracks, ends, initial };
 }
 
+const WAIT_LEAD_S = 0.01;
+
 export function compileShots(cs, start) {
   const shots = cs.shots || [];
   const { starts, tracks } = walkTokens(shots, start);
@@ -184,12 +186,15 @@ export function compileShots(cs, start) {
       if (g < e) pose(g, sh.cam);
     }
     pose(e, driftPose(sh, 1));
+    // After a wait the clock stops at s, and everything due at s would fire during the hold, so start-timed items
+    // start just after it instead.
+    const lead = i > 0 && shots[i - 1].wait ? WAIT_LEAD_S : 0;
     if (sh.line) lines.push({ t: s + 0.2, d: Math.max(0.5, sh.dur - 0.3), who: sh.who, text: sh.line });
-    if (sh.title) titles.push({ t: s, d: Math.min(2.2, sh.dur), text: sh.title });
-    if (sh.sound?.src) sounds.push({ t: s, d: sh.dur, src: sh.sound.src, volume: sh.sound.volume });
+    if (sh.title) titles.push({ t: s + lead, d: Math.min(2.2, sh.dur), text: sh.title });
+    if (sh.sound?.src) sounds.push({ t: s + lead, d: sh.dur, src: sh.sound.src, volume: sh.sound.volume });
     for (const f of sh.fx || []) {
       if (!f.effect) continue;
-      const off = f.when === 'middle' ? sh.dur / 2 : f.when === 'end' ? Math.max(0, sh.dur - 1.5) : 0;
+      const off = Math.max(lead, f.when === 'middle' ? sh.dur / 2 : f.when === 'end' ? Math.max(0, sh.dur - 1.5) : 0);
       effects.push(f.attach ? { t: s + off, d: 1.5, effect: f.effect, attach: f.attach } : { t: s + off, d: 1.5, effect: f.effect, x: f.x, y: f.y });
     }
     if (sh.wait) beats.push({ t: e });

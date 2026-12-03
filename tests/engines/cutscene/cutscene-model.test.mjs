@@ -210,6 +210,25 @@ test('compileShots: a later shot offsets everything by its start', () => {
   assert.deepEqual(tl.effects, [{ t: 3.5, d: 1.5, effect: 'Z', attach: 't1' }]);
 });
 
+test('compileShots: after a wait, the next shot title, sound and start effect wait for Continue', () => {
+  const tl = T([shot({ dur: 2, wait: true }), shot({ dur: 3, title: 'III', sound: { src: 'r.ogg', volume: 1 }, line: 'Hi', fx: [{ effect: 'S', when: 'start', x: 1, y: 1 }, { effect: 'M', when: 'middle', x: 1, y: 1 }] })]);
+  assert.deepEqual(tl.beats, [{ t: 2 }]);
+  assert.deepEqual(startsBetween(tl.sounds, 0, 2), []);
+  assert.deepEqual(startsBetween(tl.effects, 0, 2), []);
+  assert.equal(titleAt(tl, 2), null);
+  assert.equal(tl.titles[0].t, 2.01);
+  assert.equal(tl.sounds[0].t, 2.01);
+  assert.equal(tl.effects[0].t, 2.01);
+  assert.equal(titleAt(tl, 2.01).text, 'III');
+  assert.equal(tl.effects[1].t, 3.5);
+  assert.equal(tl.lines[0].t, 2.2);
+});
+
+test('compileShots: without a wait, the next shot starts its title, sound and effect at its start', () => {
+  const tl = T([shot({ dur: 2 }), shot({ dur: 3, title: 'III', sound: { src: 'r.ogg', volume: 1 }, fx: [{ effect: 'S', when: 'start', x: 1, y: 1 }] })]);
+  assert.deepEqual([tl.titles[0].t, tl.sounds[0].t, tl.effects[0].t], [2, 2, 2]);
+});
+
 test('compileShots: empty line and title are left out', () => {
   const tl = T([shot({ dur: 2, line: '', title: '' })]);
   assert.deepEqual([tl.lines, tl.titles], [[], []]);
