@@ -316,3 +316,26 @@ test('writesLanded counts a hidden write that lands with the position unchanged'
   doc2.x = 499;
   assert.equal(writesLanded(moved, new Map([['b', { x: 300, y: 0, hidden: false }]]), () => doc2), true);
 });
+
+test('shotAt follows the playhead, and held at a wait beat stays on the shot that just ended', async () => {
+  const { shotAt } = await import('../../scripts/shell/cutscene-shell.mjs');
+  const starts = [0, 4, 7];
+  assert.equal(shotAt(starts, 0), 0);
+  assert.equal(shotAt(starts, 3.9), 0);
+  assert.equal(shotAt(starts, 4), 1);
+  assert.equal(shotAt(starts, 8), 2);
+  assert.equal(shotAt(starts, 4, true), 0, 'held at the beat that ends shot 1');
+  assert.equal(shotAt(starts, 7, true), 1);
+  assert.equal(shotAt(starts, 5, true), 1);
+  assert.equal(shotAt([], 3), 0);
+});
+
+test('an undo entry brings back the shots and the selection, with the playhead at that shot', async () => {
+  const { undoEntry, readUndo } = await import('../../scripts/shell/cutscene-shell.mjs');
+  const shots = [{ dur: 3 }, { dur: 2 }, { dur: 5 }];
+  assert.deepEqual(readUndo(undoEntry(shots, 2)), { shots, cur: 2, t: 5 });
+  assert.deepEqual(readUndo(undoEntry(shots, 9)), { shots, cur: 2, t: 5 }, 'selection clamped to the shots');
+  assert.deepEqual(readUndo(undoEntry([], 3)), { shots: [], cur: 0, t: 0 });
+  assert.equal(readUndo('not json'), null);
+  assert.equal(readUndo('{"cur":1}'), null);
+});

@@ -145,6 +145,26 @@ export function startPositions(sceneTokens) {
   return out;
 }
 
+// The shot the playhead is in. Held at a wait beat (the end of a shot), it is still the shot that just ended, not the
+// next one starting at the same moment.
+export function shotAt(starts, at, held = false) {
+  let i = 0;
+  while (i + 1 < starts.length && (held ? starts[i + 1] < at - 1e-6 : starts[i + 1] <= at + 1e-9)) i++;
+  return i;
+}
+
+// An undo entry is the shots and the selected shot as they were just before an edit; reading one back gives them
+// with the selection clamped to the shots and the playhead at that shot's start.
+export const undoEntry = (shots, cur) => JSON.stringify({ shots, cur });
+export function readUndo(json) {
+  let v;
+  try { v = JSON.parse(json); } catch { return null; }
+  if (!v || !Array.isArray(v.shots)) return null;
+  const n = v.shots.length;
+  const cur = Math.min(Math.max(0, Math.floor(Number.isFinite(v.cur) ? v.cur : 0)), Math.max(0, n - 1));
+  return { shots: v.shots, cur, t: shotStarts(v.shots)[cur] ?? 0 };
+}
+
 const MIN_DUR = 0.5;
 // A shot lasts at least half a second, and its glide in runs from half a second to the whole shot.
 export function clampShot(sh) {
@@ -316,11 +336,34 @@ function panelHtml() {
   });
 }
 
+// The whole window again. A field that had focus (a length just changed with Enter or the spinner) gets it back.
 function redraw() {
   pendingRedraw = null;
   const content = app?.element?.querySelector?.(".window-content");
   if (!content) return;
+  const had = globalThis.document?.activeElement;
+  const field = had && content.contains(had) ? had.dataset?.field : null;
+  const index = field ? had.dataset.index : null;
   content.innerHTML = panelHtml();
+  if (!field) return;
+  const sel = `[data-field="${field}"]` + (index != null ? `[data-index="${index}"]` : "");
+  const again = content.querySelector(`.animater-cutscene ${sel}`);
+  try { again?.focus?.({ preventScroll: true }); } catch { /* not focusable */ }
+}
+
+// Only the toolbar again (Play/Pause, the clock, Undo); with `all` false just the Undo button's state.
+function redrawTools(all = true) {
+  const root = app?.element;
+  if (!all) {
+    const undoBtn = root?.querySelector?.('.animater-cutscene [data-act="undo"]');
+    if (undoBtn) undoBtn.disabled = undo.size === 0;
+    return;
+  }
+  const tools = root?.querySelector?.(".animater-cutscene .tools");
+  const box = globalThis.document.createElement("template");
+  box.innerHTML = panelHtml();
+  const fresh = box.content.querySelector(".tools");
+  if (tools && fresh) tools.replaceWith(fresh);
 }
 
 // Only the storyboard is drawn again (a card's caption after typing), so the inspector field being typed in survives.
@@ -538,7 +581,6 @@ function stopSounds() {
   sounds = [];
 }
 
-
 // The preview's ticker callback: a throw stops the preview (see presentFrame) rather than the canvas.
 function frame() {
   try { frameBody(); } catch (error) {
@@ -551,12 +593,6 @@ function frame() {
   }
 }
 
-// The shot the playhead is in.
-const shotAt = (starts, at) => {
-  let i = 0;
-  while (i + 1 < starts.length && starts[i + 1] <= at + 1e-9) i++;
-  return i;
-};
 
 function frameBody() {
   const ticker = globalThis.canvas?.app?.ticker;
@@ -570,7 +606,7 @@ function frameBody() {
     t = next;
     if (t >= compiled.length) { t = compiled.length; stopPreview(); redraw(); return; }
     // The selected shot follows the playhead; the window is drawn again only when it changes.
-    const at = shotAt(compiledStarts, t);
+    const at = shotAt(compiledStarts, t, heldAtBeat);
     if (at !== cur) { cur = at; redraw(); } else if (beat) redraw();
   }
   paint(stageAt(compiled, t, { tokens: liveIds }));
@@ -629,6 +665,7 @@ function pressStop() {
   t = shotStarts(current()?.shots)[cur] ?? 0;
   redraw();
 }
+
 // ---- Presenting to everyone ----
 //
 // The GM's screen sends "present" with the start on the server clock; every screen (the GM's too) then runs the same
@@ -921,7 +958,6 @@ function stopPresenting() {
   else emit({ type: "cutscene-stop" });
 }
 
-
 // Ends on every screen the same way: bars and UI back, vision back, camera back, stand-ins back. When the tokens stay,
 // the directing screen writes where they are at the moment it ended (the end, or wherever Stop caught them) in one
 // update, while they are still held there, and only then lets go of them, so nothing jumps back and forth. A token that
@@ -1015,25 +1051,29 @@ function cameraNow() {
   return { x: Math.round(stage.pivot.x), y: Math.round(stage.pivot.y), scale: Math.round(stage.scale.x * 1000) / 1000 };
 }
 
-// Undo snapshots are the shots as they were just before an edit.
 function snapshot() {
   const cs = current();
-  if (cs) undo.push(JSON.stringify(cs.shots));
+  if (cs) undo.push(undoEntry(cs.shots, cur));
 }
 
-// Every edit goes through here: the preview stops (it plays a compiled copy), a snapshot is taken first, then the change
-// to shot `i` (the selected one unless given), the clamps, and a save. `fn` returns false to change nothing after all.
-function edit(fn, { i = cur, draw = redraw, snap = true } = {}) {
+// Every edit goes through here: the change to shot `i` (the selected one unless given), then, only if something did
+// change, the snapshot of how it was, the clamps, a save, and the preview stopped (it plays a compiled copy). `fn`
+// returns false to change nothing after all; a change that leaves the shots as they were counts as nothing too.
+function edit(fn, { i = cur, draw = redraw } = {}) {
   const cs = current();
   if (!cs || !editable()) return;
   const sh = cs.shots[i] ?? null;
-  stopPreview();
-  if (snap) snapshot();
-  if (fn(cs, sh) === false) { if (snap) undo.pop(); return; }
+  const before = undoEntry(cs.shots, cur), curBefore = cur;
+  if (fn(cs, sh) === false) return;
   for (const s of cs.shots) clampShot(s);
   fixCur();
+  if (undoEntry(cs.shots, curBefore) === before) { cur = curBefore; return; }
+  undo.push(before);
+  const stopped = previewing;
+  stopPreview();
   scheduleSave();
   redrawSoon(draw);
+  if (stopped && draw !== redraw) redrawSoon();
 }
 
 function doUndo() {
@@ -1041,9 +1081,13 @@ function doUndo() {
   if (!cs || !editable()) return;
   const json = undo.pop();
   if (json == null) return;
+  const back = readUndo(json);
+  if (!back) return;
   stopPreview();
-  try { cs.shots = JSON.parse(json); } catch { return; }
-  fixCur();
+  stopPicking();
+  cs.shots = back.shots;
+  cur = back.cur;
+  t = back.t;
   scheduleSave();
   redraw();
 }
@@ -1062,6 +1106,7 @@ function selectShot(i) {
   const cs = current();
   if (!cs?.shots?.[i]) return;
   stopPreview();
+  stopPicking();
   cur = i;
   t = shotStarts(cs.shots)[i] ?? 0;
   const cam = cs.shots[i].cam, canvas = globalThis.canvas;
@@ -1080,7 +1125,8 @@ function pickSound() {
     callback: (path) => {
       const now = current();
       const i = now && now.id === forId ? now.shots.indexOf(forShot) : -1;
-      if (i < 0 || !path) return;
+      if (!path) return;
+      if (i < 0) { globalThis.ui?.notifications?.warn("That shot is gone, so the sound was not added."); return; }
       edit((c, sh) => { sh.sound = { src: path, volume: 0.8 }; }, { i });
     },
   }).render(true);
@@ -1208,7 +1254,14 @@ function onField(input, done) {
   if (!sh) return;
   if (TEXT_FIELDS.has(field) || field === "fx-effect") {
     if (done) { typedIn.delete(input); redrawSoon(redrawBoard); return; }
-    if (!typedIn.has(input)) { stopPreview(); snapshot(); typedIn.add(input); }
+    if (!typedIn.has(input)) {
+      const stopped = previewing;
+      stopPreview();
+      snapshot();
+      typedIn.add(input);
+      // The toolbar shows Play again (if a preview stopped) and Undo enabled; the field being typed in is left alone.
+      redrawTools(stopped);
+    }
     if (field === "fx-effect") {
       const f = sh.fx[Number(input.dataset.index)];
       if (f) f.effect = input.value;
@@ -1297,6 +1350,7 @@ function flushPending() {
 // Ctrl+Z undoes a director edit, but only when the GM's last press was in this window: elsewhere it is Foundry's.
 // A text field keeps its own typing undo. (KeyZ too: on another keyboard layout the key may not say "z".)
 function onKey(event) {
+  if (pendingRedraw) { pressing = false; flushPending(); }
   if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return;
   if (event.code !== "KeyZ" && String(event.key).toLowerCase() !== "z") return;
   if (!inWindow || !app?.rendered || app.minimized) return;
@@ -1310,6 +1364,8 @@ function onAnyPointer(event) {
   const root = app?.element;
   inWindow = !!root && root.contains(event.target);
   pressing = inWindow;
+  // A press whose release never reached the page (a native select's popup, a cancelled touch) left a redraw waiting.
+  if (!inWindow && pendingRedraw) flushPending();
 }
 
 function onAnyPointerUp() {
@@ -1417,4 +1473,5 @@ export function initCutscenes(given = {}) {
   globalThis.addEventListener?.("keydown", onKey, true);
   globalThis.addEventListener?.("pointerdown", onAnyPointer, true);
   globalThis.addEventListener?.("pointerup", onAnyPointerUp, true);
+  globalThis.addEventListener?.("pointercancel", onAnyPointerUp, true);
 }
