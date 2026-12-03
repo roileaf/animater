@@ -120,9 +120,9 @@ export const WASH_SECONDS = 180;
 export const washAfter = (washed = 0, rain = 0, seconds = 0) => Math.min(1, Math.max(0, Number(washed) || 0) + Math.max(0, Number(rain) || 0) * Math.max(0, Number(seconds) || 0) / WASH_SECONDS);
 
 // Blood in water (pure): it clouds out and thins until it is gone, carried along by a flowing river. `water` { flow (map
-// angle, null for still water), current ('swift', 'slow', 'slower' or anything else: gentle) }. Squares a second become
+// angle, null for still water), current ('rapids', 'swift', 'slow', 'slower' or anything else: gentle) }. Squares a second become
 // pixels; `life` seconds, sooner in fast water.
-const CURRENT = Object.freeze({ swift: 0.6, slow: 0.14, slower: 0.07 });
+const CURRENT = Object.freeze({ rapids: 0.8, swift: 0.6, slow: 0.14, slower: 0.07 });
 export function waterDrift(water, grid = 100) {
   const flows = Number.isFinite(water?.flow), pace = CURRENT[water?.current] ?? 0.28, speed = flows ? pace * grid : 0;
   return { vx: flows ? Math.cos(water.flow) * speed : 0, vy: flows ? Math.sin(water.flow) * speed : 0, grow: 0.09, life: flows && pace >= CURRENT.swift ? 11 : 22 };

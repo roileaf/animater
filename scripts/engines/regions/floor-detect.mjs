@@ -827,13 +827,14 @@ export const isAreaFloor = (floor) => AREA_FLOORS.includes(floor);
 export function floorFlags(floor, { waterKind = "still", flowTo = "", current = "", waveTo = "", seaBeach = "" } = {}) {
   if (floor === "lava") return caveKindFlags({}, "lava");
   if (floor !== "water") return {};
-  const kind = WATER_KINDS.some(([value]) => value === waterKind) ? waterKind : "still";
+  const kind = waterKind === "rapids" || WATER_KINDS.some(([value]) => value === waterKind) ? waterKind : "still";
   const flags = waterKindFlags({ flowTo: FLOW.has(flowTo) ? flowTo : "", current }, kind);
   if (kind === "sea") {
     if (seaBeach === "off") flags.seaBeach = "off";
     if (WAVES.has(waveTo)) flags.waveTo = waveTo;
   }
-  if (waterFlows(kind) && current === "swift") flags.current = "swift";
+  if (kind === "river" && (current === "swift" || current === "rapids")) flags.current = current;
+  else if (waterFlows(kind) && kind !== "rapids" && current === "swift") flags.current = "swift";
   return flags;
 }
 

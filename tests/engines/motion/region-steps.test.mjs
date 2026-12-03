@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FLOORS } from '../../../scripts/engines/motion/movement-feel.mjs';
-import { STEP_EFFECTS, STEP_LOOKS, TEXTURE_STYLES, textureStyleOf, activeStep, frozenStepOf, changeStep, defaultSteps, STEP_SCALE, stepScale, fallWindAngle, flowChoices, noLifeOnWater, WATER_KINDS, waterFlows, waterKindFlags, waterKindOf, floodedByStep, unfitForLife, paintsOverWater, setStepSpeed, STEP_SPEEDS, setStepStrength, stepStrength, STEP_STRENGTH, showsTexture, spreadFrom, stepEdge, stepFlags, takesSeason, stepLook, stepMenu, textureFloor } from '../../../scripts/engines/motion/region-steps.mjs';
+import { STEP_EFFECTS, STEP_LOOKS, TEXTURE_STYLES, textureStyleOf, activeStep, frozenStepOf, changeStep, defaultSteps, STEP_SCALE, stepScale, fallWindAngle, flowChoices, noLifeOnWater, WATER_KINDS, waterFlows, waterKindFlags, waterKindOf, pickedWaterKind, pickedCurrent, waterCurrentFlags, fastCurrent, floodedByStep, unfitForLife, paintsOverWater, setStepSpeed, STEP_SPEEDS, setStepStrength, stepStrength, STEP_STRENGTH, showsTexture, spreadFrom, stepEdge, stepFlags, takesSeason, stepLook, stepMenu, textureFloor } from '../../../scripts/engines/motion/region-steps.mjs';
 
 test('a step\'s look strength is kept to its range, as painted when unset or nonsense', () => {
   assert.equal(stepStrength({}), STEP_STRENGTH.usual);
@@ -37,7 +37,26 @@ test('a kind of water is said outright, else goes by its flow, and the ticks are
   assert.equal(waterKindOf({ sea: true }), 'still');
   assert.equal(waterKindOf({ waterKind: 'rapids', flowTo: 's' }), 'rapids');
   assert.equal(waterKindOf({ waterKind: 'constructor', flowTo: 's' }), 'river');
-  assert.deepEqual(WATER_KINDS.map(([k]) => k), ['still', 'river', 'rapids', 'falls', 'sea']);
+  assert.deepEqual(WATER_KINDS.map(([k]) => k), ['still', 'river', 'falls', 'sea']);
+});
+
+// Roi: "i kind of starting to think that rapids should be a river current". Rapids are a river at its hardest; the old kind still reads.
+test('rapids are a river current, and a region saved as the old kind "Rapids" still runs as rapids', () => {
+  assert.equal(waterKindOf({ waterKind: 'river', flowTo: 'e', current: 'rapids' }), 'rapids');
+  assert.equal(waterKindOf({ flowTo: 'e', current: 'rapids' }), 'rapids');
+  assert.equal(waterKindOf({ waterKind: 'still', current: 'rapids' }), 'still');
+  assert.equal(waterKindOf({ waterKind: 'rapids', flowTo: 'e', current: 'swift' }), 'rapids');
+  const old = { waterKind: 'rapids', flowTo: 'e', current: 'swift' };
+  assert.equal(pickedWaterKind(old), 'river');
+  assert.equal(pickedCurrent(old), 'rapids');
+  assert.deepEqual(waterCurrentFlags(old, 'swift'), { current: 'swift', waterKind: 'river' });
+  assert.deepEqual(waterCurrentFlags({ waterKind: 'river' }, 'rapids'), { current: 'rapids' });
+  assert.equal(waterKindOf({ ...old, ...waterCurrentFlags(old, 'swift') }), 'river');
+  assert.equal(fastCurrent('rapids'), true);
+  assert.equal(fastCurrent('swift'), true);
+  assert.equal(fastCurrent(''), false);
+  const steps = defaultSteps('water'), river = { floor: 'water', waterKind: 'river', flowTo: 's', steps, step: 0 };
+  assert.equal(waterKindOf(stepFlags({ ...river, ...setStepSpeed(river, 'water', 'rapids') })), 'rapids', 'a step can run it as rapids');
 });
 
 test('choosing a kind sets how it runs and leaves the waterfall and sea ticks alone', () => {
@@ -47,7 +66,7 @@ test('choosing a kind sets how it runs and leaves the waterfall and sea ticks al
   assert.equal(waterKindFlags({ flowTo: 'e' }, 'river').flowTo, 'e');
   assert.equal(waterKindFlags({ flowTo: 'e', current: 'slow' }, 'river').current, undefined);
   assert.deepEqual(waterKindFlags({ flowTo: 'e', waterfall: true }, 'still'), { waterKind: 'still', flowTo: '', current: '' });
-  assert.equal(waterKindFlags({}, 'rapids').current, 'swift');
+  assert.deepEqual(waterKindFlags({ flowTo: 'e' }, 'rapids'), { waterKind: 'river', flowTo: 'e', current: 'rapids' });
   for (const [kind, flows] of [['still', false], ['river', true], ['rapids', true], ['falls', true], ['sea', false]]) assert.equal(waterFlows(kind), flows);
 });
 
@@ -172,7 +191,7 @@ test('the menu offers a floor its own steps, and water its speed and reflections
 // Roi, on Current and Speed both reading Swift: "if it means the time it takes a step to change then the wording is bad". A step's own current is an override, "As the river" until set.
 test('a step follows the river\'s current until it is given its own, and can be put back', () => {
   assert.deepEqual(STEP_SPEEDS[0], ['', 'As the river']);
-  assert.deepEqual(STEP_SPEEDS.slice(1).map(([, l]) => l), ['Very slow', 'Slow', 'Gentle', 'Swift']);
+  assert.deepEqual(STEP_SPEEDS.slice(1).map(([, l]) => l), ['Very slow', 'Slow', 'Gentle', 'Swift', 'Rapids']);
   const steps = defaultSteps('water'), river = { floor: 'water', flowTo: 's', current: 'slow', steps, step: 0 };
   assert.equal(stepMenu(river, 'water').ownSpeed, '', 'as the river');
   assert.equal(stepMenu(river, 'water').speed, 'slow', 'and so flowing as the river does');

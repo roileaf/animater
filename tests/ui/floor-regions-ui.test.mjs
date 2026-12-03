@@ -51,7 +51,7 @@ test("a map with no water explains why, and names the experiment", () => {
 
 test("the flow choices come from region configuration", () => {
   assert.deepEqual(FLOW_OPTIONS.map(([value]) => value), ["wind", "n", "ne", "e", "se", "s", "sw", "w", "nw"]);
-  assert.deepEqual(CURRENT_OPTIONS.map(([value]) => value), ["", "swift"]);
+  assert.deepEqual(CURRENT_OPTIONS.map(([value]) => value), ["", "swift", "rapids"]);
   assert.equal(FLOW_OPTIONS[0][1], "Follows the wind");
   assert.equal(CURRENT_OPTIONS[0][1], "Gentle");
 });
@@ -682,9 +682,9 @@ test("wide click selection is explicit and defaults to narrow", async () => {
 test("shared kinds change checked rows and preserve an unchecked row", async () => {
   const { App, fire, rows, setShared } = waterApp();
   const { app } = await openFloorRegions(opening({ Application: App, detect: () => ({ status: "found", proposals: [square, speck] }) }));
-  setShared("wind", "swift", "rapids");
-  fire("change", { value: "rapids", closest: (selector) => selector === "[data-all-kind]" ? {} : null });
-  assert.equal(rows()[0].querySelector("[data-kind]").value, "rapids");
+  setShared("wind", "swift", "falls");
+  fire("change", { value: "falls", closest: (selector) => selector === "[data-all-kind]" ? {} : null });
+  assert.equal(rows()[0].querySelector("[data-kind]").value, "falls");
   assert.equal(rows()[0].querySelector("[data-current]").value, "swift");
   assert.equal(rows()[0].querySelector("[data-flow-field]").hidden, false);
   assert.equal(rows()[1].querySelector("[data-kind]").value, "still");

@@ -26,7 +26,7 @@ const nearestWater = (p, areas) => { let best = Infinity; for (const a of areas)
 // What a region's water is to a mirror (pure): `own` its Animater flags, `isWater` whether its floor is water. 'calm' mirrors and 'rough' does not; null is no water at all. A dripping region's pool is still water whatever the floor around it. A region can ask for no reflections.
 export function waterStillness(own = {}, isWater = false) {
   if (!isWater && !own.drips) return null;
-  return own.waterfall || own.sea || own.current === 'swift' || own.reflections === 'off' ? 'rough' : 'calm';
+  return own.waterfall || own.sea || own.current === 'swift' || own.current === 'rapids' || own.reflections === 'off' ? 'rough' : 'calm';
 }
 
 // What of a copy lands on calm water (pure): sampled across the token's whole width, so someone at the water's edge reflects from the part of them over it. { wet 0-1, down (px from the feet to the first water under any of them; the copy's length if none) }.

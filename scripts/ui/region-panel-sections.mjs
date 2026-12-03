@@ -5,7 +5,7 @@
 
 import { FLOOR_CHOICES } from '../engines/motion/movement-feel.mjs';
 import { floorBody } from '../engines/motion/floor-shadows.mjs';
-import { WATER_DEPTHS, WATER_TOWARD, waterFlows, waterKindFlags, waterKindOf, DOCK_STYLES, OVER_DARK, OVER_SOFT, castsShadow, dockStyleOf, overShadowChoices, overShadowOf, showsPosts, STEP_EDGE, STEP_SCALE, STEP_STRENGTH, STEP_SPEEDS, TEXTURE_STYLES, textureFloor, textureStyleOf, activeStep, changeStep, setStepSpeed, setStepStrength, stepEdge, stepMenu, stepScale, TEXTURE_OPACITY, textureOpacity, CAVE_AMOUNT, CAVE_CHOICES, caveKindFlags, caveMenu, INDOOR_EDGE, indoorEdgeOf } from '../engines/motion/region-steps.mjs';
+import { WATER_DEPTHS, WATER_TOWARD, waterFlows, waterKindFlags, waterKindOf, pickedWaterKind, pickedCurrent, waterCurrentFlags, DOCK_STYLES, OVER_DARK, OVER_SOFT, castsShadow, dockStyleOf, overShadowChoices, overShadowOf, showsPosts, STEP_EDGE, STEP_SCALE, STEP_STRENGTH, STEP_SPEEDS, TEXTURE_STYLES, textureFloor, textureStyleOf, activeStep, changeStep, setStepSpeed, setStepStrength, stepEdge, stepMenu, stepScale, TEXTURE_OPACITY, textureOpacity, CAVE_AMOUNT, CAVE_CHOICES, caveKindFlags, caveMenu, INDOOR_EDGE, indoorEdgeOf } from '../engines/motion/region-steps.mjs';
 import { REGION_ANIMAL_GROUPS, ANIMAL_SIZE, animalSizeOf, MOST_HAWKS, MOST_COUNT, regionAnimalCounts, outAtAllHours, ANIMAL_PACE, animalPaceOf } from '../engines/motion/region-animals.mjs';
 import { SKY_WINDOWS, skyWindowOf, WINDOW_PATTERN, patternScaleOf } from '../engines/motion/wall-shadows.mjs';
 import { keepsOut } from '../engines/motion/wildlife.mjs';
@@ -72,9 +72,9 @@ const said = (own, key) => own?.[key] === true;
 const flip = (key, act) => (on) => act({ [key]: on });
 const soundOn = (own) => own.regionSound !== 'off';
 
-const WATER_SHORT = [['still', 'Pond'], ['river', 'River'], ['rapids', 'Rapids'], ['falls', 'Falls'], ['sea', 'Sea']];
+const WATER_SHORT = [['still', 'Pond'], ['river', 'River'], ['falls', 'Falls'], ['sea', 'Sea']];
 // The same words as a step's own current (STEP_SPEEDS), so the two never read as different things.
-const CURRENTS = [['slower', 'Very slow'], ['slow', 'Slow'], ['', 'Gentle'], ['swift', 'Swift']];
+const CURRENTS = [['slower', 'Very slow'], ['slow', 'Slow'], ['', 'Gentle'], ['swift', 'Swift'], ['rapids', 'Rapids']];
 const DRIP_PACE = [['slow', 'Slow'], ['', 'Steady'], ['fast', 'Fast'], ['faster', 'Trickle']];
 const DRIP_POOL = [['', 'Puddle'], ['pool', 'Pool'], ['deep', 'Deep']];
 const CLIMATES = [['', 'Scene'], ['cold', 'Cold'], ['warm', 'Warm']];
@@ -213,9 +213,9 @@ export const SECTIONS = {
   height: heightSection,
   water(c) {
     const { own, act } = c, kind = waterKindOf(own);
-    const parts = [row('Kind', seg(WATER_SHORT, kind, (v) => act(waterKindFlags(own, v)), 'Kind of water'), 'How the water engine moves it, and what it sounds like.', true)];
+    const parts = [row('Kind', seg(WATER_SHORT, pickedWaterKind(own), (v) => act(waterKindFlags(own, v)), 'Kind of water'), 'How the water engine moves it, and what it sounds like.', true)];
     if (waterFlows(kind)) parts.push(row('Flows toward', compass('Flows toward', own.flowTo || 's', (v) => act({ flowTo: v }), ['wind', 'With the wind']), 'The way the water runs (north is up the map): its ripples, glints and foam are carried downstream.'),
-      row('Current', seg(CURRENTS, own.current ?? '', (v) => act({ current: v }), 'Current')), ...overriddenCurrent(c));
+      row('Current', seg(CURRENTS, pickedCurrent(own), (v) => act(waterCurrentFlags(own, v)), 'Current'), 'Rapids: the river runs at its hardest, breaking white in heaped foam.'), ...overriddenCurrent(c));
     if (kind === 'river' || kind === 'rapids') parts.push(...rockParts(c));
     if (kind === 'sea') parts.push(row('Waves toward', compass('Waves toward', own.waveTo ?? '', (v) => act({ waveTo: v }), ['', 'With the wind'])),
       toggle('Beach along the shore', own.seaBeach !== 'off', (on) => act({ seaBeach: on ? '' : 'off' })));

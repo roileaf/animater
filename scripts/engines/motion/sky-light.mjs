@@ -111,7 +111,7 @@ const SURFACE_OF = { water: 'water', snow: 'frozen', ice: 'frozen', sand: 'hot',
 // any outdoor or lit scene with no floor set, and painted every such map's streets and floors green, fireflies over them.
 const GRASSY = new Set(['grass']);
 // How fast a river runs, by its region's choice (0-1): what the water's look reads as its current. Unset is gentle.
-export const riverCurrent = (choice) => ({ swift: 1, slow: 0.2, slower: 0.1 })[choice] ?? 0.4;
+export const riverCurrent = (choice) => ({ rapids: 1, swift: 1, slow: 0.2, slower: 0.1 })[choice] ?? 0.4;
 
 /**
  * Where the map's surfaces lie: { water, frozen, hot, grass } polygon lists (flat x, y pairs) from the regions with a

@@ -3929,7 +3929,7 @@ const movingWaterList = () => {
     try {
       const own = region.flags?.[ID] ?? {};
       if (regionFloor({ name: region.name, flag: floorFlagOf(region) }) !== "water") continue;
-      const kind = waterKindOf(own);
+      const kind = waterKindOf(stepFlags(own) ?? own);
       // "This is a waterfall" has its own drawing (engines/motion/waterfall.mjs): the two together fight.
       if (own.waterfall && bothSettingsOn("waterfalls")) continue;
       const areas = regionAreasKept(region), toward = waterFlows(kind) ? own.flowTo || "s" : "", plain = plainFloorOf(region);
@@ -7591,7 +7591,7 @@ const rebuildWater = () => {
       if (!still) continue;
       const areas = regionAreas(region);
       const heard = region.flags?.[ID]?.regionSound !== "off";
-      if (isWater && own.waterfall) for (const area of areas) { const fall = { area: Array.from(area), flowTo: own.flowTo in WIND_FROM ? own.flowTo : "s", swift: own.current === "swift", loud: fallLoudness(riverCurrent(own.current)) }; falls.push(fall); if (heard) fallsHeard.push(fall); }
+      if (isWater && own.waterfall) for (const area of areas) { const fall = { area: Array.from(area), flowTo: own.flowTo in WIND_FROM ? own.flowTo : "s", swift: own.current === "swift" || own.current === "rapids", loud: fallLoudness(riverCurrent(own.current)) }; falls.push(fall); if (heard) fallsHeard.push(fall); }
       else if (isWater && own.sea) { seas.push(...areas.map((a) => Array.from(a))); if (heard) seasHeard.push(...areas.map((a) => Array.from(a))); }
       // The type of water sounds as it is, with or without those drawings.
       if (isWater && engineFalls && heard) for (const area of areas) { fallSounds.push(Array.from(area)); fallLouds.push(fallLoudness(riverCurrent(own.current))); }
@@ -7963,7 +7963,7 @@ const readRivers = () => {
   // Still water styled as a Swamp (the region's Texture style) plays the swamp's insects and mud; a plain pond, quiet lapping.
   const swampWater = (own) => own?.textureStyles?.water === "swamp";
   for (const region of regionsHere()) {
-    try { const own = stepFlags(region.flags?.[ID]) ?? {}; if ((own.waterfall && bothSettingsOn("waterfalls")) || waterKindOf(own) === "falls") continue; if (regionFloor({ name: region.name, flag: floorFlagOf(region) }) !== "water" || region.flags?.[ID]?.regionSound === "off") continue; const kind = waterKindOf(own); if (!own.flowTo && (kind !== "still" || region.flags?.[ID]?.sea)) continue; riverRegions.push({ speed: !own.flowTo ? (swampWater(region.flags?.[ID]) ? "swamp" : "lake") : own.current === "swift" ? "swift" : "gentle", areas: regionAreas(region), keeps: !!own.noFreeze }); } catch { /* a broken region never breaks the rest */ }
+    try { const own = stepFlags(region.flags?.[ID]) ?? {}; if ((own.waterfall && bothSettingsOn("waterfalls")) || waterKindOf(own) === "falls") continue; if (regionFloor({ name: region.name, flag: floorFlagOf(region) }) !== "water" || region.flags?.[ID]?.regionSound === "off") continue; const kind = waterKindOf(own); if (!own.flowTo && (kind !== "still" || region.flags?.[ID]?.sea)) continue; riverRegions.push({ speed: !own.flowTo ? (swampWater(region.flags?.[ID]) ? "swamp" : "lake") : own.current === "swift" || own.current === "rapids" || kind === "rapids" ? "swift" : "gentle", areas: regionAreas(region), keeps: !!own.noFreeze }); } catch { /* a broken region never breaks the rest */ }
   }
 };
 // The night out of doors, constant (river-sound.mjs nightLevel): on a map with open ground, with Wildlife sounds on. Heard from the listener.

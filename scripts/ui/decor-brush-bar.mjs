@@ -550,7 +550,7 @@ export function openBrushBar({ onClose = () => {}, onChange = () => {}, onTab = 
         const other = choice('Any growth', BRUSH_CAVE_MORE, kind, (v) => setBrushCave(v));
         other.title = 'Every cave growth: cobwebs in its corners, water down its walls, steam from its floor, or bad air that starves the fires.'; extra.append(other, slider('How alike', BRUSH_TOL, 'tol', 1));
       } else {
-        if (remembered.floor === 'water') { const kind = choice('Water', WATER_KINDS, remembered.waterKind, (v) => { remembered.waterKind = v; }); kind.title = 'What new water regions are: a still pool, a river, rapids, a waterfall or the sea (which way it flows is set in the region panel).'; row.append(kind); }
+        if (remembered.floor === 'water') { const kind = choice('Water', WATER_KINDS, remembered.waterKind === 'rapids' ? 'river' : remembered.waterKind, (v) => { remembered.waterKind = v; }); kind.title = 'What new water regions are: a still pool, a river, a waterfall or the sea (which way it flows and how hard, rapids included, is set in the region panel).'; row.append(kind); }
         extra.append(slider('How alike', BRUSH_TOL, 'tol', 1), choice('Texture', TEXTURE_CHOICES, remembered.texture, (v) => { remembered.texture = v; }));
         const styles = TEXTURE_STYLES[remembered.floor];
         if (styles && remembered.texture !== 'off') { const style = choice('Style', styles, remembered.styles[remembered.floor] || styles[0][0], (v) => { remembered.styles[remembered.floor] = v; }); style.title = 'How new regions paint this floor, when they paint it.'; extra.append(style); }

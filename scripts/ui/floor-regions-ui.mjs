@@ -3,7 +3,7 @@
 
 import { detectWater, selectColourAt, areaPixels, mergeAreaProposals, fitSize, toRegionData, editableFloorRegionIds, areaProposalFromLoops, traceProposals, WATER_TUNING, AREA_FLOORS, floorName, floorColour, isAreaFloor, GENERATED_MARK, caveRegionsOn, caveWordOf } from "../engines/regions/floor-detect.mjs";
 import { planesFrom, solidMask, project, bindingFromProposal, levelList, tileFrameIsPlain } from "../engines/regions/image-plane.mjs";
-import { WATER_KINDS, WATER_TOWARD, flowChoices, waterFlows, waterKindOf, caveKindFlags, TEXTURE_STYLES, STEP_EDGE, stepEdge, stepListOf, stepIndexOf, changeStep } from "../engines/motion/region-steps.mjs";
+import { WATER_KINDS, WATER_TOWARD, flowChoices, waterFlows, pickedWaterKind, pickedCurrent, caveKindFlags, TEXTURE_STYLES, STEP_EDGE, stepEdge, stepListOf, stepIndexOf, changeStep } from "../engines/motion/region-steps.mjs";
 import { outlinePoint, hitOutline, changeVertex, validateOutline, smoothOutline, unionOutlines, subtractOutlines } from "../engines/regions/area-outline.mjs";
 import { sizeOrder, startSize, boxPoints, nearbyClicks, consensus, cutStart, cutFrom, solidCut, spotAt, sliverAt, smallSpots, maskPieces, cleanSelection, nextAreaId, smartProposal, keepToColours, colourCut } from "../engines/regions/smart-select.mjs";
 import { SMART_MODEL, smartModelShared, isSmartModelCached } from "./smart-model.mjs";
@@ -88,6 +88,7 @@ export const paintsTexture = (floor, texture, sceneTexture) => floor !== "lava" 
 export const CURRENT_OPTIONS = Object.freeze([
   ["", "Gentle"],
   ["swift", "Swift"],
+  ["rapids", "Rapids"],
 ]);
 export const WAVE_OPTIONS = Object.freeze([["", "With the wind"], ...WATER_TOWARD]);
 
@@ -223,7 +224,7 @@ function flowDefault(kind, flowTo) {
 }
 
 function currentDefault(kind, current) {
-  if (kind === "rapids" || kind === "falls") return "swift";
+  if (kind === "falls") return "swift";
   if (!waterFlows(kind)) return "";
   return current ?? "";
 }
@@ -642,9 +643,9 @@ export function savedAreaProposals(regions, { levelId, sceneRect, width, height,
   return list.filter((region) => onPicture(region, plane, levelId, editable)).map((region, index) => {
     const loops = regionImageLoops(region, { sceneRect, width, height, plane });
     const own = region.flags?.animater ?? {};
-    const kind = waterKindOf(own);
+    const kind = pickedWaterKind(own);
     const floor = overhead ? NO_FLOOR : (isAreaFloor(own.floor) ? own.floor : "water");
-    const savedChoices = { floor, overhead, generated: own.generated, waterKind: kind, flowTo: flowDefault(kind, own.flowTo), current: currentDefault(kind, own.current), waveTo: own.waveTo ?? "", seaBeach: own.seaBeach === "off" ? "off" : "", texture: textureOf(own.texture), pattern: patternOf(floor, own.textureStyles?.[floor]), edge: String(own.stepEdgeOff === true ? 0 : stepEdge(own)), overWater: own.overWater === true, stepsOwn: own.steps ? { steps: own.steps, stepsFloor: own.stepsFloor, step: own.step, stepsEdited: own.stepsEdited } : null };
+    const savedChoices = { floor, overhead, generated: own.generated, waterKind: kind, flowTo: flowDefault(kind, own.flowTo), current: currentDefault(kind, pickedCurrent(own)), oldRapids: own.waterKind === "rapids", waveTo: own.waveTo ?? "", seaBeach: own.seaBeach === "off" ? "off" : "", texture: textureOf(own.texture), pattern: patternOf(floor, own.textureStyles?.[floor]), edge: String(own.stepEdgeOff === true ? 0 : stepEdge(own)), overWater: own.overWater === true, stepsOwn: own.steps ? { steps: own.steps, stepsFloor: own.stepsFloor, step: own.step, stepsEdited: own.stepsEdited } : null };
     savedChoices.step = stepStart(floor, savedChoices.stepsOwn);
     return { ...areaProposalFromLoops(loops, width, height), id: `area-${index + 1}`, regionId: region.id, name: region.name ?? (overhead ? "Cover" : floorName(floor)), floor, overhead, savedChoices, preselected: false };
   }).filter((proposal) => proposal.loops.length).map((proposal, i) => ({ ...proposal, id: `area-${i + 1}` }));
@@ -697,7 +698,8 @@ export function planFloorCreate({ proposals, picked, sceneRect, imageWidth, imag
       if (own.floor === "lava") for (const [key, value] of Object.entries(caveKindFlags({}, "lava"))) if (key !== "floor") patch[`flags.animater.${key}`] = value;
     }
     if (own.floor === "water") {
-      const kindChanged = row.waterKind !== before.waterKind || wasFloor !== "water";
+      // (A region saved as the old kind "Rapids" is written out as a river with that current.)
+      const kindChanged = row.waterKind !== before.waterKind || wasFloor !== "water" || before.oldRapids === true;
       for (const key of WATER_KEYS) {
         if (row[key] !== before[key] || (kindChanged && ["waterKind", "flowTo", "current"].includes(key))) patch[`flags.animater.${key}`] = own[key] ?? "";
       }

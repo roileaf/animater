@@ -19,7 +19,7 @@ export const STEP_LOOK_NAMES = Object.freeze(LOOKS.map(([key, , name, group]) =>
 // The effects a step can switch on: the region's Cavern choices, and its dripping water.
 export const STEP_EFFECTS = Object.freeze([['', 'None'], ['mist', 'Mist on the floor'], ['drips', 'Dripping water'], ['steam', 'Steam vents'], ['lava', 'Lava'], ['lava-cracking', 'Lava (cracking)'], ['lava-crust', 'Lava (crust)'], ['wet', 'Wet walls'], ['webs', 'Cobwebs'], ['fungus-green', 'Glowing fungus (green)'], ['fungus-blue', 'Glowing fungus (blue)'], ['fungus-violet', 'Glowing fungus (violet)'], ['crystals-amethyst', 'Crystals (amethyst)'], ['crystals-quartz', 'Crystals (clear quartz)'], ['crystals-rose', 'Crystals (rose)'], ['foul', 'Bad air']]);
 // A step's own current, over the river's: '' follows the river's (none of its own saved).
-export const STEP_SPEEDS = Object.freeze([['', 'As the river'], ['slower', 'Very slow'], ['slow', 'Slow'], ['gentle', 'Gentle'], ['swift', 'Swift']]);
+export const STEP_SPEEDS = Object.freeze([['', 'As the river'], ['slower', 'Very slow'], ['slow', 'Slow'], ['gentle', 'Gentle'], ['swift', 'Swift'], ['rapids', 'Rapids']]);
 export const STEP_SECONDS = 6;
 // How far a region's edge fades, in about squares: `stepEdge` in its flags.
 export const STEP_EDGE = Object.freeze({ min: 0.1, max: 3, usual: 1 });
@@ -141,11 +141,22 @@ export const unfitForLife = (own) => NO_HOME_LOOKS.has(activeStep(own)?.look);
 // Water with something painted over the map: what moves on it can't show the map's picture, which is not what is seen there.
 export const paintsOverWater = (own, floor, sceneChoice) => stepLook(own, floor).look !== 'none' || showsTexture(own, sceneChoice);
 
-// What a region's water does: said outright (`waterKind`), else going by what it is marked as.
-export const WATER_KINDS = Object.freeze([['still', 'Still pool'], ['river', 'River'], ['rapids', 'Rapids'], ['falls', 'Waterfall'], ['sea', 'Sea']]);
+// What a region's water does: said outright (`waterKind`), else going by what it is marked as. Rapids are no kind of their
+// own to pick but a river at its hardest, its Current 'rapids'; regions saved as the old kind "Rapids" still read as rapids.
+export const WATER_KINDS = Object.freeze([['still', 'Still pool'], ['river', 'River'], ['falls', 'Waterfall'], ['sea', 'Sea']]);
 export const WATER_TOWARD = Object.freeze([['n', 'North'], ['ne', 'North-east'], ['e', 'East'], ['se', 'South-east'], ['s', 'South'], ['sw', 'South-west'], ['w', 'West'], ['nw', 'North-west']]);
 // What the water engine does with it. Region configuration's ticks for a waterfall and the sea are their own drawings, apart from this.
-export const waterKindOf = (own) => { const said = own?.waterKind; if (WATER_KINDS.some(([key]) => key === said)) return said; return own?.flowTo ? 'river' : 'still'; };
+export const waterKindOf = (own) => {
+  const said = own?.waterKind, kind = said === 'rapids' || WATER_KINDS.some(([key]) => key === said) ? said : own?.flowTo ? 'river' : 'still';
+  return kind === 'river' && own?.current === 'rapids' ? 'rapids' : kind;
+};
+// What the Kind picker shows for it (rapids are a river) and what its Current picker shows (the old kind "Rapids" is the current).
+export const pickedWaterKind = (own) => { const kind = waterKindOf(own); return kind === 'rapids' ? 'river' : kind; };
+export const pickedCurrent = (own) => (own?.waterKind === 'rapids' ? 'rapids' : own?.current ?? '');
+// The flags to save for a river's current; a region saved as the old kind "Rapids" becomes a river with it.
+export const waterCurrentFlags = (own, current) => ({ current, ...(own?.waterKind === 'rapids' ? { waterKind: 'river' } : {}) });
+// Water fast enough to break white and roar: swift, or rapids.
+export const fastCurrent = (current) => current === 'swift' || current === 'rapids';
 // How deep a region's water is, for how it looks. `hold`: how soon its own colour takes over from its bed; `dark`: how much of it is the dark of deep water, over the fish too; `tint`: a clear sea's own colours instead of the map's, turquoise to deep blue.
 export const WATER_DEPTHS = Object.freeze([['shallow', 'Shallow'], ['', 'Medium'], ['deep', 'Deep'], ['abyss', 'Very deep'], ['turquoise', 'Clear turquoise']]);
 const DEPTH_LOOKS = Object.freeze({ shallow: Object.freeze({ hold: 0.35, dark: 0 }), deep: Object.freeze({ hold: 1.35, dark: 0.4 }), abyss: Object.freeze({ hold: 1.6, dark: 0.72 }), turquoise: Object.freeze({ hold: 1, dark: 0, tint: true }) });
@@ -160,7 +171,8 @@ export const noLifeOnWater = (own) => { const kind = waterKindOf(own); return !!
 // The flags to save for a kind of water: which way it runs and how fast go with it.
 export function waterKindFlags(own, kind) {
   const flows = waterFlows(kind);
-  return { waterKind: kind, flowTo: flows ? own?.flowTo || 's' : '', ...(kind === 'rapids' || kind === 'falls' ? { current: 'swift' } : !flows ? { current: '' } : {}) };
+  if (kind === 'rapids') return { waterKind: 'river', flowTo: own?.flowTo || 's', current: 'rapids' };
+  return { waterKind: kind, flowTo: flows ? own?.flowTo || 's' : '', ...(kind === 'falls' ? { current: 'swift' } : !flows ? { current: '' } : {}) };
 }
 
 // The flags to save to move to a step (it goes round at either end). `at`: where the GM clicked.

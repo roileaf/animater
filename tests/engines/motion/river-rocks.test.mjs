@@ -237,3 +237,15 @@ test('the water fills a drawn outline by its smoothed edge, and the check has a 
   assert.match(marking, /if \(o\.added\) state\.rocks\.splice\(j, 1\); else \{ o\.replaced = true; o\.kept = false; \}/, 'a drawn outline stands for the rocks it encloses');
   assert.match(marking, /if \(r\.replaced\) continue;/, 'their rings are hidden');
 });
+
+test('rapids break white over the rocks: piled on each rock, static breaks with rushing lace, no ragged edge, no shear', async () => {
+  const { WATER_SHADERS: S } = await import('../../../scripts/engines/motion/water-engine.mjs');
+  for (const frag of [S.full, S.simple]) {
+    assert.match(frag, /else if \(uRapids > 0\.5\)/, 'the rapids draw their own white water');
+    assert.match(frag, /float inside = smoothstep\(0\.05, 0\.95, mask\.g \+/, "faded in raggedly from the region's edge, never an outlined blob");
+    assert.match(frag, /vec2 carry = dir0 \* length\(drift\);/, "the lace is carried the region's one way, so its holes never shear into whirls");
+    assert.match(frag, /rockHeap = max\(face \* 0\.9, tongue/, 'each rock heaps the white on its face and trails a tongue');
+    assert.match(frag, /rockFoam \*= hug; rockCrest \*= hug;/, "the rocks' own streaks give way to the rapids' white");
+    assert.doesNotMatch(frag, /rapidsRidge|rockWave/, 'no random relief or wave chains (rejected)');
+  }
+});
