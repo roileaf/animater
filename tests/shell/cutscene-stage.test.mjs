@@ -1,0 +1,204 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { stageAt, pickTopmost, createStage, mediaTarget } from "../../scripts/shell/cutscene-stage.mjs";
+import { newCutscene } from "../../scripts/engines/cutscene/cutscene-model.mjs";
+
+const base = () => {
+  const cs = newCutscene("T");
+  cs.cam = [{ id: "c1", t: 0, x: 100, y: 200, scale: 0.5, mode: "cut", glide: 0 }];
+  return cs;
+};
+const text = (o = {}) => ({ id: "tx", type: "text", t: 1, d: 3, text: "Hello", x: 10, y: 20, font: "title", size: 50, color: "#fff", anim: "fade", ...o });
+const fx = (o = {}) => ({ id: "fx", type: "fx", source: "jb2a", file: "a/b.webm", t: 2, d: 2, x: 5, y: 6, scale: 1.5, loop: true, ...o });
+
+test("camera comes from cameraAt, null when there are no keys", () => {
+  assert.deepEqual(stageAt(base(), 1, { tokens: new Set() }).camera, { x: 100, y: 200, scale: 0.5 });
+  assert.equal(stageAt(newCutscene("E"), 1, { tokens: new Set() }).camera, null);
+});
+
+test("a token without keys is left out, and so is one that is gone", () => {
+  const cs = base();
+  cs.tokens.a = [{ id: "k", t: 0, x: 1, y: 2, hidden: false }];
+  cs.tokens.gone = [{ id: "k2", t: 0, x: 1, y: 2, hidden: false }];
+  const s = stageAt(cs, 0, { tokens: new Set(["a", "b"]) });
+  assert.deepEqual(Object.keys(s.tokens), ["a"]);
+  assert.deepEqual(s.tokens.a, { x: 1, y: 2, alpha: 1 });
+});
+
+test("hidden token: alpha 0 for players, 0.3 for the GM", () => {
+  const cs = base();
+  cs.tokens.a = [{ id: "k", t: 0, x: 1, y: 2, hidden: true }];
+  assert.equal(stageAt(cs, 0, { tokens: new Set(["a"]), gm: false }).tokens.a.alpha, 0);
+  assert.equal(stageAt(cs, 0, { tokens: new Set(["a"]), gm: true }).tokens.a.alpha, 0.3);
+});
+
+test("a text clip is absent outside its window, present inside with look and fade", () => {
+  const cs = base();
+  cs.clips = [text({ anim: "type" })];
+  const none = (t) => stageAt(cs, t, { tokens: new Set() }).objects;
+  assert.equal(none(0.5).length, 0);
+  assert.equal(none(4).length, 0);
+  const [o] = none(1.5);
+  assert.equal(o.id, "tx");
+  assert.equal(o.type, "text");
+  assert.equal(o.text, "Hello".slice(0, 11));
+  cs.clips = [text()];
+  const [f] = stageAt(cs, 1.175, { tokens: new Set() }).objects;
+  assert.ok(Math.abs(f.alpha - 0.5) < 1e-9);
+  assert.equal(f.scale, 1);
+});
+
+test("text px follows the camera width: size * (screenWidth / scale) / 1000", () => {
+  const cs = base();
+  cs.clips = [text()];
+  const [o] = stageAt(cs, 2, { tokens: new Set(), screenWidth: 1000 }).objects;
+  assert.equal(o.size, 50 * (1000 / 0.5) / 1000);
+  assert.equal(o.font, "title");
+  assert.equal(o.color, "#fff");
+  const [d] = stageAt(cs, 2, { tokens: new Set() }).objects;
+  assert.equal(d.size, 50 * (1920 / 0.5) / 1000);
+});
+
+test("a JB2A clip on a token follows that token's stage position", () => {
+  const cs = base();
+  cs.tokens.a = [{ id: "k1", t: 0, x: 0, y: 0, hidden: false }, { id: "k2", t: 4, x: 400, y: 200, hidden: false }];
+  cs.clips = [fx({ on: "a" })];
+  const s = stageAt(cs, 2, { tokens: new Set(["a"]) });
+  const [o] = s.objects;
+  assert.equal(o.x, s.tokens.a.x);
+  assert.equal(o.y, s.tokens.a.y);
+  assert.equal(o.on, "a");
+  assert.equal(o.type, "video");
+});
+
+test("a clip on a gone token is skipped", () => {
+  const cs = base();
+  cs.clips = [fx({ on: "a" })];
+  assert.equal(stageAt(cs, 2.5, { tokens: new Set() }).objects.length, 0);
+});
+
+test("mediaTime is t minus the clip start; file, scale and loop come through", () => {
+  const cs = base();
+  cs.clips = [fx()];
+  const [o] = stageAt(cs, 3.25, { tokens: new Set() }).objects;
+  assert.equal(o.mediaTime, 1.25);
+  assert.equal(o.file, "a/b.webm");
+  assert.equal(o.scale, 1.5);
+  assert.equal(o.loop, true);
+  assert.deepEqual([o.x, o.y], [5, 6]);
+});
+
+test("animater recipe clips and sounds are fired, not stage objects", () => {
+  const cs = base();
+  cs.clips = [fx({ source: "animater", recipe: "boom", file: undefined }), { id: "s", type: "sound", t: 2, d: 2, file: "x.ogg", volume: 1, fadeOut: 0 }];
+  assert.equal(stageAt(cs, 2.5, { tokens: new Set() }).objects.length, 0);
+});
+
+test("a picture is an img object; a video file picture is a video object", () => {
+  const cs = base();
+  cs.clips = [
+    { id: "p", type: "img", t: 0, d: 5, file: "a.png", x: 1, y: 2, scale: 2 },
+    { id: "v", type: "img", t: 0, d: 5, file: "a.WEBM", x: 1, y: 2, scale: 2 },
+  ];
+  const [p, v] = stageAt(cs, 2, { tokens: new Set() }).objects;
+  assert.equal(p.type, "img");
+  assert.equal(p.alpha, 1);
+  assert.equal(v.type, "video");
+  assert.equal(v.mediaTime, 2);
+});
+
+test("pickTopmost returns the last (top) box holding the point", () => {
+  const boxes = [{ id: "a", x: 0, y: 0, width: 10, height: 10 }, { id: "b", x: 5, y: 5, width: 10, height: 10 }];
+  assert.equal(pickTopmost(boxes, { x: 6, y: 6 }), "b");
+  assert.equal(pickTopmost(boxes, { x: 1, y: 1 }), "a");
+  assert.equal(pickTopmost(boxes, { x: 50, y: 1 }), null);
+});
+
+// ---- createStage with a fake canvas ----
+function fakePixi() {
+  class Node { constructor() { this.children = []; this.position = { set: (x, y) => { this.x = x; this.y = y; } }; this.scale = { set: (s) => { this.sx = s; } }; this.anchor = { set() {} }; this.alpha = 1; this.visible = true; this.destroyed = false; }
+    addChild(c) { this.children.push(c); c.parent = this; return c; }
+    removeChild(c) { this.children = this.children.filter((k) => k !== c); }
+    destroy() { this.destroyed = true; this.parent?.removeChild(this); }
+    getBounds() { return { x: 0, y: 0, width: 10, height: 10 }; } }
+  class Container extends Node {}
+  class Sprite extends Node { constructor(t) { super(); this.texture = t; } }
+  class Text extends Node { constructor(text, style) { super(); this.text = text; this.style = style; } }
+  class Graphics extends Node { clear() { return this; } beginFill() { return this; } drawRoundedRect() { return this; } endFill() { return this; } }
+  class TextStyle { constructor(o) { Object.assign(this, o); } }
+  return { Container, Sprite, Text, Graphics, TextStyle, UPDATE_PRIORITY: { NORMAL: 0 } };
+}
+
+function withFakeCanvas(loadTexture, fn) {
+  const saved = { PIXI: globalThis.PIXI, canvas: globalThis.canvas, foundry: globalThis.foundry };
+  const interfaceLayer = new (fakePixi().Container)();
+  globalThis.PIXI = fakePixi();
+  interfaceLayer.addChild = function (c) { this.children.push(c); c.parent = this; return c; };
+  globalThis.canvas = { ready: true, interface: interfaceLayer, tokens: { get: () => null }, pan() {}, app: { ticker: { add() {}, remove() {} }, view: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }) }, renderer: { screen: { width: 100 } } } };
+  globalThis.foundry = { canvas: { loadTexture }, audio: {} };
+  const restore = () => { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete globalThis[k]; else globalThis[k] = v; } };
+  return Promise.resolve(fn()).finally(restore);
+}
+
+const wait = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+
+test("a picture that fails to load lands in stage.missing and nothing throws", async () => {
+  await withFakeCanvas(async () => { throw new Error("404"); }, async () => {
+    const cs = base();
+    cs.clips = [{ id: "p", type: "img", t: 0, d: 5, file: "nope.png", x: 1, y: 2, scale: 1 }];
+    const stage = createStage({});
+    stage.paint(stageAt(cs, 1, { tokens: new Set() }), { playing: false });
+    await wait();
+    assert.ok(stage.missing.has("p"));
+    stage.paint(stageAt(cs, 1.1, { tokens: new Set() }), { playing: false });
+    assert.equal(stage.objectAt({ x: 5, y: 5 }), null);
+    stage.release();
+  });
+});
+
+test("a null texture counts as missing; a good one paints and objectAt finds it", async () => {
+  const tex = { valid: true };
+  await withFakeCanvas(async (src) => (src === "good.png" ? tex : null), async () => {
+    const cs = base();
+    cs.clips = [
+      { id: "bad", type: "img", t: 0, d: 5, file: "bad.png", x: 1, y: 2, scale: 1 },
+      { id: "ok", type: "img", t: 0, d: 5, file: "good.png", x: 1, y: 2, scale: 1 },
+    ];
+    const stage = createStage({});
+    stage.paint(stageAt(cs, 1, { tokens: new Set() }), { playing: false });
+    await wait();
+    stage.paint(stageAt(cs, 1, { tokens: new Set() }), { playing: false });
+    assert.deepEqual([...stage.missing], ["bad"]);
+    assert.equal(stage.objectAt({ x: 5, y: 5 }), "ok");
+    stage.release();
+    assert.equal(globalThis.canvas.interface.children.length, 0);
+  });
+});
+
+test("text paints without loading anything, and leaving its window removes it", async () => {
+  await withFakeCanvas(async () => null, async () => {
+    const cs = base();
+    cs.clips = [text()];
+    const stage = createStage({});
+    stage.paint(stageAt(cs, 2, { tokens: new Set() }), { playing: false });
+    assert.equal(stage.objectAt({ x: 5, y: 5 }), "tx");
+    stage.paint(stageAt(cs, 9, { tokens: new Set() }), { playing: false });
+    assert.equal(stage.objectAt({ x: 5, y: 5 }), null);
+    stage.release();
+  });
+});
+
+test("the module paints nothing and does not throw when there is no canvas", () => {
+  const stage = createStage({});
+  stage.paint(stageAt(base(), 1, { tokens: new Set() }), { playing: false });
+  stage.fire(base(), 0, 1);
+  stage.stopSounds();
+  stage.release();
+  assert.equal(stage.objectAt({ x: 1, y: 1 }), null);
+});
+
+test("mediaTarget wraps when looping and clamps at the last frame when not", () => {
+  assert.equal(mediaTarget(7, 3, true), 1);
+  assert.ok(mediaTarget(7, 3, false) < 3 && mediaTarget(7, 3, false) > 2.99);
+  assert.equal(mediaTarget(2, NaN, true), 2);
+});

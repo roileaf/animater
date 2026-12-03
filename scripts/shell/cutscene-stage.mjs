@@ -1,0 +1,412 @@
+// The cutscene stage: what the map shows at time t. The pure half (stageAt) turns a cutscene and a time into camera,
+// token positions and the words, pictures and videos on the map. The Foundry half (createStage) pans the canvas, holds
+// the tokens where the cutscene puts them, keeps one PIXI object per clip in a container on the canvas, and fires the
+// effects and sounds that start. PIXI, canvas, foundry and game are only touched inside functions, so this file imports
+// under plain node.
+import { cameraAt, tokenAt, clipsAt, startsBetween, fadeAlpha, textLook, textPx } from "../engines/cutscene/cutscene-model.mjs";
+
+const DEFAULT_SCREEN_W = 1920;
+const GM_HIDDEN_ALPHA = 0.3;
+const VIDEO_EXT = /\.(webm|mp4|m4v|ogv)(\?.*)?$/i;
+const isVideoFile = (file) => VIDEO_EXT.test(String(file ?? ""));
+
+// ---- Pure: what the screen shows at time t ----
+
+// `opts.tokens`: a Set of the token ids on the scene now. A token with no keys is left out, so the real one stays as it
+// is; one no longer on the scene is left out too, and so are clips placed on it. `opts.gm`: in the director's view a
+// hidden token still shows, faintly. `opts.screenWidth`: the screen's width in pixels, for the size of words.
+// Animater recipe clips and sounds are fired, not painted, so they are not objects.
+export function stageAt(cs, t, opts = {}) {
+  const live = opts?.tokens;
+  const gm = !!opts?.gm;
+  const camera = cameraAt(cs, t);
+  const tokens = {};
+  for (const id of Object.keys(cs?.tokens || {})) {
+    if (live && !live.has(id)) continue;
+    const at = tokenAt(cs, id, t);
+    if (!at) continue;
+    tokens[id] = { x: at.x, y: at.y, alpha: gm ? Math.max(GM_HIDDEN_ALPHA, at.alpha) : at.alpha };
+  }
+  const camWidth = (opts?.screenWidth ?? DEFAULT_SCREEN_W) / (camera?.scale ?? opts?.fallbackScale ?? 1);
+  const objects = [];
+  for (const clip of clipsAt(cs, t)) {
+    if (clip.on && live && !live.has(clip.on)) continue;
+    const obj = objectOf(clip, t, camWidth, tokens);
+    if (obj) objects.push(obj);
+  }
+  return { camera, tokens, objects };
+}
+
+function objectOf(clip, t, camWidth, tokens) {
+  if (clip.type === 'text') {
+    const look = textLook(clip, t);
+    return { id: clip.id, type: 'text', x: clip.x, y: clip.y, alpha: look.alpha, text: look.text, font: clip.font, size: textPx(clip, camWidth), color: clip.color, scale: look.scale, who: clip.who };
+  }
+  const alpha = fadeAlpha(clip, t);
+  const mediaTime = t - clip.t;
+  if (clip.type === 'img') {
+    if (!clip.file) return null;
+    const base = { id: clip.id, x: clip.x, y: clip.y, alpha, file: clip.file, scale: clip.scale };
+    return isVideoFile(clip.file) ? { ...base, type: 'video', loop: true, mediaTime } : { ...base, type: 'img' };
+  }
+  if (clip.type === 'fx' && clip.source !== 'animater' && clip.file) {
+    const own = clip.on ? tokens[clip.on] : null;
+    const out = { id: clip.id, type: 'video', x: own ? own.x : clip.x, y: own ? own.y : clip.y, alpha, file: clip.file, scale: clip.scale, loop: !!clip.loop, mediaTime };
+    if (clip.on) { out.on = clip.on; out.live = !own; }
+    return out;
+  }
+  return null;
+}
+
+// Where a video should be: looping wraps, once clamps at the last frame.
+export function mediaTarget(mediaTime, duration, loop) {
+  const t = Math.max(0, mediaTime);
+  if (!(duration > 0) || !Number.isFinite(duration)) return t;
+  return loop ? t % duration : Math.min(t, Math.max(0, duration - 0.001));
+}
+
+// The top-most box holding the point. `boxes` run bottom to top, each {id, x, y, width, height}.
+export function pickTopmost(boxes, p) {
+  for (let i = boxes.length - 1; i >= 0; i--) {
+    const b = boxes[i];
+    if (p.x >= b.x && p.y >= b.y && p.x <= b.x + b.width && p.y <= b.y + b.height) return b.id;
+  }
+  return null;
+}
+
+// ---- Token pictures held by the cutscene ----
+// main.mjs's ConditionBody asks cutsceneHolds() and steps aside for these, or its breathing would write the picture
+// back to the token's real spot every frame.
+const held = new Map();
+let hold = null;
+export const cutsceneHolds = (token) => held.has(token?.id) && held.get(token.id).token === token;
+
+function applyHold() {
+  for (const [id, h] of held) {
+    const token = h.token;
+    if (!token || token.destroyed || !token.mesh || token.mesh.destroyed) { held.delete(id); continue; }
+    const { x, y, alpha } = h.at;
+    token.position.set(x, y);
+    token.mesh.position.set(x + token.w / 2, y + token.h / 2);
+    // The cutscene's alpha is absolute (times the token's own configured opacity), not times the look the token had when
+    // it was grabbed: a token grabbed while hidden must still fade in fully.
+    const own = Number.isFinite(token.document?.alpha) ? token.document.alpha : 1;
+    token.mesh.alpha = own * alpha;
+    // The picture is only the mesh: the nameplate, border, bars and effect icons live on the token itself.
+    token.alpha = alpha;
+    token.renderable = h.renderable && alpha > 0;
+  }
+}
+
+function holdTokens(tokens) {
+  const canvas = globalThis.canvas;
+  for (const id of [...held.keys()]) if (!(id in tokens)) releaseToken(id);
+  for (const [id, at] of Object.entries(tokens)) {
+    const token = canvas?.tokens?.get?.(id);
+    if (!token?.mesh) continue;
+    let h = held.get(id);
+    if (!h || h.token !== token) {
+      h = { token, x: token.position.x, y: token.position.y, meshX: token.mesh.position.x, meshY: token.mesh.position.y, alpha: token.mesh.alpha, tokenAlpha: token.alpha, renderable: token.renderable, docX: token.document?.x, docY: token.document?.y, hidden: !!token.document?.hidden, at };
+      held.set(id, h);
+    }
+    h.at = at;
+  }
+  // Foundry and Animater's own body both write the picture back each frame; this runs after them and before the draw.
+  if (held.size && !hold && canvas?.app?.ticker) {
+    hold = applyHold;
+    canvas.app.ticker.add(hold, null, globalThis.PIXI?.UPDATE_PRIORITY?.NORMAL ?? 0);
+  }
+  applyHold();
+}
+
+function releaseToken(id) {
+  const h = held.get(id);
+  held.delete(id);
+  const token = h?.token;
+  if (!token || token.destroyed) return;
+  try {
+    // Back where it stood, unless its document moved meanwhile (the cutscene's end written to it): then where the
+    // document now is, or the old spot would show for a frame or two before Foundry's own refresh.
+    const doc = token.document;
+    const moved = doc && Number.isFinite(doc.x) && Number.isFinite(doc.y) && (doc.x !== h.docX || doc.y !== h.docY);
+    const x = moved ? doc.x : h.x, y = moved ? doc.y : h.y;
+    token.position.set(x, y);
+    if (token.mesh && !token.mesh.destroyed) {
+      if (moved) token.mesh.position.set(x + token.w / 2, y + token.h / 2); else token.mesh.position.set(h.meshX, h.meshY);
+    }
+    // The alphas saved at the grab were the hidden look if the cutscene revealed the token meanwhile: then Foundry's own
+    // target alpha for it now, or it would blink out for a frame before the refresh.
+    const revealed = h.hidden && !token.document?.hidden;
+    token.alpha = revealed ? (token._getTargetAlpha?.() ?? 1) : h.tokenAlpha;
+    if (token.mesh && !token.mesh.destroyed) token.mesh.alpha = revealed ? token.alpha * (token.document?.alpha ?? 1) : h.alpha;
+    token.renderable = h.renderable;
+    token.renderFlags?.set?.({ refreshPosition: true, refreshMesh: true, refreshState: true, refreshVisibility: true });
+  } catch { /* the token went away meanwhile */ }
+}
+
+// ---- Loading ----
+const LOAD_TIMEOUT_MS = 15000;
+
+async function loadImage(file) {
+  const load = globalThis.foundry?.canvas?.loadTexture ?? globalThis.loadTexture;
+  if (!load) throw new Error('no texture loader');
+  const texture = await load(file);
+  if (!texture) throw new Error('image did not load');
+  return texture;
+}
+
+// A video of its own per clip (not Foundry's shared cache), so two clips of one file can sit at different moments.
+function loadVideo(file, loop) {
+  return new Promise((resolve, reject) => {
+    const doc = globalThis.document;
+    if (!doc?.createElement || !globalThis.PIXI?.Texture) { reject(new Error('no video support')); return; }
+    const video = doc.createElement('video');
+    video.muted = true;
+    video.loop = !!loop;
+    video.playsInline = true;
+    video.crossOrigin = 'anonymous';
+    video.preload = 'auto';
+    const drop = () => { try { video.pause(); video.removeAttribute('src'); video.load(); } catch { /* gone */ } };
+    const timer = setTimeout(() => { drop(); reject(new Error('video timed out')); }, LOAD_TIMEOUT_MS);
+    video.addEventListener('loadeddata', () => {
+      clearTimeout(timer);
+      try {
+        const texture = globalThis.PIXI.Texture.from(video, { resourceOptions: { autoPlay: false } });
+        resolve({ texture, video });
+      } catch (error) { drop(); reject(error); }
+    }, { once: true });
+    video.addEventListener('error', () => { clearTimeout(timer); drop(); reject(new Error('video did not load')); }, { once: true });
+    video.src = file;
+  });
+}
+
+// ---- Words ----
+const FONT_STYLES = {
+  title: (px, color) => ({ fontFamily: 'Georgia, "Times New Roman", serif', fontWeight: 'bold', fill: color, letterSpacing: px * 0.06, dropShadow: true, dropShadowColor: '#000000', dropShadowAlpha: 0.85, dropShadowBlur: Math.max(2, px * 0.12), dropShadowDistance: px * 0.06, dropShadowAngle: Math.PI / 2 }),
+  speech: (px, color) => ({ fontFamily: '"Segoe UI", Arial, sans-serif', fill: color, wordWrap: true, wordWrapWidth: px * 16, align: 'left' }),
+  hand: (px, color) => ({ fontFamily: '"Segoe Script", "Bradley Hand", "Comic Sans MS", cursive', fontStyle: 'italic', fill: color, stroke: '#000000', strokeThickness: Math.max(1, px * 0.06), wordWrap: true, wordWrapWidth: px * 20 }),
+  rune: (px, color) => ({ fontFamily: 'Papyrus, Copperplate, "Palatino Linotype", fantasy', fill: color, letterSpacing: px * 0.14, stroke: '#1a0f2e', strokeThickness: Math.max(1, px * 0.08), dropShadow: true, dropShadowColor: color, dropShadowAlpha: 0.6, dropShadowBlur: Math.max(3, px * 0.25), dropShadowDistance: 0 }),
+};
+
+function paintText(entry, obj) {
+  const PIXI = globalThis.PIXI;
+  const key = `${obj.font}|${obj.size}|${obj.color}`;
+  if (!entry.text) {
+    entry.text = new PIXI.Text('', new PIXI.TextStyle({ fill: '#ffffff' }));
+    entry.text.anchor.set(0.5);
+    entry.text.resolution = 2;
+    entry.bg = new PIXI.Graphics();
+    entry.container.addChild(entry.bg);
+    entry.container.addChild(entry.text);
+  }
+  if (entry.styleKey !== key) {
+    entry.styleKey = key;
+    const make = FONT_STYLES[obj.font] ?? FONT_STYLES.title;
+    entry.text.style = new PIXI.TextStyle({ ...make(obj.size, obj.color), fontSize: obj.size });
+    entry.boxed = null;
+  }
+  const shown = obj.font === 'speech' && obj.who ? `${obj.who}: ${obj.text}` : obj.text;
+  if (entry.text.text !== shown) { entry.text.text = shown; entry.boxed = null; }
+  // Speech sits in a dark rounded box sized to the words.
+  if (obj.font === 'speech' && entry.boxed !== shown + key) {
+    entry.boxed = shown + key;
+    const w = (entry.text.width ?? 0), h = (entry.text.height ?? 0), pad = obj.size * 0.45;
+    entry.bg.clear().beginFill(0x10101a, 0.78).drawRoundedRect(-w / 2 - pad, -h / 2 - pad * 0.7, w + pad * 2, h + pad * 1.4, obj.size * 0.5).endFill();
+  } else if (obj.font !== 'speech' && entry.boxed !== 'none') {
+    entry.boxed = 'none';
+    entry.bg.clear();
+  }
+}
+
+// ---- The Foundry part ----
+export function createStage(deps = {}) {
+  const missing = new Set();
+  const entries = new Map();   // clip id -> { id, kind, file, container, ... }
+  let layer = null;
+  let sounds = [];             // { playing, timers }
+  let released = false;
+
+  const canvas = () => globalThis.canvas;
+
+  function ensureLayer() {
+    const cv = canvas();
+    const PIXI = globalThis.PIXI;
+    if (!cv?.interface || !PIXI?.Container) return null;
+    if (layer && !layer.destroyed && layer.parent === cv.interface) return layer;
+    layer = new PIXI.Container();
+    layer.sortableChildren = true;
+    layer.zIndex = 400;
+    layer.eventMode = 'none';
+    cv.interface.addChild(layer);
+    return layer;
+  }
+
+  function disposeEntry(entry) {
+    entries.delete(entry.id);
+    try {
+      if (entry.video) { entry.video.pause(); entry.video.removeAttribute('src'); entry.video.load(); }
+      entry.ownTexture?.destroy?.(true);
+    } catch { /* already gone */ }
+    try { if (!entry.container.destroyed) entry.container.destroy({ children: true }); } catch { /* already gone */ }
+  }
+
+  function startLoad(entry, obj) {
+    const run = obj.type === 'video' ? loadVideo(obj.file, obj.loop) : loadImage(obj.file).then((texture) => ({ texture }));
+    run.then(({ texture, video }) => {
+      if (released || entries.get(entry.id) !== entry) {
+        try { if (video) { video.pause(); video.removeAttribute('src'); video.load(); texture?.destroy?.(true); } } catch { /* gone */ }
+        return;
+      }
+      const sprite = new globalThis.PIXI.Sprite(texture);
+      sprite.anchor.set(0.5);
+      entry.container.addChild(sprite);
+      entry.sprite = sprite;
+      if (video) { entry.video = video; entry.ownTexture = texture; video.addEventListener('seeked', () => { try { texture.baseTexture?.resource?.update?.(); } catch { /* texture gone */ } }); }
+      entry.loaded = true;
+    }).catch((error) => {
+      if (released || entries.get(entry.id) !== entry) return;
+      entry.failed = true;
+      missing.add(entry.id);
+      console.warn(`Animater | cutscene file "${obj.file}" did not load`, error?.message ?? error);
+    });
+  }
+
+  function syncVideo(entry, obj, playing) {
+    const v = entry.video;
+    if (!v) return;
+    v.loop = !!obj.loop;
+    const want = mediaTarget(obj.mediaTime, v.duration, obj.loop);
+    if (playing) {
+      if (v.paused) { try { v.currentTime = want; } catch { /* not seekable yet */ } Promise.resolve(v.play()).catch(() => {}); }
+      else if (Math.abs(v.currentTime - want) > 0.5 && !(obj.loop && v.duration && Math.abs(Math.abs(v.currentTime - want) - v.duration) < 0.5)) { try { v.currentTime = want; } catch { /* not seekable */ } }
+    } else {
+      if (!v.paused) v.pause();
+      if (Math.abs(v.currentTime - want) > 0.02) { try { v.currentTime = want; } catch { /* not seekable */ } }
+    }
+  }
+
+  function placeOf(obj, tokens) {
+    if (!obj.on) return { x: obj.x, y: obj.y };
+    const token = canvas()?.tokens?.get?.(obj.on);
+    const at = tokens?.[obj.on];
+    const w = token?.w ?? 0, h = token?.h ?? 0;
+    if (at) return { x: at.x + w / 2, y: at.y + h / 2 };
+    if (token && Number.isFinite(token.document?.x)) return { x: token.document.x + w / 2, y: token.document.y + h / 2 };
+    return { x: obj.x, y: obj.y };
+  }
+
+  function paintObjects(stage, playing) {
+    const parent = ensureLayer();
+    if (!parent) return;
+    const live = new Set((stage.objects ?? []).map((o) => o.id));
+    for (const entry of [...entries.values()]) if (!live.has(entry.id)) { missing.delete(entry.id); disposeEntry(entry); }
+    (stage.objects ?? []).forEach((obj, i) => {
+      let entry = entries.get(obj.id);
+      if (entry && (entry.kind !== obj.type || entry.file !== obj.file)) { missing.delete(obj.id); disposeEntry(entry); entry = null; }
+      if (!entry) {
+        entry = { id: obj.id, kind: obj.type, file: obj.file, container: new globalThis.PIXI.Container(), loaded: false, failed: false };
+        entries.set(obj.id, entry);
+        parent.addChild(entry.container);
+        if (obj.type !== 'text') startLoad(entry, obj);
+      }
+      if (entry.failed) { entry.container.visible = false; return; }
+      const spot = placeOf(obj, stage.tokens);
+      entry.container.position.set(spot.x, spot.y);
+      entry.container.scale.set(obj.scale ?? 1);
+      entry.container.alpha = obj.alpha;
+      entry.container.zIndex = i;
+      if (obj.type === 'text') { paintText(entry, obj); entry.container.visible = true; return; }
+      entry.container.visible = entry.loaded;
+      if (entry.video) syncVideo(entry, obj, playing);
+    });
+  }
+
+  function paint(stage, { playing = false } = {}) {
+    if (released) released = false;
+    const cv = canvas();
+    if (!cv) return;
+    if (stage.camera && cv.ready) {
+      try { cv.pan({ x: stage.camera.x, y: stage.camera.y, scale: stage.camera.scale }); } catch { /* canvas going away */ }
+    }
+    holdTokens(stage.tokens ?? {});
+    paintObjects(stage, playing);
+  }
+
+  // An Animater recipe clip plays on this screen only, at its spot or on its token.
+  function fireRecipe(clip) {
+    const token = clip.on ? canvas()?.tokens?.get?.(clip.on) : null;
+    if (clip.on && !token) return;
+    const spot = token ?? (Number.isFinite(clip.x) && Number.isFinite(clip.y) ? { x: clip.x, y: clip.y } : null);
+    const name = String(clip.recipe ?? '').trim();
+    if (!spot || !name) return;
+    try {
+      const recipe = deps.findRecipe?.(name);
+      if (!recipe) { console.warn(`Animater | cutscene effect "${name}": no such recipe`); return; }
+      Promise.resolve(deps.playLocal(recipe, { source: spot, targets: [spot] })).catch((error) => console.warn(`Animater | cutscene effect "${name}"`, error));
+    } catch (error) { console.warn(`Animater | cutscene effect "${name}"`, error); }
+  }
+
+  function fireSound(clip) {
+    const src = String(clip.file ?? '').trim();
+    const helper = globalThis.foundry?.audio?.AudioHelper;
+    if (!src || !helper) return;
+    try {
+      const playing = Promise.resolve(helper.play({ src, volume: Number.isFinite(clip.volume) ? clip.volume : 0.8, loop: false }, false));
+      const rec = { playing, timers: [] };
+      sounds.push(rec);
+      playing.catch((error) => console.warn(`Animater | cutscene sound "${src}"`, error));
+      // The clip's length is the sound's length: at its end the sound stops, fading over fadeOut seconds before it.
+      const fade = Math.min(Math.max(0, clip.fadeOut || 0), clip.d);
+      rec.timers.push(setTimeout(() => {
+        playing.then((s) => s?.stop?.(fade > 0 ? { fade: fade * 1000, volume: 0 } : undefined)).catch(() => {});
+      }, Math.max(0, (clip.d - fade) * 1000)));
+    } catch (error) { console.warn(`Animater | cutscene sound "${src}"`, error); }
+  }
+
+  function fire(cs, t0, t1) {
+    for (const clip of startsBetween(cs, t0, t1)) {
+      if (clip.type === 'fx' && clip.source === 'animater') fireRecipe(clip);
+      else if (clip.type === 'sound') fireSound(clip);
+    }
+  }
+
+  function stopSounds() {
+    for (const rec of sounds) {
+      for (const timer of rec.timers) clearTimeout(timer);
+      Promise.resolve(rec.playing).then((s) => s?.stop?.()).catch(() => {});
+    }
+    sounds = [];
+  }
+
+  // The clip under a point on the screen (client coordinates), top-most first, or null.
+  function objectAt(point) {
+    const cv = canvas();
+    const view = cv?.app?.view;
+    if (!view?.getBoundingClientRect || !point) return null;
+    const rect = view.getBoundingClientRect();
+    const ratio = rect.width ? (cv.app.renderer?.screen?.width ?? rect.width) / rect.width : 1;
+    const p = { x: (point.x - rect.left) * ratio, y: (point.y - rect.top) * ratio };
+    const boxes = [];
+    for (const child of layer?.children ?? []) {
+      if (!child.visible || child.destroyed || !(child.alpha > 0)) continue;
+      const entry = [...entries.values()].find((e) => e.container === child);
+      if (!entry || entry.failed) continue;
+      const b = child.getBounds();
+      boxes.push({ id: entry.id, x: b.x, y: b.y, width: b.width, height: b.height });
+    }
+    return pickTopmost(boxes, p);
+  }
+
+  function release() {
+    released = true;
+    for (const entry of [...entries.values()]) disposeEntry(entry);
+    missing.clear();
+    try { if (layer && !layer.destroyed) layer.destroy({ children: true }); } catch { /* gone */ }
+    layer = null;
+    const ticker = canvas()?.app?.ticker;
+    if (hold) { try { ticker?.remove(hold); } catch { /* canvas gone */ } hold = null; }
+    for (const id of [...held.keys()]) releaseToken(id);
+  }
+
+  return { paint, fire, release, stopSounds, objectAt, missing };
+}
