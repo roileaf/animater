@@ -148,3 +148,16 @@ test('ends after 5 s with the presenting GM gone, even with another GM online', 
   back = presentReducer(back, { type: 'tick' }, ctx({ now: 7000, activeIds: ['gm1'] }));
   assert.equal(back.ended, undefined);
 });
+
+test('the director unhides a token at the start of its fade, REVEAL_FADE_S before its visible key, once', async () => {
+  const { revealsBetween } = await import('../../scripts/shell/cutscene-shell.mjs');
+  const { REVEAL_FADE_S } = await import('../../scripts/engines/cutscene/cutscene-model.mjs');
+  const c = cs({ tokens: { g: [{ t: 0, x: 0, y: 0, hidden: true }, { t: 2, x: 10, y: 0 }] } });
+  assert.deepEqual(revealsBetween(c, 1.5, 2 - REVEAL_FADE_S - 0.01), []);
+  assert.deepEqual(revealsBetween(c, 1.55, 1.62), ['g']);
+  assert.deepEqual(revealsBetween(c, 1.62, 2.0), []);
+  // A visible key inside the first REVEAL_FADE_S reveals on the first frame, and only then.
+  const early = cs({ tokens: { e: [{ t: 0, x: 0, y: 0, hidden: true }, { t: 0.2, x: 10, y: 0 }] } });
+  assert.deepEqual(revealsBetween(early, -1e-6, 0.016), ['e']);
+  assert.deepEqual(revealsBetween(early, 0.016, 0.032), []);
+});

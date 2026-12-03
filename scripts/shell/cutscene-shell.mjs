@@ -11,7 +11,7 @@
 import { ID } from "../core/model.mjs";
 import {
   newCutscene, cameraAt, tokenAt, lineAt, titleAt, startsBetween, beatBetween, appearsBetween, clockAt,
-  takeStart, recordCamera, recordToken, takeEnd, slideTake, deleteTake, packCutscene, unpackCutscene,
+  takeStart, recordCamera, recordToken, takeEnd, REVEAL_FADE_S, slideTake, deleteTake, packCutscene, unpackCutscene,
 } from "../engines/cutscene/cutscene-model.mjs";
 import { cutscenePanelHtml } from "../ui/cutscene-panel.mjs";
 
@@ -33,6 +33,14 @@ export function stageAt(cs, t, view = {}) {
 // Moving the playhead by hand (a scrub, or pressing an item) pauses there. lastT follows t, so the next frame fires
 // only what starts after the new time: nothing in the skipped stretch goes off at once, and no beat is passed over.
 export const seek = (state, to) => ({ ...state, t: to, lastT: to, playing: false, heldAtBeat: false });
+
+// Which hidden tokens the directing screen unhides between two frames: at the start of their fade, REVEAL_FADE_S before
+// the visible key, so players (who cannot see a hidden token at all) watch the same 0 to 1 fade the model draws. A key
+// within the first REVEAL_FADE_S has no time before it: it is unhidden on the first frame (t0 at or before 0), once.
+export function revealsBetween(cs, t0, t1) {
+  const lo = t0 <= 0 ? -Infinity : t0 + REVEAL_FADE_S;
+  return appearsBetween(cs, lo, t1 + REVEAL_FADE_S);
+}
 
 // ---- Pure: presenting, as every screen runs it ----
 //
@@ -767,7 +775,7 @@ function presentFrame() {
   const s = present;
   const at = Math.min(presentTime(s, now), s.cs.length);
   if (directing) {
-    for (const id of appearsBetween(s.cs, presentLastT, at)) reveal(id);
+    for (const id of revealsBetween(s.cs, presentLastT, at)) reveal(id);
     if (!s.held && !done) {
       const beat = beatBetween(s.cs, s.from, Infinity);
       if (beat && clockAt(s, now) >= beat.t) sendAndApply({ type: "cutscene-hold", at: beat.t });
