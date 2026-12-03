@@ -52,6 +52,9 @@ export function rockLumps(solid, w, h) {
 // `cell` cells to a square, `run` how hard it runs (rockRun).
 export function rockShapes(solid, w, h, wet, flowAt, cell, run) {
   const n = w * h, mound = new Float32Array(n), arm = new Float32Array(n), pocket = new Float32Array(n), eddy = new Float32Array(n), band = new Float32Array(n);
+  // Each cell's place in the wake of the rock it belongs to (the nearest): squares down the way the water runs past that rock, and
+  // squares off its middle line. The foam is carried along it, so it streams down the wake and never shears where the river bends.
+  const along = new Uint8Array(n), across = new Uint8Array(n), nearest = new Float32Array(n).fill(Infinity);
   const c = Math.min(1, Math.max(0, Number(run) || 0)), px = cell / 50; // the look was drawn at 50 px a square
   for (const r of rockLumps(solid, w, h)) {
     // The way the water runs past it: what it does just round it.
@@ -64,9 +67,13 @@ export function rockShapes(solid, w, h, wet, flowAt, cell, run) {
     const reach = Math.ceil(hl + hw + armLen * (1 + spread) + cell);
     const xa = Math.max(0, Math.floor(r.x - reach)), xb = Math.min(w - 1, Math.ceil(r.x + reach)), ya = Math.max(0, Math.floor(r.y - reach)), yb = Math.min(h - 1, Math.ceil(r.y + reach));
     for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) {
-      const i = y * w + x; if (solid[i] || !wet(i)) continue;
-      const ahead = (x - r.x) * fx + (y - r.y) * fy, b = Math.abs((y - r.y) * fx - (x - r.x) * fy), s = ahead - hl * 0.55;
+      const i = y * w + x;
+      const ahead = (x - r.x) * fx + (y - r.y) * fy, side = (y - r.y) * fx - (x - r.x) * fy, b = Math.abs(side), s = ahead - hl * 0.55;
       if (s > armLen) continue;
+      // (The rock itself has its place too, so where the foam meets it the place runs on and reads no jump.)
+      const dn = Math.hypot(ahead / (hl + cell), b / (hw + cell));
+      if (dn < nearest[i]) { nearest[i] = dn; along[i] = frameAlong(ahead / cell); across[i] = frameAcross(side / cell); }
+      if (solid[i] || !wet(i)) continue;
       const mu = ahead / (hl + (ahead < 0 ? lead : cell * 0.1)), mv = b / (hw + lead * 0.55), md = Math.hypot(mu, mv);
       const m = (1 - Math.min(1, Math.max(0, (md - 0.45) / 0.55))) ** 2 * (ahead < 0 ? 1 : Math.max(0, 1 - ahead / (hl * 0.6 + px)));
       const on = Math.min(1, Math.max(0, (s + hl * 0.6) / Math.max(px, hl * 0.6))), past = Math.max(0, s);
@@ -87,8 +94,13 @@ export function rockShapes(solid, w, h, wet, flowAt, cell, run) {
     }
   }
   const byte = (a) => { const o = new Uint8Array(n); for (let i = 0; i < n; i++) o[i] = Math.round(Math.min(1, a[i]) * 255); return o; };
-  return { mound: byte(mound), arm: byte(arm), pocket: byte(pocket), eddy: byte(eddy), band: byte(band) };
+  return { mound: byte(mound), arm: byte(arm), pocket: byte(pocket), eddy: byte(eddy), band: byte(band), along, across };
 }
+// A cell's place in a rock's wake as bytes (pure), as the water's shader reads them back: down the wake -2 to 10 squares as 1 to 255
+// (0: no rock's wake), off its middle line -4 to 4 squares as 0 to 255.
+export const FRAME = { from: -2, span: 12, side: 8 };
+export const frameAlong = (sq) => 1 + Math.round(Math.min(1, Math.max(0, (sq - FRAME.from) / FRAME.span)) * 254);
+export const frameAcross = (sq) => Math.round(Math.min(1, Math.max(0, sq / FRAME.side + 0.5)) * 255);
 
 // A picture of how much of each cell is rock softened over about two cells (pure): two 3x3 box passes, 0 to 1. Its 0.5 line is a
 // smooth curve between the cells, where the cells themselves would give stair steps.

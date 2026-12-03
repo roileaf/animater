@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ROCK_REACH, rocksBreak, rockRun, rockNear, rockLumps, rockShapes, findRocks, cleanRocks, keptRocks, rockKey, mergeFound, onRock, outlineRock, smoothOutline, insideOutline, softEdge } from '../../../scripts/engines/motion/river-rocks.mjs';
+import { ROCK_REACH, rocksBreak, rockRun, rockNear, rockLumps, rockShapes, findRocks, cleanRocks, keptRocks, rockKey, mergeFound, onRock, outlineRock, smoothOutline, insideOutline, softEdge, frameAlong, frameAcross } from '../../../scripts/engines/motion/river-rocks.mjs';
 
 const W = 60, H = 30;
 const solidAt = (cx, cy, r) => { const s = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (Math.hypot(x - cx, y - cy) <= r) s[y * W + x] = 1; return s; };
@@ -164,6 +164,20 @@ test('a drawn outline is kept safely, stands for the found rock under it, and mo
   assert.equal(mergeFound(clean, [{ x: 502, y: 301, rx: 30, ry: 30 }]).length, 2, 'the rock under it is not found anew');
 });
 
+test('each cell knows its place in its rock\'s wake, so the foam can stream down it', () => {
+  const { w, along, across } = shapesOf([1, 0]), at = (a, x, y) => a[y * w + x];
+  // 25 cells to a square; the rock's middle at 50, 50.
+  assert.equal(at(along, 50, 50), frameAlong(0), 'its middle, on the rock itself too');
+  assert.equal(at(along, 75, 50), frameAlong(1), 'a square down the wake');
+  assert.ok(at(along, 30, 50) < at(along, 40, 50), 'upstream, less');
+  assert.equal(at(across, 75, 50), frameAcross(0));
+  assert.ok(at(across, 75, 60) > frameAcross(0) && at(across, 75, 40) < frameAcross(0), 'either side of its middle line');
+  assert.equal(at(along, 199, 99), 0, 'beyond any wake, none');
+  assert.equal(frameAlong(-50), 1, 'held to its range, never read as none');
+  const south = shapesOf([0, 1]);
+  assert.equal(south.along[75 * south.w + 50], frameAlong(1), 'down the way the water runs');
+});
+
 test('the slack water behind a rock fades out along its length, never ending in a hard point', () => {
   const { w, pocket } = shapesOf([1, 0]), at = (x, y) => pocket[y * w + x];
   let len = 0; for (let x = 57; x < 200; x++) if (at(x, 50) > 0) len = x - 57;
@@ -182,9 +196,14 @@ test('a rock\'s edge is softened between cells, so its waterline is a curve, not
 test('the rock foam breaks in clumps up close: no hatching, no glassy glare', async () => {
   const { WATER_SHADERS: S } = await import('../../../scripts/engines/motion/water-engine.mjs');
   for (const frag of [S.full, S.simple]) {
-    // Laid along a bending current, the map's own place shears the foam into stripes: it slides a short way, twice, instead.
+    // Laid along a bending current, the map's own place shears the foam into stripes: it streams down each rock's own wake instead,
+    // fading out where two wakes meet.
     assert.doesNotMatch(frag, /dot\(rw, rockWay\)/);
-    assert.match(frag, /vec2 at = rw - rockWay \* slide \* \(pk - 0\.5\)/);
+    assert.match(frag, /vec2 at = framed > 0\.5 \? vec2\(wake\.x - uTime \* \(0\.35 \+ 1\.9 \* run\), wake\.y\)/);
+    assert.match(frag, /thick \*= 1\.0 - seam;/);
+    // Alive: it boils where it strikes, and holes open and close in it.
+    assert.match(frag, /float rockBoil\(vec2 p, float t, float most\)/);
+    assert.match(frag, /float boil = face \* \(0\.5 \+ 0\.5 \* power\);/);
     // Hashed without sin, so it stays the same however long the session runs.
     assert.match(frag, /float rockHash\(vec2 p\)\{ vec3 q = fract/);
     assert.doesNotMatch(frag.slice(frag.indexOf('float rockFoamAt'), frag.indexOf('float rockFoamAt') + 900), /[^k]bubbles\(/);
