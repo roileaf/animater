@@ -54,7 +54,7 @@ test('seeking while playing pauses at the new time, so nothing skipped fires', a
 const presentParts = async () => {
   const { presentReducer, presentTime } = await import('../../scripts/shell/cutscene-shell.mjs');
   const { clockAt, packCutscene } = await import('../../scripts/engines/cutscene/cutscene-model.mjs');
-  const ctx = (over = {}) => ({ isGM: false, senderIsGM: true, gmOnline: true, sceneId: 's1', now: 0, ...over });
+  const ctx = (over = {}) => ({ senderId: 'gm1', senderIsGM: true, gmOnline: true, sceneId: 's1', now: 0, ...over });
   const packed = packCutscene({ ...newCutscene('Intro'), id: 'c1', length: 20, beats: [{ t: 4 }] });
   const present = { type: 'cutscene-present', sceneId: 's1', cs: packed, startedAt: 1000, from: 0 };
   return { presentReducer, presentTime, clockAt, ctx, packed, present };
@@ -199,4 +199,33 @@ test('revealWindow: the first frame of any start takes everything up to it, late
     prev = w;
   }
   assert.deepEqual(revealWindow(2, 2, false), [2 + F, 2 + F]);
+});
+
+test('a message with no verified sender cannot present, join, hold, go or stop', async () => {
+  const { presentReducer, ctx, present, packed } = await presentParts();
+  assert.equal(presentReducer(null, present, ctx({ senderId: null })), null);
+  assert.equal(presentReducer(null, { ...present, by: 'gm1' }, ctx({ senderId: undefined })), null, 'message.by is not trusted');
+  assert.equal(presentReducer(null, { type: 'cutscene-state', sceneId: 's1', cs: packed, startedAt: 0, from: 0 }, ctx({ senderId: null })), null);
+  const running = presentReducer(null, present, ctx({ senderId: 'gm1' }));
+  assert.equal(running.by, 'gm1');
+  for (const type of ['cutscene-stop', 'cutscene-hold', 'cutscene-go']) assert.equal(presentReducer(running, { type, at: 1 }, ctx({ senderId: null })), running, type);
+  // by comes from the verified sender only, never the message.
+  assert.equal(presentReducer(null, { ...present, by: 'p9' }, ctx({ senderId: 'gm2' })).by, 'gm2');
+});
+
+test('presenting fires at most the last second of a gap (a tab back from the background)', async () => {
+  const { fireWindow, FIRE_CATCH_UP_S } = await import('../../scripts/shell/cutscene-shell.mjs');
+  assert.deepEqual(fireWindow(2, 2.016), [2, 2.016]);
+  assert.deepEqual(fireWindow(1, 30), [30 - FIRE_CATCH_UP_S, 30]);
+  assert.deepEqual(fireWindow(5, 5), [5, 5]);
+});
+
+test('a late joiner is answered at most once per 2 s per asking user', async () => {
+  const { askAllowed, ASK_REPLY_MS } = await import('../../scripts/shell/cutscene-shell.mjs');
+  const last = new Map();
+  assert.equal(askAllowed(last, 'p1', 1000), true);
+  last.set('p1', 1000);
+  assert.equal(askAllowed(last, 'p1', 1000 + ASK_REPLY_MS - 1), false);
+  assert.equal(askAllowed(last, 'p2', 1001), true, 'another user is not held up');
+  assert.equal(askAllowed(last, 'p1', 1000 + ASK_REPLY_MS), true);
 });

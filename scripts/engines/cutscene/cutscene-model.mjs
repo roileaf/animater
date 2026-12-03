@@ -189,9 +189,12 @@ export function packCutscene(cs) {
 }
 
 const arr = (v) => (Array.isArray(v) ? v : []);
-const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
-
 const finite = (o, fields) => fields.every((f) => Number.isFinite(o[f]));
+
+// Things that start at a time: only objects with a finite t (and a finite d where the kind has one, or where one is
+// given) are kept. Playback reads these every frame inside the canvas ticker, where one throw would stop the canvas.
+const timed = (list, needD) => arr(list).filter((i) => i && typeof i === 'object' && Number.isFinite(i.t)
+  && (needD ? Number.isFinite(i.d) : i.d === undefined || Number.isFinite(i.d)));
 
 function unpackKeys(list, make, fields) {
   const out = [];
@@ -225,11 +228,33 @@ export function unpackCutscene(stored, liveTokenIds) {
     length: s.length > 0 && Number.isFinite(s.length) ? s.length : 16,
     keepEnd: !!s.keepEnd,
     camera: unpackKeys(s.camera, ([t, x, y, scale]) => ({ t, x, y, scale }), ['t', 'x', 'y', 'scale']),
-    beats: arr(s.beats),
+    beats: timed(s.beats, false),
     tokens,
-    effects: arr(s.effects),
-    lines: arr(s.lines),
-    titles: arr(s.titles),
-    sounds: arr(s.sounds),
+    effects: timed(s.effects, false),
+    lines: timed(s.lines, true),
+    titles: timed(s.titles, true),
+    sounds: timed(s.sounds, false),
   };
+}
+
+// ---- Quiet saves: the director writing its own flag is not a map edit ----
+//
+// The note every cutscene write is stamped with (hand Foundry a fresh one: it writes into options objects), and the
+// reader quiet-writes.mjs asks: true when the note is there AND the only change is under flags.animater.cutscenes, so
+// the map's rebuilds skip it. Anything else riding along in the same update is a real edit. Pure.
+export const CUTSCENE_MARK = 'cutscenes';
+export const cutsceneNote = () => ({ animater: { [CUTSCENE_MARK]: true } });
+const CUTSCENE_OWN = new Set(['cutscenes', '-=cutscenes']);
+
+export function cutsceneOnlySave(changes, options) {
+  if (options?.animater?.[CUTSCENE_MARK] !== true) return false;
+  const keys = Object.keys(changes ?? {}).filter((k) => k !== '_id' && k !== '_stats');
+  if (!keys.length) return false;
+  if (keys.length === 1 && keys[0] === 'flags') {
+    const scopes = Object.keys(changes.flags ?? {});
+    if (scopes.length !== 1 || scopes[0] !== 'animater') return false;
+    const own = Object.keys(changes.flags.animater ?? {});
+    return own.length > 0 && own.every((k) => CUTSCENE_OWN.has(k));
+  }
+  return keys.every((k) => k.startsWith('flags.animater.') && CUTSCENE_OWN.has(k.slice('flags.animater.'.length).split('.')[0]));
 }

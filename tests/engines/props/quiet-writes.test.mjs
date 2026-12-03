@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { quietSave, isClockSave } from "../../../scripts/engines/props/quiet-writes.mjs";
 import { SMOKE_NOTE } from "../../../scripts/engines/props/smoke-round.mjs";
+import { cutsceneOnlySave, cutsceneNote } from "../../../scripts/engines/cutscene/cutscene-model.mjs";
 
 const scene = (changes, options) => quietSave({ documentName: "Scene" }, changes, options);
 const region = (changes, options, flags = { animater: { smokeRegion: true } }) =>
@@ -25,6 +26,27 @@ test("the smoke round's own scene write is quiet; a GM's scene edit is not", () 
   assert.equal(scene({ "flags.animater.smokeFills": false }, SMOKE_NOTE), false);
   assert.equal(scene({ "flags.animater.smoke.33": 1 }, {}), false, "no note of ours");
   assert.equal(scene({}, SMOKE_NOTE), false);
+});
+
+test("the cutscene director's own scene write is quiet; anything riding along is not", () => {
+  const note = cutsceneNote();
+  // Saved (dotted and as Foundry hands the diff over, nested), and deleted (both delete forms).
+  assert.equal(scene({ "flags.animater.cutscenes.abc": { name: "Intro" } }, note), true);
+  assert.equal(scene({ _id: "s", flags: { animater: { cutscenes: { abc: { name: "Intro" } } } } }, note), true);
+  assert.equal(scene({ "flags.animater.cutscenes.-=abc": null }, note), true);
+  assert.equal(scene({ flags: { animater: { cutscenes: { "-=abc": null } } } }, note), true);
+  assert.equal(cutsceneOnlySave({ "flags.animater.cutscenes.abc": {} }, note), true);
+  // No note, a real edit in the same update, another animater flag, another module's flag, nothing at all.
+  assert.equal(scene({ "flags.animater.cutscenes.abc": {} }, {}), false, "no note");
+  assert.equal(scene({ "flags.animater.cutscenes.abc": {}, width: 2000 }, note), false);
+  assert.equal(scene({ flags: { animater: { cutscenes: {}, smokeFills: true } } }, note), false);
+  assert.equal(scene({ flags: { animater: { cutscenes: {} }, other: { x: 1 } } }, note), false);
+  assert.equal(scene({}, note), false);
+  // The smoke note does not forgive a cutscene change, nor the cutscene note a smoke change.
+  assert.equal(scene({ "flags.animater.cutscenes.abc": {} }, SMOKE_NOTE), false);
+  assert.equal(scene({ "flags.animater.smoke.33": 1 }, note), false);
+  // On a region the cutscene note means nothing.
+  assert.equal(region({ "flags.animater.cutscenes.abc": {} }, note), false);
 });
 
 test("the smoke round's own region write is quiet; a GM redrawing one is not", () => {

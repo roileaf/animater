@@ -278,3 +278,20 @@ test('a take that starts at 0 on a hidden token reveals at 0', () => {
   assert.equal(tokenAt(flipped, 'g', 0).alpha, 1);
   assert.deepEqual(appearsBetween(flipped, -1e-6, 0), ['g']);
 });
+
+test('unpack keeps only timed things with a finite t (and d where it has one), so playback never reads junk', () => {
+  const back = unpackCutscene({
+    beats: [{ t: 2 }, null, 'x', { t: 'soon' }, { t: NaN }, {}],
+    effects: [{ t: 1, d: 1.5, effect: 'a' }, { t: 1, effect: 'no d' }, { t: 1, d: 'long' }, { t: Infinity }, 7],
+    lines: [{ t: 0, d: 2, text: 'ok' }, { t: 0, text: 'no d' }, { t: 0, d: NaN }, null],
+    titles: [{ t: 1, d: 2, text: 'T' }, { d: 2, text: 'no t' }],
+    sounds: [{ t: 3, d: 1.5, src: 's.ogg' }, { t: null, src: 'x' }, [1, 2]],
+  });
+  assert.deepEqual(back.beats, [{ t: 2 }]);
+  assert.deepEqual(back.effects.map((e) => e.effect), ['a', 'no d']);
+  assert.deepEqual(back.lines.map((l) => l.text), ['ok']);
+  assert.deepEqual(back.titles.map((l) => l.text), ['T']);
+  assert.deepEqual(back.sounds.map((s) => s.src), ['s.ogg']);
+  // And what is left is safe to play through.
+  assert.doesNotThrow(() => { startsBetween(back.effects, -1, 10); beatBetween(back, -1, 10); lineAt(back, 1); titleAt(back, 1); });
+});

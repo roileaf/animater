@@ -6,7 +6,7 @@
 
 import { takesOf } from '../engines/cutscene/cutscene-model.mjs';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const COLS = { camera: '#ff6a3d', token: '#c9a26b', effect: '#9a6ad6', line: '#4f8a9b', sound: '#5b8a4f', title: '#b0a070' };
 
