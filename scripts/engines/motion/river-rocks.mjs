@@ -70,7 +70,8 @@ export function rockShapes(solid, w, h, wet, flowAt, cell, run) {
       const mu = ahead / (hl + (ahead < 0 ? lead : cell * 0.1)), mv = b / (hw + lead * 0.55), md = Math.hypot(mu, mv);
       const m = (1 - Math.min(1, Math.max(0, (md - 0.45) / 0.55))) ** 2 * (ahead < 0 ? 1 : Math.max(0, 1 - ahead / (hl * 0.6 + px)));
       const on = Math.min(1, Math.max(0, (s + hl * 0.6) / Math.max(px, hl * 0.6))), past = Math.max(0, s);
-      const width = 3.2 * px + past * 0.05, off = hw * 0.92 + past * spread;
+      // (Wide enough to read as a band of broken water up close, not a pen line.)
+      const width = 7 * px + past * 0.09, off = hw * 0.92 + past * spread;
       const v = Math.exp(-(((b - off) / width) ** 2)) * on * Math.exp(-past / fade);
       // The slack pocket: soft at its sides however narrow it gets, and fading out along its length, so it never ends in a hard point.
       const room = hw * 0.95 * (1 - past / pocketLen), feather = Math.max(room * 0.45, cell * 0.12);
@@ -87,6 +88,17 @@ export function rockShapes(solid, w, h, wet, flowAt, cell, run) {
   }
   const byte = (a) => { const o = new Uint8Array(n); for (let i = 0; i < n; i++) o[i] = Math.round(Math.min(1, a[i]) * 255); return o; };
   return { mound: byte(mound), arm: byte(arm), pocket: byte(pocket), eddy: byte(eddy), band: byte(band) };
+}
+
+// A picture of how much of each cell is rock softened over about two cells (pure): two 3x3 box passes, 0 to 1. Its 0.5 line is a
+// smooth curve between the cells, where the cells themselves would give stair steps.
+export function softEdge(cover, w, h) {
+  let a = Float32Array.from(cover), b = new Float32Array(w * h);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, n = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const u = x + i, v = y + j; if (u >= 0 && v >= 0 && u < w && v < h) { s += a[v * w + u]; n++; } } b[y * w + x] = s / n; }
+    [a, b] = [b, a];
+  }
+  return a;
 }
 
 // Rocks the map's own picture shows in the water (pure): grey (little colour for their brightness), light enough, in a lump of

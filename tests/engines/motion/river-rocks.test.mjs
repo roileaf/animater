@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ROCK_REACH, rocksBreak, rockRun, rockNear, rockLumps, rockShapes, findRocks, cleanRocks, keptRocks, rockKey, mergeFound, onRock, outlineRock, smoothOutline, insideOutline } from '../../../scripts/engines/motion/river-rocks.mjs';
+import { ROCK_REACH, rocksBreak, rockRun, rockNear, rockLumps, rockShapes, findRocks, cleanRocks, keptRocks, rockKey, mergeFound, onRock, outlineRock, smoothOutline, insideOutline, softEdge } from '../../../scripts/engines/motion/river-rocks.mjs';
 
 const W = 60, H = 30;
 const solidAt = (cx, cy, r) => { const s = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (Math.hypot(x - cx, y - cy) <= r) s[y * W + x] = 1; return s; };
@@ -169,6 +169,29 @@ test('the slack water behind a rock fades out along its length, never ending in 
   let len = 0; for (let x = 57; x < 200; x++) if (at(x, 50) > 0) len = x - 57;
   assert.ok(at(57 + Math.round(len * 0.85), 50) < at(60, 50) * 0.25, 'faint near its end');
   assert.ok(at(60, 54) > 0, 'soft at its sides');
+});
+
+test('a rock\'s edge is softened between cells, so its waterline is a curve, not stair steps', () => {
+  const w = 12, h = 12, cover = new Float32Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (x >= 4 && x < 8 && y >= 4 && y < 8) cover[y * w + x] = 1;
+  const edge = softEdge(cover, w, h);
+  assert.ok(edge[5 * w + 5] > 0.5 && edge[0] === 0, 'still rock in the middle, water far off');
+  assert.ok(edge[4 * w + 4] < edge[4 * w + 6], 'its corners round off');
+  assert.ok(edge[5 * w + 3] > 0 && edge[5 * w + 3] < 0.5, 'a soft step outside its edge');
+});
+
+test('the rock foam breaks in clumps up close: no hatching, no glassy glare', async () => {
+  const { WATER_SHADERS: S } = await import('../../../scripts/engines/motion/water-engine.mjs');
+  for (const frag of [S.full, S.simple]) {
+    // Laid along a bending current, the map's own place shears the foam into stripes: it slides a short way, twice, instead.
+    assert.doesNotMatch(frag, /dot\(rw, rockWay\)/);
+    assert.match(frag, /vec2 at = rw - rockWay \* slide \* \(pk - 0\.5\)/);
+    // Hashed without sin, so it stays the same however long the session runs.
+    assert.match(frag, /float rockHash\(vec2 p\)\{ vec3 q = fract/);
+    assert.doesNotMatch(frag.slice(frag.indexOf('float rockFoamAt'), frag.indexOf('float rockFoamAt') + 900), /[^k]bubbles\(/);
+    // The bulge lifts the water a little, never multiplies its glints into white, and bends nothing.
+    assert.match(frag, /col = mix\(col, 1\.0 - \(1\.0 - col\) \* vec3\(0\.8, 0\.74, 0\.76\), rockPale\)/);
+    assert.doesNotMatch(frag, /-toRock \* bulge/);
+  }
 });
 
 test('the water fills a drawn outline by its smoothed edge, and the check has a draw tool', () => {
