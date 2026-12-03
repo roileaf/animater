@@ -53,9 +53,12 @@ test('seeking while playing pauses at the new time, so nothing skipped fires', a
 
 const presentParts = async () => {
   const { presentReducer, presentTime } = await import('../../scripts/shell/cutscene-shell.mjs');
-  const { clockAt, packCutscene } = await import('../../scripts/engines/cutscene/cutscene-model.mjs');
+  const { clockAt, packTimeline, compileShots, newShot } = await import('../../scripts/engines/cutscene/cutscene-model.mjs');
   const ctx = (over = {}) => ({ senderId: 'gm1', senderIsGM: true, gmOnline: true, sceneId: 's1', now: 0, ...over });
-  const packed = packCutscene({ ...newCutscene('Intro'), id: 'c1', length: 20, beats: [{ t: 4 }] });
+  // Two shots, 4 s (wait for me at the end) and 16 s: a 20 s timeline with a beat at 4, as the director compiles it.
+  const first = { ...newShot({ x: 0, y: 0, scale: 1 }), dur: 4, wait: true };
+  const second = { ...newShot({ x: 500, y: 0, scale: 1 }), dur: 16 };
+  const packed = packTimeline(compileShots({ ...newCutscene('Intro'), id: 'c1', shots: [first, second] }, {}));
   const present = { type: 'cutscene-present', sceneId: 's1', cs: packed, startedAt: 1000, from: 0 };
   return { presentReducer, presentTime, clockAt, ctx, packed, present };
 };
@@ -228,4 +231,88 @@ test('a late joiner is answered at most once per 2 s per asking user', async () 
   assert.equal(askAllowed(last, 'p1', 1000 + ASK_REPLY_MS - 1), false);
   assert.equal(askAllowed(last, 'p2', 1001), true, 'another user is not held up');
   assert.equal(askAllowed(last, 'p1', 1000 + ASK_REPLY_MS), true);
+});
+
+test('the packed compiled timeline arrives as the shots made it', async () => {
+  const { presentReducer, ctx, present } = await presentParts();
+  const s = presentReducer(null, present, ctx({ now: 1000 }));
+  assert.equal(s.cs.length, 20);
+  assert.deepEqual(s.cs.beats, [{ t: 4 }]);
+  assert.deepEqual(s.cs.camera.map((k) => k.t), [0, 4, 5.5, 20]);
+});
+
+// ---- Editing: undo and where the tokens start ----
+
+test('undoStack gives back the last snapshot first, and forgets the oldest past its limit', async () => {
+  const { undoStack } = await import('../../scripts/shell/cutscene-shell.mjs');
+  const u = undoStack(3);
+  assert.equal(u.size, 0);
+  assert.equal(u.pop(), null);
+  for (const s of ['a', 'b', 'c', 'd']) u.push(s);
+  assert.equal(u.size, 3);
+  assert.equal(u.pop(), 'd');
+  assert.equal(u.pop(), 'c');
+  assert.equal(u.pop(), 'b');
+  assert.equal(u.pop(), null, 'a fell off the bottom');
+  u.push('x');
+  u.clear();
+  assert.equal(u.size, 0);
+  assert.equal(u.pop(), null);
+  const big = undoStack();
+  for (let i = 0; i < 60; i++) big.push(String(i));
+  assert.equal(big.size, 50, 'the default depth is 50');
+});
+
+test('startPositions reads token documents, from an array or a Collection', async () => {
+  const { startPositions } = await import('../../scripts/shell/cutscene-shell.mjs');
+  const docs = [{ id: 'a', x: 100, y: 200, hidden: false }, { id: 'b', x: 0, y: 50, hidden: true }, { id: 'c', x: 5, y: 6 }];
+  const want = { a: { x: 100, y: 200, hidden: false }, b: { x: 0, y: 50, hidden: true }, c: { x: 5, y: 6, hidden: false } };
+  assert.deepEqual(startPositions(docs), want);
+  assert.deepEqual(startPositions({ contents: docs }), want);
+  assert.deepEqual(startPositions(null), {});
+  assert.deepEqual(startPositions([{ id: 'n', x: NaN, y: 0 }, null]), {}, 'a document with no position is left out');
+});
+
+test('clampShot keeps dur at least 0.5 and the glide between 0.5 and dur', async () => {
+  const { clampShot } = await import('../../scripts/shell/cutscene-shell.mjs');
+  assert.deepEqual(clampShot({ dur: 0.1, glide: 3 }), { dur: 0.5, glide: 0.5 });
+  assert.deepEqual(clampShot({ dur: 4, glide: 6 }), { dur: 4, glide: 4 });
+  assert.deepEqual(clampShot({ dur: 4, glide: 0 }), { dur: 4, glide: 0.5 });
+  assert.deepEqual(clampShot({ dur: NaN, glide: NaN }), { dur: 3, glide: 1.5 });
+});
+
+test('wideCam frames the whole scene, clamped to the zoom limits', async () => {
+  const { wideCam } = await import('../../scripts/shell/cutscene-shell.mjs');
+  const rect = { x: 100, y: 100, w: 4000, h: 2000 };
+  assert.deepEqual(wideCam(rect, { w: 2000, h: 1000 }, 0.1, 3), { x: 2100, y: 1100, scale: 0.5 });
+  assert.deepEqual(wideCam(rect, { w: 2000, h: 1000 }, 0.6, 3), { x: 2100, y: 1100, scale: 0.6 });
+  assert.equal(wideCam({ x: 0, y: 0, w: 100, h: 100 }, { w: 1000, h: 1000 }, 0.1, 3).scale, 3);
+});
+
+test('keepEnd writes hidden for a token that vanished, with its end position', async () => {
+  const { keptPositions } = await import('../../scripts/shell/cutscene-shell.mjs');
+  const { compileShots, newShot } = await import('../../scripts/engines/cutscene/cutscene-model.mjs');
+  const docs = { a: { x: 0, y: 0, hidden: false }, b: { x: 300, y: 0, hidden: false }, h: { x: 50, y: 50, hidden: true } };
+  const one = { ...newShot({ x: 0, y: 0, scale: 1 }), moves: { a: { x: 200, y: 100 } } };
+  const two = { ...newShot({ x: 0, y: 0, scale: 1 }), show: { b: false } };
+  const tl = compileShots({ id: 'c', name: 'c', keepEnd: true, shots: [one, two] }, docs);
+  const scene = { tokens: { get: (id) => docs[id] } };
+  const out = keptPositions(tl, tl.length, null, scene);
+  assert.deepEqual(out, [{ _id: 'a', x: 200, y: 100 }, { _id: 'b', x: 300, y: 0, hidden: true }]);
+});
+
+test('writesLanded counts a hidden write that lands with the position unchanged', async () => {
+  const { writesLanded } = await import('../../scripts/shell/cutscene-shell.mjs');
+  const doc = { x: 300, y: 0, hidden: false };
+  const updates = [{ _id: 'b', x: 300, y: 0, hidden: true }];
+  const start = new Map([['b', { x: 300, y: 0, hidden: false }]]);
+  const get = () => doc;
+  assert.equal(writesLanded(updates, start, get), false);
+  doc.hidden = true;
+  assert.equal(writesLanded(updates, start, get), true);
+  const moved = [{ _id: 'b', x: 500, y: 0 }];
+  const doc2 = { x: 300, y: 0, hidden: false };
+  assert.equal(writesLanded(moved, new Map([['b', { x: 300, y: 0, hidden: false }]]), () => doc2), false);
+  doc2.x = 499;
+  assert.equal(writesLanded(moved, new Map([['b', { x: 300, y: 0, hidden: false }]]), () => doc2), true);
 });

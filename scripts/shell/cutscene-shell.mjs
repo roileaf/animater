@@ -2,16 +2,18 @@
 //
 // The model (engines/cutscene/cutscene-model.mjs) says what a cutscene looks like at any moment, the panel
 // (ui/cutscene-panel.mjs) draws the window; this wires both to Foundry. Nothing here runs at import time, so the pure
-// part (stageAt) can be tested in node; everything that touches Foundry, PIXI or the page sits inside functions.
+// part (stageAt, the present reducer, undo) can be tested in node; everything that touches Foundry, PIXI or the page
+// sits inside functions.
 //
+// The GM edits shots; Play and Present compile them (compileShots) into the timeline everything below plays.
 // Play here is the GM's preview: only this screen pans, only this screen's token pictures walk, effects and sounds play
 // locally. Tokens are stand-ins: their pictures are held where the cutscene says, every frame, and put back exactly
 // afterwards. No document is ever written by a preview.
 
 import { ID } from "../core/model.mjs";
 import {
-  newCutscene, cameraAt, tokenAt, lineAt, titleAt, startsBetween, beatBetween, appearsBetween, clockAt,
-  REVEAL_FADE_S, packCutscene, unpackCutscene, packTimeline, unpackTimeline,
+  newCutscene, newShot, cameraAt, tokenAt, lineAt, titleAt, startsBetween, beatBetween, appearsBetween, clockAt,
+  REVEAL_FADE_S, packCutscene, unpackCutscene, packTimeline, unpackTimeline, compileShots, shotStarts, shotsLength,
   cutsceneNote,
 } from "../engines/cutscene/cutscene-model.mjs";
 import { cutscenePanelHtml, esc } from "../ui/cutscene-panel.mjs";
@@ -114,6 +116,83 @@ export function presentReducer(state, message, ctx = {}) {
   return state;
 }
 
+// ---- Pure: editing ----
+
+// Undo keeps whole snapshots (the shots as JSON): a cutscene is small, and a snapshot can't drift from what it saved.
+// Past `limit` the oldest one is forgotten.
+export function undoStack(limit = 50) {
+  let items = [];
+  return {
+    push(json) {
+      items.push(json);
+      if (items.length > limit) items = items.slice(items.length - limit);
+    },
+    pop: () => (items.length ? items.pop() : null),
+    get size() { return items.length; },
+    clear() { items = []; },
+  };
+}
+
+// Where every token stands now, from the scene's token documents (an array, a Collection or any iterable): what the
+// shots compile from. A document with no position is left out.
+export function startPositions(sceneTokens) {
+  const docs = sceneTokens?.contents ?? (sceneTokens && typeof sceneTokens[Symbol.iterator] === "function" ? [...sceneTokens] : []);
+  const out = {};
+  for (const d of docs) {
+    if (!d?.id || !Number.isFinite(d.x) || !Number.isFinite(d.y)) continue;
+    out[d.id] = { x: d.x, y: d.y, hidden: !!d.hidden };
+  }
+  return out;
+}
+
+const MIN_DUR = 0.5;
+// A shot lasts at least half a second, and its glide in runs from half a second to the whole shot.
+export function clampShot(sh) {
+  sh.dur = Math.max(MIN_DUR, Number.isFinite(sh.dur) ? sh.dur : 3);
+  sh.glide = Math.min(sh.dur, Math.max(MIN_DUR, Number.isFinite(sh.glide) ? sh.glide : 1.5));
+  return sh;
+}
+
+// The whole scene on the screen: centred on its rectangle, at the zoom that fits it, inside Foundry's zoom limits.
+export function wideCam(rect, screen, minZoom, maxZoom) {
+  const fit = Math.min(screen.w / rect.w, screen.h / rect.h);
+  const lo = Number.isFinite(minZoom) ? minZoom : 0, hi = Number.isFinite(maxZoom) ? maxZoom : Infinity;
+  return { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2, scale: Math.min(hi, Math.max(lo, fit)) };
+}
+
+// Where each token stands at the end, for "Tokens stay where it ends". A token still hidden in the cutscene at that
+// moment (alpha 0) is left where it is, unless its document is visible now: then it vanished during the cutscene, and
+// it is written hidden at its end position, or it would be left standing in view.
+export function keptPositions(cs, endT, ids, scene) {
+  const out = [];
+  for (const [id, at] of Object.entries(stageAt(cs, endT, { tokens: ids ?? undefined }).tokens)) {
+    const doc = scene?.tokens?.get?.(id);
+    const x = Math.round(at.x), y = Math.round(at.y);
+    if (!(at.alpha > 0)) {
+      if (doc && !doc.hidden) out.push({ _id: id, x, y, hidden: true });
+      continue;
+    }
+    if (doc && (doc.x !== x || doc.y !== y)) out.push({ _id: id, x, y });
+  }
+  return out;
+}
+
+// Whether the director's keepEnd write has reached this screen: every token's document either matches it (near
+// enough: this screen's stop time can differ from the director's by a frame) or has changed since `start` (id ->
+// { x, y, hidden } before). A hidden write counts by hidden too, since its position may not change at all.
+export const KEEP_NEAR_PX = 4;
+export function writesLanded(updates, start, get) {
+  return updates.every((u) => {
+    const d = get(u._id), s0 = start.get(u._id);
+    if (!d || !s0) return true;
+    const near = Math.abs(d.x - u.x) <= KEEP_NEAR_PX && Math.abs(d.y - u.y) <= KEEP_NEAR_PX;
+    const hiddenOk = u.hidden === undefined || !!d.hidden === !!u.hidden;
+    if (near && hiddenOk) return true;
+    if (u.hidden !== undefined) return !!d.hidden !== !!s0.hidden && !!d.hidden === !!u.hidden;
+    return d.x !== s0.x || d.y !== s0.y;
+  });
+}
+
 // ---- What main.mjs lends the shell ----
 
 let deps = { findRecipe: () => null, playLocal: () => null };
@@ -123,7 +202,7 @@ let deps = { findRecipe: () => null, playLocal: () => null };
 const held = new Map();
 export const cutsceneHolds = (token) => held.has(token?.id) && held.get(token.id).token === token;
 
-// ---- Storage: one scene flag, one entry per cutscene, recorded takes packed small ----
+// ---- Storage: one scene flag, one entry per cutscene, its shots packed small ----
 
 export function loadCutscenes(scene) {
   const stored = scene?.flags?.[ID]?.cutscenes;
@@ -137,7 +216,7 @@ export function loadCutscenes(scene) {
   return out;
 }
 
-// The whole entry is replaced, not merged: a deleted take's token track would otherwise survive in the flag.
+// The whole entry is replaced, not merged: a token dropped from a shot would otherwise survive in the flag.
 export function saveCutscene(scene, cs) {
   if (!scene || !cs?.id) return Promise.resolve();
   const packed = packCutscene(cs);
@@ -158,10 +237,9 @@ export function deleteCutscene(scene, id) {
 // ---- Window state ----
 
 let app = null;
-let list = {};            // id -> cutscene, for the scene on the canvas
+let list = {};            // id -> cutscene (its shots), for the scene on the canvas
 let currentId = null;
-let sel = null;
-let open = true;
+let cur = 0;              // the selected shot, kept valid on every change
 let t = 0;
 let playing = false;
 let heldAtBeat = false;
@@ -173,14 +251,21 @@ let loop = null;
 let hold = null;
 let overlay = null;
 let sounds = [];
-let placing = null;
+// A map pick waiting for its click: { kind: "fx" | "frame", down, key, menu }.
+let picking = null;
 let saveTimer = null;
 let saveScene = null;
 let inWindow = false;
-let dragging = null;
-// Recording: { rec (the model's take), touched (the GM moved the camera), drags (tokenId -> drag), lastSample }.
-let recording = null;
-let ownPan = false;
+// The timeline the preview plays, compiled from the shots when Play starts, and where each shot starts in it.
+let compiled = null;
+let compiledStarts = [];
+// Undo for the open cutscene: cleared when another is picked, a new one made, one deleted, or the scene changes.
+let undo = undoStack();
+// Text fields already snapshotted in this focus (once per focus, not per keystroke).
+let typedIn = new WeakSet();
+// A press inside the window that has not yet become a click: a redraw then would swallow the click.
+let pressing = false;
+let pendingRedraw = null;
 // Presenting: the reducer's state; `directing` on the screen that sent it (it holds at beats, reveals, keeps the end).
 let present = null;
 let directing = false;
@@ -197,41 +282,72 @@ let cursorsShown = null;
 
 const current = () => (currentId ? list[currentId] ?? null : null);
 const sortedList = () => Object.values(list).sort((a, b) => String(a.name).localeCompare(String(b.name)));
-const tokenNames = () => {
+const tokenInfo = () => {
   const out = {};
-  for (const tk of globalThis.canvas?.tokens?.placeables ?? []) out[tk.id] = { name: tk.document?.name ?? tk.name ?? tk.id };
+  for (const tk of globalThis.canvas?.tokens?.placeables ?? []) out[tk.id] = { name: tk.document?.name ?? tk.name ?? tk.id, w: tk.w, h: tk.h };
   return out;
 };
-const round1 = (n) => Math.round(n * 10) / 10;
+const sceneStart = () => startPositions(globalThis.canvas?.scene?.tokens);
+
+function screenSize() {
+  const dims = globalThis.canvas?.screenDimensions;
+  const w = Array.isArray(dims) && dims[0] > 0 ? dims[0] : globalThis.innerWidth || 1600;
+  const h = Array.isArray(dims) && dims[1] > 0 ? dims[1] : globalThis.innerHeight || 900;
+  return { w, h };
+}
+
+function sceneInfo() {
+  const canvas = globalThis.canvas;
+  const r = canvas?.dimensions?.sceneRect;
+  const rect = r ? { x: r.x, y: r.y, w: r.width ?? r.w, h: r.height ?? r.h } : null;
+  return { src: canvas?.scene?.background?.src ?? null, rect, screen: screenSize() };
+}
+
+function fixCur() {
+  const n = current()?.shots?.length ?? 0;
+  cur = Math.min(Math.max(0, Math.floor(Number.isFinite(cur) ? cur : 0)), Math.max(0, n - 1));
+}
 
 function panelHtml() {
-  return cutscenePanelHtml({ list: sortedList(), cs: current(), t, tokens: tokenNames(), open, sel, recording: !!recording, held: heldAtBeat, playing });
+  fixCur();
+  return cutscenePanelHtml({
+    list: sortedList(), cs: current(), cur, t, tokens: tokenInfo(), scene: sceneInfo(), start: sceneStart(),
+    playing, held: heldAtBeat, canUndo: undo.size > 0, picking: picking?.kind ?? null,
+  });
 }
 
 function redraw() {
+  pendingRedraw = null;
   const content = app?.element?.querySelector?.(".window-content");
   if (!content) return;
   content.innerHTML = panelHtml();
 }
 
-// A text field edited: only the timeline is drawn again, so the inspector field the GM is clicking into survives.
-function redrawRows() {
-  const rows = app?.element?.querySelector?.(".animater-cutscene .rows");
-  if (!rows) return;
+// Only the storyboard is drawn again (a card's caption after typing), so the inspector field being typed in survives.
+function redrawBoard() {
+  const root = app?.element;
+  const board = root?.querySelector?.(".animater-cutscene .board");
+  const undoBtn = root?.querySelector?.('.animater-cutscene [data-act="undo"]');
   const box = globalThis.document.createElement("template");
   box.innerHTML = panelHtml();
-  const fresh = box.content.querySelector(".rows");
-  if (fresh) rows.replaceWith(fresh);
+  const fresh = box.content.querySelector(".board");
+  if (board && fresh) board.replaceWith(fresh);
+  if (undoBtn) undoBtn.disabled = undo.size === 0;
 }
 
-// Only the readout and the playhead move while playing; the rest is drawn when something changes.
+// Drawn now, or once the press in the window has become its click (a field's change fires on the press that leaves it).
+function redrawSoon(fn = redraw) {
+  if (!pressing) { fn(); return; }
+  if (pendingRedraw !== redraw) pendingRedraw = fn;
+}
+
+// Only the readout moves while playing; the rest is drawn when something changes.
 function redrawClock() {
   const cs = current(), root = app?.element;
   if (!cs || !root) return;
   const time = root.querySelector(".animater-cutscene .time");
-  if (time) time.textContent = `${t.toFixed(1)} / ${cs.length.toFixed(1)} s`;
-  const head = root.querySelector(".animater-cutscene .head");
-  if (head) head.style.left = `${Math.min(100, Math.max(0, (t / cs.length) * 100))}%`;
+  const length = compiled && previewing ? compiled.length : shotsLength(cs.shots);
+  if (time) time.textContent = `${t.toFixed(1)} / ${length.toFixed(1)} s`;
 }
 
 function scheduleSave() {
@@ -255,8 +371,9 @@ function flushSave() {
 function reload() {
   list = loadCutscenes(globalThis.canvas?.scene);
   if (!list[currentId]) currentId = sortedList()[0]?.id ?? null;
-  sel = null;
+  cur = 0;
   t = 0;
+  undo.clear();
 }
 
 // ---- The GM's preview ----
@@ -421,6 +538,7 @@ function stopSounds() {
   sounds = [];
 }
 
+
 // The preview's ticker callback: a throw stops the preview (see presentFrame) rather than the canvas.
 function frame() {
   try { frameBody(); } catch (error) {
@@ -433,108 +551,30 @@ function frame() {
   }
 }
 
+// The shot the playhead is in.
+const shotAt = (starts, at) => {
+  let i = 0;
+  while (i + 1 < starts.length && starts[i + 1] <= at + 1e-9) i++;
+  return i;
+};
+
 function frameBody() {
-  const cs = current(), ticker = globalThis.canvas?.app?.ticker;
-  if (!cs || !previewing) { stopPreview(); return; }
+  const ticker = globalThis.canvas?.app?.ticker;
+  if (!current() || !compiled || !previewing) { stopPreview(); return; }
   if (playing) {
     let next = t + Math.min(0.1, (ticker?.deltaMS ?? 16) / 1000);
-    // Recording runs past beats: the GM is acting against the clock, not presenting.
-    const beat = recording ? null : beatBetween(cs, t, next);
+    const beat = beatBetween(compiled, t, next);
     if (beat) { next = beat.t; playing = false; heldAtBeat = true; }
-    fire(cs, lastT, next);
+    fire(compiled, lastT, next);
     lastT = next;
     t = next;
-    if (recording) sampleTake(cs);
-    // A take that keeps recording keeps pushing the end out (the model grows the length); one with nothing moving ends there.
-    if (t >= cs.length) { t = cs.length; stopPreview(); redraw(); return; }
-    if (beat) redraw();
+    if (t >= compiled.length) { t = compiled.length; stopPreview(); redraw(); return; }
+    // The selected shot follows the playhead; the window is drawn again only when it changes.
+    const at = shotAt(compiledStarts, t);
+    if (at !== cur) { cur = at; redraw(); } else if (beat) redraw();
   }
-  const stage = stageAt(cs, t, { tokens: liveIds });
-  // Once the GM pans or zooms in a take, the take owns the camera: old keys no longer pull it back.
-  if (recording?.touched) stage.camera = null;
-  ownPan = true;
-  try { paint(stage); } finally { ownPan = false; }
+  paint(stageAt(compiled, t, { tokens: liveIds }));
   redrawClock();
-}
-
-// ---- Recording a take ----
-
-// The GM is the only one who records, so only the GM's own drags are cancelled; keyboard moves still go through.
-const cancelDrop = (doc, move) => (recording && move?.method === "dragging" ? false : undefined);
-
-function onCanvasPan() {
-  if (recording && !ownPan) recording.touched = true;
-}
-
-// Where each held token's drag preview is now: its top-left, the same corner stageAt and paint place a token by.
-// (Foundry puts the preview under the pointer, so grabbing a stand-in where it stands drags it from there.)
-// The first frames of a drag can repeat the start or a stale spot from the last drag: a token counts once it has moved.
-function readDrags(r) {
-  const dragged = globalThis.canvas?.tokens?._draggedToken;
-  const contexts = dragged ? Object.values(dragged.mouseInteractionManager?.interactionData?.contexts ?? {}) : [];
-  const seen = new Set();
-  for (const ctx of contexts) {
-    const id = ctx?.token?.id, doc = ctx?.clonedToken?.document;
-    if (!id || !doc || !Number.isFinite(doc.x) || !Number.isFinite(doc.y)) continue;
-    seen.add(id);
-    let d = r.drags.get(id);
-    if (!d) { d = { x0: doc.x, y0: doc.y, live: false }; r.drags.set(id, d); }
-    if (!d.live && (doc.x !== d.x0 || doc.y !== d.y0)) d.live = true;
-    d.x = doc.x;
-    d.y = doc.y;
-  }
-  for (const [id, d] of [...r.drags]) {
-    if (seen.has(id)) continue;
-    r.drags.delete(id);
-    // A dragged token stays controlled, which limits the GM's view to its vision and darkens the map: let go of it.
-    if (d.live) { try { globalThis.canvas?.tokens?.get?.(id)?.release?.(); } catch { /* token gone */ } }
-  }
-}
-
-// Samples go in at 10 per second: the camera from the moment it was touched, a token while it is held.
-function sampleTake(cs) {
-  const r = recording;
-  readDrags(r);
-  if (t - r.lastSample < 0.1 - 1e-6) return;
-  r.lastSample = t;
-  if (r.touched) {
-    const pose = cameraNow();
-    if (pose) recordCamera(cs, r.rec, t, pose);
-  }
-  for (const [id, d] of r.drags) if (d.live) recordToken(cs, r.rec, id, t, { x: Math.round(d.x), y: Math.round(d.y) }, { startsHidden: r.hiddenAtStart.has(id) });
-}
-
-function pressRecord() {
-  const cs = current();
-  if (!cs || !globalThis.game?.user?.isGM) return;
-  if (recording) { stopPreview(); redraw(); return; }
-  if (present) return;
-  if (previewing) stopPreview();
-  if (!startPreview()) return;
-  // Tokens hidden on the map as the take starts: one dragged in this take starts hidden in the cutscene and shows up at
-  // its first sample (the GM's screen unhides it then, when presented).
-  const hiddenAtStart = new Set((globalThis.canvas?.scene?.tokens?.contents ?? []).filter((d) => d.hidden).map((d) => d.id));
-  recording = { rec: takeStart(cs), touched: false, drags: new Map(), lastSample: -Infinity, hiddenAtStart };
-  // A take rewrites key lists, so a picked key's index could point at a different key afterwards.
-  sel = null;
-  // Record starts the clock at the playhead and plays what is already there, so things right here go off too.
-  lastT = t - 1e-6;
-  playing = true;
-  heldAtBeat = false;
-  redraw();
-}
-
-// Says what the take kept. Called whenever recording ends: Stop, the end of the cutscene, closing, a scene change.
-function finishTake(r) {
-  const cs = current();
-  if (!cs) return;
-  const kept = takeEnd(cs, r.rec);
-  const names = [
-    ...(kept.camera ? ["camera"] : []),
-    ...kept.tokens.map((id) => globalThis.canvas?.tokens?.get?.(id)?.document?.name ?? globalThis.canvas?.scene?.tokens?.get?.(id)?.name ?? id),
-  ];
-  globalThis.ui?.notifications?.info(names.length ? `Take ${r.rec.take} kept: ${names.join(", ")}` : "Nothing moved, so nothing was kept");
-  if (names.length) scheduleSave();
 }
 
 function startPreview() {
@@ -552,7 +592,6 @@ function stopPreview() {
   const canvas = globalThis.canvas;
   playing = false;
   heldAtBeat = false;
-  if (recording) { const r = recording; recording = null; finishTake(r); }
   if (!previewing) return;
   previewing = false;
   if (loop) { try { canvas?.app?.ticker?.remove(loop); } catch { /* canvas gone */ } loop = null; }
@@ -563,25 +602,33 @@ function stopPreview() {
   liveIds = null;
 }
 
+// Play compiles the shots as the tokens stand now and plays from the selected shot; Pause and Continue keep that.
 function pressPlay() {
   const cs = current();
-  if (!cs || recording || present) return;
+  if (!cs?.shots?.length || present) return;
   if (heldAtBeat) { heldAtBeat = false; playing = true; lastT = t; redraw(); return; }
   if (playing) { playing = false; redraw(); return; }
-  if (t >= cs.length - 0.05) t = 0;
-  if (!previewing && !startPreview()) return;
+  if (!previewing) {
+    stopPicking();
+    fixCur();
+    compiled = compileShots(cs, sceneStart());
+    compiledStarts = shotStarts(cs.shots);
+    t = compiledStarts[cur] ?? 0;
+    if (!startPreview()) return;
+  }
   // Things placed right where Play starts go off too.
   lastT = t - 1e-6;
   playing = true;
   redraw();
 }
 
+// Stop goes back to the start of the selected shot.
 function pressStop() {
   stopPreview();
-  t = 0;
+  fixCur();
+  t = shotStarts(current()?.shots)[cur] ?? 0;
   redraw();
 }
-
 // ---- Presenting to everyone ----
 //
 // The GM's screen sends "present" with the start on the server clock; every screen (the GM's too) then runs the same
@@ -605,11 +652,11 @@ function ctxFor(senderId) {
 }
 
 const BIG_CUTSCENE_BYTES = 300 * 1024;
-// A cutscene goes over the socket whole; long recorded takes can make it heavy for slow connections.
+// A cutscene goes over the socket whole, compiled; a very long one can be heavy for slow connections.
 function warnIfBig(packed) {
   try {
     const size = JSON.stringify(packed).length;
-    if (size > BIG_CUTSCENE_BYTES) console.warn(`Animater | cutscene "${packed?.name ?? ""}" is ${Math.round(size / 1024)} KB over the socket; long recorded takes make it heavy.`);
+    if (size > BIG_CUTSCENE_BYTES) console.warn(`Animater | cutscene "${packed?.name ?? ""}" is ${Math.round(size / 1024)} KB over the socket; a very long cutscene is heavy for slow connections.`);
   } catch { /* unmeasurable: send it anyway */ }
   return packed;
 }
@@ -795,7 +842,7 @@ function beginPresent(state, fresh) {
   const canvas = globalThis.canvas;
   if (!canvas?.ready || !canvas.app?.ticker) { present = null; return; }
   stopPreview();
-  stopPlacing();
+  stopPicking();
   liveIds = new Set((canvas.tokens?.placeables ?? []).map((tk) => tk.id));
   presentView = { x: canvas.stage.pivot.x, y: canvas.stage.pivot.y, scale: canvas.stage.scale.x };
   // A fresh present fires what sits right at its start; a late joiner fires only what is still ahead.
@@ -874,9 +921,11 @@ function stopPresenting() {
   else emit({ type: "cutscene-stop" });
 }
 
+
 // Ends on every screen the same way: bars and UI back, vision back, camera back, stand-ins back. When the tokens stay,
 // the directing screen writes where they are at the moment it ended (the end, or wherever Stop caught them) in one
-// update, while they are still held there, and only then lets go of them, so nothing jumps back and forth.
+// update, while they are still held there, and only then lets go of them, so nothing jumps back and forth. A token that
+// vanished in the cutscene is written hidden in that same update.
 async function finishPresent(state) {
   const canvas = globalThis.canvas;
   const director = directing;
@@ -912,31 +961,12 @@ async function finishPresent(state) {
   if (!present) minimizedForPresent = false;
 }
 
-// Where each token stands at the end, for "Tokens stay where the cutscene leaves them". A token still hidden in the
-// cutscene at that moment (alpha 0) has not appeared yet, so it is left where it is.
-function keptPositions(cs, endT, ids, scene) {
-  const out = [];
-  for (const [id, at] of Object.entries(stageAt(cs, endT, { tokens: ids ?? undefined }).tokens)) {
-    if (!(at.alpha > 0)) continue;
-    const doc = scene?.tokens?.get?.(id);
-    const x = Math.round(at.x), y = Math.round(at.y);
-    if (doc && (doc.x !== x || doc.y !== y)) out.push({ _id: id, x, y });
-  }
-  return out;
-}
-
 const KEEP_WAIT_MS = 3000;
-const KEEP_NEAR_PX = 4;
-// Resolves once every token's document has moved (the write landed; this screen's stop time can differ from the
-// director's by a frame, so "moved" counts as well as "matches") or after `ms`.
+// Resolves once the director's write has landed on this screen (writesLanded) or after `ms`.
 function writesArrived(scene, updates, ms) {
-  const start = new Map(updates.map((u) => { const d = scene?.tokens?.get?.(u._id); return [u._id, d ? { x: d.x, y: d.y } : null]; }));
-  const landed = () => updates.every((u) => {
-    const d = scene?.tokens?.get?.(u._id), s0 = start.get(u._id);
-    if (!d || !s0) return true;
-    const near = Math.abs(d.x - u.x) <= KEEP_NEAR_PX && Math.abs(d.y - u.y) <= KEEP_NEAR_PX;
-    return near || d.x !== s0.x || d.y !== s0.y;
-  });
+  const get = (id) => scene?.tokens?.get?.(id);
+  const start = new Map(updates.map((u) => { const d = get(u._id); return [u._id, d ? { x: d.x, y: d.y, hidden: !!d.hidden } : null]; }));
+  const landed = () => writesLanded(updates, start, get);
   return new Promise((resolve) => {
     // Already there (the write beat this screen's own end): no waiting on an update that has come and gone.
     if (landed()) { resolve(); return; }
@@ -955,44 +985,29 @@ function findCutscene(nameOrId) {
   return { all, cs: cs ?? null };
 }
 
+// Compiled from the shots as the tokens stand now, and sent compiled: every screen plays the same timeline.
 function presentCutscene(cs) {
   const game = globalThis.game, canvas = globalThis.canvas;
-  if (!game?.user?.isGM || !canvas?.ready || !canvas.scene || !cs) return false;
+  if (!game?.user?.isGM || !canvas?.ready || !canvas.scene || !cs?.shots?.length) return false;
   stopPreview();
+  stopPicking();
   if (app?.rendered) flushSave();
   if (present) applyPresent({ ...present, ended: "replaced" });
+  const timeline = compileShots(cs, sceneStart());
   directing = true;
-  sendAndApply({ type: "cutscene-present", sceneId: canvas.scene.id, cs: warnIfBig(packTimeline(cs)), startedAt: serverNow(), from: 0 });
+  sendAndApply({ type: "cutscene-present", sceneId: canvas.scene.id, cs: warnIfBig(packTimeline(timeline)), startedAt: serverNow(), from: 0 });
   if (!present) directing = false;
   return !!present;
 }
 
 // ---- Editing ----
 
-function itemList(cs, s) {
-  if (!s) return null;
-  if (s.kind === "token") return cs.tokens?.[s.track] ?? null;
-  return { camera: cs.camera, beat: cs.beats, effect: cs.effects, line: cs.lines, title: cs.titles, sound: cs.sounds }[s.kind] ?? null;
-}
-
-function selectedItem(cs) {
-  const l = itemList(cs, sel);
-  return l && sel.index != null ? l[sel.index] ?? null : null;
-}
-
-function removeSelected() {
-  const cs = current();
-  if (!cs || !sel) return;
-  if (sel.kind === "take") deleteTake(cs, sel.track, sel.take);
-  else {
-    const l = itemList(cs, sel);
-    if (l && sel.index != null && l[sel.index]) l.splice(sel.index, 1);
-    if (sel.kind === "token" && cs.tokens?.[sel.track] && !cs.tokens[sel.track].length) delete cs.tokens[sel.track];
-  }
-  sel = null;
-  scheduleSave();
-  redraw();
-}
+const editable = () => !present;
+const zoomLimits = () => {
+  const c = globalThis.CONFIG?.Canvas;
+  return [Number.isFinite(c?.minZoom) ? c.minZoom : 0.1, Number.isFinite(c?.maxZoom) ? c.maxZoom : 3];
+};
+const clampZoom = (s) => { const [lo, hi] = zoomLimits(); return Math.min(hi, Math.max(lo, s)); };
 
 function cameraNow() {
   const stage = globalThis.canvas?.stage;
@@ -1000,109 +1015,137 @@ function cameraNow() {
   return { x: Math.round(stage.pivot.x), y: Math.round(stage.pivot.y), scale: Math.round(stage.scale.x * 1000) / 1000 };
 }
 
-function addItem(kind) {
+// Undo snapshots are the shots as they were just before an edit.
+function snapshot() {
   const cs = current();
-  if (!cs) return;
-  const at = round1(t);
-  let s = null;
-  if (kind === "camera") {
-    const pose = cameraNow();
-    if (!pose) return;
-    const index = cs.camera.findIndex((k) => k.take == null && Math.abs(k.t - t) < 0.15);
-    if (index >= 0) Object.assign(cs.camera[index], { t: at, ...pose });
-    else cs.camera.push({ t: at, ...pose });
-    s = { kind: "camera", index: index >= 0 ? index : cs.camera.length - 1 };
-  } else if (kind === "beat") {
-    cs.beats.push({ t: at });
-    s = { kind: "beat", index: cs.beats.length - 1 };
-  } else if (kind === "line") {
-    cs.lines.push({ t: at, d: 2.5, who: "", text: "" });
-    s = { kind: "line", index: cs.lines.length - 1 };
-  } else if (kind === "title") {
-    cs.titles.push({ t: at, d: 2, text: "TITLE" });
-    s = { kind: "title", index: cs.titles.length - 1 };
-  } else if (kind === "effect") {
-    startPlacing(at);
-    return;
-  } else if (kind === "sound") {
-    pickSound(at);
-    return;
-  }
-  if (!s) return;
-  sel = s;
+  if (cs) undo.push(JSON.stringify(cs.shots));
+}
+
+// Every edit goes through here: the preview stops (it plays a compiled copy), a snapshot is taken first, then the change
+// to shot `i` (the selected one unless given), the clamps, and a save. `fn` returns false to change nothing after all.
+function edit(fn, { i = cur, draw = redraw, snap = true } = {}) {
+  const cs = current();
+  if (!cs || !editable()) return;
+  const sh = cs.shots[i] ?? null;
+  stopPreview();
+  if (snap) snapshot();
+  if (fn(cs, sh) === false) { if (snap) undo.pop(); return; }
+  for (const s of cs.shots) clampShot(s);
+  fixCur();
+  scheduleSave();
+  redrawSoon(draw);
+}
+
+function doUndo() {
+  const cs = current();
+  if (!cs || !editable()) return;
+  const json = undo.pop();
+  if (json == null) return;
+  stopPreview();
+  try { cs.shots = JSON.parse(json); } catch { return; }
+  fixCur();
   scheduleSave();
   redraw();
 }
 
-function pickSound(at) {
+function insertShot(cam) {
+  if (!cam) return;
+  edit((cs) => {
+    const at = cs.shots.length ? cur + 1 : 0;
+    cs.shots.splice(at, 0, newShot(cam));
+    cur = at;
+  }, { i: -1 });
+}
+
+// Selecting a shot also shows the GM its framing with some room around it.
+function selectShot(i) {
+  const cs = current();
+  if (!cs?.shots?.[i]) return;
+  stopPreview();
+  cur = i;
+  t = shotStarts(cs.shots)[i] ?? 0;
+  const cam = cs.shots[i].cam, canvas = globalThis.canvas;
+  if (canvas?.ready) { try { canvas.pan({ x: cam.x, y: cam.y, scale: clampZoom(cam.scale * 0.62) }); } catch { /* canvas going away */ } }
+  redrawSoon();
+}
+
+function pickSound() {
   const Picker = globalThis.foundry?.applications?.apps?.FilePicker?.implementation ?? globalThis.FilePicker;
-  if (!Picker) return;
-  const forId = currentId;
+  const cs = current();
+  if (!Picker || !cs?.shots?.[cur]) return;
+  const forId = currentId, forShot = cs.shots[cur];
   new Picker({
     type: "audio",
     current: "",
     callback: (path) => {
-      const cs = current();
-      if (!cs || cs.id !== forId || !path) return;
-      cs.sounds.push({ t: at, d: 1.5, src: path, volume: 0.8 });
-      sel = { kind: "sound", index: cs.sounds.length - 1 };
-      scheduleSave();
-      redraw();
+      const now = current();
+      const i = now && now.id === forId ? now.shots.indexOf(forShot) : -1;
+      if (i < 0 || !path) return;
+      edit((c, sh) => { sh.sound = { src: path, volume: 0.8 }; }, { i });
     },
   }).render(true);
 }
 
-// "Effect": the next click on the map places it there, a click on a token attaches it, Escape (or a right-click) cancels.
-function startPlacing(at) {
-  stopPlacing();
+// "+ Effect" and "Frame a token…": the next click on the map is the answer, Escape (or a right-click) cancels.
+// (Minimal for now; editing on the map replaces it.)
+function startPicking(kind) {
+  stopPicking();
   const canvas = globalThis.canvas;
-  if (!canvas?.ready) return;
-  const forId = currentId;
+  const cs = current();
+  if (!canvas?.ready || !cs?.shots?.[cur]) return;
+  const forId = currentId, forShot = cs.shots[cur];
   const down = (event) => {
     if (event.target !== canvas.app.view) return;
     event.stopImmediatePropagation();
     event.preventDefault();
-    if (event.button !== 0) { stopPlacing(); return; }
+    if (event.button !== 0) { stopPicking(); redraw(); return; }
     const p = canvas.canvasCoordinatesFromClient({ x: event.clientX, y: event.clientY });
     const token = (canvas.tokens?.placeables ?? [])
       .filter((tk) => tk.visible && p.x >= tk.x && p.y >= tk.y && p.x <= tk.x + tk.w && p.y <= tk.y + tk.h)
       .sort((a, b) => (b.document.sort ?? 0) - (a.document.sort ?? 0))[0];
-    stopPlacing();
-    const cs = current();
-    if (!cs || cs.id !== forId) return;
-    const fx = token ? { t: at, d: 1.5, effect: "", attach: token.id } : { t: at, d: 1.5, effect: "", x: Math.round(p.x), y: Math.round(p.y) };
-    cs.effects.push(fx);
-    sel = { kind: "effect", index: cs.effects.length - 1 };
-    globalThis.ui?.notifications?.info(token ? `Effect follows ${token.document?.name ?? "the token"}. Name the effect or recipe below.` : "Effect placed. Name the effect or recipe below.");
-    scheduleSave();
-    redraw();
+    if (kind === "frame" && !token) return;
+    stopPicking();
+    const now = current();
+    const i = now && now.id === forId ? now.shots.indexOf(forShot) : -1;
+    if (i < 0) { redraw(); return; }
+    if (kind === "frame") {
+      edit((c, sh) => { sh.cam = { x: Math.round(token.x + token.w / 2), y: Math.round(token.y + token.h / 2), scale: 1.6 }; }, { i });
+      return;
+    }
+    edit((c, sh) => {
+      sh.fx.push(token ? { effect: "", when: "middle", attach: token.id } : { effect: "", when: "middle", x: Math.round(p.x), y: Math.round(p.y) });
+    }, { i });
+    globalThis.ui?.notifications?.info(token ? `Effect on ${token.document?.name ?? "the token"}. Name the effect or recipe in the window.` : "Effect placed. Name the effect or recipe in the window.");
   };
-  const key = (event) => { if (event.key === "Escape") { event.stopImmediatePropagation(); event.preventDefault(); stopPlacing(); } };
+  const key = (event) => { if (event.key === "Escape") { event.stopImmediatePropagation(); event.preventDefault(); stopPicking(); redraw(); } };
   const menu = (event) => { if (event.target === canvas.app.view) event.preventDefault(); };
-  placing = { down, key, menu };
+  picking = { kind, down, key, menu };
   globalThis.addEventListener("pointerdown", down, true);
   globalThis.addEventListener("keydown", key, true);
   globalThis.addEventListener("contextmenu", menu, true);
-  globalThis.ui?.notifications?.info("Click the map to place the effect, or click a token to attach it. Escape cancels.");
+  redraw();
 }
 
-function stopPlacing() {
-  if (!placing) return;
-  globalThis.removeEventListener("pointerdown", placing.down, true);
-  globalThis.removeEventListener("keydown", placing.key, true);
-  globalThis.removeEventListener("contextmenu", placing.menu, true);
-  placing = null;
+function stopPicking() {
+  if (!picking) return;
+  globalThis.removeEventListener("pointerdown", picking.down, true);
+  globalThis.removeEventListener("keydown", picking.key, true);
+  globalThis.removeEventListener("contextmenu", picking.menu, true);
+  picking = null;
 }
 
 async function newOne() {
   const scene = globalThis.canvas?.scene;
   if (!scene) return;
+  stopPreview();
+  stopPicking();
   flushSave();
   const cs = newCutscene(`Cutscene ${Object.keys(list).length + 1}`);
   list[cs.id] = cs;
   currentId = cs.id;
-  sel = null;
+  cur = 0;
   t = 0;
+  undo.clear();
   redraw();
   try { await saveCutscene(scene, cs); } catch (error) { console.warn("Animater | cutscene save", error); }
 }
@@ -1114,12 +1157,14 @@ async function deleteOne() {
   const yes = confirm ? await confirm({ window: { title: "Delete cutscene" }, content: `<p>Delete the cutscene “${esc(cs.name)}”? This can't be undone.</p>`, rejectClose: false }) : false;
   if (!yes) return;
   stopPreview();
+  stopPicking();
   clearTimeout(saveTimer);
   saveTimer = null;
   delete list[cs.id];
   currentId = sortedList()[0]?.id ?? null;
-  sel = null;
+  cur = 0;
   t = 0;
+  undo.clear();
   redraw();
   try { await deleteCutscene(scene, cs.id); } catch (error) { console.warn("Animater | cutscene delete", error); }
 }
@@ -1127,177 +1172,151 @@ async function deleteOne() {
 function pick(id) {
   if (!list[id] || id === currentId) return;
   stopPreview();
+  stopPicking();
   flushSave();
   currentId = id;
-  sel = null;
+  cur = 0;
   t = 0;
+  undo.clear();
   redraw();
 }
 
 function rename() {
-  if (!current()) return;
-  sel = null;
-  redraw();
   const input = app?.element?.querySelector?.('[data-field="name"]');
   input?.focus();
   input?.select?.();
 }
 
+const TEXT_FIELDS = new Set(["who", "line", "title"]);
+
+// A field typed in: text is kept as it is typed (one undo snapshot per focus); numbers wait for "change", so typing 12
+// does not clamp to 1 at the first keystroke.
 function onField(input, done) {
   const cs = current();
-  if (!cs) return;
+  if (!cs || !editable()) return;
   const field = input.dataset.field;
-  if (!sel) {
-    if (field === "name") cs.name = input.value;
-    else if (field === "keepEnd") cs.keepEnd = input.checked;
-    else if (field === "length") {
-      // Applied when the GM is done typing ("change"), so typing 12 doesn't clamp to 1 at the first keystroke.
-      if (!done) return;
-      const n = Number(input.value);
-      cs.length = Number.isFinite(n) ? Math.max(1, Math.round(n * 10) / 10) : cs.length;
-      t = Math.min(t, cs.length);
-      scheduleSave();
-      redraw();
-      return;
+  if (field === "name") {
+    cs.name = input.value;
+    scheduleSave();
+    if (done) {
+      const opts = app?.element?.querySelectorAll?.('.animater-cutscene [data-act="pick"] option') ?? [];
+      for (const opt of opts) if (opt.value === cs.id) opt.textContent = cs.name;
     }
-  } else {
-    const item = selectedItem(cs);
-    if (!item || !["who", "text", "src", "effect"].includes(field)) return;
-    item[field] = input.value;
+    return;
   }
-  scheduleSave();
+  const sh = cs.shots[cur];
+  if (!sh) return;
+  if (TEXT_FIELDS.has(field) || field === "fx-effect") {
+    if (done) { typedIn.delete(input); redrawSoon(redrawBoard); return; }
+    if (!typedIn.has(input)) { stopPreview(); snapshot(); typedIn.add(input); }
+    if (field === "fx-effect") {
+      const f = sh.fx[Number(input.dataset.index)];
+      if (f) f.effect = input.value;
+    } else sh[field] = input.value;
+    scheduleSave();
+    return;
+  }
   if (!done) return;
-  if (input.type === "checkbox") redraw(); else redrawRows();
+  if (field === "wait") { edit((c, s) => { s.wait = !!input.checked; }); return; }
+  if (field === "dur" || field === "glide") {
+    const n = Math.round(Number(input.value) * 10) / 10;
+    if (!Number.isFinite(n) || input.value === "") { redrawSoon(); return; }
+    edit((c, s) => {
+      if (s[field] === n) return false;
+      s[field] = n;
+      // A shorter shot pulls its glide in with it; a longer glide asks for a longer shot only up to the shot.
+      clampShot(s);
+    });
+  }
 }
 
-function toggleMenu(button) {
-  const root = button.closest(".animater-cutscene"), menu = root?.querySelector(".menu");
-  if (!menu) return;
-  if (menu.classList.contains("open")) { menu.classList.remove("open"); return; }
-  const r = button.getBoundingClientRect(), base = root.getBoundingClientRect();
-  menu.style.left = `${Math.round(r.left - base.left)}px`;
-  menu.style.top = `${Math.round(r.bottom - base.top + 2)}px`;
-  menu.classList.add("open");
+function onChange(event) {
+  const el = event.target;
+  const act = el?.dataset?.act;
+  if (act === "pick") { pick(el.value); return; }
+  if (act === "keep") {
+    const cs = current();
+    if (cs) { cs.keepEnd = !!el.checked; scheduleSave(); }
+    return;
+  }
+  if (act === "fx-when") {
+    const k = Number(el.dataset.index), when = el.value;
+    edit((c, sh) => { if (!sh?.fx?.[k] || sh.fx[k].when === when) return false; sh.fx[k].when = when; });
+    return;
+  }
+  if (el?.dataset?.field) onField(el, true);
 }
 
 function onClick(event) {
   const target = event.target?.closest?.("[data-act]");
   const root = app?.element;
-  if (!target || !root?.contains(target)) return;
-  const act = target.dataset.act;
-  if (act !== "add") root.querySelector(".animater-cutscene .menu.open")?.classList.remove("open");
+  if (!target || !root?.contains(target) || target.disabled) { flushPending(); return; }
+  const act = target.dataset.act, v = target.dataset.v, id = target.dataset.id;
+  const index = target.dataset.index != null ? Number(target.dataset.index) : null;
   switch (act) {
     case "play": pressPlay(); break;
     case "stop": pressStop(); break;
-    case "add": toggleMenu(target); break;
-    case "add-camera": addItem("camera"); break;
-    case "add-beat": addItem("beat"); break;
-    case "add-effect": addItem("effect"); break;
-    case "add-line": addItem("line"); break;
-    case "add-title": addItem("title"); break;
-    case "add-sound": addItem("sound"); break;
-    case "fold": open = !open; redraw(); break;
+    case "undo": doUndo(); break;
     case "new": void newOne(); break;
     case "rename": rename(); break;
     case "delete-cutscene": void deleteOne(); break;
-    case "delete": removeSelected(); break;
-    case "record": pressRecord(); break;
     case "present": presentCutscene(current()); break;
+    case "shot": selectShot(index); break;
+    case "join": edit((c, sh) => { if (!sh) return false; sh.enter = sh.enter === "cut" ? "glide" : "cut"; }, { i: index }); break;
+    case "new-shot": case "first-shot": insertShot(cameraNow()); break;
+    case "myview": { const cam = cameraNow(); if (cam) edit((c, sh) => { if (!sh) return false; sh.cam = cam; }); break; }
+    case "wide": {
+      const { rect, screen } = sceneInfo();
+      if (rect?.w > 0 && rect?.h > 0) edit((c, sh) => { if (!sh) return false; sh.cam = wideCam(rect, screen, ...zoomLimits()); });
+      break;
+    }
+    case "frametok": startPicking("frame"); break;
+    case "add-fx": startPicking("fx"); break;
+    case "enter": edit((c, sh) => { if (!sh || sh.enter === v) return false; sh.enter = v; }); break;
+    case "drift": edit((c, sh) => { if (!sh || sh.drift === v) return false; sh.drift = v; }); break;
+    case "unmove": edit((c, sh) => { if (!sh?.moves || !(id in sh.moves)) return false; delete sh.moves[id]; }); break;
+    case "unshow": edit((c, sh) => { if (!sh?.show || !(id in sh.show)) return false; delete sh.show[id]; }); break;
+    case "unfx": edit((c, sh) => { if (!sh?.fx?.[index]) return false; sh.fx.splice(index, 1); }); break;
+    case "pick-sound": pickSound(); break;
+    case "clear-sound": edit((c, sh) => { if (!sh?.sound) return false; sh.sound = null; }); break;
+    case "dup": edit((c, sh) => { if (!sh) return false; c.shots.splice(cur + 1, 0, JSON.parse(JSON.stringify(sh))); cur += 1; }); break;
+    case "left": edit((c) => { if (cur < 1) return false; [c.shots[cur - 1], c.shots[cur]] = [c.shots[cur], c.shots[cur - 1]]; cur -= 1; }); break;
+    case "right": edit((c) => { if (cur >= c.shots.length - 1) return false; [c.shots[cur + 1], c.shots[cur]] = [c.shots[cur], c.shots[cur + 1]]; cur += 1; }); break;
+    case "del-shot": edit((c) => { if (!c.shots[cur]) return false; c.shots.splice(cur, 1); cur = Math.min(cur, c.shots.length - 1); }); break;
     default: break;
   }
+  flushPending();
 }
 
-// Press on an item: pick it, move the playhead to it, and drag to slide it (or its right edge to lengthen a clip).
-// Press on empty timeline: scrub.
-function onPointerDown(event) {
-  const root = app?.element;
-  const cs = current();
-  // A take's clock and a presented cutscene's clock are not the GM's to scrub.
-  if (!cs || event.button !== 0 || recording || present) return;
-  const rows = event.target?.closest?.(".animater-cutscene .rows");
-  if (!rows || !root?.contains(rows) || event.target.closest(".lab")) return;
-  const lane = rows.querySelector(".lane");
-  const width = lane?.getBoundingClientRect().width || 1;
-  const perSecond = width / cs.length;
-  const el = event.target.closest("[data-kind]");
-  event.preventDefault();
-  if (!el) {
-    const left = lane.getBoundingClientRect().left;
-    const wasPlaying = playing || heldAtBeat;
-    const scrub = (e) => {
-      seekTo(Math.max(0, Math.min(cs.length, (e.clientX - left) / perSecond)));
-      if (previewing) paint(stageAt(cs, t, { tokens: liveIds }));
-      redrawClock();
-    };
-    scrub(event);
-    if (sel || wasPlaying) { sel = null; redraw(); }
-    track(scrub);
-    return;
-  }
-  const kind = el.dataset.kind, index = el.dataset.index != null ? Number(el.dataset.index) : null;
-  const trackId = el.dataset.track ?? null, take = el.dataset.take != null ? Number(el.dataset.take) : null;
-  sel = kind === "take" ? { kind, track: trackId, take } : kind === "token" ? { kind, track: trackId, index } : { kind, index };
-  const x0 = event.clientX;
-  if (kind === "take") {
-    const keys = (trackId === "camera" ? cs.camera : cs.tokens?.[trackId]) ?? [];
-    const own = keys.filter((k) => k.take === take);
-    seekTo(own.length ? Math.min(...own.map((k) => k.t)) : t);
-    let moved = 0;
-    redraw();
-    track((e) => {
-      const want = (e.clientX - x0) / perSecond;
-      slideTake(cs, trackId, take, want - moved);
-      const now = own.length ? Math.min(...own.map((k) => k.t)) : t;
-      moved += now - t;
-      seekTo(now);
-      redraw();
-    }, scheduleSave);
-    return;
-  }
-  const item = selectedItem(cs);
-  if (!item) { seekTo(t); redraw(); return; }
-  const grip = !!event.target.closest("[data-grip]");
-  const t0 = item.t, d0 = item.d;
-  seekTo(item.t);
-  redraw();
-  track((e) => {
-    const dt = (e.clientX - x0) / perSecond;
-    if (grip && d0 != null) item.d = Math.max(0.3, round1(d0 + dt));
-    else { item.t = Math.max(0, Math.min(cs.length - (item.d ?? 0), round1(t0 + dt))); seekTo(item.t); }
-    redraw();
-  }, scheduleSave);
+function flushPending() {
+  const fn = pendingRedraw;
+  pendingRedraw = null;
+  fn?.();
 }
 
-function seekTo(to) {
-  ({ t, lastT, playing, heldAtBeat } = seek({ t, lastT, playing, heldAtBeat }, to));
-}
-
-function track(move, done) {
-  const end = () => {
-    globalThis.removeEventListener("pointermove", move, true);
-    globalThis.removeEventListener("pointerup", up, true);
-    dragging = null;
-    done?.();
-  };
-  const up = (e) => { move(e); end(); };
-  dragging = end;
-  globalThis.addEventListener("pointermove", move, true);
-  globalThis.addEventListener("pointerup", up, true);
-}
-
-// Delete removes the picked item, but only when the GM's last press was in this window: on the map, Delete is Foundry's.
+// Ctrl+Z undoes a director edit, but only when the GM's last press was in this window: elsewhere it is Foundry's.
+// A text field keeps its own typing undo. (KeyZ too: on another keyboard layout the key may not say "z".)
 function onKey(event) {
-  if (event.key !== "Delete" || !sel || !inWindow || !app?.rendered) return;
-  if (event.target?.closest?.("input, textarea, select, [contenteditable]")) return;
+  if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return;
+  if (event.code !== "KeyZ" && String(event.key).toLowerCase() !== "z") return;
+  if (!inWindow || !app?.rendered || app.minimized) return;
+  if (event.target?.closest?.("input:not([type=checkbox]), textarea, [contenteditable]")) return;
   event.stopImmediatePropagation();
   event.preventDefault();
-  removeSelected();
+  doUndo();
 }
 
 function onAnyPointer(event) {
   const root = app?.element;
   inWindow = !!root && root.contains(event.target);
-  if (!event.target?.closest?.(".animater-cutscene .menu, [data-act=\"add\"]")) root?.querySelector?.(".animater-cutscene .menu.open")?.classList.remove("open");
+  pressing = inWindow;
+}
+
+function onAnyPointerUp() {
+  if (!pressing) return;
+  pressing = false;
+  // A press that never became a click (released somewhere else): what it held back is drawn after the click would have run.
+  if (pendingRedraw) setTimeout(() => { if (!pressing) flushPending(); }, 0);
 }
 
 // ---- The window ----
@@ -1316,17 +1335,16 @@ function windowClass() {
     _onFirstRender(context, options) {
       super._onFirstRender?.(context, options);
       this.element.addEventListener("click", onClick);
-      this.element.addEventListener("pointerdown", onPointerDown);
-      this.element.addEventListener("input", (event) => { if (event.target?.dataset?.field && event.target.type !== "checkbox") onField(event.target, false); });
-      this.element.addEventListener("change", (event) => {
-        if (event.target?.dataset?.act === "pick") { pick(event.target.value); return; }
-        if (event.target?.dataset?.field) onField(event.target, true);
+      this.element.addEventListener("input", (event) => {
+        const el = event.target;
+        if (el?.dataset?.field && el.type !== "checkbox" && el.type !== "number") onField(el, false);
       });
+      this.element.addEventListener("change", onChange);
+      this.element.addEventListener("focusout", (event) => { if (event.target) typedIn.delete(event.target); });
     }
     async close(options) {
       stopPreview();
-      stopPlacing();
-      dragging?.();
+      stopPicking();
       flushSave();
       return super.close(options);
     }
@@ -1340,25 +1358,26 @@ export function openCutsceneDirector() {
   reload();
   app ??= new (windowClass())();
   const wide = globalThis.innerWidth || 1600, tall = globalThis.innerHeight || 900;
-  void app.render({ force: true, position: { left: Math.max(8, Math.round((wide - 820) / 2)), top: Math.max(8, tall - 420) } });
+  void app.render({ force: true, position: { left: Math.max(8, Math.round((wide - 820) / 2)), top: Math.max(8, tall - 480) } });
 }
 
 // For api.cutscene: open the window, list this scene's cutscenes, preview one on this screen, present one to everyone,
-// stop whichever is running.
+// stop whichever is running. Preview and present compile the shots first.
 export function cutsceneApi() {
   return {
     open: () => openCutsceneDirector(),
-    list: () => Object.values(loadCutscenes(globalThis.canvas?.scene)).map((cs) => ({ id: cs.id, name: cs.name, length: cs.length })),
+    list: () => Object.values(loadCutscenes(globalThis.canvas?.scene)).map((cs) => ({ id: cs.id, name: cs.name, length: shotsLength(cs.shots) })),
     present: (nameOrId) => presentCutscene(findCutscene(nameOrId).cs),
     preview: (nameOrId) => {
       if (!globalThis.game?.user?.isGM || present) return false;
       const { all, cs } = findCutscene(nameOrId);
-      if (!cs) return false;
+      if (!cs?.shots?.length) return false;
       stopPreview();
       if (app?.rendered) flushSave();
+      if (list !== all || currentId !== cs.id) undo.clear();
       list = all;
       currentId = cs.id;
-      t = 0;
+      cur = 0;
       pressPlay();
       if (app?.rendered) redraw();
       return previewing;
@@ -1383,19 +1402,19 @@ export function initCutscenes(given = {}) {
         applyPresent({ ...present, ended: "scene" });
       } finally { tearingDown = false; }
     }
-    stopPreview(); stopPlacing(); dragging?.(); flushSave();
+    stopPreview(); stopPicking(); flushSave();
   });
   Hooks?.on("canvasReady", () => {
     if (app?.rendered) { reload(); redraw(); }
+    else undo.clear();
     // Joined (or came back) while a cutscene may be running on this scene: ask the GM directing it where it is.
     if (!present && !directing) emit({ type: "cutscene-ask" });
   });
   // This runs from main.mjs's "ready", after a fresh page's first canvasReady: ask now too, so a page loaded (or
   // reloaded) mid-cutscene joins it, and a reloaded director ends the one it lost.
   if (globalThis.canvas?.ready && !present && !directing) emit({ type: "cutscene-ask" });
-  Hooks?.on("preMoveToken", cancelDrop);
-  Hooks?.on("canvasPan", onCanvasPan);
   Hooks?.on("updateScene", onSceneUpdate);
   globalThis.addEventListener?.("keydown", onKey, true);
   globalThis.addEventListener?.("pointerdown", onAnyPointer, true);
+  globalThis.addEventListener?.("pointerup", onAnyPointerUp, true);
 }
