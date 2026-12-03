@@ -35,11 +35,15 @@ export function stageAt(cs, t, view = {}) {
 export const seek = (state, to) => ({ ...state, t: to, lastT: to, playing: false, heldAtBeat: false });
 
 // Which hidden tokens the directing screen unhides between two frames: at the start of their fade, REVEAL_FADE_S before
-// the visible key, so players (who cannot see a hidden token at all) watch the same 0 to 1 fade the model draws. A key
-// within the first REVEAL_FADE_S has no time before it: it is unhidden on the first frame (t0 at or before 0), once.
-export function revealsBetween(cs, t0, t1) {
-  const lo = t0 <= 0 ? -Infinity : t0 + REVEAL_FADE_S;
-  return appearsBetween(cs, lo, t1 + REVEAL_FADE_S);
+// the visible key, so players (who cannot see a hidden token at all) watch the same 0 to 1 fade the model draws.
+// revealWindow gives the (lo, hi] stretch of visible-key times to check. Frame after frame the stretches tile with no
+// gap and no overlap, and a clock standing still checks nothing. The first frame after a present starts (from any
+// point) also takes everything up to it: a reveal already passed, or one whose fade began at or before the start, is
+// unhidden then, once.
+export const revealWindow = (lastT, t, first) => [first ? -Infinity : lastT + REVEAL_FADE_S, t + REVEAL_FADE_S];
+export function revealsBetween(cs, t0, t1, first = false) {
+  const [lo, hi] = revealWindow(t0, t1, first);
+  return appearsBetween(cs, lo, hi);
 }
 
 // ---- Pure: presenting, as every screen runs it ----
@@ -166,6 +170,7 @@ let present = null;
 let directing = false;
 let presentLoop = null;
 let presentLastT = 0;
+let presentFirstFrame = false;
 let presentView = null;
 let visionTruth = null;
 let blockers = null;
@@ -750,6 +755,7 @@ function beginPresent(state, fresh) {
   presentView = { x: canvas.stage.pivot.x, y: canvas.stage.pivot.y, scale: canvas.stage.scale.x };
   // A fresh present fires what sits right at its start; a late joiner fires only what is still ahead.
   presentLastT = (fresh ? state.from : presentTime(state, serverNow())) - 1e-6;
+  presentFirstFrame = true;
   drawFrame();
   blockInput();
   suspendVision();
@@ -775,7 +781,8 @@ function presentFrame() {
   const s = present;
   const at = Math.min(presentTime(s, now), s.cs.length);
   if (directing) {
-    for (const id of revealsBetween(s.cs, presentLastT, at)) reveal(id);
+    for (const id of revealsBetween(s.cs, presentLastT, at, presentFirstFrame)) reveal(id);
+    presentFirstFrame = false;
     if (!s.held && !done) {
       const beat = beatBetween(s.cs, s.from, Infinity);
       if (beat && clockAt(s, now) >= beat.t) sendAndApply({ type: "cutscene-hold", at: beat.t });

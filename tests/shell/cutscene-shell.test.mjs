@@ -158,6 +158,45 @@ test('the director unhides a token at the start of its fade, REVEAL_FADE_S befor
   assert.deepEqual(revealsBetween(c, 1.62, 2.0), []);
   // A visible key inside the first REVEAL_FADE_S reveals on the first frame, and only then.
   const early = cs({ tokens: { e: [{ t: 0, x: 0, y: 0, hidden: true }, { t: 0.2, x: 10, y: 0 }] } });
-  assert.deepEqual(revealsBetween(early, -1e-6, 0.016), ['e']);
+  assert.deepEqual(revealsBetween(early, -1e-6, 0.016, true), ['e']);
   assert.deepEqual(revealsBetween(early, 0.016, 0.032), []);
+});
+
+test('revealWindow: the first frame of any start takes everything up to it, later frames tile, a still clock checks nothing', async () => {
+  const { revealWindow, revealsBetween } = await import('../../scripts/shell/cutscene-shell.mjs');
+  const { REVEAL_FADE_S: F } = await import('../../scripts/engines/cutscene/cutscene-model.mjs');
+  const play = (c, from, times) => {
+    const got = [];
+    let last = from - 1e-6;
+    let first = true;
+    for (const t of times) {
+      got.push(...revealsBetween(c, last, t, first));
+      first = false;
+      last = Math.max(last, t);
+    }
+    return got;
+  };
+  const frames = (from, n, dt = 1 / 60) => Array.from({ length: n }, (_, i) => from + i * dt);
+  // Fresh start from 0, key at 0.2: once.
+  const k02 = cs({ tokens: { a: [{ t: 0, x: 0, y: 0, hidden: true }, { t: 0.2, x: 0, y: 0 }] } });
+  assert.deepEqual(play(k02, 0, frames(0, 120)), ['a']);
+  // Fresh start from 3, key at 3.2 (inside the first fade): revealed on the first frame.
+  const k32 = cs({ tokens: { b: [{ t: 0, x: 0, y: 0, hidden: true }, { t: 3.2, x: 0, y: 0 }] } });
+  assert.deepEqual(revealsBetween(k32, 3 - 1e-6, 3, true), ['b']);
+  assert.deepEqual(play(k32, 3, frames(3, 120)), ['b']);
+  // Started after the reveal already happened: the token is shown at the start, so it is unhidden then.
+  assert.deepEqual(play(k32, 5, frames(5, 10)), ['b']);
+  // Held at 0 for many frames: once.
+  assert.deepEqual(play(k02, 0, Array(300).fill(0)), ['a']);
+  // Consecutive windows tile: each lo is the previous hi.
+  const ts = [0, 0.016, 0.016, 0.05, 1, 1.2];
+  let prev = revealWindow(ts[0] - 1e-6, ts[0], true);
+  assert.equal(prev[0], -Infinity);
+  for (let i = 1; i < ts.length; i++) {
+    const w = revealWindow(ts[i - 1], ts[i], false);
+    assert.equal(w[0], prev[1]);
+    assert.ok(w[1] >= w[0]);
+    prev = w;
+  }
+  assert.deepEqual(revealWindow(2, 2, false), [2 + F, 2 + F]);
 });

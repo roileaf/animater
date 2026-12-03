@@ -262,3 +262,19 @@ test('no hidden key when the token already has keys before the take, or was not 
   recordToken(plain, takeStart(plain), 'h', 2, { x: 1, y: 1 });
   assert.equal(plain.tokens.h.some((k) => k.hidden), false);
 });
+
+test('a take that starts at 0 on a hidden token reveals at 0', () => {
+  const cs = cut();
+  const rec = takeStart(cs);
+  recordToken(cs, rec, 'g', 0, { x: 5, y: 5 }, { startsHidden: true });
+  recordToken(cs, rec, 'g', 0.5, { x: 9, y: 5 }, { startsHidden: true });
+  assert.deepEqual(cs.tokens.g.filter((k) => k.t === 0).map((k) => !!k.hidden), [true, false]);
+  assert.equal(tokenAt(cs, 'g', 0).alpha, 1);
+  assert.equal(tokenAt(cs, 'g', 0.25).alpha, 1);
+  assert.deepEqual(appearsBetween(cs, -1e-6, 0), ['g']);
+  assert.deepEqual(appearsBetween(cs, 0, 1), []);
+  // The order the keys are stored in does not matter: at the same time the hidden one comes first.
+  const flipped = cut({ tokens: { g: [{ t: 0, x: 5, y: 5, take: 1 }, { t: 0, x: 5, y: 5, hidden: true }] } });
+  assert.equal(tokenAt(flipped, 'g', 0).alpha, 1);
+  assert.deepEqual(appearsBetween(flipped, -1e-6, 0), ['g']);
+});

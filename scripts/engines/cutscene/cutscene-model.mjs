@@ -20,6 +20,10 @@ const byTime = (list) => [...list].sort((a, b) => a.t - b.t);
 const smooth = (u) => u * u * (3 - 2 * u);
 const sameTake = (a, b) => a.take != null && a.take === b.take;
 const span = (a, b) => (b.t - a.t) || 1;
+// Token keys at the same time: a hidden one comes before a visible one, so the pair is a reveal at that time (a take
+// that starts at 0 on a hidden token puts its hidden key and its first sample both at 0), and the visible one is in
+// force at it.
+const tokenKeys = (list) => [...list].sort((a, b) => a.t - b.t || (b.hidden ? 1 : 0) - (a.hidden ? 1 : 0));
 
 export function cameraAt(cs, t) {
   const k = byTime(cs.camera || []);
@@ -43,9 +47,9 @@ export const REVEAL_FADE_S = 0.4;
 export function tokenAt(cs, tokenId, t) {
   const list = cs.tokens?.[tokenId];
   if (!list?.length) return null;
-  const k = byTime(list);
+  const k = tokenKeys(list);
   const rest = (key) => ({ x: key.x, y: key.y, alpha: key.hidden ? 0 : 1 });
-  if (t <= k[0].t) return rest(k[0]);
+  if (t < k[0].t) return rest(k[0]);
   for (let i = 0; i < k.length - 1; i++) {
     const a = k[i];
     const b = k[i + 1];
@@ -72,7 +76,7 @@ export const beatBetween = (cs, t0, t1) => byTime(cs.beats || []).find((b) => b.
 export function appearsBetween(cs, t0, t1) {
   const out = [];
   for (const [id, list] of Object.entries(cs.tokens || {})) {
-    const k = byTime(list);
+    const k = tokenKeys(list);
     for (let i = 1; i < k.length; i++) {
       if (k[i - 1].hidden && !k[i].hidden && k[i].t > t0 && k[i].t <= t1) { out.push(id); break; }
     }
