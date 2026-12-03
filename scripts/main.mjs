@@ -409,7 +409,6 @@ import { createMapPainting, NEW_DECOR_REGION } from "./shell/map-painting.mjs";
 import { createMapBuilder } from "./shell/map-builder.mjs";
 import { createSkyLook } from "./shell/sky-look.mjs";
 import { createSmoke } from "./shell/smoke.mjs";
-import { initCutscenes, openCutsceneDirector, cutsceneHolds, cutsceneApi, cutsceneHeard } from "./shell/cutscene-shell.mjs";
 let conditionBody;
 let idleLife;
 let woundedLooks;
@@ -6628,8 +6627,6 @@ Hooks.on("getSceneControlButtons", (controls) => {
       onChange: () => aimBreach() });
     add({ name: "animaterMoments", title: "Moments: call a shudder, a pulse, a grey world — on every screen, changing nothing", icon: "fa-solid fa-wand-sparkles", order: order + 1.8, button: true, visible: toolShown("toolMoments"),
       onChange: () => openMomentsPanel() });
-    add({ name: "animaterCutscenes", title: "Cutscenes: stage a short scene on the map (camera, tokens, effects, lines, sounds) and play it", icon: "fa-solid fa-clapperboard", order: order + 1.82, button: true, visible: !!game.user?.isGM && toolShown("toolCutscenes"),
-      onChange: () => openCutsceneDirector() });
     // A boss's entrance: the panel for the selected creature (or the next one selected), pressed again to close.
     add({ name: "animaterBossEntrance", title: "Boss entrance: a creature arrives the way it moves, then its title card, on every screen", icon: "fa-solid fa-crown", order: order + 1.85, button: true, visible: !!game.user?.isGM && toolShown("toolBossEntrance"),
       onChange: () => { if (bossPanel?.isOpen) bossPanel.close(); else bossPanel?.open(); } });
@@ -15236,7 +15233,6 @@ Hooks.once("init", () => {
     ['toolBreachWall','Show the Breach wall button','In the Animater controls, for the GM: click on a wall marked Breakable wall: Yes to breach it there at once.'],
     ['toolMoments','Show the Moments button','In the Animater controls, for the GM: a panel that calls a shudder, a colour over everything, a grey world or a view that will not settle, on every screen at once. It changes nothing in the world and it all stops.'],
     ['toolBossEntrance','Show the Boss entrance button','In the Animater controls, for the GM: a small panel where the selected creature arrives the way it moves, then its title card, on every screen.'],
-    ['toolCutscenes','Show the Cutscenes button','In the Animater controls, for the GM: a window where you stage a short scene on the map (camera, tokens, effects, lines, sounds) and play it.'],
     ['toolClearBlood','Show the Clear blood button','In the Animater controls, under Blood. Blood still fades by itself.'],
     ['toolSplatBlood','Show the Splat blood button','In the Animater controls, under Blood, for the GM: old blood on the ground around the selected tokens, kept with the scene until Clear blood.'],
     ['toolBakeBlood','Show the Bake blood button','In the Animater controls, under Blood, for the GM: the blood on the floor becomes one tile the scene keeps, saved in the world\'s files.'],
@@ -17444,7 +17440,7 @@ Hooks.once("ready", () => {
       e.pivot.set(-dx / (e.scale?.x || 1), -dy / (e.scale?.y || 1));
     }
   };
-  conditionBody = new ConditionBody({ tokenFx: () => tokenFx, busy: (token) => motions.active.has(token) || cutsceneHolds(token),
+  conditionBody = new ConditionBody({ tokenFx: () => tokenFx, busy: (token) => motions.active.has(token),
     // Every motion playing on it is one taken lying down: a fallen creature struck or shaken stays on the floor.
     staysDown: (token) => { const tracks = motions.active.get(token)?.tracks; return !!tracks?.length && tracks.every((t) => FLOOR_MOTIONS.has(t.stage?.motion)); }, enabled: () => allowsMotion(localQuality()), follow: followBody, cutOut: (token) => tokenCutOut(token),
     carried: () => shipRiders.keys(), carry: (token) => { const s = shipRiders.get(token); return s ? carriedBy(s.at, s.centre, s.roll, canvas.grid?.size ?? 100, 0.8) : null; } });
@@ -17561,8 +17557,6 @@ Hooks.once("ready", () => {
     if (data?.type === BLAST_MESSAGE) { if (data.blast?.sceneId === canvas?.scene?.id && game.users.get(senderId)?.isGM) playBlast(data.blast); return; }
     if (data?.type === BOSS_MESSAGE && data.kind === "stop") { receiveBoss(data, senderId, { isGM: (id) => game.users.get(id)?.isGM, play: () => false, stop: (c) => bossStopHere(c) }); return; }
     if (data?.type === BOSS_MESSAGE) { receiveBoss(data, senderId, { isGM: (id) => game.users.get(id)?.isGM, play: (c) => bossPlay(c) }); return; }
-    // Cutscenes: the shell checks the sender is a GM for everything but "ask" (shell/cutscene-shell.mjs presentReducer).
-    if (typeof data?.type === "string" && data.type.startsWith("cutscene-")) { cutsceneHeard(data, senderId); return; }
     if (data?.type === MOMENT_MESSAGE) { if (data.sender !== clientId) momentHeard(data, senderId); return; }
     if (data?.type === WEATHER_BURST_MESSAGE) { if (data.sender !== clientId) weatherBurstHeard(data, senderId); return; }
     if (data?.type === FLYOVER_MESSAGE) { if (data.sender !== clientId) flyoverHeard(data, senderId); return; }
@@ -17971,11 +17965,7 @@ Hooks.once("ready", () => {
     button.addEventListener("click",(event)=>{event.preventDefault();event.stopPropagation();bossPanel.open(token.id);});
     (root.querySelector(".col.right")??root.querySelector(".right")??root).append(button);
   });
-  // The cutscene director previews on this screen with Animater's own local play (shell/cutscene-shell.mjs).
-  initCutscenes({ findRecipe, playLocal: (recipe, context) => playTest(recipe, context, { preview: true }) });
   game.modules.get(ID).api = {
-    // Cutscenes on this scene: open() the director, list() them, preview(nameOrId) on this screen only, stop().
-    cutscene: cutsceneApi(),
     // Moments, for a macro or another module: moment({ kind, strength, where, x, y, radius, ids, ms, fade, colour,
     // audience }). A GM's to call, as the panel's buttons are; it changes nothing in the world and stopMoments()
     // ends all of it. The copy button on the panel writes exactly this line.

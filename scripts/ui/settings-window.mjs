@@ -247,7 +247,7 @@ export const SETTINGS_TABS = Object.freeze([
     { id: "controlButtons", title: "Buttons in the Animater controls", about: "Which buttons you see. A hidden button's feature keeps working.",
       checklist: [["showControlButton", "Animater"], ["toolCaveIn", "Cave-in"], ["toolEnergyBlast", "Energy Blast"], ["toolDecorate", "Map painting"],
         ["toolClearRubble", "Clear rubble"], ["toolRepairProps", "Repair broken props", { gmOnly: true }], ["toolBreachWall", "Breach wall", { gmOnly: true }],
-        ["toolMoments", "Moments", { gmOnly: true }], ["toolBossEntrance", "Boss entrance", { gmOnly: true }], ["toolCutscenes", "Cutscenes", { gmOnly: true }], ["toolClearBlood", "Clear blood"],
+        ["toolMoments", "Moments", { gmOnly: true }], ["toolBossEntrance", "Boss entrance", { gmOnly: true }], ["toolClearBlood", "Clear blood"],
         ["toolSplatBlood", "Splat blood", { gmOnly: true }], ["toolBakeBlood", "Bake blood", { gmOnly: true }], ["toolClearGroundMarks", "Clear ground marks", { gmOnly: true }],
         ["toolAnimals", "Animals", { gmOnly: true }], ["toolWeather", "Weather", { gmOnly: true }], ["toolClouds", "Clouds"], ["toolFlames", "Flames"], ["toolCarry", "Carrier"]] },
     { local: "tuckDuringPlayback" },
