@@ -35,7 +35,7 @@ test('one card per shot, the number badge and a join before every card but the f
   assert.equal(count(h, /data-act="shot"/g), 3);
   assert.equal(count(h, /data-act="join"/g), 2);
   assert.ok(h.includes('<div class="n">3</div>'));
-  assert.ok(h.includes('background-image: url(\'maps/cave.webp\')'));
+  assert.ok(h.includes('background-image: url(maps/cave.webp)'));
   assert.ok(h.includes('data-act="new-shot"'));
 });
 
@@ -54,7 +54,7 @@ test('the current card is selected, and only it', () => {
 test('wait badge and caption: title beats line beats ellipsis, with the length', () => {
   const h = html({ cs: csOf([mk({ wait: true, title: 'Dawn', line: 'x', dur: 4 }), mk({ line: 'Hello' }), mk()]) });
   assert.equal(count(h, /❚❚ wait/g), 1);
-  assert.ok(h.includes('🅣 Dawn') && h.includes('💬 Hello') && h.includes('<span>…</span>4s'.replace('<span>…</span>4s', '…')));
+  assert.ok(h.includes('🅣 Dawn') && h.includes('💬 Hello') && h.includes('<span>…</span>3s'));
   assert.ok(h.includes('4s</div>') && h.includes('3s</div>'));
 });
 
@@ -153,4 +153,54 @@ test('undo is disabled without history; keep reflects keepEnd; time is the shots
 test('left and right disable at the ends', () => {
   assert.ok(/data-act="left" disabled/.test(html({ cur: 0 })));
   assert.ok(/data-act="right" disabled/.test(html({ cur: 2 })));
+});
+
+const clean = (h) => { assert.ok(!/NaN|undefined|Infinity/.test(h), h.match(/.{30}(NaN|undefined|Infinity).{30}/)?.[0]); };
+
+test('a double quote in any user string is &quot; inside attributes', () => {
+  const cs = csOf([mk({ who: 'a"w', line: 'a"l', title: 'a"t', show: { a: true }, fx: [{ effect: 'a"fx', when: 'end', attach: 'a' }] })], { name: 'a"n' });
+  const h = html({ cs, tokens: { a: { name: 'a"tok' } }, list: [{ id: 'x', name: 'a"n' }] });
+  for (const k of ['value="a&quot;w"', 'value="a&quot;l"', 'value="a&quot;t"', 'value="a&quot;fx"', 'value="a&quot;n"']) assert.ok(h.includes(k), k);
+  assert.ok(h.includes('a&quot;tok appears'));
+  const idq = html({ cs: csOf([mk({ moves: { 'i"d': { x: 0, y: 0 } } })]) });
+  assert.ok(idq.includes('data-id="i&quot;d"'));
+});
+
+test('missing or NaN numbers never print NaN, undefined or Infinity', () => {
+  const bad = { dur: NaN, glide: undefined, cam: { x: NaN, y: 0, scale: 0 } };
+  clean(html({ cs: csOf([mk(), { ...mk(), ...bad, enter: 'glide' }, { ...mk(), dur: undefined, enter: 'cut' }]), cur: 1 }));
+  clean(html({ cur: NaN, t: NaN }));
+  clean(html({ cur: undefined }));
+  clean(html({ scene: { ...scene, rect: { x: 0, y: 0, w: 0, h: NaN } } }));
+  clean(html({ scene: { ...scene, screen: { w: 0, h: 0 } } }));
+  clean(html({ start: { a: { x: NaN, y: undefined } } , cs: csOf([mk({ moves: { a: { x: NaN, y: 0 } } })]) }));
+  assert.ok(html({ cur: NaN }).includes('▶ Play from shot 1'));
+  assert.equal(count(html({ cs: csOf([mk(), { ...mk(), dur: NaN }]) }), /data-field="dur" value="0"/g), 0);
+});
+
+test('a NaN dot position is skipped, not drawn', () => {
+  const h = html({ cs: csOf([mk({ moves: { a: { x: NaN, y: NaN } } })]) });
+  assert.equal(count(h, /class="dot/g), 0);
+});
+
+test('cardPicture refuses a zero or NaN scale or rect', () => {
+  const ok = { cam: { x: 1, y: 1, scale: 1 }, screen: { w: 10, h: 10 }, rect: { x: 0, y: 0, w: 10, h: 10 } };
+  assert.ok(cardPicture(ok));
+  assert.equal(cardPicture({ ...ok, cam: { x: 1, y: 1, scale: 0 } }), null);
+  assert.equal(cardPicture({ ...ok, cam: { x: NaN, y: 1, scale: 1 } }), null);
+  assert.equal(cardPicture({ ...ok, rect: { x: 0, y: 0, w: 0, h: 10 } }), null);
+});
+
+test('a scene src with quote, bracket and spaces stays inside one url()', () => {
+  const h = html({ scene: { ...scene, src: "maps/a b');x:y(\\c.webp" } });
+  const style = h.match(/class="pic" style="([^"]*)"/)[1];
+  const m = style.match(/background-image: url\(([^)]*)\);/);
+  assert.ok(m, style);
+  assert.ok(!/[ ()\\]/.test(m[1]) && m[1].includes('%20') && m[1].includes('%27') && m[1].includes('%29'));
+});
+
+test('with no shots, play, stop and present are disabled', () => {
+  const h = html({ cs: csOf([]) });
+  for (const a of ['play', 'stop', 'present']) assert.ok(new RegExp('data-act="' + a + '"[^>]*disabled').test(h), a);
+  assert.ok(!/data-act="play"[^>]*disabled/.test(html()));
 });

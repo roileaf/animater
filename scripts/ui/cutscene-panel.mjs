@@ -39,7 +39,6 @@ export const CUTSCENE_CSS = `
 .animater-cutscene .join:hover { background: #2a2c33; color: var(--text); }
 .animater-cutscene .join b { display: block; font-size: 15px; color: var(--gold); }
 .animater-cutscene .shot { display: grid; grid-template-columns: 1.1fr 1fr 1.2fr; gap: 0 18px; padding: 8px 12px 10px; }
-.animater-cutscene .shot .empty { grid-column: 1 / -1; }
 .animater-cutscene .grp h4 { margin: 2px 0 6px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--gold); }
 .animater-cutscene .grp .r { display: flex; gap: 6px; align-items: center; margin: 5px 0; flex-wrap: wrap; }
 .animater-cutscene .grp .help { color: var(--dim); font-size: 11.5px; line-height: 1.35; }
@@ -59,12 +58,16 @@ export const CUTSCENE_CSS = `
 
 const num = (n) => (Number.isFinite(n) ? n : 0);
 const secs = (n) => num(n).toFixed(1);
+const tenth = (n) => Math.round(num(n) * 10) / 10;
+const good = (n) => Number.isFinite(n);
+const cssUrl = (src) => encodeURI(String(src)).replace(/['()]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 const baseName = (src) => String(src ?? '').split(/[\\/]/).pop();
 
 // background-size / background-position showing the frame of `cam` cut out of a background that spans `rect`.
 // The frame is screen.w/scale by screen.h/scale canvas px centred on the camera. CSS places a percentage position
 // at p * (box - image), so the left edge of the frame inside the rect, over (rect.w - frame.w), is the x percentage.
 export function cardPicture({ cam, screen, rect }) {
+  if (![cam?.x, cam?.y, cam?.scale, screen?.w, screen?.h, rect?.x, rect?.y, rect?.w, rect?.h].every(good) || cam.scale <= 0 || screen.w <= 0 || screen.h <= 0 || rect.w <= 0 || rect.h <= 0) return null;
   const fw = screen.w / cam.scale;
   const fh = screen.h / cam.scale;
   const place = (edge, extent, frame) => (Math.abs(extent - frame) < 1e-9 ? 0 : (edge / (extent - frame)) * 100);
@@ -83,7 +86,7 @@ function dotsHtml(cam, screen, tokens, state) {
     const h = tokens?.[id]?.h ?? 100;
     const u = (s.x + w / 2 - (cam.x - fw / 2)) / fw;
     const v = (s.y + h / 2 - (cam.y - fh / 2)) / fh;
-    if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+    if (!good(u) || !good(v) || u < 0 || u > 1 || v < 0 || v > 1) continue;
     out += `<div class="dot${s.hidden ? ' hid' : ''}" style="left: ${Math.round(u * 1000) / 10}%; top: ${Math.round(v * 1000) / 10}%"></div>`;
   }
   return out;
@@ -91,25 +94,24 @@ function dotsHtml(cam, screen, tokens, state) {
 
 function cardHtml(cs, i, { cur, scene, tokens, start }) {
   const sh = cs.shots[i];
-  const screen = scene?.screen || { w: 16, h: 9 };
+  const screen = scene?.screen && scene.screen.w > 0 && scene.screen.h > 0 ? scene.screen : { w: 16, h: 9 };
   const cam = driftPose(sh, 1);
-  const ratio = `${screen.w} / ${screen.h}`;
-  let style = `aspect-ratio: ${ratio};`;
+  let style = `aspect-ratio: ${num(screen.w)} / ${num(screen.h)};`;
   let dots = '';
   if (scene?.src && scene?.rect) {
     const pic = cardPicture({ cam, screen, rect: scene.rect });
-    style += ` background-image: url('${esc(scene.src)}'); background-size: ${pic.size}; background-position: ${pic.position};`;
+    if (pic) style += ` background-image: url(${cssUrl(scene.src)}); background-size: ${pic.size}; background-position: ${pic.position};`;
   }
   if (start) dots = dotsHtml(cam, screen, tokens, endState(cs, start, i).tokens);
   const cap = sh.title ? `🅣 ${esc(sh.title)}` : sh.line ? `💬 ${esc(sh.line)}` : '…';
-  return `<div class="card${i === cur ? ' sel' : ''}" data-act="shot" data-index="${i}"><div class="pic" style="${style}">${dots}</div>`
-    + `<div class="n">${i + 1}</div>${sh.wait ? '<div class="wait">❚❚ wait</div>' : ''}<div class="cap"><span>${cap}</span>${esc(String(sh.dur))}s</div></div>`;
+  return `<div class="card${i === cur ? ' sel' : ''}" data-act="shot" data-index="${i}"><div class="pic" style="${esc(style)}">${dots}</div>`
+    + `<div class="n">${i + 1}</div>${sh.wait ? '<div class="wait">❚❚ wait</div>' : ''}<div class="cap"><span>${cap}</span>${tenth(sh.dur)}s</div></div>`;
 }
 
 function boardHtml(cs, ctx) {
   let out = '';
   cs.shots.forEach((sh, i) => {
-    if (i > 0) out += `<div class="join" data-act="join" data-index="${i}" title="How the camera gets to the next shot. Click to switch.">${sh.enter === 'cut' ? '<b>✂</b>Cut' : `<b>⟿</b>Glide ${esc(String(sh.glide))}s`}</div>`;
+    if (i > 0) out += `<div class="join" data-act="join" data-index="${i}" title="How the camera gets to the next shot. Click to switch.">${sh.enter === 'cut' ? '<b>✂</b>Cut' : `<b>⟿</b>Glide ${tenth(sh.glide)}s`}</div>`;
     out += cardHtml(cs, i, ctx);
   });
   return `<div class="board">${out}<div class="card add" data-act="new-shot" title="Starts from your current view">+ New shot</div></div>`;
@@ -117,7 +119,7 @@ function boardHtml(cs, ctx) {
 
 const seg = (act, opts, val) => `<span class="seg">${opts.map(([k, l]) => `<button data-act="${act}" data-v="${k}" class="${val === k ? 'on' : ''}">${l}</button>`).join('')}</span>`;
 
-function shotHtml(cs, cur, tokens, picking) {
+function shotHtml(cs, cur, tokens) {
   const sh = cs.shots[cur];
   const name = (id) => esc(tokens?.[id]?.name ?? id);
   const chips = [];
@@ -128,7 +130,7 @@ function shotHtml(cs, cur, tokens, picking) {
   const fx = (sh.fx || []).map((f, k) => `<span class="chip">✦ <input data-field="fx-effect" data-index="${k}" value="${esc(f.effect)}" placeholder="Effect">${f.attach ? ` on ${name(f.attach)}` : ''}`
     + `<select data-act="fx-when" data-index="${k}">${['start', 'middle', 'end'].map((w) => `<option${f.when === w ? ' selected' : ''}>${w}</option>`).join('')}</select><i data-act="unfx" data-index="${k}">✕</i></span>`).join(' ');
   const gets = cur > 0
-    ? `Gets here ${seg('enter', [['cut', '✂ Cut'], ['glide', '⟿ Glide']], sh.enter)}${sh.enter === 'glide' ? ` over <input class="num" type="number" step="0.5" min="0.5" data-field="glide" value="${esc(String(sh.glide))}"> s` : ''}`
+    ? `Gets here ${seg('enter', [['cut', '✂ Cut'], ['glide', '⟿ Glide']], sh.enter)}${sh.enter === 'glide' ? ` over <input class="num" type="number" step="0.5" min="0.5" data-field="glide" value="${tenth(sh.glide)}"> s` : ''}`
     : '<span class="help">First shot: players start here.</span>';
   const sound = sh.sound?.src
     ? `<span class="chip">🔊 ${esc(baseName(sh.sound.src))}<i data-act="clear-sound">✕</i></span>`
@@ -140,7 +142,7 @@ function shotHtml(cs, cur, tokens, picking) {
     + `<div class="r">${gets}</div>`
     + `<div class="r">During it ${seg('drift', [['none', 'Still'], ['in', 'Push in'], ['out', 'Pull out']], sh.drift)}</div></div>`
     + '<div class="grp"><h4>What happens</h4>'
-    + `<div class="r">Lasts <input class="num" type="number" step="0.5" min="0.5" data-field="dur" value="${esc(String(sh.dur))}"> s <label style="margin-left: 10px"><input type="checkbox" data-field="wait"${sh.wait ? ' checked' : ''}> Wait for me at the end</label></div>`
+    + `<div class="r">Lasts <input class="num" type="number" step="0.5" min="0.5" data-field="dur" value="${tenth(sh.dur)}"> s <label style="margin-left: 10px"><input type="checkbox" data-field="wait"${sh.wait ? ' checked' : ''}> Wait for me at the end</label></div>`
     + `<div class="r">${chips.join(' ') || '<span class="help">Drag a token on the map to walk it there. Click a token to make it appear or vanish.</span>'}</div>`
     + `<div class="r">${fx} <button data-act="add-fx">+ Effect</button></div></div>`
     + '<div class="grp"><h4>Words and sound</h4>'
@@ -162,19 +164,20 @@ export function cutscenePanelHtml({ list = [], cs = null, cur = 0, t = 0, tokens
     return `<div class="animater-cutscene">${head}<div class="empty"><span>No cutscene on this scene yet.</span><button class="main" data-act="new">New cutscene</button></div></div>`;
   }
   const shots = cs.shots || [];
-  const c = Math.min(Math.max(0, cur), Math.max(0, shots.length - 1));
+  const c = Math.min(Math.max(0, Math.floor(num(cur))), Math.max(0, shots.length - 1));
+  const off = shots.length ? '' : ' disabled';
   const bar = '<div class="tools">'
-    + `<button class="main" data-act="play">${held ? '▶ Continue' : playing ? '❚❚ Pause' : `▶ Play from shot ${c + 1}`}</button>`
-    + '<button data-act="stop">■</button>'
+    + `<button class="main" data-act="play"${off}>${held ? '▶ Continue' : playing ? '❚❚ Pause' : `▶ Play from shot ${c + 1}`}</button>`
+    + `<button data-act="stop"${off}>■</button>`
     + `<span class="time">${secs(t)} / ${secs(shotsLength(shots))} s</span>`
     + `<button data-act="undo"${canUndo ? '' : ' disabled'}>↶ Undo</button>`
     + '<span class="grow"></span>'
     + `<label><input type="checkbox" data-act="keep"${cs.keepEnd ? ' checked' : ''}> Tokens stay where it ends</label>`
-    + '<button class="main" data-act="present">Present to players</button>'
+    + `<button class="main" data-act="present"${off}>Present to players</button>`
     + '</div>'
     + (picking ? `<div class="picking">${esc(picking === 'fx' ? 'Click the map to place the effect, or click a token to put it on them (Esc cancels)' : 'Click a token to frame the shot on it (Esc cancels)')}</div>` : '');
   if (!shots.length) {
     return `<div class="animater-cutscene">${head}${bar}<div class="empty"><button class="main" data-act="first-shot">＋ First shot (from your view)</button></div></div>`;
   }
-  return `<div class="animater-cutscene">${head}${bar}${boardHtml({ ...cs, shots }, { cur: c, scene, tokens, start })}<div class="shot">${shotHtml({ ...cs, shots }, c, tokens, picking)}</div></div>`;
+  return `<div class="animater-cutscene">${head}${bar}${boardHtml({ ...cs, shots }, { cur: c, scene, tokens, start })}<div class="shot">${shotHtml({ ...cs, shots }, c, tokens)}</div></div>`;
 }
