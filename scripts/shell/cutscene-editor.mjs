@@ -20,7 +20,7 @@ import {
 import { stageAt, createStage } from "./cutscene-stage.mjs";
 import { canvasEdit } from "./cutscene-canvas-edit.mjs";
 import { libraryFactory } from "./cutscene-library.mjs";
-import { presentCutscene, presenting, loadCutscenes, saveCutscene, deleteCutscene, initPresent } from "./cutscene-present.mjs";
+import { presentCutscene, presenting, loadCutscenes, saveCutscene, deleteCutscene, initPresent, stopPresenting } from "./cutscene-present.mjs";
 import { EDITOR_CSS, editorHtml, topBarHtml, libraryHtml, inspectorHtml, timelineHtml, esc } from "../ui/cutscene-editor-html.mjs";
 import {
   undoRedo, snapshotOf, restoreSnapshot, timeFromX, snapTime, dragClip, dragKey, dragWait, dragLength, playStep,
@@ -940,3 +940,21 @@ const api = {
   addClipFromPayload,
   holdView: (on) => { if (ed) ed.holdView = !!on; },
 };
+
+// The macro API (main.mjs hangs it on the module's api as `cutscene`): open the editor, list this scene's cutscenes,
+// present one by id or name (case-insensitive) to every screen, or stop. present() is false when none matches.
+export function cutsceneApi() {
+  const mine = () => Object.values(loadCutscenes(globalThis.canvas?.scene));
+  return {
+    open: (id) => openCutsceneEditor(id),
+    list: () => mine().map((cs) => ({ id: cs.id, name: cs.name })),
+    present: (nameOrId) => {
+      const key = String(nameOrId ?? "").trim().toLowerCase();
+      if (!key) return false;
+      const all = mine();
+      const cs = all.find((c) => c.id === nameOrId) ?? all.find((c) => String(c.name ?? "").trim().toLowerCase() === key);
+      return cs ? presentCutscene(cs) : false;
+    },
+    stop: () => stopPresenting(),
+  };
+}
