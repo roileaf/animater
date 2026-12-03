@@ -42,8 +42,9 @@ export const timeFromX = (x, pps, length) => clamp((x - LANE_PAD) / pps, 0, leng
 // 0.1 s steps; Shift (free) turns snapping off. Rounded through integers so 0.3 stays 0.3.
 export const snapTime = (t, free) => (free ? t : Math.round(t * 10) / 10);
 
-// A clip drag from its start {t0, d0} by dt seconds. `kind`: 'move' | 'l' (left edge) | 'r' (right edge). `len` is the
-// cutscene's length when the drag began, so a clip pushed to the end grows the length once, not on every move.
+// A clip drag from its start {t0, d0} by dt seconds. `kind`: 'move' | 'l' (left edge) | 'r' (right edge). The clip is
+// clamped inside `len`, the cutscene's length when the drag began; a drag never grows the length (fitLength may still
+// add its trailing second after the edit, once, as the clamp does not follow it).
 export function dragClip(kind, { t0, d0 }, dt, len, free) {
   if (kind === 'l') {
     const end = t0 + d0;
@@ -71,6 +72,21 @@ export function playStep(cs, t, dt) {
 }
 
 // ---- Keys: what the editor takes, only outside text fields ----
+// A text field is where typing goes: textareas, contenteditable, and inputs that take text. Sliders, checkboxes, radios,
+// buttons and selects keep focus after a click but are not typed into, so the editor's keys still work there.
+const NOT_TEXT = new Set(['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file', 'image']);
+export function typesText(tagName, type, editable = false) {
+  if (editable) return true;
+  const tag = String(tagName ?? '').toUpperCase();
+  if (tag === 'TEXTAREA') return true;
+  if (tag !== 'INPUT') return false;
+  return !NOT_TEXT.has(String(type ?? 'text').toLowerCase());
+}
+
+// After a present ends the hidden editor comes back, but only once nothing is presenting (a present that replaced
+// another ends the old one while the new one runs).
+export const revealAfterPresent = (hidden, presentingNow) => !!hidden && !presentingNow;
+
 export function editorKey({ key, ctrlKey, metaKey, shiftKey, repeat, field } = {}) {
   if (field) return null;
   const k = String(key ?? '');

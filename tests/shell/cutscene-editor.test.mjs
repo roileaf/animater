@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   undoRedo, timeFromX, snapTime, dragClip, dragKey, dragWait, dragLength, playStep, editorKey, viewFor, libAct,
   clipFromPayload, tokenInfo, snapshotOf, restoreSnapshot, EDITOR_INSETS, DIRECTOR_ZOOM_OUT,
-  editorOpen, closeCutsceneEditor, openCutsceneEditor,
+  editorOpen, closeCutsceneEditor, openCutsceneEditor, typesText, revealAfterPresent, editorPresentStarted, editorPresentEnded,
 } from '../../scripts/shell/cutscene-editor.mjs';
 import { newCutscene } from '../../scripts/engines/cutscene/cutscene-model.mjs';
 
@@ -242,4 +242,87 @@ test('the editor is closed by default and open/close are safe without Foundry', 
   assert.doesNotThrow(() => closeCutsceneEditor());
   assert.equal(await openCutsceneEditor(), false);
   assert.equal(editorOpen(), false);
+});
+
+// ---- Review fixes ----
+test('typesText: only text-taking controls keep the editor keys out', () => {
+  assert.equal(typesText('TEXTAREA'), true);
+  assert.equal(typesText('INPUT', 'text'), true);
+  assert.equal(typesText('INPUT', 'number'), true);
+  assert.equal(typesText('INPUT', undefined), true);
+  assert.equal(typesText('DIV', undefined, true), true, 'contenteditable');
+  assert.equal(typesText('INPUT', 'range'), false, 'the zoom slider');
+  assert.equal(typesText('INPUT', 'checkbox'), false, 'keepEnd');
+  assert.equal(typesText('SELECT'), false, 'the cutscene picker');
+  assert.equal(typesText('BUTTON'), false);
+  assert.equal(editorKey({ key: ' ', field: typesText('INPUT', 'range') }), 'play');
+});
+
+test('revealAfterPresent: only a hidden editor with nothing presenting comes back', () => {
+  assert.equal(revealAfterPresent(true, false), true);
+  assert.equal(revealAfterPresent(true, true), false, 'a replacing present is still running');
+  assert.equal(revealAfterPresent(false, false), false);
+});
+
+// A tiny stand-in DOM: enough for the editor to open, hide and come back under node.
+function fakeEl(tag = 'div') {
+  const classes = new Set();
+  const el = {
+    tagName: tag.toUpperCase(), style: {}, dataset: {}, children: [], innerHTML: '', id: '',
+    classList: { add: (...c) => c.forEach((k) => classes.add(k)), remove: (...c) => c.forEach((k) => classes.delete(k)), contains: (k) => classes.has(k) },
+    addEventListener() {}, removeEventListener() {}, append(child) { el.children.push(child); child.parent = el; },
+    remove() { if (el.parent) el.parent.children = el.parent.children.filter((c) => c !== el); },
+    querySelector: () => fakeEl(), querySelectorAll: () => [], contains: () => false, replaceWith() {},
+    content: { querySelector: () => fakeEl() },
+  };
+  return el;
+}
+
+test('a hidden editor comes back when reopened after a present that never reported its end', () => {
+  const body = fakeEl('body');
+  const saved = { game: globalThis.game, canvas: globalThis.canvas, document: globalThis.document };
+  const ticks = new Set();
+  globalThis.document = { body, createElement: fakeEl, activeElement: null };
+  globalThis.game = { user: { isGM: true } };
+  globalThis.canvas = {
+    ready: true, scene: { id: 's1', flags: {}, update: async () => {} }, screenDimensions: [1920, 1080],
+    app: { ticker: { add: (f) => ticks.add(f), remove: (f) => ticks.delete(f), deltaMS: 16 }, view: fakeEl('canvas') },
+    stage: { pivot: { x: 0, y: 0 }, scale: { x: 1 } }, tokens: { placeables: [], get: () => null }, pan() {},
+  };
+  try {
+    assert.equal(openCutsceneEditor(), true);
+    const host = body.children[0];
+    assert.ok(body.classList.contains('animater-cutscene-editing'));
+    editorPresentStarted();
+    assert.equal(host.style.display, 'none');
+    // The present's end threw before onPresentEnd: reopening brings the editor back instead of returning early.
+    assert.equal(openCutsceneEditor(), true);
+    assert.equal(host.style.display, '');
+    // And a normal end reveals it too (nothing is presenting under node).
+    editorPresentStarted();
+    editorPresentEnded();
+    assert.equal(host.style.display, '');
+    closeCutsceneEditor();
+    assert.equal(editorOpen(), false);
+    assert.equal(body.classList.contains('animater-cutscene-editing'), false);
+    assert.equal(ticks.size, 0);
+  } finally {
+    closeCutsceneEditor();
+    Object.assign(globalThis, saved);
+  }
+});
+
+test('a throw while opening leaves the editor closed', () => {
+  const saved = { game: globalThis.game, canvas: globalThis.canvas, document: globalThis.document };
+  globalThis.document = { body: fakeEl('body'), createElement: () => { throw new Error('boom'); } };
+  globalThis.game = { user: { isGM: true } };
+  globalThis.canvas = { ready: true, scene: { id: 's1', flags: {} }, app: { ticker: { add() {}, remove() {} } }, stage: { pivot: { x: 0, y: 0 }, scale: { x: 1 } }, pan() {} };
+  const err = console.error; console.error = () => {};
+  try {
+    assert.equal(openCutsceneEditor(), false);
+    assert.equal(editorOpen(), false);
+  } finally {
+    console.error = err;
+    Object.assign(globalThis, saved);
+  }
 });

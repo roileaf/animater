@@ -22,12 +22,12 @@ import { presentCutscene, presenting, loadCutscenes, saveCutscene, deleteCutscen
 import { EDITOR_CSS, editorHtml, topBarHtml, libraryHtml, inspectorHtml, timelineHtml, esc } from "../ui/cutscene-editor-html.mjs";
 import {
   undoRedo, snapshotOf, restoreSnapshot, timeFromX, snapTime, dragClip, dragKey, dragWait, dragLength, playStep,
-  editorKey, viewFor, libAct, clipFromPayload, tokenInfo, EDITOR_INSETS, LANE_PAD,
+  editorKey, viewFor, libAct, clipFromPayload, tokenInfo, EDITOR_INSETS, LANE_PAD, typesText, revealAfterPresent,
 } from "./cutscene-editor-timeline.mjs";
 
 export {
   undoRedo, timeFromX, snapTime, dragClip, dragKey, dragWait, dragLength, playStep, editorKey, viewFor, libAct,
-  clipFromPayload, tokenInfo, snapshotOf, restoreSnapshot, EDITOR_INSETS, DIRECTOR_ZOOM_OUT,
+  clipFromPayload, tokenInfo, snapshotOf, restoreSnapshot, EDITOR_INSETS, DIRECTOR_ZOOM_OUT, typesText, revealAfterPresent,
 } from "./cutscene-editor-timeline.mjs";
 
 const SAVE_DELAY_MS = 400;
@@ -78,31 +78,39 @@ function recipeList() {
   } catch (error) { console.warn("Animater | cutscene recipes", error); return []; }
 }
 
-// A field the keyboard belongs to: the editor's keys stay out of it.
-const isField = (el) => !!(el?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]') || el?.isContentEditable);
+// A field the keyboard belongs to (typing in it): the editor's keys stay out of it. Sliders, checkboxes and selects
+// are not: focus stays on them after a click, and they must not swallow Space, Delete or Ctrl+Z.
+const isField = (el) => typesText(el?.tagName, el?.type, !!el?.isContentEditable);
+// For the inspector: any control with focus (a slider being dragged too) holds off re-rendering it.
+const isControl = (el) => !!el?.closest?.("input, textarea, select") || !!el?.isContentEditable;
 
 // ---- Open / close ----
 
 export function openCutsceneEditor(id) {
   const game = globalThis.game, canvas = cv(), doc = globalThis.document;
   if (!game?.user?.isGM || !canvas?.ready || !canvas.scene || !doc?.createElement || !canvas.app?.ticker) return false;
-  if (ed) { if (id && ed.all[id]) switchTo(id); return true; }
+  if (ed) {
+    // Hidden by a present that never told it it ended (its end threw): bring it back rather than stay lost.
+    if (revealAfterPresent(ed.hidden, presenting())) presentEnded();
+    if (id && ed.all[id]) switchTo(id);
+    return true;
+  }
   if (presenting()) { notify("warn", "A cutscene is playing: stop it first."); return false; }
   const scene = canvas.scene;
   const all = loadCutscenes(scene);
   let cs = (id && all[id]) || Object.values(all)[0];
   let fresh = false;
   if (!cs) { cs = newCutscene("Cutscene 1"); all[cs.id] = cs; fresh = true; }
-  ed = {
-    scene, all, cs, t: 0, playing: false, held: false, view: "dir", follow: true, sel: null, pps: 80,
-    lib: { tab: "fx", fxSrc: "own", q: "", cat: "All", open: null, shown: 40, recipes: recipeList(), jb2a: null, images: [], sounds: [] },
-    history: undoRedo(HISTORY), gesture: null, drag: null, dragOff: null, rdown: null,
-    saveTimer: null, savePending: false, stageReleased: false, lastFire: 0, lastPan: null, missingSize: 0, hidden: false, inspPending: false,
-    stage: createStage({ findRecipe: (n) => deps.findRecipe?.(n) ?? null, playLocal: (...a) => deps.playLocal?.(...a) }),
-    offs: [], host: null, panels: null, canvasEdit: null, library: null,
-    priorView: { x: canvas.stage.pivot.x, y: canvas.stage.pivot.y, scale: canvas.stage.scale.x },
-  };
   try {
+    ed = {
+      scene, all, cs, t: 0, playing: false, held: false, view: "dir", follow: true, sel: null, pps: 80,
+      lib: { tab: "fx", fxSrc: "own", q: "", cat: "All", open: null, shown: 40, recipes: recipeList(), jb2a: null, images: [], sounds: [] },
+      history: undoRedo(HISTORY), gesture: null, drag: null, dragOff: null, rdown: null,
+      saveTimer: null, savePending: false, saving: null, stageReleased: false, lastFire: 0, lastPan: null, missingSize: 0, hidden: false, inspPending: false,
+      stage: createStage({ findRecipe: (n) => deps.findRecipe?.(n) ?? null, playLocal: (...a) => deps.playLocal?.(...a) }),
+      offs: [], host: null, panels: null, canvasEdit: null, library: null,
+      priorView: { x: canvas.stage.pivot.x, y: canvas.stage.pivot.y, scale: canvas.stage.scale.x },
+    };
     buildWindow(doc);
     wire(doc, canvas);
     if (fresh) scheduleSave();
@@ -111,6 +119,7 @@ export function openCutsceneEditor(id) {
   } catch (error) {
     console.error("Animater | cutscene editor failed to open", error);
     closeCutsceneEditor();
+    ed = null;
     return false;
   }
   return true;
@@ -163,7 +172,12 @@ function wire(doc, canvas) {
     if (!ed?.rdown || !(e.buttons & 2)) return;
     if (Math.hypot(e.clientX - ed.rdown.x, e.clientY - ed.rdown.y) > 4) { ed.rdown = null; viewMovedByHand(); }
   });
-  on(win, "pointerup", () => { if (ed) ed.rdown = null; });
+  on(win, "pointerup", (e) => {
+    if (!ed) return;
+    ed.rdown = null;
+    // Player view always shows the camera: a hand pan snaps back once it ends.
+    if (e.button === 2 && ed.view === "pl") ed.lastPan = null;
+  });
   const ticker = canvas.app.ticker;
   ticker.add(tick, null, globalThis.PIXI?.UPDATE_PRIORITY?.NORMAL ?? 0);
   ed.offs.push(() => ticker.remove(tick, null));
@@ -203,6 +217,8 @@ export function closeCutsceneEditor({ tearDown = false } = {}) {
 }
 
 // ---- Present: the editor steps aside while the cutscene plays to everyone ----
+export { presentStarted as editorPresentStarted, presentEnded as editorPresentEnded };
+
 function presentStarted() {
   if (!ed) return;
   ed.playing = false;
@@ -214,7 +230,8 @@ function presentStarted() {
 }
 
 function presentEnded() {
-  if (!ed) return;
+  // A present that replaced another ends the old one while the new one runs: stay hidden until nothing is presenting.
+  if (!ed || !revealAfterPresent(ed.hidden, presenting())) return;
   ed.hidden = false;
   ed.lastPan = null;
   if (ed.host) ed.host.style.display = "";
@@ -260,7 +277,7 @@ function renderPanel(part, s) {
   if (!el || !build) return;
   const doc = globalThis.document;
   const active = doc?.activeElement;
-  if (part === "insp" && active && el.contains(active) && isField(active)) { ed.inspPending = true; return; }
+  if (part === "insp" && active && el.contains(active) && isControl(active)) { ed.inspPending = true; return; }
   if (part === "insp") ed.inspPending = false;
   const scroller = SCROLLERS[part] ? el.querySelector(SCROLLERS[part]) : el;
   const scroll = scroller ? [scroller.scrollLeft, scroller.scrollTop] : null;
@@ -362,7 +379,8 @@ function flushSave(e) {
   e.saveTimer = null;
   if (!e.savePending) return;
   e.savePending = false;
-  Promise.resolve(saveCutscene(e.scene, e.cs)).catch((error) => console.warn("Animater | cutscene save", error));
+  const cs = e.cs;
+  e.saving = Promise.resolve(e.saving).then(() => saveCutscene(e.scene, cs)).catch((error) => console.warn("Animater | cutscene save", error));
 }
 
 // ---- Cutscenes: switch, new, rename, delete ----
@@ -411,7 +429,8 @@ async function remove() {
   clearTimeout(e.saveTimer);
   e.savePending = false;
   delete e.all[id];
-  Promise.resolve(deleteCutscene(e.scene, id)).catch((error) => console.warn("Animater | cutscene delete", error));
+  // After any save still in flight, or that save would write the cutscene back.
+  e.saving = Promise.resolve(e.saving).then(() => deleteCutscene(e.scene, id)).catch((error) => console.warn("Animater | cutscene delete", error));
   const next = Object.keys(e.all)[0];
   if (next) { e.cs = { id: null }; switchTo(next); } else newOne();
 }
