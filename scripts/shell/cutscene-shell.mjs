@@ -11,7 +11,7 @@
 import { ID } from "../core/model.mjs";
 import {
   newCutscene, cameraAt, tokenAt, lineAt, titleAt, startsBetween, beatBetween, appearsBetween, clockAt,
-  takeStart, recordCamera, recordToken, takeEnd, REVEAL_FADE_S, slideTake, deleteTake, packCutscene, unpackCutscene,
+  REVEAL_FADE_S, packCutscene, unpackCutscene, packTimeline, unpackTimeline,
   cutsceneNote,
 } from "../engines/cutscene/cutscene-model.mjs";
 import { cutscenePanelHtml, esc } from "../ui/cutscene-panel.mjs";
@@ -74,7 +74,7 @@ function startState(message, held, by) {
   return {
     by,
     sceneId: message.sceneId,
-    cs: unpackCutscene(message.cs),
+    cs: unpackTimeline(message.cs),
     startedAt: Number(message.startedAt) || 0,
     from: Number(message.from) || 0,
     held: !!held,
@@ -654,7 +654,7 @@ function answerAsk(senderId) {
   const now = Date.now();
   if (!askAllowed(lastAnswered, senderId, now)) return;
   lastAnswered.set(senderId, now);
-  emit({ type: "cutscene-state", to: senderId, sceneId: present.sceneId, cs: warnIfBig(packCutscene(present.cs)), startedAt: present.startedAt, from: present.from, held: present.held });
+  emit({ type: "cutscene-state", to: senderId, sceneId: present.sceneId, cs: warnIfBig(packTimeline(present.cs)), startedAt: present.startedAt, from: present.from, held: present.held });
 }
 
 function applyPresent(next, fresh = false) {
@@ -962,7 +962,7 @@ function presentCutscene(cs) {
   if (app?.rendered) flushSave();
   if (present) applyPresent({ ...present, ended: "replaced" });
   directing = true;
-  sendAndApply({ type: "cutscene-present", sceneId: canvas.scene.id, cs: warnIfBig(packCutscene(cs)), startedAt: serverNow(), from: 0 });
+  sendAndApply({ type: "cutscene-present", sceneId: canvas.scene.id, cs: warnIfBig(packTimeline(cs)), startedAt: serverNow(), from: 0 });
   if (!present) directing = false;
   return !!present;
 }

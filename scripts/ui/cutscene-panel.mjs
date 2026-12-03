@@ -4,7 +4,8 @@
 // window (Foundry draws the title bar) and hangs listeners on the data-act / data-kind attributes. Every item sits at a
 // percentage of the cutscene's length, so the shell does no layout maths either.
 
-import { takesOf } from '../engines/cutscene/cutscene-model.mjs';
+// Takes are gone from the model; Task 2 rewrites this panel around shots.
+const takesOf = () => [];
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
