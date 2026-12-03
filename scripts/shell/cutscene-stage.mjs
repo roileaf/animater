@@ -282,6 +282,8 @@ export function createStage(deps = {}) {
       entry.container.addChild(sprite);
       entry.sprite = sprite;
       entry.loaded = true;
+      // Shown now: a caller that skips repainting an unchanged frame would otherwise leave it hidden.
+      if (!entry.container.destroyed) entry.container.visible = true;
     }).catch((error) => {
       if (released || entries.get(entry.id) !== entry) return;
       entry.failed = true;

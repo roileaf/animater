@@ -313,8 +313,13 @@ const tokName = (s, id) => {
   return t && !t.gone ? (t.name || 'Token') : null;
 };
 
+// A JB2A key read the way the library names its entries: "jb2a.explosion.01" -> "Explosion 01". A clip keeps the key it
+// was dropped with, which may no longer be one of the library's entries (the grouping can change, or JB2A is missing).
+export const jb2aKeyName = (key) => String(key ?? '').split('.').slice(1).join(' ').replace(/_/g, ' ').replace(/\s+/g, ' ').trim().replace(/\b\w/g, (ch) => ch.toUpperCase());
+const jbGroup = (s, c) => { const list = s.lib?.jb2a ?? []; return list.find((g) => g.key === c.key) ?? list.find((g) => g.files?.some((f) => f.file === c.file)) ?? null; };
+
 function fxName(s, c) {
-  if (c.source === 'jb2a') return (s.lib?.jb2a ?? []).find((g) => g.key === c.key)?.name ?? c.key ?? 'JB2A effect';
+  if (c.source === 'jb2a') return (s.lib?.jb2a ?? []).find((g) => g.key === c.key)?.name ?? (jb2aKeyName(c.key) || 'JB2A effect');
   if (c.source === 'file') return base(c.file) || 'Effect';
   return (s.lib?.recipes ?? []).find((r) => r.id === c.recipe)?.name ?? c.recipe ?? 'Effect';
 }
@@ -378,7 +383,7 @@ function clipInspector(s) {
       + `<div class="row"><label>Speaker</label><select data-field="who"><option value="">—</option>${tokIds.map((id) => `<option value="${esc(id)}"${c.who === id ? ' selected' : ''}>${esc(tokName(s, id) ?? '(gone)')}</option>`).join('')}</select></div>`
       + whenRow(c);
   } else if (c.type === 'fx') {
-    const jbEntry = c.source === 'jb2a' ? (s.lib?.jb2a ?? []).find((g) => g.key === c.key) : null;
+    const jbEntry = c.source === 'jb2a' ? jbGroup(s, c) : null;
     const loops = `<div class="row"><label>Plays</label><span class="seg"><button data-act="fx-loop" data-val="1" class="${c.loop ? 'on' : ''}">Loops</button><button data-act="fx-loop" data-val="0" class="${c.loop ? '' : 'on'}">Once</button></span></div>`;
     if (c.source === 'jb2a') {
       const looks = jbEntry?.files ?? [];

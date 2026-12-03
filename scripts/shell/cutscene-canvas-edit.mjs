@@ -659,6 +659,7 @@ export function canvasEdit(api) {
 
   function setHidden(on) {
     off = !!on;
+    // Shown again (after a present): the next paint redraws the overlay whatever its signature.
     paintedSig = null;
     if (off) {
       if (gesture) finish(gesture, true);

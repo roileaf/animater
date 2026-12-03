@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EDITOR_CSS, esc, topBarHtml, libraryHtml, inspectorHtml, timelineHtml, editorHtml } from "../../scripts/ui/cutscene-editor-html.mjs";
+import { EDITOR_CSS, esc, topBarHtml, libraryHtml, inspectorHtml, timelineHtml, editorHtml, jb2aKeyName } from "../../scripts/ui/cutscene-editor-html.mjs";
 
 const base = () => ({
   list: [{ id: "a", name: "The Lich wakes" }, { id: "b", name: "Second" }],
@@ -416,4 +416,19 @@ test("top bar fits: it never wraps or clips, the cutscene list is capped, Follow
   // Each view keeps its name in its tooltip for when only its icon shows.
   assert.match(h, /data-val="dir"[^>]*title="Director view: [^"]+"><span class="ico">[^<]+<\/span><span class="lbl">Director view<\/span>/);
   assert.match(h, /data-val="pl"[^>]*title="Player view: [^"]+"><span class="ico">[^<]+<\/span><span class="lbl">Player view<\/span>/);
+});
+
+test("a JB2A clip whose key is not a library entry still reads as a name, not the raw key", () => {
+  assert.equal(jb2aKeyName("jb2a.explosion.01"), "Explosion 01");
+  assert.equal(jb2aKeyName("jb2a.magic_signs.rune"), "Magic Signs Rune");
+  const s = base();
+  s.lib.jb2a = [{ key: "jb2a.explosion", name: "Explosion", cat: "Explosion", rep: 0, files: [{ file: "j/e01b.webm", label: "01 Blue" }] }];
+  s.cs.clips.push({ id: "j1", type: "fx", t: 5, d: 2, source: "jb2a", key: "jb2a.explosion.01", file: "j/e01b.webm", look: "Blue", x: 0, y: 0, scale: 1, loop: true });
+  const tl = timelineHtml(s);
+  assert.match(tl, /JB2A Explosion 01 · Blue/);
+  assert.doesNotMatch(tl, /jb2a\.explosion\.01 ·/);
+  const insp = inspectorHtml({ ...s, sel: { kind: "clip", id: "j1" } });
+  assert.match(insp, /<h3>✦ Explosion 01 <span class="jbtag">JB2A<\/span>/);
+  // Its looks come from the entry that holds its file.
+  assert.match(insp, /<option value="j\/e01b\.webm" selected>01 Blue<\/option>/);
 });

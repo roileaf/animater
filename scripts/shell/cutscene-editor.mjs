@@ -116,7 +116,7 @@ export function openCutsceneEditor(id) {
       lib: { tab: "fx", fxSrc: "own", q: "", cat: "All", open: null, shown: 40, recipes: recipeList(), jb2a: null, images: [], sounds: [] },
       history: undoRedo(HISTORY), gesture: null, drag: null, dragOff: null, rdown: null,
       saveTimer: null, savePending: false, saving: null, stageReleased: false, lastFire: 0, lastPan: null, missingSize: 0, hidden: false, inspPending: false, holdView: false,
-      rev: 0, paintSig: null, painted: null,
+      rev: 0, paintSig: null, painted: null, pendingWas: 0,
       stage: createStage({ findRecipe: (n) => deps.findRecipe?.(n) ?? null, playLocal: (...a) => deps.playLocal?.(...a) }),
       offs: [], host: null, panels: null, canvasEdit: null, library: null,
       priorView: { x: canvas.stage.pivot.x, y: canvas.stage.pivot.y, scale: canvas.stage.scale.x },
@@ -244,6 +244,9 @@ function presentEnded() {
   if (!ed || !revealAfterPresent(ed.hidden, presenting())) return;
   ed.hidden = false;
   ed.lastPan = null;
+  // The stage was released for the present: paint it (and the overlay) afresh.
+  ed.paintSig = null;
+  ed.painted = null;
   if (ed.host) ed.host.style.display = "";
   try { ed.canvasEdit?.hidden?.(false); } catch { /* plug-in */ }
   render();
@@ -522,7 +525,11 @@ function paint() {
   const screen = screenDims();
   const ids = liveIds();
   const sig = paintSig(ed, screen, ids.size);
-  const still = !ed.playing && sig === ed.paintSig && ed.painted && !ed.stage.pending?.();
+  // The frame a last file finishes loading paints once more, so its video seeks and its picture shows.
+  const pending = ed.stage.pending?.() ?? 0;
+  if (pending === 0 && ed.pendingWas > 0) ed.paintSig = null;
+  ed.pendingWas = pending;
+  const still = !ed.playing && sig === ed.paintSig && ed.painted && !pending;
   if (still) {
     try { ed.canvasEdit?.paint?.(ed.painted); } catch (error) { console.warn("Animater | cutscene canvas edit", error); }
     return;

@@ -183,10 +183,11 @@ export function tokenDropSpot(payload, box, grid = 100) {
 }
 
 // ---- The editor's idle frame: what the stage paint depends on ----
-// The same string twice means nothing the stage shows changed: the edit (rev), the time, the view and following, the
+// The same string twice means nothing the stage shows changed: the edit (rev), the time, playing or paused (videos play
+// or stop), the view and following, the
 // pan target being forgotten (lastPan null asks for a pan), the screen, and how many tokens are on the scene.
 export const paintSig = (e, screen, tokenCount) =>
-  [e?.rev ?? 0, e?.t ?? 0, e?.view, e?.follow ? 1 : 0, e?.holdView ? 1 : 0, e?.lastPan ?? '-', (screen ?? []).join('x'), tokenCount ?? 0].join('|');
+  [e?.rev ?? 0, e?.t ?? 0, e?.playing ? 1 : 0, e?.held ? 1 : 0, e?.view, e?.follow ? 1 : 0, e?.holdView ? 1 : 0, e?.lastPan ?? '-', (screen ?? []).join('x'), tokenCount ?? 0].join('|');
 
 // Whether a player (an active, non-GM user) is looking at the scene. `users`: game.users (or any iterable of users).
 export function playersWatching(users, sceneId) {

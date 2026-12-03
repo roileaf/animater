@@ -349,7 +349,7 @@ test('paintSig changes with the edit, the time, the view, a forgotten pan and th
   const e = { rev: 3, t: 1.5, view: 'dir', follow: true, holdView: false, lastPan: 'k', sel: { kind: 'clip', id: 'x' } };
   const a = paintSig(e, [1920, 1080], 4);
   assert.equal(paintSig({ ...e, sel: null }, [1920, 1080], 4), a, 'the selection is the overlay\'s business');
-  for (const other of [{ rev: 4 }, { t: 1.6 }, { view: 'pl' }, { follow: false }, { holdView: true }, { lastPan: null }]) {
+  for (const other of [{ rev: 4 }, { t: 1.6 }, { playing: true }, { held: true }, { view: 'pl' }, { follow: false }, { holdView: true }, { lastPan: null }]) {
     assert.notEqual(paintSig({ ...e, ...other }, [1920, 1080], 4), a, JSON.stringify(other));
   }
   assert.notEqual(paintSig(e, [1280, 720], 4), a);
@@ -449,5 +449,27 @@ test('the macro present warns when no cutscene matches', () => {
   try {
     assert.equal(cutsceneApi().present('No such scene'), false);
     assert.match(r.warned[0], /No cutscene named "No such scene"/);
+  } finally { r.done(); }
+});
+
+test('paintSig: playing and paused differ, so a pause repaints and stops the preview videos', () => {
+  const e = { rev: 1, t: 2, view: 'dir', follow: true, lastPan: 'k' };
+  assert.notEqual(paintSig({ ...e, playing: true }, [1920, 1080], 0), paintSig({ ...e, playing: false }, [1920, 1080], 0));
+});
+
+test('after a present ends the editor repaints the stage even with nothing else changed', () => {
+  const r = openRig();
+  try {
+    r.open();
+    r.tick(); r.tick();
+    const before = r.reads();
+    r.tick();
+    assert.equal(r.reads(), before);
+    const pan = r.api().state.lastPan;
+    editorPresentStarted();
+    editorPresentEnded();
+    r.api().state.lastPan = pan; // the pan key alone would not tell the frame to paint
+    r.tick();
+    assert.ok(r.reads() > before, 'the released stage is painted again');
   } finally { r.done(); }
 });

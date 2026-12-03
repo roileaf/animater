@@ -368,3 +368,18 @@ test("boundsOf gives a shown clip's box on the map; pending counts files still l
     stage.release();
   });
 });
+
+test("a picture that finishes loading shows without another paint", async () => {
+  await withFakeCanvas(async () => ({ valid: true }), async () => {
+    const cs = base();
+    cs.clips = [{ id: "p", type: "img", t: 0, d: 5, file: "a.png", x: 1, y: 2, scale: 1 }];
+    const stage = createStage({});
+    stage.paint(stageAt(cs, 1, { tokens: new Set() }), { playing: false });
+    const box = globalThis.canvas.interface.children[0].children[0];
+    assert.equal(box.visible, false);
+    await wait();
+    assert.equal(box.visible, true);
+    assert.equal(stage.pending(), 0);
+    stage.release();
+  });
+});
