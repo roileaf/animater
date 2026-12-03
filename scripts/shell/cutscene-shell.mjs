@@ -211,6 +211,17 @@ export function takeView(now, auto, own) {
   return same && own ? { x: own.x, y: own.y, scale: own.scale } : now;
 }
 
+// Where a dragged walk target lands: snapped by the token document the way Foundry snaps a token drop or drag (its
+// size and the grid's shape count), unless the scene is gridless or Shift is held (`free`), as in Foundry.
+export function snapWalk(p, { doc, grid, free = false } = {}) {
+  const raw = { x: Math.round(p.x), y: Math.round(p.y) };
+  if (free || !grid || grid.isGridless || typeof doc?.getSnappedPosition !== "function") return raw;
+  try {
+    const q = doc.getSnappedPosition({ x: p.x, y: p.y });
+    return Number.isFinite(q?.x) && Number.isFinite(q?.y) ? { x: Math.round(q.x), y: Math.round(q.y) } : raw;
+  } catch { return raw; }
+}
+
 export const movedEnough = (a, b, px = 5) => Math.hypot(b.x - a.x, b.y - a.y) >= px;
 
 export const inside = (p, r) => !!p && !!r && p.x >= r.x && p.y >= r.y && p.x <= r.x + r.w && p.y <= r.y + r.h;
@@ -244,8 +255,9 @@ export const boxBigEnough = (a, b, stageScale) =>
   Math.abs(b.x - a.x) * stageScale >= BOX_MIN_PX.w && Math.abs(b.y - a.y) * stageScale >= BOX_MIN_PX.h;
 
 // Where each token stands at the end, for "Tokens stay where it ends". A token still hidden in the cutscene at that
-// moment (alpha 0) is left where it is, unless its document is visible now: then it vanished during the cutscene, and
-// it is written hidden at its end position, or it would be left standing in view.
+// moment (alpha 0) is written hidden at its end position if its document is visible now (it vanished during the
+// cutscene, and would be left standing in view), and only moved if its document is hidden (hidden all the way through,
+// it may have walked somewhere for a later scene).
 export function keptPositions(cs, endT, ids, scene) {
   const out = [];
   for (const [id, at] of Object.entries(stageAt(cs, endT, { tokens: ids ?? undefined }).tokens)) {
@@ -253,6 +265,7 @@ export function keptPositions(cs, endT, ids, scene) {
     const x = Math.round(at.x), y = Math.round(at.y);
     if (!(at.alpha > 0)) {
       if (doc && !doc.hidden) out.push({ _id: id, x, y, hidden: true });
+      else if (doc && (doc.x !== x || doc.y !== y)) out.push({ _id: id, x, y });
       continue;
     }
     if (doc && (doc.x !== x || doc.y !== y)) out.push({ _id: id, x, y });
@@ -1460,7 +1473,7 @@ function onGestureMove(event) {
   if (g.type === "tok") {
     if (!g.moved && !movedEnough(g.client, { x: event.clientX, y: event.clientY })) return;
     g.moved = true;
-    const x = Math.round(w.x - g.grab.x), y = Math.round(w.y - g.grab.y);
+    const { x, y } = snapWalk({ x: w.x - g.grab.x, y: w.y - g.grab.y }, { doc: g.tk?.document, grid: globalThis.canvas?.grid, free: !!event.shiftKey });
     gestureChange(g, (sh) => sh.moves?.[g.id]?.x === x && sh.moves[g.id].y === y, (sh) => { sh.moves ??= {}; sh.moves[g.id] = { x, y }; });
   } else if (g.type === "frame") {
     const x = Math.round(g.c0.x + (w.x - g.w0.x)), y = Math.round(g.c0.y + (w.y - g.w0.y));
@@ -1835,6 +1848,9 @@ function onField(input, done) {
       // A shorter shot pulls its glide in with it; a longer glide asks for a longer shot only up to the shot.
       clampShot(s);
     });
+    // A value clamped back to what it was changes nothing, so edit() draws nothing: show the clamped value anyway.
+    const now = current()?.shots?.[cur];
+    if (now && input.isConnected !== false && Number(input.value) !== now[field]) redrawSoon();
   }
 }
 

@@ -470,3 +470,28 @@ test('takeView: the view the code itself backed out to gives the shot\'s own fra
   const got = takeView({ x: 500, y: 400, scale: 0.62 }, auto, own);
   assert.notEqual(got, own, 'a copy, not the shot\'s own object');
 });
+
+test('snapWalk: a walk target snaps the way a Foundry token drop does, not on a gridless scene or with Shift', async () => {
+  const { snapWalk } = await import('../../scripts/shell/cutscene-shell.mjs');
+  const asked = [];
+  const doc = { getSnappedPosition: (p) => { asked.push(p); return { x: Math.round(p.x / 100) * 100, y: Math.round(p.y / 100) * 100, elevation: 0 }; } };
+  const grid = { isGridless: false };
+  assert.deepEqual(snapWalk({ x: 140, y: 260 }, { doc, grid }), { x: 100, y: 300 });
+  assert.deepEqual(asked, [{ x: 140, y: 260 }]);
+  assert.deepEqual(snapWalk({ x: 140, y: 260 }, { doc, grid, free: true }), { x: 140, y: 260 }, 'Shift held');
+  assert.deepEqual(snapWalk({ x: 140, y: 260 }, { doc, grid: { isGridless: true } }), { x: 140, y: 260 }, 'gridless');
+  assert.deepEqual(snapWalk({ x: 140, y: 260 }, { doc: {}, grid }), { x: 140, y: 260 }, 'no snapping API');
+  assert.deepEqual(snapWalk({ x: 140, y: 260 }, { doc: { getSnappedPosition: () => { throw new Error('x'); } }, grid }), { x: 140, y: 260 });
+  assert.deepEqual(snapWalk({ x: 140, y: 260 }, { doc: { getSnappedPosition: () => ({ x: NaN, y: 1 }) }, grid }), { x: 140, y: 260 });
+  assert.deepEqual(snapWalk({ x: 140.4, y: 260.6 }, { doc: { getSnappedPosition: (p) => p }, grid }), { x: 140, y: 261 }, 'rounded');
+});
+
+test('keptPositions keeps a token hidden all the way through where it walked, and leaves one that stood still', async () => {
+  const { keptPositions } = await import('../../scripts/shell/cutscene-shell.mjs');
+  const { compileShots, newShot } = await import('../../scripts/engines/cutscene/cutscene-model.mjs');
+  const docs = { h: { x: 50, y: 50, hidden: true }, s: { x: 10, y: 10, hidden: true } };
+  const one = { ...newShot({ x: 0, y: 0, scale: 1 }), moves: { h: { x: 400, y: 300 } }, show: { s: false } };
+  const tl = compileShots({ id: 'c', name: 'c', keepEnd: true, shots: [one] }, docs);
+  const out = keptPositions(tl, tl.length, null, { tokens: { get: (id) => docs[id] } });
+  assert.deepEqual(out, [{ _id: 'h', x: 400, y: 300 }]);
+});
