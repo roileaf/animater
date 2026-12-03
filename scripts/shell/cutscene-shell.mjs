@@ -36,7 +36,8 @@ export const seek = (state, to) => ({ ...state, t: to, lastT: to, playing: false
 
 // ---- Pure: presenting, as every screen runs it ----
 //
-// One state per screen: null when nothing is presented, else { sceneId, cs, startedAt, from, held, gmGoneSince }, and
+// One state per screen: null when nothing is presented, else { by, sceneId, cs, startedAt, from, held, gmGoneSince }
+// (by: the presenting GM's user id), and
 // `ended` (a reason) once it is over, until the shell has put everything back. Messages come from the socket (only a
 // GM's count) plus a { type: "tick" } every frame, which is where the screen notices the GM gone or the scene changed.
 
@@ -51,8 +52,9 @@ export function presentTime(state, now) {
   return beat && at > beat.t ? beat.t : at;
 }
 
-function startState(message, held) {
+function startState(message, held, by) {
   return {
+    by,
     sceneId: message.sceneId,
     cs: unpackCutscene(message.cs),
     startedAt: Number(message.startedAt) || 0,
@@ -66,9 +68,12 @@ export function presentReducer(state, message, ctx = {}) {
   const type = message?.type;
   if (type === "cutscene-present" || type === "cutscene-state") {
     if (!ctx.senderIsGM || message.sceneId !== ctx.sceneId || !message.cs) return state;
-    return startState(message, type === "cutscene-state" && message.held);
+    return startState(message, type === "cutscene-state" && message.held, ctx.senderId ?? message.by ?? null);
   }
   if (!state || state.ended) return state;
+  // The GM presenting it asks again only after a reload, and then it has lost the cutscene: nobody would ever send go or
+  // stop, so every screen ends now instead of waiting framed at a beat.
+  if (type === "cutscene-ask") return state.by && ctx.senderId === state.by ? { ...state, ended: "no-director" } : state;
   if (type === "cutscene-hold" || type === "cutscene-go" || type === "cutscene-stop") {
     if (!ctx.senderIsGM) return state;
     if (type === "cutscene-stop") return { ...state, ended: "stopped" };
@@ -77,7 +82,9 @@ export function presentReducer(state, message, ctx = {}) {
   }
   if (type !== "tick") return state;
   if (ctx.sceneId !== state.sceneId) return { ...state, ended: "scene" };
-  if (ctx.gmOnline) {
+  // Keyed off the GM presenting it when known (another GM being online does not help: only that one sends go and stop).
+  const online = state.by && Array.isArray(ctx.activeIds) ? ctx.activeIds.includes(state.by) : !!ctx.gmOnline;
+  if (online) {
     if (state.gmGoneSince != null) state = { ...state, gmGoneSince: null };
   } else {
     const since = state.gmGoneSince ?? ctx.now;
@@ -246,7 +253,7 @@ function holdTokens(tokens) {
     if (!token?.mesh) continue;
     let h = held.get(id);
     if (!h || h.token !== token) {
-      h = { token, x: token.position.x, y: token.position.y, meshX: token.mesh.position.x, meshY: token.mesh.position.y, alpha: token.mesh.alpha, tokenAlpha: token.alpha, renderable: token.renderable, at };
+      h = { token, x: token.position.x, y: token.position.y, meshX: token.mesh.position.x, meshY: token.mesh.position.y, alpha: token.mesh.alpha, tokenAlpha: token.alpha, renderable: token.renderable, docX: token.document?.x, docY: token.document?.y, at };
       held.set(id, h);
     }
     h.at = at;
@@ -265,8 +272,16 @@ function releaseToken(id) {
   const token = h?.token;
   if (!token || token.destroyed) return;
   try {
-    token.position.set(h.x, h.y);
-    if (token.mesh && !token.mesh.destroyed) { token.mesh.position.set(h.meshX, h.meshY); token.mesh.alpha = h.alpha; }
+    // Back where it stood, unless its document moved meanwhile (the cutscene's end written to it): then where the
+    // document now is, or the old spot would show for a frame or two before Foundry's own refresh.
+    const doc = token.document;
+    const moved = doc && Number.isFinite(doc.x) && Number.isFinite(doc.y) && (doc.x !== h.docX || doc.y !== h.docY);
+    const x = moved ? doc.x : h.x, y = moved ? doc.y : h.y;
+    token.position.set(x, y);
+    if (token.mesh && !token.mesh.destroyed) {
+      if (moved) token.mesh.position.set(x + token.w / 2, y + token.h / 2); else token.mesh.position.set(h.meshX, h.meshY);
+      token.mesh.alpha = h.alpha;
+    }
     token.alpha = h.tokenAlpha;
     token.renderable = h.renderable;
     token.renderFlags?.set?.({ refreshPosition: true, refreshMesh: true, refreshState: true, refreshVisibility: true });
@@ -524,11 +539,23 @@ function ctxFor(senderId) {
   const isGM = !!game?.user?.isGM;
   return {
     isGM,
+    senderId: senderId ?? game?.user?.id ?? null,
     senderIsGM: senderId == null ? isGM : !!game?.users?.get?.(senderId)?.isGM,
     gmOnline: !!game?.users?.activeGM,
+    activeIds: (game?.users?.contents ?? [...(game?.users ?? [])]).filter((u) => u?.active).map((u) => u.id),
     sceneId: globalThis.canvas?.scene?.id ?? null,
     now: serverNow(),
   };
+}
+
+const BIG_CUTSCENE_BYTES = 300 * 1024;
+// A cutscene goes over the socket whole; long recorded takes can make it heavy for slow connections.
+function warnIfBig(packed) {
+  try {
+    const size = JSON.stringify(packed).length;
+    if (size > BIG_CUTSCENE_BYTES) console.warn(`Animater | cutscene "${packed?.name ?? ""}" is ${Math.round(size / 1024)} KB over the socket; long recorded takes make it heavy.`);
+  } catch { /* unmeasurable: send it anyway */ }
+  return packed;
 }
 
 function emit(message) {
@@ -551,7 +578,11 @@ function receive(message, senderId) {
 // main.mjs hands every "cutscene-…" socket message here, with the sender's user id.
 export function cutsceneHeard(data, senderId) {
   const type = data?.type;
-  if (type === "cutscene-ask") { answerAsk(senderId); return; }
+  if (type === "cutscene-ask") {
+    if (directing) answerAsk(senderId);
+    else if (present) receive(data, senderId);
+    return;
+  }
   if (type === "cutscene-state" && data.to && data.to !== globalThis.game?.user?.id) return;
   if (!PRESENT_TYPES.has(type)) return;
   receive(data, senderId);
@@ -560,7 +591,7 @@ export function cutsceneHeard(data, senderId) {
 // A screen that joins late asks; the screen directing it answers with where it is now.
 function answerAsk(senderId) {
   if (!directing || !present || present.ended || !senderId) return;
-  emit({ type: "cutscene-state", to: senderId, sceneId: present.sceneId, cs: packCutscene(present.cs), startedAt: present.startedAt, from: present.from, held: present.held });
+  emit({ type: "cutscene-state", to: senderId, sceneId: present.sceneId, cs: warnIfBig(packCutscene(present.cs)), startedAt: present.startedAt, from: present.from, held: present.held });
 }
 
 function applyPresent(next, fresh = false) {
@@ -575,7 +606,8 @@ function applyPresent(next, fresh = false) {
 
 const FRAME_CSS = `
 body.animater-cutscene-on #ui-left, body.animater-cutscene-on #ui-right, body.animater-cutscene-on #hotbar,
-body.animater-cutscene-on #players, body.animater-cutscene-on #sidebar, body.animater-cutscene-on #${ID}-cutscenes { visibility: hidden !important; }
+body.animater-cutscene-on #players, body.animater-cutscene-on #sidebar, body.animater-cutscene-on #pause,
+body.animater-cutscene-on #${ID}-cutscenes { visibility: hidden !important; }
 #animater-cutscene-frame { position: fixed; inset: 0; pointer-events: none; z-index: 99980; }
 #animater-cutscene-frame .bar { position: absolute; left: 0; right: 0; height: 11vh; background: #000; }
 #animater-cutscene-frame .bar.top { top: 0; display: flex; align-items: center; justify-content: center; }
@@ -703,13 +735,18 @@ function beginPresent(state, fresh) {
 function presentFrame() {
   if (!present) return;
   const now = serverNow();
-  applyPresent(presentReducer(present, { type: "tick" }, ctxFor(null)));
+  const next = presentReducer(present, { type: "tick" }, ctxFor(null));
+  // Reaching the end still plays the stretch up to it (fire, reveal, paint at the length) before it finishes.
+  const done = next?.ended === "done";
+  if (!done) {
+    applyPresent(next);
+    if (!present || present.ended) return;
+  }
   const s = present;
-  if (!s || s.ended) return;
-  const at = presentTime(s, now);
+  const at = Math.min(presentTime(s, now), s.cs.length);
   if (directing) {
     for (const id of appearsBetween(s.cs, presentLastT, at)) reveal(id);
-    if (!s.held) {
+    if (!s.held && !done) {
       const beat = beatBetween(s.cs, s.from, Infinity);
       if (beat && clockAt(s, now) >= beat.t) sendAndApply({ type: "cutscene-hold", at: beat.t });
     }
@@ -717,6 +754,7 @@ function presentFrame() {
   fire(s.cs, presentLastT, at);
   presentLastT = Math.max(presentLastT, at);
   paint(stageAt(s.cs, at, { tokens: liveIds }));
+  if (done) applyPresent(next);
 }
 
 // The one real change a cutscene always makes: a hidden token that fades in is unhidden for good.
@@ -731,9 +769,12 @@ function pressContinue() {
   sendAndApply({ type: "cutscene-go", startedAt: serverNow(), from: present.from });
 }
 
+// A GM's Stop always goes out, even from a screen that has no cutscene running (say, after a reload): screens still
+// framed by a cutscene this one lost track of end on it.
 function stopPresenting() {
-  if (!present || !globalThis.game?.user?.isGM) return;
-  sendAndApply({ type: "cutscene-stop" });
+  if (!globalThis.game?.user?.isGM) return;
+  if (present) sendAndApply({ type: "cutscene-stop" });
+  else emit({ type: "cutscene-stop" });
 }
 
 // Ends on every screen the same way: bars and UI back, vision back, camera back, stand-ins back. When the tokens stay,
@@ -754,23 +795,54 @@ async function finishPresent(state) {
   stopSounds();
   if (presentView && canvas?.ready && !tearingDown) { try { canvas.pan(presentView); } catch { /* canvas going away */ } }
   presentView = null;
-  if (director && state.cs.keepEnd) {
-    const scene = globalThis.game?.scenes?.get?.(state.sceneId);
-    const updates = [];
-    for (const [id, at] of Object.entries(stageAt(state.cs, endT, { tokens: ids ?? undefined }).tokens)) {
-      const doc = scene?.tokens?.get?.(id);
-      const x = Math.round(at.x), y = Math.round(at.y);
-      if (doc && (doc.x !== x || doc.y !== y)) updates.push({ _id: id, x, y });
-    }
-    if (updates.length) {
-      // The GM staged the path, walls and all: without these Foundry v14 stops the move at the first wall (checked live).
-      const options = { animate: false, teleport: true, constrainOptions: { ignoreWalls: true, ignoreCost: true } };
-      try { await scene.updateEmbeddedDocuments("Token", updates, options); } catch (error) { console.warn("Animater | cutscene keep end", error); }
-    }
+  const scene = globalThis.game?.scenes?.get?.(state.sceneId);
+  const updates = state.cs.keepEnd ? keptPositions(state.cs, endT, ids, scene) : [];
+  if (director && updates.length) {
+    // The GM staged the path, walls and all: without these Foundry v14 stops the move at the first wall (checked live).
+    const options = { animate: false, teleport: true, constrainOptions: { ignoreWalls: true, ignoreCost: true } };
+    try { await scene.updateEmbeddedDocuments("Token", updates, options); } catch (error) { console.warn("Animater | cutscene keep end", error); }
+  } else if (updates.length && !tearingDown && state.ended !== "no-director" && state.ended !== "no-gm") {
+    // Every other screen keeps holding until the director's write reaches it (or 3 s pass), so the stand-ins do not snap
+    // back to their documents and then jump to the end when the write arrives.
+    await writesArrived(scene, updates, KEEP_WAIT_MS);
   }
   if (!present && !previewing) releaseStage();
   if (director) globalThis.ui?.notifications?.info(state.cs.keepEnd ? "Tokens stay where the cutscene left them" : "Tokens back where they stood");
   if (app?.rendered) redraw();
+}
+
+// Where each token stands at the end, for "Tokens stay where the cutscene leaves them". A token still hidden in the
+// cutscene at that moment (alpha 0) has not appeared yet, so it is left where it is.
+function keptPositions(cs, endT, ids, scene) {
+  const out = [];
+  for (const [id, at] of Object.entries(stageAt(cs, endT, { tokens: ids ?? undefined }).tokens)) {
+    if (!(at.alpha > 0)) continue;
+    const doc = scene?.tokens?.get?.(id);
+    const x = Math.round(at.x), y = Math.round(at.y);
+    if (doc && (doc.x !== x || doc.y !== y)) out.push({ _id: id, x, y });
+  }
+  return out;
+}
+
+const KEEP_WAIT_MS = 3000;
+const KEEP_NEAR_PX = 4;
+// Resolves once every token's document has moved (the write landed; this screen's stop time can differ from the
+// director's by a frame, so "moved" counts as well as "matches") or after `ms`.
+function writesArrived(scene, updates, ms) {
+  const start = new Map(updates.map((u) => { const d = scene?.tokens?.get?.(u._id); return [u._id, d ? { x: d.x, y: d.y } : null]; }));
+  const landed = () => updates.every((u) => {
+    const d = scene?.tokens?.get?.(u._id), s0 = start.get(u._id);
+    if (!d || !s0) return true;
+    const near = Math.abs(d.x - u.x) <= KEEP_NEAR_PX && Math.abs(d.y - u.y) <= KEEP_NEAR_PX;
+    return near || d.x !== s0.x || d.y !== s0.y;
+  });
+  return new Promise((resolve) => {
+    const Hooks = globalThis.Hooks;
+    let hook = null, timer = null;
+    const done = () => { if (hook != null) Hooks?.off?.("updateToken", hook); clearTimeout(timer); resolve(); };
+    hook = Hooks?.on?.("updateToken", () => { if (landed()) done(); }) ?? null;
+    timer = setTimeout(done, ms);
+  });
 }
 
 function findCutscene(nameOrId) {
@@ -787,7 +859,7 @@ function presentCutscene(cs) {
   if (app?.rendered) flushSave();
   if (present) applyPresent({ ...present, ended: "replaced" });
   directing = true;
-  sendAndApply({ type: "cutscene-present", sceneId: canvas.scene.id, cs: packCutscene(cs), startedAt: serverNow(), from: 0 });
+  sendAndApply({ type: "cutscene-present", sceneId: canvas.scene.id, cs: warnIfBig(packCutscene(cs)), startedAt: serverNow(), from: 0 });
   if (!present) directing = false;
   return !!present;
 }
@@ -1205,6 +1277,9 @@ export function initCutscenes(given = {}) {
     // Joined (or came back) while a cutscene may be running on this scene: ask the GM directing it where it is.
     if (!present && !directing) emit({ type: "cutscene-ask" });
   });
+  // This runs from main.mjs's "ready", after a fresh page's first canvasReady: ask now too, so a page loaded (or
+  // reloaded) mid-cutscene joins it, and a reloaded director ends the one it lost.
+  if (globalThis.canvas?.ready && !present && !directing) emit({ type: "cutscene-ask" });
   Hooks?.on("preMoveToken", cancelDrop);
   Hooks?.on("canvasPan", onCanvasPan);
   Hooks?.on("updateScene", onSceneUpdate);

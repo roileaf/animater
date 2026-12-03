@@ -125,3 +125,26 @@ test('stop ends it, and every screen waits at the next beat on its own', async (
   assert.equal(presentTime(after, 9000), 5);
   assert.equal(presentReducer(after, { type: 'tick' }, ctx({ now: 8000 + 16000 })).ended, 'done');
 });
+
+test('a reloading director (ask from the presenting GM) ends it; asks from others do not', async () => {
+  const { presentReducer, ctx, present } = await presentParts();
+  const s = presentReducer(null, present, ctx({ now: 1000, senderId: 'gm1' }));
+  assert.equal(s.by, 'gm1');
+  assert.equal(presentReducer(s, { type: 'cutscene-ask' }, ctx({ now: 1500, senderId: 'p2', senderIsGM: false })), s);
+  assert.equal(presentReducer(s, { type: 'cutscene-ask' }, ctx({ now: 1500, senderId: 'gm1' })).ended, 'no-director');
+});
+
+test('ends after 5 s with the presenting GM gone, even with another GM online', async () => {
+  const { presentReducer, ctx, present } = await presentParts();
+  let s = presentReducer(null, present, ctx({ now: 1000, senderId: 'gm1' }));
+  s = presentReducer(s, { type: 'tick' }, ctx({ now: 1000, gmOnline: true, activeIds: ['gm2'] }));
+  s = presentReducer(s, { type: 'tick' }, ctx({ now: 4000, gmOnline: true, activeIds: ['gm2'] }));
+  assert.equal(s.ended, undefined);
+  s = presentReducer(s, { type: 'tick' }, ctx({ now: 6000, gmOnline: true, activeIds: ['gm2'] }));
+  assert.ok(s.ended);
+  let back = presentReducer(null, present, ctx({ now: 1000, senderId: 'gm1' }));
+  back = presentReducer(back, { type: 'tick' }, ctx({ now: 1000, activeIds: [] }));
+  back = presentReducer(back, { type: 'tick' }, ctx({ now: 3000, activeIds: ['gm1'] }));
+  back = presentReducer(back, { type: 'tick' }, ctx({ now: 7000, activeIds: ['gm1'] }));
+  assert.equal(back.ended, undefined);
+});
