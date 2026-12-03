@@ -201,6 +201,16 @@ export function camFromBox(a, b, screen, zoom = {}) {
 }
 
 // A press becomes a drag once it has moved this far on the screen; less is a click.
+// The view to take for "+ New shot" or "Use my view". When the GM's view is still the one the code backed out to
+// (auto.view, around auto.cam), the GM has not framed anything new, so the shot's own framing `own` is taken instead:
+// taking the backed-out view would make every new shot wider than the last.
+export function takeView(now, auto, own) {
+  if (!now) return null;
+  const v = auto?.view;
+  const same = !!v && Math.abs(now.x - v.x) <= 1 && Math.abs(now.y - v.y) <= 1 && Math.abs(now.scale - v.scale) <= 0.001;
+  return same && own ? { x: own.x, y: own.y, scale: own.scale } : now;
+}
+
 export const movedEnough = (a, b, px = 5) => Math.hypot(b.x - a.x, b.y - a.y) >= px;
 
 export const inside = (p, r) => !!p && !!r && p.x >= r.x && p.y >= r.y && p.x <= r.x + r.w && p.y <= r.y + r.h;
@@ -1185,14 +1195,18 @@ function insertShot(cam) {
 
 // The GM's own view backs out around a shot (centred on it, wider by AROUND_SHOT), so its frame and the map around it
 // are both in sight: a shot taken from the view fills the screen, and its edge (the grip that slides it) would be off it.
+// autoView remembers the view it set (as the canvas settled it) and the framing it backed out around, for takeView.
 const AROUND_SHOT = 0.62;
+let autoView = null;
 function viewAround(cam, ms = 0) {
   const canvas = globalThis.canvas;
   if (!cam || !canvas?.ready) return;
   const to = { x: cam.x, y: cam.y, scale: clampZoom(cam.scale * AROUND_SHOT) };
+  const mine = autoView = { view: to, cam: { x: cam.x, y: cam.y, scale: cam.scale } };
+  const settle = () => { if (autoView === mine) mine.view = cameraNow() ?? to; };
   try {
-    if (ms > 0 && canvas.animatePan) void Promise.resolve(canvas.animatePan({ ...to, duration: ms })).catch(() => {});
-    else canvas.pan(to);
+    if (ms > 0 && canvas.animatePan) void Promise.resolve(canvas.animatePan({ ...to, duration: ms })).then(settle, () => {});
+    else { canvas.pan(to); settle(); }
   } catch { /* canvas going away */ }
 }
 
@@ -1857,8 +1871,8 @@ function onClick(event) {
     case "present": presentCutscene(current()); break;
     case "shot": selectShot(index); break;
     case "join": edit((c, sh) => { if (!sh) return false; sh.enter = sh.enter === "cut" ? "glide" : "cut"; }, { i: index }); break;
-    case "new-shot": case "first-shot": { const cam = cameraNow(); if (insertShot(cam)) viewAround(cam, 250); break; }
-    case "myview": { const cam = cameraNow(); if (cam) edit((c, sh) => { if (!sh) return false; sh.cam = cam; }); break; }
+    case "new-shot": case "first-shot": { const cam = takeView(cameraNow(), autoView, current()?.shots?.[cur]?.cam); if (insertShot(cam)) viewAround(cam, 250); break; }
+    case "myview": { const cam = takeView(cameraNow(), autoView, autoView?.cam); if (cam) edit((c, sh) => { if (!sh) return false; sh.cam = cam; }); break; }
     case "wide": {
       const { rect, screen } = sceneInfo();
       if (rect?.w > 0 && rect?.h > 0) edit((c, sh) => { if (!sh) return false; sh.cam = wideCam(rect, screen, ...zoomLimits()); });

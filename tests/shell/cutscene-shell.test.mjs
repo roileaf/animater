@@ -455,3 +455,18 @@ test('hideTokenChrome hides a token\'s border and tooltip, and copes with a toke
   assert.doesNotThrow(() => hideTokenChrome(null));
   assert.doesNotThrow(() => hideTokenChrome({ destroyed: true, border: null }));
 });
+
+test('takeView: the view the code itself backed out to gives the shot\'s own framing, a view the GM moved is taken as is', async () => {
+  const { takeView } = await import('../../scripts/shell/cutscene-shell.mjs');
+  const own = { x: 500, y: 400, scale: 1 };
+  const auto = { view: { x: 500, y: 400, scale: 0.62 }, cam: own };
+  assert.deepEqual(takeView({ x: 500, y: 400, scale: 0.62 }, auto, own), own);
+  assert.deepEqual(takeView({ x: 501, y: 399, scale: 0.6205 }, auto, own), own, 'within a pixel and 0.001 zoom');
+  assert.deepEqual(takeView({ x: 503, y: 400, scale: 0.62 }, auto, own), { x: 503, y: 400, scale: 0.62 });
+  assert.deepEqual(takeView({ x: 500, y: 400, scale: 0.7 }, auto, own), { x: 500, y: 400, scale: 0.7 });
+  assert.deepEqual(takeView({ x: 1, y: 2, scale: 1 }, null, own), { x: 1, y: 2, scale: 1 });
+  assert.deepEqual(takeView({ x: 500, y: 400, scale: 0.62 }, auto, null), { x: 500, y: 400, scale: 0.62 }, 'no own framing: the view');
+  assert.equal(takeView(null, auto, own), null);
+  const got = takeView({ x: 500, y: 400, scale: 0.62 }, auto, own);
+  assert.notEqual(got, own, 'a copy, not the shot\'s own object');
+});
