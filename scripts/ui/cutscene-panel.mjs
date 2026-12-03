@@ -11,7 +11,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const COLS = { camera: '#ff6a3d', token: '#c9a26b', effect: '#9a6ad6', line: '#4f8a9b', sound: '#5b8a4f', title: '#b0a070' };
 
 export const CUTSCENE_CSS = `
-.animater-cutscene { --ink: #16171b; --panel: #1f2026f0; --line: #34363e; --text: #ddd; --dim: #9a9cab; --gold: #c9a26b; --rec: #e0413a; color: var(--text); font: 13px system-ui, sans-serif; background: var(--panel); }
+.animater-cutscene { position: relative; --ink: #16171b; --panel: #1f2026f0; --line: #34363e; --text: #ddd; --dim: #9a9cab; --gold: #c9a26b; --rec: #e0413a; color: var(--text); font: 13px system-ui, sans-serif; background: var(--panel); }
 .animater-cutscene button { background: #2a2c33; color: var(--text); border: 1px solid #45474f; border-radius: 6px; padding: 5px 11px; cursor: pointer; font: inherit; width: auto; line-height: normal; }
 .animater-cutscene button:hover { border-color: #6b6e78; }
 .animater-cutscene button.main { background: #6b4f2a; border-color: #a77b3f; color: #fff; }
