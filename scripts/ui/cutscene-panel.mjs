@@ -137,7 +137,7 @@ function shotHtml(cs, cur, tokens) {
     : '<button data-act="pick-sound">🔊 Add sound…</button>';
   const last = cs.shots.length - 1;
   return `<div class="grp"><h4>Camera · shot ${cur + 1} of ${cs.shots.length}</h4>`
-    + '<div class="help">Drag a box on the map around what players should see. Drag inside the box to slide it. Minimize this window to use the map as usual.</div>'
+    + '<div class="help">Drag on the map to frame a new box, inside the frame too. Drag the frame’s edge or its label to slide it. Minimize this window to use the map as usual.</div>'
     + '<div class="r"><button data-act="myview">Use my view</button><button data-act="frametok">Frame a token…</button><button data-act="wide">Whole map</button></div>'
     + `<div class="r">${gets}</div>`
     + `<div class="r">During it ${seg('drift', [['none', 'Still'], ['in', 'Push in'], ['out', 'Pull out']], sh.drift)}</div></div>`

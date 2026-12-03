@@ -112,7 +112,12 @@ export function presentReducer(state, message, ctx = {}) {
     if (ctx.now - since >= NO_GM_GRACE_MS) return { ...state, ended: "no-gm" };
     if (state.gmGoneSince == null) state = { ...state, gmGoneSince: since };
   }
-  if (!state.held && presentTime(state, ctx.now) >= state.cs.length) return { ...state, ended: "done" };
+  // A "wait for me" on the last shot puts a beat right at the length: the clock stops there, and it ends only after the
+  // GM's Continue (a go from that beat, after which no beat lies ahead).
+  if (state.held) return state;
+  const beat = beatBetween(state.cs, state.from, Infinity);
+  if (beat && beat.t <= state.cs.length) return state;
+  if (presentTime(state, ctx.now) >= state.cs.length) return { ...state, ended: "done" };
   return state;
 }
 
@@ -199,6 +204,28 @@ export function camFromBox(a, b, screen, zoom = {}) {
 export const movedEnough = (a, b, px = 5) => Math.hypot(b.x - a.x, b.y - a.y) >= px;
 
 export const inside = (p, r) => !!p && !!r && p.x >= r.x && p.y >= r.y && p.x <= r.x + r.w && p.y <= r.y + r.h;
+
+// The frame's grip, in world px: the band `band` wide on either side of its edge, or its label. A press there slides the
+// frame; anywhere else on empty map, inside the frame too, draws a new box.
+export const FRAME_GRIP_PX = 12;
+export function onFrameEdge(p, frame, band, labelRect = null) {
+  if (!p || !frame) return false;
+  if (labelRect && inside(p, labelRect)) return true;
+  if (!inside(p, { x: frame.x - band, y: frame.y - band, w: frame.w + 2 * band, h: frame.h + 2 * band })) return false;
+  const x0 = frame.x + band, y0 = frame.y + band, x1 = frame.x + frame.w - band, y1 = frame.y + frame.h - band;
+  return !(p.x > x0 && p.y > y0 && p.x < x1 && p.y < y1);
+}
+
+// A move during a gesture with the left button up, or from another pointer: the release never reached the page.
+export const staleGesture = (event, pointerId) =>
+  (event.buttons & 1) === 0 || (pointerId != null && event.pointerId !== pointerId);
+
+// While a cutscene is presented a token shows no selection border and no tooltip (its elevation), on every screen.
+export function hideTokenChrome(token) {
+  if (!token || token.destroyed) return;
+  if (token.border) token.border.visible = false;
+  if (token.tooltip) token.tooltip.visible = false;
+}
 
 // A box drawn on the map counts once it is at least this big on the screen (world px times the stage's zoom); smaller is
 // a slip of the hand, not a framing.
@@ -645,7 +672,8 @@ function frameBody() {
     fire(compiled, lastT, next);
     lastT = next;
     t = next;
-    if (t >= compiled.length) { t = compiled.length; stopPreview(); redraw(); return; }
+    // A beat right at the length (the last shot waits) holds there first; Continue then plays past it and ends.
+    if (t >= compiled.length && !heldAtBeat) { t = compiled.length; stopPreview(); redraw(); return; }
     // The selected shot follows the playhead; the window is drawn again only when it changes.
     const at = shotAt(compiledStarts, t, heldAtBeat);
     if (at !== cur) { cur = at; redraw(); } else if (beat) redraw();
@@ -931,6 +959,8 @@ function beginPresent(state, fresh) {
   drawFrame();
   blockInput();
   suspendVision();
+  // Borders and tooltips off now; the refreshToken hook keeps them off through every Foundry refresh until it ends.
+  for (const token of canvas.tokens?.placeables ?? []) hideTokenChrome(token);
   presentLoop = presentFrame;
   canvas.app.ticker.add(presentLoop, null, globalThis.PIXI?.UPDATE_PRIORITY?.NORMAL ?? 0);
   if (app?.rendered) {
@@ -1016,6 +1046,12 @@ async function finishPresent(state) {
   liveIds = null;
   unblockInput();
   removeFrame();
+  // Foundry's own refresh puts each token's border and tooltip back as they should be (present is null: no hook hides).
+  if (!tearingDown) {
+    for (const token of canvas?.tokens?.placeables ?? []) {
+      try { if (!token.destroyed) token.renderFlags?.set?.({ refreshState: true }); } catch { /* token going away */ }
+    }
+  }
   restoreVision();
   stopSounds();
   if (presentView && canvas?.ready && !tearingDown) { try { canvas.pan(presentView); } catch { /* canvas going away */ } }
@@ -1136,12 +1172,28 @@ function doUndo() {
 }
 
 function insertShot(cam) {
-  if (!cam) return;
+  if (!cam) return false;
+  let added = false;
   edit((cs) => {
     const at = cs.shots.length ? cur + 1 : 0;
     cs.shots.splice(at, 0, newShot(cam));
     cur = at;
+    added = true;
   }, { i: -1 });
+  return added;
+}
+
+// The GM's own view backs out around a shot (centred on it, wider by AROUND_SHOT), so its frame and the map around it
+// are both in sight: a shot taken from the view fills the screen, and its edge (the grip that slides it) would be off it.
+const AROUND_SHOT = 0.62;
+function viewAround(cam, ms = 0) {
+  const canvas = globalThis.canvas;
+  if (!cam || !canvas?.ready) return;
+  const to = { x: cam.x, y: cam.y, scale: clampZoom(cam.scale * AROUND_SHOT) };
+  try {
+    if (ms > 0 && canvas.animatePan) void Promise.resolve(canvas.animatePan({ ...to, duration: ms })).catch(() => {});
+    else canvas.pan(to);
+  } catch { /* canvas going away */ }
 }
 
 // Selecting a shot also shows the GM its framing with some room around it.
@@ -1152,8 +1204,7 @@ function selectShot(i) {
   stopPicking();
   cur = i;
   t = shotStarts(cs.shots)[i] ?? 0;
-  const cam = cs.shots[i].cam, canvas = globalThis.canvas;
-  if (canvas?.ready) { try { canvas.pan({ x: cam.x, y: cam.y, scale: clampZoom(cam.scale * 0.62) }); } catch { /* canvas going away */ } }
+  viewAround(cs.shots[i].cam);
   redrawSoon();
 }
 
@@ -1187,6 +1238,8 @@ const EDIT_INK = 0xff6a3d;
 const WALK_INK = 0xffd68c;
 const FX_INK = 0xc792ff;
 const HIDDEN_ON_STAGE = 0.3;
+// How dark the map outside the frame is drawn (0.5 was hard to see on a dark map, live).
+const OUTSIDE_DIM = 0.62;
 // The window is on its way out (close() called, not yet unrendered): editing must not start again meanwhile.
 let closing = false;
 
@@ -1219,8 +1272,9 @@ function startEditing() {
     mapEdit.swallowMenu = false;
     consume(event);
   };
-  mapEdit = { view, down, menu, swallowMenu: false };
+  mapEdit = { view, down, menu, swallowMenu: false, cursor: null };
   globalThis.addEventListener("pointerdown", down, true);
+  globalThis.addEventListener("pointermove", onEditHover, false);
   globalThis.addEventListener("contextmenu", menu, true);
 }
 
@@ -1231,6 +1285,8 @@ function stopEditing() {
   if (mapEdit) {
     globalThis.removeEventListener("pointerdown", mapEdit.down, true);
     globalThis.removeEventListener("contextmenu", mapEdit.menu, true);
+    globalThis.removeEventListener("pointermove", onEditHover, false);
+    if (mapEdit.cursor && mapEdit.view?.style?.cursor === "move") mapEdit.view.style.cursor = mapEdit.cursor.was;
     mapEdit = null;
   }
   removeEditOverlay();
@@ -1283,6 +1339,20 @@ const worldPoint = (event) => globalThis.canvas.canvasCoordinatesFromClient({ x:
 const tokenName = (tk) => tk?.document?.name ?? tk?.name ?? "the token";
 const tokenCentre = (tk) => { const at = stagePos(tk); return { x: Math.round(at.x + tk.w / 2), y: Math.round(at.y + tk.h / 2) }; };
 
+const onFrameGrip = (w, sh) => onFrameEdge(w, frameOf(sh.cam, screenSize()), FRAME_GRIP_PX / stageScale(), editGfx?.labelRect);
+
+// A move cursor over the frame's grip while nothing is held. Set after PIXI's own move handling (bubble phase on the
+// window), and only on a change, so the cursor PIXI shows elsewhere (a token's pointer) is put back as it was.
+function onEditHover(event) {
+  if (!mapEdit) return;
+  const view = mapEdit.view;
+  const sh = current()?.shots?.[cur];
+  const want = !gesture && !picking && event.target === view && !!sh && globalThis.canvas?.ready && onFrameGrip(worldPoint(event), sh);
+  if (want === !!mapEdit.cursor) return;
+  if (want) { mapEdit.cursor = { was: view.style.cursor }; view.style.cursor = "move"; }
+  else { if (view.style.cursor === "move") view.style.cursor = mapEdit.cursor.was; mapEdit.cursor = null; }
+}
+
 function consume(event) {
   event.stopImmediatePropagation();
   event.preventDefault();
@@ -1313,10 +1383,13 @@ function onMapDown(event) {
   const start = sceneStart();
   const ctx = { start, before: cur > 0 ? endState(cs, start, cur - 1).tokens : {} };
   const g = { i: cur, shot: sh, ctx, pointerId: event.pointerId, client: { x: event.clientX, y: event.clientY }, w0: w, snapped: false };
-  if (tk) {
+  // The label sits over the tokens, so it wins; then a token; then the frame's edge band; anywhere else draws a box
+  // (inside the frame too: that is how the GM zooms in on a spot of it).
+  const onLabel = inside(w, editGfx?.labelRect);
+  if (tk && !onLabel) {
     const at = stagePos(tk);
     Object.assign(g, { type: "tok", tk, id: tk.id, grab: { x: w.x - at.x, y: w.y - at.y }, moved: false });
-  } else if (inside(w, frameOf(sh.cam, screenSize()))) {
+  } else if (onFrameGrip(w, sh)) {
     Object.assign(g, { type: "frame", c0: { ...sh.cam } });
   } else {
     Object.assign(g, { type: "box", w1: null });
@@ -1326,7 +1399,13 @@ function onMapDown(event) {
 
 function beginGesture(g) {
   gesture = g;
-  g.move = (event) => { event.stopImmediatePropagation(); onGestureMove(event); };
+  g.move = (event) => {
+    // The release was lost (let go where the page never heard it): the gesture ends as a release at its last point, and
+    // this move goes on to Foundry untouched.
+    if (staleGesture(event, g.pointerId)) { if (gesture === g) onGestureUp(event, true); return; }
+    event.stopImmediatePropagation();
+    onGestureMove(event);
+  };
   g.up = (event) => onGestureUp(event);
   g.cancel = () => { endGesture(); refreshEdit(); };
   // Keeps the release coming to the page even if the pointer leaves the board (or the browser) mid-drag.
@@ -1378,12 +1457,13 @@ function onGestureMove(event) {
   }
 }
 
-function onGestureUp(event) {
+// `lost`: no real release (see staleGesture). The box ends where it was last drawn; a token press never opens its menu.
+function onGestureUp(event, lost = false) {
   const g = gesture;
   if (!g) return;
   endGesture();
   if (!editing()) return;
-  if (g.type === "tok" && !g.moved) { openPop(g.tk, event.clientX, event.clientY); refreshEdit(); return; }
+  if (g.type === "tok" && !g.moved) { if (!lost) openPop(g.tk, event.clientX, event.clientY); refreshEdit(); return; }
   if (g.type === "box" && g.w1 && boxBigEnough(g.w0, g.w1, stageScale())) {
     const [min, max] = zoomLimits();
     const cam = camFromBox(g.w0, g.w1, screenSize(), { min, max });
@@ -1578,7 +1658,7 @@ function drawEditOverlay(cs, start, before = null) {
     const x0 = all.x, y0 = all.y, x1 = all.x + all.w, y1 = all.y + all.h;
     const fx0 = Math.max(x0, Math.min(x1, f.x)), fy0 = Math.max(y0, Math.min(y1, f.y));
     const fx1 = Math.max(x0, Math.min(x1, f.x + f.w)), fy1 = Math.max(y0, Math.min(y1, f.y + f.h));
-    g.beginFill(0x000000, 0.5);
+    g.beginFill(0x000000, OUTSIDE_DIM);
     if (fy0 > y0) g.drawRect(x0, y0, all.w, fy0 - y0);
     if (y1 > fy1) g.drawRect(x0, fy1, all.w, y1 - fy1);
     if (fx0 > x0 && fy1 > fy0) g.drawRect(x0, fy0, fx0 - x0, fy1 - fy0);
@@ -1593,6 +1673,8 @@ function drawEditOverlay(cs, start, before = null) {
   const name = label(gfx, used++, `Shot ${cur + 1}: what players see${drift}`, EDIT_INK, 13);
   name.scale.set(k);
   name.position.set(f.x + 8 * k, f.y + 5 * k);
+  // Where the label is, for the press that grabs it (its size includes its own scale, so it is in world px).
+  gfx.labelRect = { x: name.x, y: name.y, w: name.width, h: name.height };
 
   // Where a drifting shot ends, dashed.
   if (sh.drift && sh.drift !== "none") {
@@ -1775,7 +1857,7 @@ function onClick(event) {
     case "present": presentCutscene(current()); break;
     case "shot": selectShot(index); break;
     case "join": edit((c, sh) => { if (!sh) return false; sh.enter = sh.enter === "cut" ? "glide" : "cut"; }, { i: index }); break;
-    case "new-shot": case "first-shot": insertShot(cameraNow()); break;
+    case "new-shot": case "first-shot": { const cam = cameraNow(); if (insertShot(cam)) viewAround(cam, 250); break; }
     case "myview": { const cam = cameraNow(); if (cam) edit((c, sh) => { if (!sh) return false; sh.cam = cam; }); break; }
     case "wide": {
       const { rect, screen } = sceneInfo();
@@ -1955,6 +2037,8 @@ export function initCutscenes(given = {}) {
   // The overlay's line widths and labels follow the zoom; the edit stage follows token documents that move meanwhile.
   Hooks?.on("canvasPan", onCanvasPan);
   Hooks?.on("updateToken", () => { if (mapEdit && !gesture) refreshEdit(); });
+  // Called after each refresh of a token: while presented, its border and tooltip stay hidden.
+  Hooks?.on("refreshToken", (token) => { if (present && !present.ended) hideTokenChrome(token); });
   Hooks?.on("canvasReady", () => {
     if (app?.rendered) { reload(); redraw(); }
     else undo.clear();

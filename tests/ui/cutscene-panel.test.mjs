@@ -107,7 +107,8 @@ test('an unknown token chip falls back to its id; the first shot says "starts hi
 test('help lines when nothing happens', () => {
   const h = html();
   assert.ok(h.includes('Drag a token on the map to walk it there. Click a token to make it appear or vanish.'));
-  assert.ok(h.includes('Drag a box on the map around what players should see. Drag inside the box to slide it. Minimize this window to use the map as usual.'));
+  assert.ok(h.includes('Drag on the map to frame a new box, inside the frame too. Drag the frame’s edge or its label to slide it. Minimize this window to use the map as usual.'));
+  assert.ok(!h.includes('Drag inside the box'));
 });
 
 test('fields and buttons the shell wires', () => {

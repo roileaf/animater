@@ -385,3 +385,73 @@ test('movedEnough: a press is a drag from 5 screen px, a click below', async () 
   assert.equal(movedEnough({ x: 0, y: 0 }, { x: 0, y: -5 }), true);
   assert.equal(movedEnough({ x: 0, y: 0 }, { x: 2, y: 0 }, 2), true);
 });
+
+test('onFrameEdge: the border band (inside or outside) and the label slide the frame; the middle and far away do not', async () => {
+  const { onFrameEdge } = await import('../../scripts/shell/cutscene-shell.mjs');
+  const f = { x: 100, y: 100, w: 400, h: 200 }, band = 12;
+  const label = { x: 108, y: 105, w: 150, h: 16 };
+  assert.equal(onFrameEdge({ x: 300, y: 200 }, f, band, label), false, 'centre');
+  assert.equal(onFrameEdge({ x: 105, y: 200 }, f, band, label), true, 'just inside the left edge');
+  assert.equal(onFrameEdge({ x: 300, y: 295 }, f, band, label), true, 'just inside the bottom edge');
+  assert.equal(onFrameEdge({ x: 92, y: 200 }, f, band, label), true, 'just outside the left edge');
+  assert.equal(onFrameEdge({ x: 300, y: 310 }, f, band, label), true, 'just outside the bottom edge');
+  assert.equal(onFrameEdge({ x: 50, y: 200 }, f, band, label), false, 'far outside');
+  assert.equal(onFrameEdge({ x: 200, y: 118 }, f, band, label), true, 'on the label, past the band');
+  assert.equal(onFrameEdge({ x: 200, y: 118 }, f, band), false, 'the same spot with no label');
+  assert.equal(onFrameEdge(null, f, band), false);
+  assert.equal(onFrameEdge({ x: 300, y: 200 }, null, band), false);
+});
+
+test('staleGesture: a move with the left button up, or from another pointer, means the release was lost', async () => {
+  const { staleGesture } = await import('../../scripts/shell/cutscene-shell.mjs');
+  assert.equal(staleGesture({ buttons: 1, pointerId: 1 }, 1), false);
+  assert.equal(staleGesture({ buttons: 3, pointerId: 1 }, 1), false, 'right held too');
+  assert.equal(staleGesture({ buttons: 0, pointerId: 1 }, 1), true, 'left released');
+  assert.equal(staleGesture({ buttons: 2, pointerId: 1 }, 1), true, 'only right held');
+  assert.equal(staleGesture({ buttons: 1, pointerId: 2 }, 1), true, 'another pointer');
+  assert.equal(staleGesture({ buttons: 1, pointerId: 7 }, null), false, 'no pointer id kept');
+});
+
+test('a wait on the last shot holds at the end; Continue then ends it', async () => {
+  const { presentReducer, presentTime, ctx } = await presentParts();
+  const { packTimeline, compileShots, newShot } = await import('../../scripts/engines/cutscene/cutscene-model.mjs');
+  const only = { ...newShot({ x: 0, y: 0, scale: 1 }), dur: 6, wait: true };
+  const timeline = compileShots({ ...newCutscene('Intro'), id: 'c2', shots: [only] }, {});
+  assert.equal(timeline.length, 6);
+  assert.ok((timeline.beats ?? []).some((b) => b.t === 6), 'a beat at the length');
+  const present = { type: 'cutscene-present', sceneId: 's1', cs: packTimeline(timeline), startedAt: 1000, from: 0 };
+  let s = presentReducer(null, present, ctx({ now: 1000 }));
+  s = presentReducer(s, { type: 'tick' }, ctx({ now: 1000 + 20000 }));
+  assert.equal(s.ended, undefined, 'not done while the beat at the end is not passed');
+  assert.equal(presentTime(s, 1000 + 20000), 6);
+  s = presentReducer(s, { type: 'cutscene-hold', at: 6 }, ctx({ now: 21000 }));
+  s = presentReducer(s, { type: 'tick' }, ctx({ now: 30000 }));
+  assert.equal(s.ended, undefined, 'held');
+  s = presentReducer(s, { type: 'cutscene-go', startedAt: 31000, from: 6 }, ctx({ now: 31000 }));
+  s = presentReducer(s, { type: 'tick' }, ctx({ now: 31100 }));
+  assert.equal(s.ended, 'done');
+});
+
+test('no beat at the end: it ends at the length', async () => {
+  const { presentReducer, ctx } = await presentParts();
+  const { packTimeline, compileShots, newShot } = await import('../../scripts/engines/cutscene/cutscene-model.mjs');
+  const only = { ...newShot({ x: 0, y: 0, scale: 1 }), dur: 6 };
+  const present = { type: 'cutscene-present', sceneId: 's1', cs: packTimeline(compileShots({ ...newCutscene('Intro'), id: 'c3', shots: [only] }, {})), startedAt: 1000, from: 0 };
+  let s = presentReducer(null, present, ctx({ now: 1000 }));
+  s = presentReducer(s, { type: 'tick' }, ctx({ now: 6999 }));
+  assert.equal(s.ended, undefined);
+  s = presentReducer(s, { type: 'tick' }, ctx({ now: 7000 }));
+  assert.equal(s.ended, 'done');
+});
+
+test('hideTokenChrome hides a token\'s border and tooltip, and copes with a token missing them', async () => {
+  const { hideTokenChrome } = await import('../../scripts/shell/cutscene-shell.mjs');
+  const tk = { border: { visible: true }, tooltip: { visible: true }, nameplate: { visible: true } };
+  hideTokenChrome(tk);
+  assert.equal(tk.border.visible, false);
+  assert.equal(tk.tooltip.visible, false);
+  assert.equal(tk.nameplate.visible, true, 'the nameplate is left alone');
+  assert.doesNotThrow(() => hideTokenChrome({}));
+  assert.doesNotThrow(() => hideTokenChrome(null));
+  assert.doesNotThrow(() => hideTokenChrome({ destroyed: true, border: null }));
+});
