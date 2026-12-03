@@ -377,3 +377,11 @@ test('boxBigEnough wants at least 24 x 18 screen px, at the stage scale', async 
   assert.equal(boxBigEnough({ x: 0, y: 0 }, { x: 12, y: 9 }, 2), true, 'zoomed in, a small world box is big on screen');
   assert.equal(boxBigEnough({ x: 0, y: 0 }, { x: 40, y: 30 }, 0.5), false);
 });
+
+test('movedEnough: a press is a drag from 5 screen px, a click below', async () => {
+  const { movedEnough } = await import('../../scripts/shell/cutscene-shell.mjs');
+  assert.equal(movedEnough({ x: 10, y: 10 }, { x: 13, y: 13 }), false);
+  assert.equal(movedEnough({ x: 10, y: 10 }, { x: 13, y: 14 }), true);
+  assert.equal(movedEnough({ x: 0, y: 0 }, { x: 0, y: -5 }), true);
+  assert.equal(movedEnough({ x: 0, y: 0 }, { x: 2, y: 0 }, 2), true);
+});

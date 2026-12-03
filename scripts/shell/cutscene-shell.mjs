@@ -195,6 +195,9 @@ export function camFromBox(a, b, screen, zoom = {}) {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, scale: Math.min(hi, Math.max(lo, fit)) };
 }
 
+// A press becomes a drag once it has moved this far on the screen; less is a click.
+export const movedEnough = (a, b, px = 5) => Math.hypot(b.x - a.x, b.y - a.y) >= px;
+
 export const inside = (p, r) => !!p && !!r && p.x >= r.x && p.y >= r.y && p.x <= r.x + r.w && p.y <= r.y + r.h;
 
 // A box drawn on the map counts once it is at least this big on the screen (world px times the stage's zoom); smaller is
@@ -1184,11 +1187,12 @@ const EDIT_INK = 0xff6a3d;
 const WALK_INK = 0xffd68c;
 const FX_INK = 0xc792ff;
 const HIDDEN_ON_STAGE = 0.3;
-const MOVE_PX = 5;
+// The window is on its way out (close() called, not yet unrendered): editing must not start again meanwhile.
+let closing = false;
 
 function editing() {
   const cs = current();
-  return !!(app?.rendered && !app.minimized && cs?.shots?.length && Number.isInteger(cur) && cs.shots[cur]
+  return !!(app?.rendered && !closing && !app.minimized && cs?.shots?.length && Number.isInteger(cur) && cs.shots[cur]
     && !previewing && !present && globalThis.canvas?.ready);
 }
 
@@ -1199,15 +1203,25 @@ function syncEditing() {
   refreshEdit();
 }
 
+// The listeners sit on the window, capture phase: PIXI's own capture pointerdown is on the board's element itself, so a
+// listener there would run after it. On the window, presses reach the director first (after onAnyPointer, registered
+// earlier at init), and only presses whose target is the board count, so the token HUD, chat bubbles and other HTML
+// over the board are left alone. (PIXI's pointermove and pointerup are permanent capture listeners on document and
+// window, but it only selects, drags or clicks for a press it saw go down, so stopping the down is what matters; moves
+// during a director gesture are stopped too, so no hover fires under the drag.)
 function startEditing() {
   const view = globalThis.canvas?.app?.view;
   if (!view) return;
-  const down = (event) => onMapDown(event);
+  const down = (event) => { if (event.target === view) onMapDown(event); };
   // A right press that cancelled a pick also cancels its context menu.
-  const menu = (event) => { if (mapEdit?.swallowMenu) { mapEdit.swallowMenu = false; event.preventDefault(); event.stopImmediatePropagation(); } };
+  const menu = (event) => {
+    if (event.target !== view || !mapEdit?.swallowMenu) return;
+    mapEdit.swallowMenu = false;
+    consume(event);
+  };
   mapEdit = { view, down, menu, swallowMenu: false };
-  view.addEventListener("pointerdown", down, true);
-  view.addEventListener("contextmenu", menu, true);
+  globalThis.addEventListener("pointerdown", down, true);
+  globalThis.addEventListener("contextmenu", menu, true);
 }
 
 function stopEditing() {
@@ -1215,10 +1229,8 @@ function stopEditing() {
   closePop();
   stopPicking();
   if (mapEdit) {
-    try {
-      mapEdit.view.removeEventListener("pointerdown", mapEdit.down, true);
-      mapEdit.view.removeEventListener("contextmenu", mapEdit.menu, true);
-    } catch { /* the board went away */ }
+    globalThis.removeEventListener("pointerdown", mapEdit.down, true);
+    globalThis.removeEventListener("contextmenu", mapEdit.menu, true);
     mapEdit = null;
   }
   removeEditOverlay();
@@ -1226,12 +1238,13 @@ function stopEditing() {
   if (editStaged) { editStaged = false; releaseStage(); }
 }
 
-// The edit stage and the overlay again, after any change to the shots, the selected shot, or the view.
-function refreshEdit() {
+// The edit stage and the overlay again, after any change to the shots, the selected shot, or the view. `ctx` (a
+// gesture's) carries the start positions and the end of the shot before, which a gesture on this shot can't change.
+function refreshEdit(ctx = null) {
   if (!mapEdit) return;
   const cs = current();
   if (!cs?.shots?.[cur]) return;
-  const start = sceneStart();
+  const start = ctx?.start ?? sceneStart();
   const end = endState(cs, start, cur).tokens;
   editPos = end;
   const hold = {};
@@ -1243,7 +1256,7 @@ function refreshEdit() {
   }
   holdTokens(hold);
   editStaged = true;
-  drawEditOverlay(cs, start);
+  drawEditOverlay(cs, start, ctx?.before);
 }
 
 // Where a token stands on the edit stage: its end of the selected shot if any shot names it, else where it is.
@@ -1284,15 +1297,22 @@ function onMapDown(event) {
     redraw();
     return;
   }
-  if (event.button !== 0 || gesture) return;
+  if (event.button !== 0) return;
+  // A gesture whose release never reached the page (let go outside the browser) ends here; this press starts afresh.
+  if (gesture) { endGesture(); refreshEdit(); }
   consume(event);
   lastPressWasDirector = true;
+  // Stopping the press also stops focus moving: a window field that had it would keep it, and take Ctrl+Z.
+  const had = globalThis.document?.activeElement;
+  if (had && app?.element?.contains?.(had)) { try { had.blur(); } catch { /* not blurrable */ } }
   closePop();
   const w = worldPoint(event);
   if (picking) { pickAt(w); return; }
   const cs = current(), sh = cs.shots[cur];
   const tk = tokenUnder(w);
-  const g = { i: cur, shot: sh, client: { x: event.clientX, y: event.clientY }, w0: w, snapped: false };
+  const start = sceneStart();
+  const ctx = { start, before: cur > 0 ? endState(cs, start, cur - 1).tokens : {} };
+  const g = { i: cur, shot: sh, ctx, pointerId: event.pointerId, client: { x: event.clientX, y: event.clientY }, w0: w, snapped: false };
   if (tk) {
     const at = stagePos(tk);
     Object.assign(g, { type: "tok", tk, id: tk.id, grab: { x: w.x - at.x, y: w.y - at.y }, moved: false });
@@ -1306,9 +1326,11 @@ function onMapDown(event) {
 
 function beginGesture(g) {
   gesture = g;
-  g.move = (event) => onGestureMove(event);
+  g.move = (event) => { event.stopImmediatePropagation(); onGestureMove(event); };
   g.up = (event) => onGestureUp(event);
   g.cancel = () => { endGesture(); refreshEdit(); };
+  // Keeps the release coming to the page even if the pointer leaves the board (or the browser) mid-drag.
+  try { if (g.pointerId != null) mapEdit?.view?.setPointerCapture?.(g.pointerId); } catch { /* pointer already gone */ }
   globalThis.addEventListener("pointermove", g.move, true);
   globalThis.addEventListener("pointerup", g.up, true);
   globalThis.addEventListener("pointercancel", g.cancel, true);
@@ -1322,19 +1344,20 @@ function endGesture(draw = true) {
   globalThis.removeEventListener("pointermove", g.move, true);
   globalThis.removeEventListener("pointerup", g.up, true);
   globalThis.removeEventListener("pointercancel", g.cancel, true);
+  try { if (g.pointerId != null && mapEdit?.view?.hasPointerCapture?.(g.pointerId)) mapEdit.view.releasePointerCapture(g.pointerId); } catch { /* gone */ }
   // A gesture that changed the shot saves it and draws the window once, at its end.
   if (g.snapped) { scheduleSave(); if (draw) redrawSoon(); }
 }
 
-// The shot changes under the pointer: one undo snapshot for the whole gesture, taken at its first real change.
-function gestureChange(g, fn) {
+// The shot changes under the pointer: one undo snapshot for the whole gesture, taken just before its first real change.
+// `same` says whether the change would leave the shot as it is (only what the gesture touches is compared).
+function gestureChange(g, same, fn) {
   const cs = current();
-  if (!cs || cs.shots[g.i] !== g.shot || !editable()) return;
-  const before = undoEntry(cs.shots, cur);
+  if (!cs || cs.shots[g.i] !== g.shot || !editable() || same(g.shot)) return;
+  if (!g.snapped) { undo.push(undoEntry(cs.shots, cur)); g.snapped = true; redrawTools(false); }
   fn(g.shot);
-  if (undoEntry(cs.shots, cur) === before) return;
-  if (!g.snapped) { undo.push(before); g.snapped = true; redrawTools(false); }
-  refreshEdit();
+  clampShot(g.shot);
+  refreshEdit(g.ctx);
 }
 
 function onGestureMove(event) {
@@ -1342,16 +1365,16 @@ function onGestureMove(event) {
   if (!g || !globalThis.canvas?.ready) return;
   const w = worldPoint(event);
   if (g.type === "tok") {
-    if (!g.moved && Math.hypot(event.clientX - g.client.x, event.clientY - g.client.y) < MOVE_PX) return;
+    if (!g.moved && !movedEnough(g.client, { x: event.clientX, y: event.clientY })) return;
     g.moved = true;
     const x = Math.round(w.x - g.grab.x), y = Math.round(w.y - g.grab.y);
-    gestureChange(g, (sh) => { sh.moves ??= {}; sh.moves[g.id] = { x, y }; });
+    gestureChange(g, (sh) => sh.moves?.[g.id]?.x === x && sh.moves[g.id].y === y, (sh) => { sh.moves ??= {}; sh.moves[g.id] = { x, y }; });
   } else if (g.type === "frame") {
     const x = Math.round(g.c0.x + (w.x - g.w0.x)), y = Math.round(g.c0.y + (w.y - g.w0.y));
-    gestureChange(g, (sh) => { sh.cam = { ...sh.cam, x, y }; });
+    gestureChange(g, (sh) => sh.cam.x === x && sh.cam.y === y, (sh) => { sh.cam = { ...sh.cam, x, y }; });
   } else {
     g.w1 = w;
-    drawEditOverlay(current(), sceneStart());
+    drawEditOverlay(current(), g.ctx.start, g.ctx.before);
   }
 }
 
@@ -1534,7 +1557,7 @@ function dashRect(g, r, dash, gap) {
   dashLine(g, tl, tr, dash, gap); dashLine(g, tr, br, dash, gap); dashLine(g, br, bl, dash, gap); dashLine(g, bl, tl, dash, gap);
 }
 
-function drawEditOverlay(cs, start) {
+function drawEditOverlay(cs, start, before = null) {
   const sh = cs?.shots?.[cur];
   const canvas = globalThis.canvas;
   if (!mapEdit || !sh || !canvas?.ready) return;
@@ -1578,7 +1601,7 @@ function drawEditOverlay(cs, start) {
   }
 
   // Each walking token: a dashed arrow from where it stands as the shot begins to where it ends, centre to centre.
-  const before = cur > 0 ? endState(cs, start, cur - 1).tokens : {};
+  before ??= cur > 0 ? endState(cs, start, cur - 1).tokens : {};
   for (const [id, to] of Object.entries(sh.moves ?? {})) {
     const tk = canvas.tokens?.get?.(id);
     const from = before[id] ?? start[id];
@@ -1846,6 +1869,7 @@ function windowClass() {
     }
     _onRender(context, options) {
       super._onRender?.(context, options);
+      closing = false;
       syncEditing();
     }
     // Minimized, the map is Foundry's again; restored, editing comes back. (v14 has no minimize hook: the flag flips
@@ -1855,12 +1879,18 @@ function windowClass() {
       syncEditing();
       return done;
     }
+    // Drawn again whole: a pick cancelled while it was minimized must not leave its banner behind.
     async maximize() {
       const done = super.maximize();
-      syncEditing();
+      redraw();
       return done;
     }
+    _onClose(options) {
+      super._onClose?.(options);
+      stopEditing();
+    }
     async close(options) {
+      closing = true;
       stopPreview();
       stopEditing();
       flushSave();
