@@ -206,7 +206,16 @@ test('the rock foam breaks in clumps up close: no hatching, no glassy glare', as
     // Laid along a bending current, the map's own place shears the foam into stripes: it streams down each rock's own wake instead,
     // fading out where two wakes meet.
     assert.doesNotMatch(frag, /dot\(rw, rockWay\)/);
-    assert.match(frag, /vec2 at = framed > 0\.5 \? vec2\(wake\.x - uTime \* \(0\.35 \+ 1\.9 \* run\), wake\.y\)/);
+    assert.match(frag, /vec2 at = framed > 0\.5 \? vec2\(wake\.x - clock \* \(0\.35 \+ 1\.9 \* run\), wake\.y\)/);
+    // Its clock goes round, so after hours of play its place down the wake is still a small number the GPU keeps exact (it broke
+    // into blocks); the end of one round fades into the next.
+    assert.match(frag, /float rockClock = mod\(uTime, 600\.0\);/);
+    assert.match(frag, /if \(rockClock < 2\.0\) flowing = mix\(rockFoamFlow\(rockClock \+ 600\.0,/);
+    const flow = frag.slice(frag.indexOf('vec4 rockFoamFlow('), frag.indexOf('// Sea foam, one field'));
+    assert.ok(flow.length > 500 && !flow.includes('uTime'), 'nothing in the rock foam runs on the session clock');
+    assert.match(flow, /1\.0 - length\(local\) \/ 0\.29/, 'a whirl stops turning inside its cell, so no edge shows between cells');
+    // A bubble's pace never changes from place to place: times a clock of hundreds of seconds it turned the foam to salt-and-pepper.
+    assert.doesNotMatch(frag, /rockBoil\([^;]*t \* \([^;]*boil/);
     assert.match(frag, /thick \*= 1\.0 - seam;/);
     // Alive: it boils where it strikes, and holes open and close in it.
     assert.match(frag, /float rockBoil\(vec2 p, float t, float most\)/);

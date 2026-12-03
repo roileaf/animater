@@ -5,6 +5,8 @@
 import { OVER_SHADOWS as OVER_SHADOW_CODES } from './region-steps.mjs';
 import { floorLights, glareAt, SHORE_LINE, skyForFloors, SUN_REACH, sunUniforms } from './floor-looks.mjs';
 import { FRAME, ROCK_REACH, rockKey, rockNear, rockRun, rockShapes, rocksBreak, smoothOutline, softEdge } from './river-rocks.mjs';
+// How long the rock foam's clock runs before it goes round, in seconds (see rockFoamFlow).
+const ROCK_LOOP = 600;
 
 // How each kind of water moves: rough how big its waves, pace how fast it runs, foam how white it breaks, swell how long its waves, streak (a fall) drawn out the way it falls.
 export const WATER_MOTION = Object.freeze({
@@ -140,11 +142,10 @@ vec2 rockFoamAt(vec2 q, float thick, float boil, float t){
   // What it is made of: bubbles jostling, and among them bubbles that swell and burst, so it is never still.
   vec2 bub = rockBubbles(q * vec2(1.8, 3.6) + warp * 2.0, t);
   float size = 0.1 + 0.48 * thick, specks = 1.0 - smoothstep(size - 0.2, size + 0.12, bub.x) * 0.75;
-  specks = max(specks, rockBoil(q * vec2(1.4, 2.4) + warp, t * (1.2 + 2.5 * boil), 0.32 + 0.3 * thick));
-#if FULL
-  // A fizz of fine bubbles at its edges, coming and going.
-  specks = max(specks, rockBoil(q * 7.5 + 7.0, t * 2.6, 0.38) * 0.8);
-#endif
+  // (One pace everywhere: a pace that changes from place to place, times a clock of hundreds of seconds, puts neighbouring pixels at
+  // unrelated moments of their bubbles' lives, and the foam turns to salt-and-pepper.)
+  specks = max(specks, rockBoil(q * vec2(1.4, 2.4) + warp, t * 2.4, 0.32 + 0.3 * thick));
+  // (No finer fizz: from above, at the map's scale, bubbles that small read as speckled pixels, not bubbles.)
   // Packed, it is never a flat sheet: small holes keep opening in it and closing, as bubbles burst.
   float holes = rockBoil(q * 6.0 + 3.0, t * 2.2, 0.22) * smoothstep(0.35, 0.8, thick) * (1.0 - boil * 0.6);
   float foam = clamp(specks * lies * (1.0 - holes * 0.35), 0.0, 1.0);
@@ -154,6 +155,38 @@ vec2 rockFoamAt(vec2 q, float thick, float boil, float t){
   float strings = smoothstep(0.5, 0.72, rockFbm(q * vec2(0.3, 3.2) + warp * 2.0 + vec2(t * 0.4, t * 0.15) + 5.0));
   float crest = foam * strings * (0.5 + 0.5 * rockBoil(q * vec2(0.8, 3.0) + 11.0, t * 3.0, 0.45)) * smoothstep(0.2, 0.6, thick + boil);
   return vec2(foam * mix(0.3 + 0.7 * striae, 1.0, boil * 0.5) * smoothstep(0.0, 0.7, thick), crest);
+}
+// The rock foam as it is at one moment of its own clock: how much (x), how bright its crests (y), and how far the eddies' whirls
+// move what is seen through them (zw). Its clock goes round (rockClock): run on the session's own, the foam's place down the
+// wake grows all session, and after some hours the GPU's numbers can no longer tell its bubbles apart: it breaks up into blocks.
+vec4 rockFoamFlow(float clock, float framed, vec2 wake, vec2 rw, float run, float power, float upstream, float off, float shed, float arm, float eddy, float bank, float rockSolid, float seam){
+  vec2 at = framed > 0.5 ? vec2(wake.x - clock * (0.35 + 1.9 * run), wake.y) : rw + vec2(clock * 0.08, 0.0);
+  // The face: a ragged rim of clumps and gaps on top of the bulge, never a smooth arc, the clumps driven into the rock and round it
+  // as the water comes on (slower than it runs past: it piles up there).
+  vec2 piled = framed > 0.5 ? vec2(wake.x - clock * (0.2 + 0.8 * run), wake.y) : at;
+  float clumps = 0.3 + 0.7 * smoothstep(0.2, 0.68, rockFbm(piled * vec2(0.45, 1.0) / 0.16));
+  float rim = (0.12 + 0.27 * power) * (0.6 + 0.8 * rockFbm(piled / 0.1 + 3.0));
+  float face = upstream * (1.0 - smoothstep(rim * 0.2, rim * 1.3, off)) * clumps, still = face * (0.75 + 0.6 * power) + bank * 0.5;
+  // Whirls in the eddies, turning opposite ways by turns.
+  vec2 whirlSize = vec2(0.7, 0.6), whirlCell = floor(at / whirlSize), local = (fract(at / whirlSize) - 0.5) * whirlSize;
+  float spin = (mod(whirlCell.x + whirlCell.y, 2.0) < 1.0 ? 1.0 : -1.0) * (2.6 + sin(clock * 0.7 + rockHash(whirlCell) * 6.0));
+  float twist = spin * pow(max(0.0, 1.0 - length(local) / 0.29), 2.0) * eddy;
+  vec2 whirled = vec2(cos(twist) * local.x - sin(twist) * local.y, sin(twist) * local.x + cos(twist) * local.y) + (whirlCell + 0.5) * whirlSize;
+  // Round the flanks it peels off into the two arms of the V; the arms stream down in clots and strings.
+  float sides = shed * (0.3 + 0.7 * smoothstep(0.22, 0.7, rockFbm(at * vec2(1.1, 2.2) + 4.0))), armFoam = arm * (0.3 + 0.7 * smoothstep(0.15, 0.62, rockFbm(at * vec2(1.0, 2.2))));
+  float thick = still + sides * (0.3 + 0.8 * power) + armFoam * (0.35 + 1.1 * power);
+  thick += eddy * smoothstep(0.6, 0.8, rockFbm(whirled * 1.8)) * (0.1 + 0.4 * power);
+  thick *= smoothstep(0.1, 0.6, run + 0.15);
+  // Only on the water side of the waterline, never over the rock's inked edge.
+  thick *= smoothstep(0.03, 0.07, off) * (1.0 - rockSolid);
+  thick *= 1.0 - seam;
+  // Where it strikes, it boils: bubbles swelling and bursting all the time, faster the harder it runs.
+  float boil = face * (0.5 + 0.5 * power);
+  vec2 foamed = rockFoamAt(mix(at, whirled, eddy) * 2.5 + 13.0, clamp(thick + boil * 0.3, 0.0, 1.0), boil, clock * (0.6 + run));
+  float foam = foamed.x, crest = foamed.y * (0.4 + 0.6 * power);
+  // Swift water throws a few specks off the face, in and out in a blink.
+  if (run > 0.6) { vec2 dropAt = vWorld / (uGrid * 0.07), sc = floor(dropAt); float h = rockHash(sc), life = fract(clock * 2.3 + h), id = floor(clock * 2.3 + h); vec2 dh = rockHash2(sc + id * 3.1); float drop = 1.0 - smoothstep(0.12 + 0.18 * (1.0 - life), 0.2 + 0.18 * (1.0 - life), length(fract(dropAt) - 0.25 - 0.5 * dh)); foam = max(foam, step(0.9, rockHash(sc + id * 3.1)) * drop * (1.0 - life) * upstream * (1.0 - smoothstep(0.08, 0.3, off)) * smoothstep(0.08, 0.14, off) * smoothstep(0.6, 1.0, run) * 0.75); }
+  return vec4(foam, crest, whirled - at);
 }
 // Sea foam, one field from new to old. Fresh it is a dense white rope, its edge broken up by the bubbles; as it ages it draws back into clumps and strings, then threads around wide patches of dark water, then nothing. It goes by getting thinner, never by going see-through, so there is no grey film. Three sizes of bubble, bent so no wall runs straight, carried slowly along and always jostling.
 vec2 foamWeb(vec2 w, float fresh){
@@ -344,34 +377,13 @@ void main(){
     float seamJump = max(max(abs(texture2D(uRock, rockTop + vec2(seamStep.x, 0.0)).a - texture2D(uRock, rockTop - vec2(seamStep.x, 0.0)).a), abs(texture2D(uRock, rockTop + vec2(0.0, seamStep.y)).a - texture2D(uRock, rockTop - vec2(0.0, seamStep.y)).a)) * ${(255 * FRAME.span / 254).toFixed(3)}, max(abs(texture2D(uRock, rockLow + vec2(seamStep.x, 0.0)).a - texture2D(uRock, rockLow - vec2(seamStep.x, 0.0)).a), abs(texture2D(uRock, rockLow + vec2(0.0, seamStep.y)).a - texture2D(uRock, rockLow - vec2(0.0, seamStep.y)).a)) * ${FRAME.side.toFixed(1)});
     float seam = smoothstep(0.32, 0.55, seamJump);
     vec2 wake = vec2((rock.a * 255.0 - 1.0) / 254.0 * ${FRAME.span.toFixed(1)} + ${FRAME.from.toFixed(1)}, (lee.a - 0.5) * ${FRAME.side.toFixed(1)});
-    vec2 at = framed > 0.5 ? vec2(wake.x - uTime * (0.35 + 1.9 * run), wake.y) : rw + vec2(uTime * 0.08, 0.0);
-    // The face: a ragged rim of clumps and gaps on top of the bulge, never a smooth arc, the clumps driven into the rock and round it
-    // as the water comes on (slower than it runs past: it piles up there).
-    vec2 piled = framed > 0.5 ? vec2(wake.x - uTime * (0.2 + 0.8 * run), wake.y) : at;
-    float clumps = 0.3 + 0.7 * smoothstep(0.2, 0.68, rockFbm(piled * vec2(0.45, 1.0) / 0.16));
-    float rim = (0.12 + 0.27 * power) * (0.6 + 0.8 * rockFbm(piled / 0.1 + 3.0));
-    float face = upstream * (1.0 - smoothstep(rim * 0.2, rim * 1.3, off)) * clumps, still = face * (0.75 + 0.6 * power) + bank * 0.5;
-    // Whirls in the eddies, turning opposite ways by turns.
-    vec2 whirlSize = vec2(0.7, 0.6), whirlCell = floor(at / whirlSize), local = (fract(at / whirlSize) - 0.5) * whirlSize;
-    float spin = (mod(whirlCell.x + whirlCell.y, 2.0) < 1.0 ? 1.0 : -1.0) * (2.6 + sin(uTime * 0.7 + rockHash(whirlCell) * 6.0));
-    float twist = spin * pow(max(0.0, 1.0 - length(local) / 0.35), 2.0) * eddy;
-    vec2 whirled = vec2(cos(twist) * local.x - sin(twist) * local.y, sin(twist) * local.x + cos(twist) * local.y) + (whirlCell + 0.5) * whirlSize;
-    // Round the flanks it peels off into the two arms of the V; the arms stream down in clots and strings.
-    float sides = shed * (0.3 + 0.7 * smoothstep(0.22, 0.7, rockFbm(at * vec2(1.1, 2.2) + 4.0))), armFoam = arm * (0.3 + 0.7 * smoothstep(0.15, 0.62, rockFbm(at * vec2(1.0, 2.2))));
-    float thick = still + sides * (0.3 + 0.8 * power) + armFoam * (0.35 + 1.1 * power);
-    thick += eddy * smoothstep(0.6, 0.8, rockFbm(whirled * 1.8)) * (0.1 + 0.4 * power);
-    thick *= smoothstep(0.1, 0.6, run + 0.15);
-    // Only on the water side of the waterline, never over the rock's inked edge.
-    thick *= smoothstep(0.03, 0.07, off) * (1.0 - rockSolid);
-    thick *= 1.0 - seam;
-    // Where it strikes, it boils: bubbles swelling and bursting all the time, faster the harder it runs.
-    float boil = face * (0.5 + 0.5 * power);
-    vec2 foamed = rockFoamAt(mix(at, whirled, eddy) * 2.5 + 13.0, clamp(thick + boil * 0.3, 0.0, 1.0), boil, uTime * (0.6 + run));
-    rockFoam = foamed.x; rockCrest = foamed.y * (0.4 + 0.6 * power);
+    // (Its clock goes round every ${ROCK_LOOP} s; for the first two seconds of a round it fades in over the end of the last, so the foam never jumps.)
+    float rockClock = mod(uTime, ${ROCK_LOOP.toFixed(1)});
+    vec4 flowing = rockFoamFlow(rockClock, framed, wake, rw, run, power, upstream, off, shed, arm, eddy, bank, rockSolid, seam);
+    if (rockClock < 2.0) flowing = mix(rockFoamFlow(rockClock + ${ROCK_LOOP.toFixed(1)}, framed, wake, rw, run, power, upstream, off, shed, arm, eddy, bank, rockSolid, seam), flowing, rockClock / 2.0);
+    rockFoam = flowing.x; rockCrest = flowing.y;
     // (The whirls twist what is seen through them; the lee is calm. The bulge bends nothing: bent, the water's glints read as glass.)
-    slope += (whirled - at) * 0.1 * eddy * calm;
-    // Swift water throws a few specks off the face, in and out in a blink.
-    if (run > 0.6) { vec2 dropAt = vWorld / (uGrid * 0.07), sc = floor(dropAt); float h = rockHash(sc), life = fract(uTime * 2.3 + h), id = floor(uTime * 2.3 + h); vec2 dh = rockHash2(sc + id * 3.1); float drop = 1.0 - smoothstep(0.12 + 0.18 * (1.0 - life), 0.2 + 0.18 * (1.0 - life), length(fract(dropAt) - 0.25 - 0.5 * dh)); rockFoam = max(rockFoam, step(0.9, rockHash(sc + id * 3.1)) * drop * (1.0 - life) * upstream * (1.0 - smoothstep(0.08, 0.3, off)) * smoothstep(0.08, 0.14, off) * smoothstep(0.6, 1.0, run) * 0.75); }
+    slope += flowing.zw * 0.1 * eddy * calm;
     rockFoam *= calm * (1.0 - rockSolid); rockCrest *= calm * (1.0 - rockSolid);
   }
   // The map seen through it, bent; deep water holds less of its bed and more of its own colour.
