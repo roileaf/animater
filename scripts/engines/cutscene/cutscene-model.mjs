@@ -119,6 +119,19 @@ export function lightBlend(base, w) {
   return { ...base, color, bright: base.bright * s, dim: base.dim * s, anim: w.anim !== undefined ? w.anim : base.anim };
 }
 
+// How far forward from now to a target on a clock of `period` (hours by default): never back, so an earlier target is the
+// next day's; the same is no time at all.
+export const aheadOf = (now, target, period = 24) => ((target - now) % period + period) % period;
+
+// A sun key at time t (the key already there, moved to this hour), kept in time order.
+export function setSunKey(cs, t, hour) {
+  cs.sun ??= [];
+  const h = clamp(Number(hour) || 0, 0, 24);
+  const near = keyNear(cs.sun, t);
+  if (near) { near.hour = h; return near; }
+  return insertSorted(cs.sun, { id: newId(), t: inLength(cs, t), hour: h, mode: 'glide' });
+}
+
 function cleanSun(list, len) {
   return byT((Array.isArray(list) ? list : []).flatMap((k) => (k && num(k.t) && num(k.hour) ? [{ id: keepId(k.id), t: clamp(k.t, 0, len), hour: clamp(k.hour, 0, 24), mode: k.mode === 'cut' ? 'cut' : 'glide' }] : [])));
 }

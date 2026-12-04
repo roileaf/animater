@@ -109,7 +109,7 @@ const byT = (list) => [...(list ?? [])].sort((a, b) => a.t - b.t);
 
 // ---- CSS: ported from the approved mock, all scoped under the root class ----
 export const EDITOR_CSS = `
-.anim-cut-editor{--bg:#15161a;--panel:#1d1f25;--panel2:#24262d;--line:#33363f;--text:#e7e3da;--dim:#9a968c;--gold:#e0b25b;--cam:#ff6a3d;--tok:#7fb0ff;--txt:#f0d27a;--fx:#c58cff;--img:#6fd3a8;--snd:#7fd1e8;--frag:#ff9a6a;--prop:#d4a373;--light:#ffe066;--wait:#ff4d6d;position:fixed;inset:0;z-index:60;display:grid;grid-template-columns:250px 1fr 250px;grid-template-rows:44px 1fr 300px;pointer-events:none;color:var(--text);font:13px/1.35 "Segoe UI",system-ui,sans-serif;user-select:none}
+.anim-cut-editor{--bg:#15161a;--panel:#1d1f25;--panel2:#24262d;--line:#33363f;--text:#e7e3da;--dim:#9a968c;--gold:#e0b25b;--cam:#ff6a3d;--tok:#7fb0ff;--txt:#f0d27a;--fx:#c58cff;--img:#6fd3a8;--snd:#7fd1e8;--frag:#ff9a6a;--prop:#d4a373;--light:#ffe066;--sun:#ffb347;--wait:#ff4d6d;position:fixed;inset:0;z-index:60;display:grid;grid-template-columns:250px 1fr 250px;grid-template-rows:44px 1fr 300px;pointer-events:none;color:var(--text);font:13px/1.35 "Segoe UI",system-ui,sans-serif;user-select:none}
 .anim-cut-editor *{box-sizing:border-box}
 .anim-cut-editor .ce-top,.anim-cut-editor .ce-lib,.anim-cut-editor .ce-insp,.anim-cut-editor .ce-tl{pointer-events:auto}
 .anim-cut-editor .ce-mid{pointer-events:none;background:transparent}
@@ -210,6 +210,9 @@ export const EDITOR_CSS = `
 .anim-cut-editor .key{position:absolute;top:7px;width:14px;height:14px;margin-left:-7px;transform:rotate(45deg);border:2px solid #000;cursor:grab}
 .anim-cut-editor .key.cam{background:var(--cam)}
 .anim-cut-editor .key.tk{background:var(--tok)}
+.anim-cut-editor .key.sun{background:var(--sun)}
+.anim-cut-editor .sunhr{position:absolute;top:-3px;margin-left:9px;font-size:10px;line-height:12px;color:var(--sun);white-space:nowrap;pointer-events:none}
+.anim-cut-editor .sunseg{position:absolute;top:13px;height:2px;background:linear-gradient(90deg,#ffb34755,#ffb347aa);pointer-events:none}
 .anim-cut-editor .key.cut{border-radius:0;background:#fff}
 .anim-cut-editor .key.sel{box-shadow:0 0 0 3px #fff}
 .anim-cut-editor .wait.sel{background:#ffffff26;border-radius:3px;color:#fff}
@@ -397,6 +400,25 @@ export function movesRow(c) {
     + '<div class="help">Put the playhead later and drag it on the map: it glides there. Its ◆ marks show on its bar.</div>';
 }
 
+// An hour of the day as the clock shows it: 19.5 -> "19:30".
+const hhmm = (h) => { const m = Math.round((((Number(h) || 0) % 24) + 24) % 24 * 60) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+
+// A sun key: its time of day, quick picks, how it gets there, and where Present leaves the game clock.
+function sunInspector(s) {
+  const keys = byT(s.cs?.sun);
+  const k = keys.find((q) => q.id === s.sel.id);
+  if (!k) return null;
+  const first = keys[0] === k, last = keys[keys.length - 1];
+  const now = Number.isFinite(s.clock) ? ` (it is ${hhmm(s.clock)} now)` : '';
+  return `<h3>☀ Sun at ${f1(k.t)}s</h3>`
+    + `<div class="row"><label>Time</label><input data-field="sun-time" type="time" value="${hhmm(k.hour)}" style="width:100px"></div>`
+    + `<div class="row"><label>Quick</label>${[[6, '🌅 Dawn'], [12, '☀ Noon'], [18, '🌇 Dusk'], [22, '🌙 Night']].map(([h, n]) => `<button data-act="sun-hour" data-val="${h}">${n}</button>`).join('')}</div>`
+    + (first ? '<div class="help">Where the day starts in this cutscene.</div>'
+      : `<div class="row"><label>Gets here</label><span class="seg"><button data-act="sun-mode" data-val="cut" class="${k.mode === 'cut' ? 'on' : ''}">✂ Cut</button><button data-act="sun-mode" data-val="glide" class="${k.mode === 'cut' ? '' : 'on'}">⟿ Glide</button></span></div><div class="help">The sun and shadows sweep across between keys.</div>`)
+    + realNote(`Present: at the end the game clock moves forward to ${hhmm(last.hour)}${now}. Never backwards: an earlier hour means the next day.`)
+    + '<div class="row"><button data-act="key-delete">🗑 Remove this sun key</button></div>';
+}
+
 // What a world clip's Present does for real (the editor only shows it on this screen).
 const realNote = (txt) => `<div class="help" style="color:var(--gold)">⚠ ${txt}</div>`;
 const capital = (v) => String(v).charAt(0).toUpperCase() + String(v).slice(1);
@@ -565,6 +587,7 @@ export function inspectorHtml(s) {
   const sel = s.sel;
   let h = null;
   if (sel?.kind === 'cam') h = camInspector(s);
+  else if (sel?.kind === 'sun') h = sunInspector(s);
   else if (sel?.kind === 'tok' || sel?.kind === 'tokkey') h = tokInspector(s);
   else if (sel?.kind === 'clip') h = clipInspector(s);
   else if (sel?.kind === 'wait' && (s.cs?.waits ?? []).includes(sel.t)) {
@@ -642,6 +665,16 @@ export function timelineHtml(s) {
     cam += `<div class="${cls}" data-key="cam:${esc(k.id)}" style="left:${X(k.t)}px" title="${k.mode === 'cut' ? 'Cut' : 'Glide'} at ${f1(k.t)}s"></div>`;
   }
   row('<div class="head" style="color:var(--cam)">🎥 Camera</div>', `<div class="lane" data-row="cam">${cam}</div>`);
+
+  // the sun: its keys, the hour beside each (clear of the diamond), a bar where it glides
+  const sk = byT(cs.sun);
+  let sun = '';
+  for (let i = 1; i < sk.length; i++) if (sk[i].mode !== 'cut') sun += `<div class="sunseg" style="left:${X(sk[i - 1].t)}px;width:${X(sk[i].t) - X(sk[i - 1].t)}px"></div>`;
+  for (const k of sk) {
+    const cls = `key sun${k.mode === 'cut' && k !== sk[0] ? ' cut' : ''}${sel?.kind === 'sun' && sel.id === k.id ? ' sel' : ''}`;
+    sun += `<div class="${cls}" data-key="sun:${esc(k.id)}" style="left:${X(k.t)}px" title="${hhmm(k.hour)} at ${f1(k.t)}s"></div><span class="sunhr" style="left:${X(k.t)}px">${hhmm(k.hour)}</span>`;
+  }
+  row('<div class="head" style="color:var(--sun)">☀ Sun</div>', `<div class="lane" data-row="sun">${sun}</div>`);
 
   // one row per token used
   for (const [id, list] of Object.entries(cs.tokens ?? {})) {

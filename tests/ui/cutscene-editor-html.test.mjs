@@ -562,3 +562,24 @@ test('light clip: inspector turns it on, off or changes it, warns it is real, ha
   assert.match(tl, /Torch 2 → off/);
   assert.match(tl, /Torch 2 → changes/);
 });
+
+test('sun row: keys with their hour beside them; inspector sets the time and says where the clock goes', () => {
+  const sun = [{ id: 's1', t: 0, hour: 17, mode: 'glide' }, { id: 's2', t: 5, hour: 19.5, mode: 'glide' }, { id: 's3', t: 9, hour: 22, mode: 'cut' }];
+  const s = { cs: { length: 10, cam: [], tokens: {}, clips: [], waits: [], sun }, sel: { kind: 'sun', id: 's2' }, tokens: {}, t: 5, clock: 15 + 20 / 60, pps: 80 };
+  const tl = timelineHtml(s);
+  assert.match(tl, /data-row="sun"/);
+  assert.match(tl, /class="key sun sel" data-key="sun:s2"/);
+  assert.match(tl, /class="key sun cut" data-key="sun:s3"/);
+  assert.match(tl, /<span class="sunhr" style="left:\d+px">19:30<\/span>/);
+  assert.match(tl, /class="sunseg"/);
+  const insp = inspectorHtml(s);
+  assert.match(insp, /☀ Sun at 5\.0s/);
+  assert.match(insp, /data-field="sun-time" type="time" value="19:30"/);
+  assert.match(insp, /data-act="sun-hour" data-val="6"/);
+  assert.match(insp, /data-act="sun-mode" data-val="glide" class="on"/);
+  assert.match(insp, /moves forward to 22:00 \(it is 15:20 now\)/);
+  assert.match(insp, /data-act="key-delete"/);
+  const first = inspectorHtml({ ...s, sel: { kind: 'sun', id: 's1' } });
+  assert.doesNotMatch(first, /data-act="sun-mode"/, 'the first key has nothing to glide from');
+  assert.match(inspectorHtml({ ...s, clock: null, sel: { kind: 'sun', id: 's1' } }), /moves forward to 22:00\./);
+});

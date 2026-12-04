@@ -546,3 +546,11 @@ test('clipFromPayload: world items need their target', async () => {
   assert.match(dropHint('world:prop'), /prop/);
   assert.match(dropHint('world:light'), /light/);
 });
+
+test('deleteSelected: a sun key', () => {
+  const cs = newCutscene('x');
+  cs.sun = [{ id: 's1', t: 0, hour: 17, mode: 'glide' }, { id: 's2', t: 5, hour: 22, mode: 'glide' }];
+  assert.equal(deleteSelected(cs, { kind: 'sun', id: 's2' }), true);
+  assert.deepEqual(cs.sun.map((k) => k.id), ['s1']);
+  assert.equal(deleteSelected(cs, { kind: 'sun', id: 'nope' }), false);
+});

@@ -237,7 +237,7 @@ export function deleteSelected(cs, sel) {
     cs.waits = cs.waits.filter((w) => w !== sel.t);
     return cs.waits.length !== before;
   }
-  const list = sel.kind === 'cam' ? cs.cam : sel.kind === 'tokkey' ? cs.tokens?.[sel.tok] : null;
+  const list = sel.kind === 'cam' ? cs.cam : sel.kind === 'sun' ? cs.sun : sel.kind === 'tokkey' ? cs.tokens?.[sel.tok] : null;
   const i = list ? list.findIndex((k) => k.id === sel.id) : -1;
   if (i < 0) return false;
   list.splice(i, 1);

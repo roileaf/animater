@@ -410,3 +410,24 @@ test('lightBlend: off fades the reach to nothing, on grows it, change blends col
   assert.equal(lightBlend({ ...lit, color: null }, { on: false, turn: 'off', k: 0.5 }).color, null, 'and keeps none when the colour is not changed');
   assert.equal(lightBlend(null, { on: false, k: 1 }), null);
 });
+
+import { aheadOf, setSunKey } from "../../../scripts/engines/cutscene/cutscene-model.mjs";
+test('aheadOf: how far forward to a target, never back (an earlier one is the next day)', () => {
+  assert.ok(Math.abs(aheadOf(15 + 20 / 60, 22) - (6 + 40 / 60)) < 1e-9);
+  assert.equal(aheadOf(22, 6), 8);
+  assert.equal(aheadOf(10, 10), 0);
+  assert.equal(aheadOf(0.75, 0.25, 1), 0.5);
+});
+
+test('setSunKey: one key per moment, kept in time order', () => {
+  const cs = newCutscene('x');
+  const a = setSunKey(cs, 5, 19.5);
+  const b = setSunKey(cs, 0, 17);
+  assert.deepEqual(cs.sun.map((k) => k.hour), [17, 19.5]);
+  assert.equal(a.mode, 'glide');
+  const again = setSunKey(cs, 5.02, 21);
+  assert.equal(again, a, 'a key at the same moment is the same key');
+  assert.equal(a.hour, 21);
+  assert.equal(setSunKey(cs, 3, 30).hour, 24, 'hours stay in the day');
+  assert.ok(b.id && a.id !== b.id);
+});

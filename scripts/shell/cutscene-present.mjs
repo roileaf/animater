@@ -13,7 +13,7 @@
 
 import { ID } from "../core/model.mjs";
 import {
-  clockAt, waitBetween, packCutscene, unpackCutscene, cutsceneNote, FADE_WINDOW, worldMoments,
+  clockAt, waitBetween, packCutscene, unpackCutscene, cutsceneNote, FADE_WINDOW, worldMoments, sunAt,
 } from "../engines/cutscene/cutscene-model.mjs";
 import { stageAt, createStage, cutsceneHolds } from "./cutscene-stage.mjs";
 
@@ -508,14 +508,19 @@ function presentFrameBody() {
   if (directing) for (const m of worldMoments(s.cs, ...fireWindow(presentLastT, at))) writeWorld(m);
   presentLastT = Math.max(presentLastT, at);
   stage?.paint(stageAt(s.cs, at, { tokens: liveIds, screenWidth: screenWidth() }), { playing: !s.held && !done });
-  if (done) applyPresent(next);
+  if (done) {
+    // The sun's last key becomes the game's time of day (forward only), set by the directing GM as it ends.
+    const hour = directing ? sunAt(s.cs, Infinity) : null;
+    if (hour !== null) writeWorld({ kind: "clock", hour });
+    applyPresent(next);
+  }
 }
 
 // The world changes a presented cutscene makes for real, written by the directing GM through main.mjs (deps.world).
 function writeWorld(m) {
   const w = deps.world;
   try {
-    const done = m.kind === 'prop' ? w?.breakProp?.(m.tile, m.damage) : m.kind === 'wx' ? w?.setWeather?.(m) : m.kind === 'light' ? w?.setLight?.(m.light, m) : null;
+    const done = m.kind === 'prop' ? w?.breakProp?.(m.tile, m.damage) : m.kind === 'wx' ? w?.setWeather?.(m) : m.kind === 'light' ? w?.setLight?.(m.light, m) : m.kind === 'clock' ? w?.clockTo?.(m.hour) : null;
     Promise.resolve(done).catch((error) => console.warn(`Animater | cutscene ${m.kind}`, error?.message ?? error));
   } catch (error) { console.warn(`Animater | cutscene ${m.kind}`, error?.message ?? error); }
 }

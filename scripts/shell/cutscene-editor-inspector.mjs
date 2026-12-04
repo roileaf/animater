@@ -2,7 +2,7 @@
 // inspector's, the library search, the timeline zoom, the top bar's cutscene list and "Tokens stay"). Split out of
 // cutscene-editor.mjs, which owns the editor state and hands this part what it needs through `host`. Foundry and the
 // DOM are touched only inside functions, so this file imports under plain node.
-import { tokenAt, setTokenKey, removeKey, addClip, keyNear, cleanFrag, PROP_DAMAGE, LIGHT_TURNS, LIGHT_ANIMS } from "../engines/cutscene/cutscene-model.mjs";
+import { tokenAt, setTokenKey, removeKey, addClip, keyNear, cleanFrag, setSunKey, PROP_DAMAGE, LIGHT_TURNS, LIGHT_ANIMS } from "../engines/cutscene/cutscene-model.mjs";
 import { libAct, attachFx } from "./cutscene-editor-timeline.mjs";
 
 const FRAME_ON_SQUARES = 6;
@@ -16,6 +16,7 @@ export function inspectorPart(host) {
   const cv = () => globalThis.canvas;
 
   const selClip = () => (E().sel?.kind === "clip" ? E().cs.clips.find((c) => c.id === E().sel.id) : null);
+  const selSunKey = (cs = E().cs) => (E().sel?.kind === "sun" ? (cs.sun ?? []).find((k) => k.id === E().sel.id) : null);
   const selCamKey = (cs = E().cs) => (E().sel?.kind === "cam" ? cs.cam.find((k) => k.id === E().sel.id) : null);
   function selTokKey(cs = E().cs) {
     const sel = E().sel;
@@ -79,12 +80,23 @@ export function inspectorPart(host) {
         return true;
       }
       case "key-delete":
+        if (sel?.kind === "sun") { deleteSelection(); return true; }
         edit((cs) => {
           if (sel?.kind === "cam") removeKey(cs, "cam", sel.id);
           else { const k = selTokKey(cs); if (k) removeKey(cs, "tok", k.id); }
         });
         if (sel?.kind === "cam" || sel?.kind === "tokkey") select(sel.kind === "tokkey" ? { kind: "tok", tok: sel.tok } : null);
         return true;
+      case "sun-add": {
+        const hour = Number(val);
+        if (!Number.isFinite(hour)) return true;
+        let made = null;
+        edit((cs) => { made = setSunKey(cs, clamp(E().t, 0, cs.length), hour); });
+        if (made) select({ kind: "sun", id: made.id });
+        return true;
+      }
+      case "sun-hour": edit((cs) => { const k = selSunKey(cs); const h = Number(val); if (k && Number.isFinite(h)) k.hour = clamp(h, 0, 24); }); return true;
+      case "sun-mode": edit((cs) => { const k = selSunKey(cs); if (k) k.mode = val === "cut" ? "cut" : "glide"; }); return true;
       case "tok-vis": edit((cs) => { const k = selTokKey(cs); if (k) k.hidden = val === "0"; }); return true;
       case "tok-appear":
       case "tok-vanish": {
@@ -204,6 +216,11 @@ export function inspectorPart(host) {
       case "fx-on": setFxOn(c, v); break;
       case "frag-on": if (c?.type === "frag" && v) edit(() => { c.on = v; }); break;
       case "prop-tile": if (c?.type === "prop" && v) edit(() => { c.tile = v; }); break;
+      case "sun-time": {
+        const m = /^(\d{1,2}):(\d{2})/.exec(String(v));
+        if (m) edit((cs) => { const k = selSunKey(cs); if (k) k.hour = clamp(Number(m[1]) + Number(m[2]) / 60, 0, 24); });
+        break;
+      }
       case "light-light": if (c?.type === "light" && v) edit(() => { c.light = v; }); break;
       case "prop-damage": if (c?.type === "prop" && PROP_DAMAGE.includes(v)) edit(() => { c.damage = v; }); break;
       case "frag-pattern": case "frag-behavior": case "frag-tint": if (c && v) edit(() => { setFrag(c, FRAG_FIELDS[field], v); }); break;

@@ -408,7 +408,7 @@ import { builtinPreset } from "./engines/tokenshade/presets.mjs";
 import { createMapPainting, NEW_DECOR_REGION } from "./shell/map-painting.mjs";
 import { cutsceneHeard, initPresent, cutsceneHolds } from "./shell/cutscene-present.mjs";
 import { initCutsceneEditor, cutsceneApi } from "./shell/cutscene-editor.mjs";
-import { lightBlend } from "./engines/cutscene/cutscene-model.mjs";
+import { lightBlend, aheadOf } from "./engines/cutscene/cutscene-model.mjs";
 import { toggleCutsceneList, initCutsceneQuick } from "./shell/cutscene-quick.mjs";
 import { createMapBuilder } from "./shell/map-builder.mjs";
 import { createSkyLook } from "./shell/sky-look.mjs";
@@ -1594,12 +1594,14 @@ Hooks.on("canvasTearDown", () => { flierLights.clear(); bodyLift.clear(); });
 // The time of day for the sun (engines/motion/sun.mjs): { day 0–1, sunrise, sunset }, or null when there is no clock.
 // Simple Calendar Reborn's or Calendaria's own day (their sunrise and sunset) when one is active, else Foundry's clock
 // with the sun up from 6 to 18 (Animater settings → Sun picks which).
+let cutsceneHour = null; // a cutscene's sun hour (0-24) shown on this screen, or null for the game clock's
 const clockNow = () => {
   try {
     const time = game.time, c = time?.components, d = time?.calendar?.days ?? {};
     if (!c) return null;
     const hours = d.hoursPerDay || 24, minutes = d.minutesPerHour || 60, seconds = d.secondsPerMinute || 60;
-    const day = ((c.hour ?? 0) + ((c.minute ?? 0) + (c.second ?? 0) / seconds) / minutes) / hours;
+    // A cutscene's sun shows its own hour of the day on this screen while it plays (cutsceneWorld.preview).
+    const day = cutsceneHour !== null ? cutsceneHour / 24 : ((c.hour ?? 0) + ((c.minute ?? 0) + (c.second ?? 0) / seconds) / minutes) / hours;
     let rise = 0.25, set = 0.75, moon = 0;
     const okHours = (v) => Number.isFinite(v) && v >= 0 && v <= hours;
     // The calendar chosen in Animater settings → Sun (automatic: Calendaria, else Simple Calendar Reborn, else Foundry).
@@ -1827,6 +1829,7 @@ const sunDarknessSoon = () => {
   sunDarknessTimer = setTimeout(() => {
     sunDarknessTimer = null;
     try {
+      if (cutsceneHour !== null) return; // a cutscene's sun is only shown: its hour is not the clock's (the clock moving after it writes this)
       const scene = game.scenes?.active, clock = clockNow();
       if (!scene || !clock || !leadGM() || !sunDarknessOn() || !clockSettled() || scene.environment?.darknessLock === true) return;
       // Not under the ground, and not a scene where Calendaria was told to leave the darkness alone.
@@ -13388,7 +13391,31 @@ function cutsceneLightLetGo(id) {
   delete obj._getLightSourceData; // back to its own
   obj.initializeLightSource();
 }
+// The cutscene's sun hour on this screen (null: the game clock's again): the sun, its colour wash and what it lights redone.
+const CUTSCENE_SUN_STEP = 0.1; // hours (six minutes): a glide redraws the sunlit look about ten times a second, not every frame
+function cutsceneSunTo(hour) {
+  cutsceneHour = hour;
+  refreshSun(); refreshSunWash(); lookSunlit();
+  try { heightShadowsSoon(); } catch { /* none here */ }
+  if (hour === null) sunDarknessSoon();
+}
+// The game clock's hour of the day now, 0-24 (never a cutscene's), or null with no clock.
+function realDayNow() {
+  const t = game.time, c = t?.components, d = t?.calendar?.days ?? {};
+  if (!c) return null;
+  const hours = d.hoursPerDay || 24, minutes = d.minutesPerHour || 60, seconds = d.secondsPerMinute || 60;
+  return { day: ((c.hour ?? 0) + ((c.minute ?? 0) + (c.second ?? 0) / seconds) / minutes) / hours, perDay: hours * minutes * seconds };
+}
 const cutsceneWorld = {
+  // The game clock's hour now (the sun inspector's "it is 15:20 now").
+  clockHour: () => { const r = realDayNow(); return r ? r.day * 24 : null; },
+  // A presented cutscene's end (GM): the game clock moves forward to that hour, never back (earlier is the next day).
+  clockTo(hour) {
+    const r = realDayNow();
+    if (!r || !game.user?.isGM || !Number.isFinite(hour)) return false;
+    const seconds = Math.round(aheadOf(r.day, hour / 24, 1) * r.perDay);
+    return seconds > 0 ? game.time.advance(seconds) : false;
+  },
   // The scene's lights, for the inspector: [{ id, name }] ("Light 3": lights have no names of their own).
   lights: () => (canvas?.scene?.lights?.contents ?? []).map((d, i) => ({ id: d.id, name: `Light ${i + 1}` })),
   // The light whose icon is under a map point (nearest within about half a square), or null.
@@ -13428,8 +13455,16 @@ const cutsceneWorld = {
       if (!cutsceneLights.has(id)) cutsceneLights.set(id, { base: cutsceneLightBase(obj), key: null });
       cutsceneLightShow(obj, lightBlend(cutsceneLights.get(id).base, w));
     }
+    // The sun on every screen too (the GM moves the real clock at the end).
+    const hour = Number.isFinite(world?.sun) ? world.sun : null;
+    if (hour === null) { if (cutsceneHour !== null) cutsceneSunTo(null); }
+    else if (cutsceneHour === null || Math.abs(hour - cutsceneHour) >= CUTSCENE_SUN_STEP) cutsceneSunTo(hour);
   },
-  clear() { for (const id of [...cutsceneProps.keys()]) cutsceneUnbreak(id); for (const id of [...cutsceneLights.keys()]) cutsceneLightLetGo(id); },
+  clear() {
+    for (const id of [...cutsceneProps.keys()]) cutsceneUnbreak(id);
+    for (const id of [...cutsceneLights.keys()]) cutsceneLightLetGo(id);
+    if (cutsceneHour !== null) cutsceneSunTo(null);
+  },
   // A presented cutscene's real light change, when its clip (its fade) ends: on, off, or the new look.
   setLight(id, m) {
     const doc = canvas?.scene?.lights?.get(id);

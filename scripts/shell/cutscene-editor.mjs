@@ -16,7 +16,7 @@
 // - setEditorLibrary(factory): the library data. factory(api) runs on open, fills api.state.lib and calls
 //   api.render('lib'); it returns {destroy?, act?(act, val, el) -> true when handled, rendered?(panelEl, part)}.
 import {
-  newCutscene, cameraAt, addClip, splitClip, fitLength,
+  newCutscene, cameraAt, addClip, splitClip, fitLength, setSunKey,
 } from "../engines/cutscene/cutscene-model.mjs";
 import { stageAt, createStage } from "./cutscene-stage.mjs";
 import { canvasEdit } from "./cutscene-canvas-edit.mjs";
@@ -278,6 +278,7 @@ function viewState() {
     // The scene's props and lights a world clip can name (main.mjs lends them).
     props: safeList(() => deps.world?.props?.()),
     lights: safeList(() => deps.world?.lights?.()),
+    clock: (() => { try { const h = deps.world?.clockHour?.(); return Number.isFinite(h) ? h : null; } catch { return null; } })(),
   };
 }
 
@@ -707,11 +708,13 @@ function onTimelineDown(e) {
     drag = { type: e.target.closest("[data-edge]")?.dataset.edge || "move", id: c.id, x0: x, t0: c.t, d0: c.d, len };
   } else if (keyEl) {
     const [track, a, b] = keyEl.dataset.key.split(":");
-    const list = track === "cam" ? cs.cam : cs.tokens[a] ?? [];
-    const k = list.find((q) => q.id === (track === "cam" ? a : b));
+    const own = track === "cam" || track === "sun";
+    const list = track === "cam" ? cs.cam : track === "sun" ? cs.sun ?? [] : cs.tokens[a] ?? [];
+    const k = list.find((q) => q.id === (own ? a : b));
     if (!k) return;
-    sel = track === "cam" ? { kind: "cam", id: k.id } : { kind: "tokkey", tok: a, id: k.id };
-    drag = { type: "key", track, tok: track === "cam" ? null : a, id: k.id, x0: x, t0: k.t, len, first: byT(list)[0] === k };
+    sel = own ? { kind: track, id: k.id } : { kind: "tokkey", tok: a, id: k.id };
+    // (The first camera key opens the cutscene and stays at 0; the first sun key can move.)
+    drag = { type: "key", track, tok: own ? null : a, id: k.id, x0: x, t0: k.t, len, first: track !== "sun" && byT(list)[0] === k };
     setTime(k.t);
   } else if (lenEl) {
     drag = { type: "len", x0: x, len0: len };
@@ -754,7 +757,7 @@ function onTimelineMove(e) {
     if (d.first) return;
     let t = null;
     edit((cs) => {
-      const list = d.track === "cam" ? cs.cam : cs.tokens[d.tok] ?? [];
+      const list = d.track === "cam" ? cs.cam : d.track === "sun" ? cs.sun ?? [] : cs.tokens[d.tok] ?? [];
       const k = list.find((q) => q.id === d.id);
       if (k) { k.t = dragKey(d.t0, dt, d.len, free); t = k.t; }
     }, d);
@@ -823,11 +826,23 @@ function onTimelineDrop(e) {
   if (!made) hint(dropHint(payload));
 }
 
+// A sun key at the hour at time t (default the playhead), selected; returns it.
+function addSunKey(hour, t = ed?.t ?? 0) {
+  if (!ed) return null;
+  let made = null;
+  edit((cs) => { made = setSunKey(cs, clamp(t, 0, cs.length), hour); });
+  if (made) select({ kind: "sun", id: made.id });
+  return made ? { type: "sun", ...made } : null;
+}
+
 // Adds the clip a library payload describes. `at`: {t, x?, y?, on?}; x/y default to the camera's centre at t (or the
 // middle of the view). Returns the new clip, selected, or null. Task 6 calls this for drops on the map.
 function addClipFromPayload(payload, at = {}) {
   if (!ed) return null;
   const t = clamp(Number.isFinite(at.t) ? at.t : ed.t, 0, ed.cs.length);
+  // A sun card: a key of the Sun row at that time (wherever it is dropped).
+  const sunHour = typeof payload === "string" && /^world:sun:/.test(payload) ? Number(payload.slice(10)) : NaN;
+  if (Number.isFinite(sunHour)) return addSunKey(sunHour, t);
   const cam = cameraAt(ed.cs, t);
   const pivot = cv()?.stage?.pivot;
   const x = Number.isFinite(at.x) ? at.x : cam?.x ?? pivot?.x ?? 0;
