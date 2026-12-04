@@ -99,6 +99,7 @@ export function editorKey({ key, ctrlKey, metaKey, shiftKey, repeat, field } = {
   }
   if (k === ' ' || k === 'Spacebar') return repeat ? null : 'play';
   if (k === 'Delete' || k === 'Backspace') return 'delete';
+  if (k === 'Home') return 'stop';
   // Cancels a drag in progress; the shell takes it only while one is going on.
   if (k === 'Escape' || k === 'Esc') return 'cancel';
   return null;

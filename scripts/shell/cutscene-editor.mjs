@@ -478,6 +478,15 @@ function togglePlay() {
   render("top");
 }
 
+// ■ Stop (and Home): no more playing or waiting, and the playhead back at the start.
+function stopToStart() {
+  if (!ed) return;
+  pause();
+  setTime(0);
+  showTime();
+  render("top");
+}
+
 function pause() {
   if (!ed) return;
   ed.playing = false;
@@ -572,6 +581,7 @@ function onKey(e) {
   if (action === "undo") undo();
   else if (action === "redo") redo();
   else if (action === "play") togglePlay();
+  else if (action === "stop") stopToStart();
   else if (action === "delete") deleteSelection();
 }
 
@@ -605,6 +615,7 @@ function onClick(e) {
 function topAct(act, val) {
   switch (act) {
     case "play": togglePlay(); return true;
+    case "stop": stopToStart(); return true;
     case "continue": carryOn(); return true;
     case "follow": ed.follow = true; ed.lastPan = null; render("top"); return true;
     case "undo": undo(); return true;

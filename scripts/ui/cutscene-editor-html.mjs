@@ -19,6 +19,7 @@
 //   continue        release a held wait and carry on playing
 //   follow          director view only, shown when not following: follow the camera again
 //   undo / redo     step through the edit history
+//   stop            stop playing and put the playhead back at 0 (Home does the same)
 //   view            data-val "dir" | "pl": switch Director view / Player view
 //   present         play the cutscene to the players
 //   close           close the editor and put the table back to normal
@@ -207,6 +208,7 @@ export function topBarHtml(s) {
     + `<button data-act="cut-rename" title="Rename this cutscene">✎</button>`
     + `<button data-act="cut-delete" title="Delete this cutscene">🗑</button>`
     + `<button data-act="play" class="primary"${s.held ? ' disabled' : ''}>${s.playing ? '❚❚ Pause' : '▶ Play'}</button>`
+    + `<button data-act="stop" title="Stop and go back to the start (Home)">■</button>`
     + (s.held ? `<span class="held">⏸ Waiting for you</span><button data-act="continue" class="primary">▶ Continue</button>` : '')
     + `<span class="time">${f1(s.t)} / ${f1(len)} s</span>`
     + `<button data-act="undo" title="Undo (Ctrl+Z)"${s.canUndo ? '' : ' disabled'}>↶</button>`

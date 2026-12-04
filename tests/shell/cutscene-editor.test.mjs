@@ -510,3 +510,8 @@ test('attachFx puts an effect on a token, and detaching leaves it where it shows
   // Only effects follow tokens.
   assert.equal(attachFx({ type: 'img', x: 0, y: 0 }, 'T1'), false);
 });
+
+test('editorKey: Home stops and goes back to the start', () => {
+  assert.equal(editorKey({ key: 'Home' }), 'stop');
+  assert.equal(editorKey({ key: 'Home', field: true }), null);
+});
