@@ -208,7 +208,8 @@ function paintText(entry, obj) {
     entry.text.style = new PIXI.TextStyle({ ...make(size, obj.color), fontSize: size });
     entry.boxed = null;
   }
-  const shown = obj.font === 'speech' && obj.who ? `${obj.who}: ${obj.text}` : obj.text;
+  const who = obj.font === 'speech' ? speakerLabel(obj.who, (id) => globalThis.canvas?.scene?.tokens?.get?.(id)?.name) : '';
+  const shown = who ? `${who}: ${obj.text}` : obj.text;
   if (entry.text.text !== shown) { entry.text.text = shown; entry.boxed = null; }
   // Speech sits in a dark rounded box sized to the words.
   if (obj.font === 'speech' && entry.boxed !== shown + key) {
@@ -219,6 +220,17 @@ function paintText(entry, obj) {
     entry.boxed = 'none';
     entry.bg.clear();
   }
+}
+
+// The speaker is stored as a token id: it shows as that token's name. A token no longer on the scene shows no
+// speaker; anything that is not an id (typed by hand) shows as it is.
+const FOUNDRY_ID = /^[A-Za-z0-9]{16}$/;
+export function speakerLabel(who, nameOf) {
+  const id = typeof who === 'string' ? who.trim() : '';
+  if (!id) return '';
+  const name = typeof nameOf === 'function' ? nameOf(id) : null;
+  if (typeof name === 'string' && name.trim()) return name.trim();
+  return FOUNDRY_ID.test(id) ? '' : id;
 }
 
 // ---- The Foundry part ----

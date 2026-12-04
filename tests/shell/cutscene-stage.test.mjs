@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { stageAt, pickTopmost, createStage, mediaTarget } from "../../scripts/shell/cutscene-stage.mjs";
+import { stageAt, pickTopmost, createStage, mediaTarget, speakerLabel } from "../../scripts/shell/cutscene-stage.mjs";
 import { newCutscene } from "../../scripts/engines/cutscene/cutscene-model.mjs";
 
 const base = () => {
@@ -382,4 +382,14 @@ test("a picture that finishes loading shows without another paint", async () => 
     assert.equal(stage.pending(), 0);
     stage.release();
   });
+});
+
+test('speakerLabel: a speaker id shows as the token name, never the raw id', () => {
+  const names = { owNynV4DGN74t20B: 'Lich' };
+  const nameOf = (id) => names[id];
+  assert.equal(speakerLabel('owNynV4DGN74t20B', nameOf), 'Lich');
+  assert.equal(speakerLabel('ZZZZZZZZZZZZZZZZ', nameOf), '');
+  assert.equal(speakerLabel('Narrator', nameOf), 'Narrator');
+  assert.equal(speakerLabel('', nameOf), '');
+  assert.equal(speakerLabel(undefined, nameOf), '');
 });
