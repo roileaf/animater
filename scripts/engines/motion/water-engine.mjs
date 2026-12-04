@@ -13,7 +13,7 @@ export const WATER_MOTION = Object.freeze({
   still: { rough: 1, pace: 0, foam: 0, swell: 1, streak: 0 },
   river: { rough: 1, pace: 1, foam: 0, swell: 1, streak: 0 },
   rapids: { rough: 2.1, pace: 2.2, foam: 0.75, swell: 0.75, streak: 0, rapids: 1 },
-  falls: { rough: 1.5, pace: 4.5, foam: 1, swell: 1, streak: 1 },
+  falls: { rough: 1.5, pace: 4.5, foam: 1, swell: 1, streak: 1, rapids: 1 },
   sea: { rough: 1.2, pace: 0, foam: 0.8, swell: 1.4, streak: 0, sea: 1 },
 });
 // How much foam water carries (pure): by its kind, as its stream is strong (`current` 0–1). A river only breaks when it runs hard.
@@ -281,7 +281,9 @@ vec2 streamAt(vec2 uv){
 }
 vec4 rapidsStill(vec2 lying, vec2 w){
   vec2 banded = lying + vec2(0.0, (noise(lying * vec2(0.25, 0.4) + 17.0) - 0.5) * 1.6 + (noise(lying * vec2(1.1, 0.5) + 23.0) - 0.5) * 1.4);
-  float churn = noise(banded * vec2(0.16, 0.7) + 3.0) * 0.7 + noise(lying * vec2(0.5, 0.5) + 9.0) * 0.18 + noise(lying * 2.6 + 1.0) * 0.12;
+  // (Across it, a change every couple of squares: slower, a narrow river read one thin slice of it, and where that slice ran low
+  // it had no white for squares on end, only round its rocks.)
+  float churn = noise(banded * vec2(0.45, 0.7) + 3.0) * 0.7 + noise(lying * vec2(0.5, 0.5) + 9.0) * 0.18 + noise(lying * 2.6 + 1.0) * 0.12;
   vec2 bent = lying + (vec2(noise(w * 1.3 + 5.0), noise(w * 1.3 + 15.0)) - 0.5) * vec2(0.4, 0.5);
   float crestN = noise(vec2(bent.x * 0.7, bent.y * 2.6) + 21.0) * 0.7 + noise(vec2(bent.x * 1.6, bent.y * 5.0) + 4.0) * 0.3;
   float crest = smoothstep(0.5, 0.64, crestN) * (1.0 - smoothstep(0.66, 0.82, crestN)) * smoothstep(0.3, 0.6, noise(bent * vec2(2.0, 0.6) + 33.0));
@@ -383,7 +385,7 @@ void main(){
   // Breaking on rocks, seen from above: a smooth, lighter bulge piled up ahead of each, muted foam breaking in ragged clumps on
   // its face, peeling off its flanks into a V that spreads and soon fades, slack darker water right behind it, eddies where the two
   // sides close. Harder, wider and longer as it runs faster. Never over the rock: there only a darker wet band where the water hits.
-  float rockPale = 0.0, rockDark = 0.0, rockFoam = 0.0, rockCrest = 0.0, rockSolid = 0.0, rockBand = 0.0, rockHeap = 0.0, rockTail = 0.0;
+  float rockPale = 0.0, rockDark = 0.0, rockFoam = 0.0, rockCrest = 0.0, rockSolid = 0.0, rockBand = 0.0, rockHug = 0.0;
   if (uRockOn > 0.5) {
     vec2 rockTop = vec2(uv.x, uv.y * 0.5), rockLow = rockTop + vec2(0.0, 0.5);
     vec4 rock = texture2D(uRock, rockTop), lee = texture2D(uRock, rockLow);
@@ -422,19 +424,12 @@ void main(){
     // (The whirls twist what is seen through them; the lee is calm. The bulge bends nothing: bent, the water's glints read as glass.)
     slope += flowing.zw * 0.1 * eddy * calm * (1.0 - uRapids * 0.8);
     rockFoam *= calm * (1.0 - rockSolid); rockCrest *= calm * (1.0 - rockSolid);
-    // In rapids the rocks' own streaks and whirls would be a second, different foam over the rapids' own: none of it
-    // stays, and the rapids' white is heaped by the rock instead (rockHeap): piled up on the face the water hits, little on
-    // its flanks, and a tongue behind it that widens and tears apart downstream. The tongue is the rock's V and lee pocket, which each
-    // rock draws for itself and the picture keeps the stronger of: its wake place jumps where one rock's wake hands over to the next,
-    // and a tongue drawn by that would end on a straight cut.
+    // In rapids the rocks' own streaks and whirls would be a second, different foam over the rapids' own: none of it stays, and
+    // the rock heaps no white of its own either (Roi: "just remove the foam around the rocks"). Only how near it is (rockHug), so the
+    // white's fade at the region's edge leaves no dark moat round a rock cut out of the region.
     if (uRapids > 0.5) {
-      float hug = 1.0 - smoothstep(0.08, 0.32, off + (noise(rw * 3.0) - 0.5) * 0.2), close = hug * step(0.002, near);
-      float face = close * (0.35 + 0.65 * smoothstep(-0.1, 0.5, rockFacing));
-      float trail = max(arm * 1.15, pocket * 0.9), ragged = (noise(rw * vec2(1.6, 1.6) + 5.0) - 0.5) * 0.35;
-      float tongue = smoothstep(0.06, 0.45, trail + ragged);
-      rockHeap = max(face * 0.9, tongue * (0.6 + 0.35 * smoothstep(0.1, 0.7, trail))) * (1.0 - rockSolid) * smoothstep(0.3, 1.0, run);
-      rockTail = tongue * (1.0 - smoothstep(0.15, 0.6, trail));
-      // (Not even the cushion: its muted grey along a hole's or a bank's edge, read off the rock cells, was a second foam in blocks.)
+      float hug = 1.0 - smoothstep(0.08, 0.32, off + (noise(rw * 3.0) - 0.5) * 0.2);
+      rockHug = hug * step(0.002, near) * (1.0 - rockSolid);
       rockFoam = 0.0; rockCrest = 0.0;
     }
   }
@@ -693,7 +688,9 @@ void main(){
           float strands = noise(vec2(down * 1.3 - uTime * 1.6, across * 26.0)) * noise(vec2(down * 0.5 - uTime * 0.7 + 3.0, across * 9.0 + 9.0));
           foam = 1.0 - (1.0 - foam) * (1.0 - min(spray, 1.0) * smoothstep(0.3, 0.5, strands) * 0.55 * uFoam);
         }
-      } else if (uRapids > 0.5) {
+      } else if (uRapids < 0.5) foam = smoothstep(0.2, 0.45, rough) * smoothstep(0.42, 0.62, clots) * uFoam * 0.85;
+    }
+    if (uRapids > 0.5) {
         // White water, seen from above: broad churning patches that stay where the bed throws them up, dark glassy chutes between them,
         // white crests lying across the current where it stands up in waves, and foam streaming fast down through it all, combed out
         // along the water, with milky, half-clear water round the white.
@@ -709,14 +706,20 @@ void main(){
         vec2 ra = rapidsFoam(lies - downRiver * pa), rb = rapidsFoam(lies - downRiver * pb + 7.3);
         float make = (ra.x * wa + rb.x * wb - 0.5) * (1.0 + 0.6 * (1.0 - abs(wa - wb))) + 0.5, heap = ra.y * wa + rb.y * wb;
         vec4 still = rapidsStill(lies, w);
-        float churn = (still.x - 0.5) * 1.25 + 0.55 + (strength - 0.5) * 0.25;
+        // (A fall breaks harder than any river: white nearly all the way down, dark glassy chutes only here and there.)
+        float churn = (still.x - 0.5) * 1.25 + 0.55 + (strength - 0.5) * 0.25 + uStreak * 0.35;
         // (All of it fades out raggedly over the last square or so toward the region's edge, bank or open water, or it would stop on
         // a line that follows the outline. The edge as the mask has it is a third of a square deep, which white patches read as a
         // cut: so it is read half a square either way too, and fades over a square.)
         vec2 reach = vec2(uGrid * 0.5) / uBox.zw;
         float edgeDeep = (mask.g + texture2D(uMask, uv + vec2(reach.x, 0.0)).g + texture2D(uMask, uv - vec2(reach.x, 0.0)).g + texture2D(uMask, uv + vec2(0.0, reach.y)).g + texture2D(uMask, uv - vec2(0.0, reach.y)).g) * 0.2;
         float inside = smoothstep(0.05, 0.95, edgeDeep + (noise(w * 0.9 + 41.0) - 0.5) * 0.45) * smoothstep(0.0, 0.3, mask.g);
-        float cover = max(smoothstep(0.42, 0.95, churn), rockHeap) * inside;
+        // No white of the rocks' own: piled on them and trailing behind, every way it was drawn it read as a ring round the stone, and
+        // Roi had it taken off ("just remove the foam around the rocks"). The river's own white runs past them as anywhere else.
+        // (A rock cut out of the region is an edge too, and the fade above left a dark moat round it: next to a rock only the rock
+        // itself cuts it.)
+        inside = max(inside, smoothstep(0.0, 0.25, rockHug) * (1.0 - rockSolid));
+        float cover = smoothstep(0.42, 0.95, churn) * inside;
         // The standing waves: crests across the current, flickering as they break but staying where they are.
         float flicker = noise(w * 3.0 + uTime * vec2(0.9, -0.7));
         float crests = still.y * cover * (0.55 + 0.45 * flicker);
@@ -724,9 +727,11 @@ void main(){
         float breaks = smoothstep(0.1, 0.95, max(cover, crests * 0.9) + (heap - 0.5) * 0.15 + (strength - 0.5) * 0.1) * inside;
         // (Thin white streaks, more of them and wider the harder it breaks, until they run together with dark gaps between.)
         float level = mix(0.0, 0.34, breaks * breaks), streak = 1.0 - smoothstep(level - 0.025, level + 0.04, make);
+        // (By the rock it is the same lace as everywhere, only thicker: packed solid against the stone it read as a white ring drawn
+        // round it, and Roi turned it down.)
         float white = smoothstep(0.0, 0.2, breaks) * streak;
         // (Its tone: brightest on its crests and where it piles thick, grey-green near the holes and where it thins, as it is seen into.)
-        float tone = clamp(0.35 + 0.4 * still.z + 0.35 * breaks - 0.35 * smoothstep(level - 0.15, level, make) + crests * 0.35 - rockTail * 0.3, 0.0, 1.0);
+        float tone = clamp(0.35 + 0.4 * still.z + 0.35 * breaks - 0.35 * smoothstep(level - 0.15, level, make) + crests * 0.35, 0.0, 1.0);
         // A little light on the side toward the sun, dimmer away from it: it heaps, softly, without turning into lumps lying on top.
         float lit = 0.6;
 #if FULL
@@ -735,15 +740,31 @@ void main(){
         lit = clamp(0.6 + (heapSun - heap) * 2.0, 0.0, 1.0);
 #endif
         vec3 foamCol = mix(vec3(0.55, 0.68, 0.68), vec3(0.96, 0.98, 0.96), smoothstep(0.1, 0.9, tone * (0.75 + 0.5 * lit)));
-        // (Churned water is pale and turbid, a light green-white, not grey; between the breaks it runs dark and glassy.)
-        col = mix(col, col * 0.6 + vec3(0.26, 0.38, 0.36), breaks * 0.45 * calm);
-        col *= 1.0 - (1.0 - smoothstep(0.15, 0.5, breaks)) * 0.18 * calm;
+        // (No milky pale round the breaks and no darker water between them: both are broad and soft, and on the water they read as
+        // shadows that nothing casts. Roi: "something about the shadows on rapid river doesnt make sense".)
         col = mix(col, foamCol, white * 0.92 * calm);
         // Thin threads of white riding down the dark water between: the river is seen running there too.
         col = mix(col, vec3(0.86, 0.92, 0.9), (1.0 - smoothstep(0.012, 0.03, make)) * smoothstep(0.55, 0.75, still.w) * (1.0 - breaks) * 0.35 * inside * calm);
-        clots = make;
-        foam = 0.0;
-      } else foam = smoothstep(0.2, 0.45, rough) * smoothstep(0.42, 0.62, clots) * uFoam * 0.85;
+        // (A river's own foam is all this. A fall keeps the foam where it lands, drawn over it: Roi wanted "rapids white all down"
+        // the fall, its streaks and its landing foam staying.)
+        if (uStreak < 0.5) {
+          clots = make;
+          // And the fall's own foam in it: bubbles of two sizes packing into white where it breaks thickest (Roi: "Fall's foam on
+          // rapids"). Laid by where they lie down the river, on the water's own loop, so they ride down with the rest.
+          float thick = breaks * (0.55 + 0.9 * (heap - 0.5)) * (0.7 + 0.3 * strength) - 0.12;
+          foam = 0.0;
+          if (thick > 0.01) {
+            vec2 qa = (lies - downRiver * pa) / 0.075, qb = (lies - downRiver * pb + 7.3) / 0.075;
+            vec2 wander = (vec2(noise(lies * 3.3), noise(lies * 3.3 + 17.0)) - 0.5) * 0.5;
+            float specks = smoothstep(0.34, 0.14, bubbles(qa + wander, uTime).x) * wa + smoothstep(0.34, 0.14, bubbles(qb + wander, uTime).x) * wb;
+#if FULL
+            float small = smoothstep(0.36, 0.16, bubbles(qa * 2.34 + wander * 2.0 + 5.0, uTime * 1.3).x) * wa + smoothstep(0.36, 0.16, bubbles(qb * 2.34 + wander * 2.0 + 5.0, uTime * 1.3).x) * wb;
+            specks = max(specks, small * 0.85);
+#endif
+            // (Bubbles only, never packed into a sheet: packed, it lay round each rock as a smooth white ring.)
+            foam = specks * smoothstep(0.04, 0.4, thick) * inside * 0.85;
+          }
+        }
     }
     col = mix(col, uSea > 0.5 ? vec3(0.93, 0.96, 0.97) * foamTone : vec3(0.86, 0.9, 0.92) * (0.93 + 0.1 * clots), min(1.0, foam) * calm);
   }
@@ -1050,7 +1071,8 @@ export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => 
     if (motion.sea) { const deep = shapeOf(spec.areas, box, f, f * blurs.deep, spec.map); for (let i = 0; i < deep.data.length; i++) flowPixels[i * 4] = (deep.data[i] - 128) * 2; }
     const flow = textureOf(PIXI, flowPixels, soft.w, soft.h);
     // Rapids lay their white along the river itself: where each place lies down it and across it.
-    const lie = motion.rapids && Number.isFinite(spec.angle) ? streamPicture(streamField(soft.data, flowPixels, soft.w, soft.h, 1 / (f * size), spec.angle), soft.w, soft.h) : null;
+    // (Water with no way set runs at angle 0, as its uDown does.)
+    const lie = motion.rapids ? streamPicture(streamField(soft.data, flowPixels, soft.w, soft.h, 1 / (f * size), Number.isFinite(spec.angle) ? spec.angle : 0), soft.w, soft.h) : null;
     const stream = lie ? new PIXI.Texture(PIXI.BaseTexture.fromBuffer(lie.pixels, soft.w, soft.h, { scaleMode: PIXI.SCALE_MODES.NEAREST, wrapMode: PIXI.WRAP_MODES.CLAMP, alphaMode: PIXI.ALPHA_MODES.NO_PREMULTIPLIED_ALPHA })) : null;
     // Running water breaks on its rocks, islands and the tiles ticked to take it, and a little on a bank it runs into.
     const rock = rocksBreak(spec.kind) && Number.isFinite(spec.angle) ? rockPicture(PIXI, spec, box, k, crisp.w, crisp.h, held.data, soft, flowPixels, size) : null;

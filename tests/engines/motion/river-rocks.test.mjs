@@ -238,20 +238,30 @@ test('the water fills a drawn outline by its smoothed edge, and the check has a 
   assert.match(marking, /if \(r\.replaced\) continue;/, 'their rings are hidden');
 });
 
-test('rapids break white over the rocks: piled on each rock, static breaks with rushing lace going with the river, no edge rim', async () => {
+test('rapids break white, with no foam of the rocks own: static breaks with rushing lace going with the river, no edge rim', async () => {
   const { WATER_SHADERS: S } = await import('../../../scripts/engines/motion/water-engine.mjs');
   for (const frag of [S.full, S.simple]) {
-    assert.match(frag, /else if \(uRapids > 0\.5\)/, 'the rapids draw their own white water');
+    assert.match(frag, /\n    if \(uRapids > 0\.5\) \{/, 'the rapids draw their own white water, on a river or down a fall');
+    assert.match(frag, /if \(uStreak < 0\.5\) \{\s+clots = make;/, 'a fall keeps its landing foam over the white');
+    assert.match(frag, /vec2 qa = \(lies - downRiver \* pa\) \/ 0\.075/, "and a river's white carries the fall's bubbles, riding down with it (Roi: \"Fall's foam on rapids\")");
     assert.match(frag, /float inside = smoothstep\(0\.05, 0\.95, edgeDeep \+/, "faded in raggedly over a square from the region's edge, never cut on its outline");
     assert.match(frag, /vec2 lies = streamAt\(uv\)/, 'laid out by where it lies down the river and across it, so it bends with every bend smoothly');
     assert.match(frag, /rapidsFoam\(lies - downRiver \* pa\)/, "and carried down the river at the water's pace (Roi: not on another layer)");
     assert.match(frag, /vec4 still = rapidsStill\(lies, w\)/, 'the standing breaks lie along the river too');
     assert.doesNotMatch(frag, /dir0 \* length\(drift\)|cellMix|rockHash\(c\)/, "not the region's one way, nor cells each their own way (it turned in steps)");
-    assert.match(frag, /col \*= 1\.0 - \(1\.0 - smoothstep\(0\.15, 0\.5, breaks\)\) \* 0\.18 \* calm;/, 'darkened right to the edge: faded with inside, it left a pale rim along every edge');
-    assert.match(frag, /rockHeap = max\(face \* 0\.9, tongue/, 'each rock heaps the white on its face and trails a tongue');
+    assert.doesNotMatch(frag, /smoothstep\(0\.15, 0\.5, breaks\)\) \* 0\.18|col \* 0\.6 \+ vec3\(0\.26, 0\.38, 0\.36\)/, 'no milky pale round the breaks nor darker water between: broad and soft, they read as shadows nothing casts');
+    assert.match(frag, /inside = max\(inside, smoothstep\(0\.0, 0\.25, rockHug\) \* \(1\.0 - rockSolid\)\);/, 'next to a rock only the rock cuts the white: no dark moat round a hole (Roi: "shouldnt it break on the rocks")');
+    assert.match(frag, /float cover = smoothstep\(0\.42, 0\.95, churn\) \* inside;/, "only the river's own white");
+    assert.doesNotMatch(frag, /rockHeap|rockTail|rockFront|hugged|float rim = smoothstep/, 'no white piled on the rocks or trailing them (Roi: "just remove the foam around the rocks")');
     assert.match(frag, /rockFoam = 0\.0; rockCrest = 0\.0;/, "the rocks' own foam gives way to the rapids' white, cushion too (grey blocks along holes)");
     assert.doesNotMatch(frag, /rapidsRidge|rockWave/, 'no random relief or wave chains (rejected)');
   }
+});
+
+test('falls run white all the way down, as rapids do (Roi: "Rapids white all down")', async () => {
+  const { WATER_MOTION } = await import('../../../scripts/engines/motion/water-engine.mjs');
+  assert.equal(WATER_MOTION.falls.rapids, 1);
+  assert.equal(WATER_MOTION.falls.streak, 1, 'still streaked, still landing in foam');
 });
 
 test('the wake runs on under rock and dry land, cut only by the shader on smooth edges (stepped blocks along holes)', () => {

@@ -132,7 +132,7 @@ precision highp float;
 varying vec2 vUv;
 uniform sampler2D uTrees, uTreesAt, uKinds, uRoofCast, uRoofs, uRoofArea, uIndoor, uWater;
 uniform vec2 uSize, uShift, uRoofShift, uDir, uWindDir;
-uniform float uTime, uWind, uStrength, uStretch, uGrid, uMode, uHasTrees, uHasRoofs, uRoofShade, uLeafRate, uDirect, uCloudClock, uCloudRun, uCloudWind, uCloudsOn;
+uniform float uWetMultiply, uTime, uWind, uStrength, uStretch, uGrid, uMode, uHasTrees, uHasRoofs, uRoofShade, uLeafRate, uDirect, uCloudClock, uCloudRun, uCloudWind, uCloudsOn;
 uniform vec2 uCloudShift, uCloudDir;
 uniform vec4 uDeck;
 uniform vec3 uColor, uShade, uLeafA, uLeafB;
@@ -198,7 +198,7 @@ vec4 fallingLeaves(vec2 px){
 }
 void main(){
   vec2 px = vUv * uSize;
-  if (uMode > 1.5) { vec4 leaf = fallingLeaves(px); gl_FragColor = vec4(leaf.rgb * leaf.a, leaf.a); return; }
+  if (uMode > 1.5 && uMode < 2.5) { vec4 leaf = fallingLeaves(px); gl_FragColor = vec4(leaf.rgb * leaf.a, leaf.a); return; }
   float t = uTime * (0.25 + 1.6 * uWind);
   // Trees: the leaves' shade on this spot (baked where each tree throws it), with each gap's fleck.
   vec2 src = px - uShift;
@@ -216,10 +216,16 @@ void main(){
     shadow = at(uRoofCast, px) * (1.0 - inside);
     hole = inside * at(uIndoor, above) * at(uRoofArea, px) * at(uRoofArea, above) * (1.0 - smoothstep(0.15, 0.45, roof));
   }
-  if (uMode < 0.5) {
+  if (uMode < 0.5 || uMode > 2.5) {
     float a = 1.0 - (1.0 - cover * (1.0 - fleck) * 0.8) * (1.0 - shadow * uRoofShade);
     a *= uStrength;
-    gl_FragColor = vec4(uShade * a, a);
+    // On water the shade darkens what is there (its own pass, multiplied) instead of laying a colour over it: the ripples,
+    // streaks and foam keep moving inside it, only dimmer, and the foam stays the brightest thing in it. (Painted over, it
+    // flattened the river into a still dark patch. Roi: "the canopy shadow is just not moving with the water".) A little
+    // lighter there, as the water still shows the sky, and cooler.
+    float wet = uWetMultiply > 0.5 ? at(uWater, px) : 0.0;
+    if (uMode < 0.5) { a *= 1.0 - wet; gl_FragColor = vec4(uShade * a, a); }
+    else { a *= wet * 0.85; gl_FragColor = vec4(vec3(0.16, 0.22, 0.26) * a, a); }
   } else {
     // A fleck mostly lifts the shade, so the map's own sunlit paint shows through; on top only a little warm glow (white
     // added over the grass greys it). Water has no surface for a fleck to land on: most of it goes through.
@@ -324,19 +330,22 @@ export function createCanopyLight({ PIXI, root, render, above = root, pattern = 
         uRoofs: bake(roofs.length ? sprites(roofs) : none, 2),
         uRoofArea: bake(roofs.length ? sprites(roofs, true) : none, 1), uIndoor: bake(indoors.length ? polygons(indoors) : none, 1), uWater: bake(water.length ? polygons(water) : none, 1),
         uSize: [bounds.width, bounds.height], uShift: [0, 0], uRoofShift: [0, 0], uDir: [1, 0], uTime: clock, uWind: 0.35, uStrength: 0, uDirect: 1, uCloudClock: 0, uCloudRun: 0, uCloudWind: 0, uCloudsOn: 0, uCloudShift: [0, 0], uCloudDir: [1, 0], uDeck: [0, 0, 0, 1], uStretch: 1,
-        uGrid: grid, uRoofShade: 0.45, uMode: 0, uHasTrees: treeShade && trees.length ? 1 : 0, uHasRoofs: roofs.length ? 1 : 0, uColor: [1, 0.95, 0.84], uShade: [0.06, 0.09, 0.07],
+        uGrid: grid, uRoofShade: 0.45, uMode: 0, uWetMultiply: 1, uHasTrees: treeShade && trees.length ? 1 : 0, uHasRoofs: roofs.length ? 1 : 0, uColor: [1, 0.95, 0.84], uShade: [0.06, 0.09, 0.07],
         uWindDir: [Math.SQRT1_2, Math.SQRT1_2], uLeafRate: 0, uLeafA: [0.44, 0.6, 0.23], uLeafB: [0.56, 0.7, 0.29],
       };
       const geometry = new PIXI.Geometry()
         .addAttribute('aVertexPosition', [bounds.x, bounds.y, bounds.x + bounds.width, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height, bounds.x, bounds.y + bounds.height], 2)
         .addAttribute('aUvs', [0, 0, 1, 0, 1, 1, 0, 1], 2).addIndex([0, 1, 2, 0, 2, 3]);
       // The light draws the same leaves and roofs (each pass its own copy of the uniforms, kept alike) and adds to the map.
-      own = [uniforms, { ...uniforms, uMode: 1 }, { ...uniforms, uMode: 2 }];
+      own = [uniforms, { ...uniforms, uMode: 1 }, { ...uniforms, uMode: 2 }, { ...uniforms, uMode: 3 }];
       const shade = new PIXI.Mesh(geometry, PIXI.Shader.from(VERT, FRAG, own[0]));
       const light = new PIXI.Mesh(geometry, PIXI.Shader.from(VERT, FRAG, own[1]));
       const leaves = new PIXI.Mesh(geometry, PIXI.Shader.from(VERT, FRAG, own[2]));
+      // The shade on water, multiplied into it (the shader's mode 3).
+      const wetShade = new PIXI.Mesh(geometry, PIXI.Shader.from(VERT, FRAG, own[3]));
+      wetShade.blendMode = PIXI.BLEND_MODES.MULTIPLY;
       light.blendMode = PIXI.BLEND_MODES.ADD;
-      meshes = [shade, light, leaves];
+      meshes = [shade, light, leaves, wetShade];
       hasTrees = trees.length > 0;
       // The leaves can lie elsewhere than the shade (`above`; by default with it, under the tree tiles).
       for (const m of meshes) { m.eventMode = 'none'; m.visible = false; (m === leaves ? above : root)().addChild(m); }
@@ -354,7 +363,7 @@ export function createCanopyLight({ PIXI, root, render, above = root, pattern = 
         ...(rate ? { uLeafA: rgb(leaves.colors[0]), uLeafB: rgb(leaves.colors[leaves.colors.length - 1]) } : {}) });
       meshes[2].visible = rate > 0;
       const on = !!fall;
-      meshes[0].visible = meshes[1].visible = on;
+      meshes[0].visible = meshes[1].visible = meshes[3].visible = on;
       if (!on) return;
       const roof = roofFall ?? fall;
       for (const u of own) Object.assign(u, { uShift: fall.shift, uRoofShift: roof.shift, uDir: fall.dir, uStretch: fall.stretch, uStrength: fall.light, uDirect: direct, uColor: color, uRoofShade: roofShade });

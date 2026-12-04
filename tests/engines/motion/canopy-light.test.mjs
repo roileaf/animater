@@ -166,3 +166,16 @@ test('the sky and the trees share one pattern for where a cloud is', async () =>
   assert.match(CLOUD_DECK, /float cloudDeck\(vec2 px, float t, float run, vec2 dir, float wind, float grid\)/);
   assert.ok(!CLOUD_DECK.includes('`'));
 });
+
+test('on water the canopy shade is multiplied into it (its own pass), so the water keeps moving inside it; land keeps the painted shade', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../../../scripts/engines/motion/canopy-light.mjs', import.meta.url), 'utf8');
+  for (const line of [
+    'if (uMode < 0.5) { a *= 1.0 - wet; gl_FragColor = vec4(uShade * a, a); }',
+    'else { a *= wet * 0.85; gl_FragColor = vec4(vec3(0.16, 0.22, 0.26) * a, a); }',
+    'wetShade.blendMode = PIXI.BLEND_MODES.MULTIPLY;',
+    'meshes[0].visible = meshes[1].visible = meshes[3].visible = on;',
+    'if (uMode > 1.5 && uMode < 2.5) { vec4 leaf',
+  ]) assert.ok(src.includes(line), line);
+  assert.doesNotMatch(src, /uRough|shiver/);
+});
