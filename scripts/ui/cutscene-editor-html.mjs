@@ -97,7 +97,7 @@
 
 import { FRAGMENT_PATTERNS, FRAGMENT_COUNTS, FRAGMENT_TINTS } from '../engines/fragments/fragments.mjs';
 import { fragmentsPreviewSVG } from './fragments-ui.mjs';
-import { FRAG_BEHAVIORS, FRAG_OVERLAYS, finisherPieces, PROP_DAMAGE } from '../engines/cutscene/cutscene-model.mjs';
+import { FRAG_BEHAVIORS, FRAG_OVERLAYS, finisherPieces, PROP_DAMAGE, FIN_GROUPS, finisherInfo } from '../engines/cutscene/cutscene-model.mjs';
 import { WEATHERS } from '../engines/motion/sky-weather.mjs';
 import { WIND_FROM } from '../engines/motion/sky-light.mjs';
 
@@ -111,7 +111,7 @@ const byT = (list) => [...(list ?? [])].sort((a, b) => a.t - b.t);
 
 // ---- CSS: ported from the approved mock, all scoped under the root class ----
 export const EDITOR_CSS = `
-.anim-cut-editor{--bg:#15161a;--panel:#1d1f25;--panel2:#24262d;--line:#33363f;--text:#e7e3da;--dim:#9a968c;--gold:#e0b25b;--cam:#ff6a3d;--tok:#7fb0ff;--txt:#f0d27a;--fx:#c58cff;--img:#6fd3a8;--snd:#7fd1e8;--frag:#ff9a6a;--prop:#d4a373;--light:#ffe066;--sun:#ffb347;--wx:#8fb8de;--wait:#ff4d6d;position:fixed;inset:0;z-index:60;display:grid;grid-template-columns:250px 1fr 250px;grid-template-rows:44px 1fr 300px;pointer-events:none;color:var(--text);font:13px/1.35 "Segoe UI",system-ui,sans-serif;user-select:none}
+.anim-cut-editor{--bg:#15161a;--panel:#1d1f25;--panel2:#24262d;--line:#33363f;--text:#e7e3da;--dim:#9a968c;--gold:#e0b25b;--cam:#ff6a3d;--tok:#7fb0ff;--txt:#f0d27a;--fx:#c58cff;--img:#6fd3a8;--snd:#7fd1e8;--frag:#ff9a6a;--prop:#d4a373;--light:#ffe066;--sun:#ffb347;--wx:#8fb8de;--fin:#e07a5f;--wait:#ff4d6d;position:fixed;inset:0;z-index:60;display:grid;grid-template-columns:250px 1fr 250px;grid-template-rows:44px 1fr 300px;pointer-events:none;color:var(--text);font:13px/1.35 "Segoe UI",system-ui,sans-serif;user-select:none}
 .anim-cut-editor *{box-sizing:border-box}
 .anim-cut-editor .ce-top,.anim-cut-editor .ce-lib,.anim-cut-editor .ce-insp,.anim-cut-editor .ce-tl{pointer-events:auto}
 .anim-cut-editor .ce-mid{pointer-events:none;background:transparent}
@@ -197,6 +197,8 @@ export const EDITOR_CSS = `
 .anim-cut-editor .clip.img{background:var(--img)}
 .anim-cut-editor .clip.sound{background:var(--snd)}
 .anim-cut-editor .clip.frag{background:var(--frag)}
+.anim-cut-editor .clip.fin{background:var(--fin)}
+.anim-cut-editor .sub2{font-size:10px;color:var(--dim);margin:6px 2px 2px}
 .anim-cut-editor .clip.prop{background:var(--prop)}.anim-cut-editor .clip.light{background:var(--light)}.anim-cut-editor .clip.wx{background:var(--wx)}
 .anim-cut-editor .an-fragments-preview{width:100%;height:100%;display:block}
 .anim-cut-editor .an-fragments-preview polygon{fill:#d9c9a8;stroke:#15161a;stroke-width:.02}
@@ -346,10 +348,13 @@ export const WX_CARDS = [['clear', '☀'], ['cloudy', '☁'], ['rain', '🌧'], 
 const wxIcon = (id) => WX_CARDS.find(([w]) => w === id)?.[1] ?? '🌦';
 const wxName = (id) => String(id).split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 const card = (attrs, icon, name) => `<div class="item" ${attrs}><div class="ph wcard">${icon}</div>${esc(name)}</div>`;
+const FIN_ICONS = { launch: '🚀', 'wall-slam': '🧱', 'sky-launch': '✨', 'ragdoll-tumble': '🤸', jolt: '⚡', blast: '💨', skewer: '🗡', 'struck-down': '🏹', ash: '🔥', melt: '🫠', ascend: '🕊', unmade: '🌀', 'soul-departs': '👻', fall: '⬇', 'shaken-apart': '〰', pancake: '🥞', cleave: '🪓', shatter: '🧊', 'vortex-spiral': '🌀' };
 function worldLibrary() {
   return '<div class="sec">Break a token</div>'
     + `<div class="grid">${Object.entries(FRAGMENT_PATTERNS).map(([k, n]) => `<div class="item" draggable="true" data-drag="frag:${k}"><div class="ph">${fragmentsPreviewSVG({ pattern: k, seed: 7, cut: 'fixed', angle: 30 }, 0.35)}</div>${esc(n)}</div>`).join('')}</div>`
     + '<div class="libhelp">Drag a cut onto a token on the map (or onto its row on the timeline): it breaks apart there and stays gone to the end.</div>'
+    + '<div class="sec">Finish a token</div><div class="libhelp">Drag onto a token: it plays that finisher\'s moves.</div>'
+    + Object.entries(FIN_GROUPS).map(([g, ids]) => `<div class="sub2">${esc(g)}</div><div class="grid">${ids.map((id) => card(`draggable="true" data-drag="fin:${id}"`, FIN_ICONS[id] ?? '🗡', finisherInfo(id)?.name ?? id)).join('')}</div>`).join('')
     + '<div class="sec">Props &amp; lights</div>'
     + `<div class="grid">${card('draggable="true" data-drag="world:prop"', '🪓', 'Break a prop')}${card('draggable="true" data-drag="world:light"', '💡', 'Change a light')}</div>`
     + '<div class="libhelp">Drag onto a breakable prop or a scene light on the map.</div>'
@@ -475,6 +480,29 @@ function wxInspector(s, c) {
 }
 
 // Pieces: which token breaks, the cut, how the pieces move, their tint, and the knobs that pattern uses.
+// A finisher clip: which finisher, on which token, struck from a token or an angle, its effects on or off. Its length
+// is the finisher's own.
+function finInspector(s, c) {
+  const info = finisherInfo(c.finisher);
+  const live = Object.entries(s.tokens ?? {}).filter(([, t]) => !t.gone).sort((a, b) => String(a[1].name).localeCompare(String(b[1].name)));
+  const pick = (field, cur, skip) => `<select data-field="${field}" style="max-width:150px">${live.some(([id]) => id === cur) ? '' : '<option value="" selected>A token that is gone</option>'}${live.filter(([id]) => id !== skip).map(([id, t]) => `<option value="${esc(id)}"${id === cur ? ' selected' : ''}>${esc(t.name || 'Token')}</option>`).join('')}</select>`;
+  const opts = Object.entries(FIN_GROUPS).map(([g, ids]) => `<optgroup label="${esc(g)}">${ids.map((id) => `<option value="${id}"${id === c.finisher ? ' selected' : ''}>${esc(finisherInfo(id)?.name ?? id)}</option>`).join('')}</optgroup>`).join('');
+  const byToken = !!c.from;
+  const angle = Number.isFinite(c.angle) ? c.angle : 0;
+  const ends = !info ? '' : info.ending === 'vanish' ? 'It vanishes at the end.'
+    : info.lands > 0 ? `It lands ${f1(info.lands).replace(/\.0$/, '')} square${info.lands === 1 ? '' : 's'} away and lies there.` : 'It lies where it stood.';
+  return `<h3>${FIN_ICONS[c.finisher] ?? '🗡'} ${esc(info?.name ?? 'Finisher')}</h3><div class="help">${esc(info?.description ?? '')}</div>`
+    + `<div class="row"><label>Finisher</label><select data-field="fin-id" style="max-width:150px">${opts}</select></div>`
+    + `<div class="row"><label>Finishes</label>${pick('fin-on', c.on)}</div>`
+    + `<div class="row"><label>Struck from</label><span class="seg"><button data-act="fin-by" data-val="token"${byToken ? ' class="on"' : ''}>A token</button><button data-act="fin-by" data-val="angle"${byToken ? '' : ' class="on"'}>An angle</button></span></div>`
+    + (byToken ? `<div class="row"><label>By</label>${pick('fin-from', c.from, c.on)}</div><div class="help">It's knocked away from that token.</div>`
+      : `<div class="row"><label>Angle</label><input data-field="fin-angle" type="range" min="0" max="355" step="5" value="${esc(angle)}" style="width:110px"> <span>${esc(angle)}°</span></div>`)
+    + `<div class="row"><label>Effects</label><input type="checkbox" data-field="fin-effects"${c.effects === false ? '' : ' checked'}> <span style="font-size:12px">hits, dust, flames</span></div>`
+    + `<div class="help">${ends} The clip is the finisher's own length (${f1(c.d)} s).</div>`
+    + '<div class="help">Like Pieces: after the cutscene the token is back, unless "Tokens stay where it ends" is on (then it stays where it landed, or hidden).</div>'
+    + `<div class="row"><label>From</label><input data-field="t" type="number" step="0.1" value="${f1(c.t)}" style="width:60px"> s <label style="min-width:0">for</label><input data-field="d" type="number" value="${f1(c.d)}" style="width:60px" disabled> s</div>`;
+}
+
 function fragInspector(s, c) {
   const f = c.frag ?? {};
   const pattern = FRAGMENT_PATTERNS[f.pattern] ? f.pattern : 'halves';
@@ -590,6 +618,8 @@ function clipInspector(s) {
     }
   } else if (c.type === 'frag') {
     h = fragInspector(s, c);
+  } else if (c.type === 'fin') {
+    h = finInspector(s, c);
   } else if (c.type === 'prop') {
     h = propInspector(s, c);
   } else if (c.type === 'light') {
@@ -629,7 +659,7 @@ export function inspectorHtml(s) {
 
 // ---- Timeline ----
 const MAX_TICKS = 400;
-const CLIP_ROWS = [['text', 'T Words', 'var(--txt)'], ['fx', '✦ Effects', 'var(--fx)'], ['img', '🖼 Pictures', 'var(--img)'], ['sound', '♪ Sound', 'var(--snd)'], ['frag', '💥 Pieces', 'var(--frag)'], ['prop', '🪓 Props', 'var(--prop)'], ['light', '💡 Lights', 'var(--light)'], ['wx', '🌦 Weather', 'var(--wx)']];
+const CLIP_ROWS = [['text', 'T Words', 'var(--txt)'], ['fx', '✦ Effects', 'var(--fx)'], ['img', '🖼 Pictures', 'var(--img)'], ['sound', '♪ Sound', 'var(--snd)'], ['frag', '💥 Pieces', 'var(--frag)'], ['fin', '🗡 Finishers', 'var(--fin)'], ['prop', '🪓 Props', 'var(--prop)'], ['light', '💡 Lights', 'var(--light)'], ['wx', '🌦 Weather', 'var(--wx)']];
 
 // Greedy: a clip takes the first line in its row that is free by its start.
 function lanesOf(clips) {
@@ -655,6 +685,7 @@ function clipLabel(s, c) {
   if (c.type === 'wx') return `${wxIcon(c.weather)} ${wxName(c.weather)} · ${Math.round((c.strength ?? 0.7) * 100)}%`;
   if (c.type === 'light') return `${targetName(s.lights, c.light, '(gone)')} → ${c.turn === 'change' ? 'changes' : c.turn}`;
   if (c.type === 'frag') return `${FRAGMENT_PATTERNS[c.frag?.pattern] ?? 'Pieces'} · ${tokName(s, c.on) ?? '(gone)'}`;
+  if (c.type === 'fin') return `${finisherInfo(c.finisher)?.name ?? 'Finisher'} · ${tokName(s, c.on) ?? '(gone)'}`;
   return base(c.file);
 }
 
@@ -731,7 +762,9 @@ export function timelineHtml(s) {
       const miss = s.missing?.has?.(c.id);
       const cls = `clip ${type}${sel?.kind === 'clip' && sel.id === c.id ? ' sel' : ''}${miss ? ' missing' : ''}`;
       const ln = L.line.get(c.id);
-      inner += `<div class="${cls}" data-clip="${esc(c.id)}" data-lane="${ln}" style="left:${X(c.t)}px;width:${Math.max(14, c.d * pps)}px;top:${3 + ln * 28}px"><span class="eg l" data-edge="l"></span>${miss ? '⚠ ' : ''}${esc(clipLabel(s, c))}${(c.moves ?? []).map((m) => `<span class="mv" style="left:${(m.t * pps).toFixed(1)}px" title="Moves here"></span>`).join('')}<span class="eg r" data-edge="r"></span></div>`;
+      // A finisher is its own length: no edges to drag.
+      const fixedLen = type === 'fin';
+      inner += `<div class="${cls}" data-clip="${esc(c.id)}" data-lane="${ln}" style="left:${X(c.t)}px;width:${Math.max(14, c.d * pps)}px;top:${3 + ln * 28}px">${fixedLen ? '' : '<span class="eg l" data-edge="l"></span>'}${miss ? '⚠ ' : ''}${esc(clipLabel(s, c))}${(c.moves ?? []).map((m) => `<span class="mv" style="left:${(m.t * pps).toFixed(1)}px" title="Moves here"></span>`).join('')}${fixedLen ? '' : '<span class="eg r" data-edge="r"></span>'}</div>`;
     }
     row(`<div class="head" style="height:${28 * L.n}px;color:${col}">${label}</div>`, `<div class="lane" data-row="${type}" style="height:${28 * L.n}px">${inner}</div>`);
   }

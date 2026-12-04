@@ -357,3 +357,21 @@ test('hideTokenChrome also hides name plate, bars, status icons, target marks an
   // The token's own picture stays.
   assert.equal(t.mesh.visible, true);
 });
+
+test('keptPositions: a flung token stays on the square it lands on; a vanished one is written hidden', () => {
+  const c = cs({
+    length: 6,
+    tokens: { keyed: [{ t: 0, x: 200, y: 200 }] },
+    clips: [
+      { id: 'a', type: 'fin', t: 1, d: 1.3, on: 'loose', finisher: 'launch', angle: 0, effects: true },
+      { id: 'b', type: 'fin', t: 1, d: 1.3, on: 'keyed', finisher: 'launch', angle: 90, effects: true },
+      { id: 'c', type: 'fin', t: 1, d: 2.1, on: 'gone', finisher: 'ash', angle: 0, effects: true },
+    ],
+  });
+  const docs = { loose: { x: 100, y: 100, width: 1, height: 1, hidden: false }, keyed: { x: 0, y: 0, width: 1, height: 1, hidden: false }, gone: { x: 500, y: 500, width: 1, height: 1, hidden: false } };
+  const scene = { grid: { size: 100 }, tokens: { get: (id) => docs[id] } };
+  const out = keptPositions(packCutscene(c), 6, null, scene);
+  assert.deepEqual(out.find((u) => u._id === 'loose'), { _id: 'loose', x: 400, y: 100 });
+  assert.deepEqual(out.find((u) => u._id === 'keyed'), { _id: 'keyed', x: 200, y: 500 });
+  assert.deepEqual(out.find((u) => u._id === 'gone'), { _id: 'gone', x: 500, y: 500, hidden: true });
+});

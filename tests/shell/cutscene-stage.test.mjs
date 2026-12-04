@@ -461,3 +461,71 @@ test('stageAt carries the world at that time', () => {
   assert.equal(w.props.get('T1'), 'cold');
   assert.equal(stageAt(cs, 0.5).world.props.size, 0);
 });
+
+// ---- Finishers ----
+const fin = (o = {}) => ({ id: "fn", type: "fin", t: 1, d: 1.3, on: "G", finisher: "launch", angle: 90, effects: true, ...o });
+
+test("a finisher poses its token (squares) from its start on, and holds it after", () => {
+  const cs = base();
+  cs.tokens = { G: [{ id: "g", t: 0, x: 100, y: 100, hidden: false }] };
+  cs.clips = [fin()];
+  assert.equal(stageAt(cs, 0.5, { tokens: new Set(["G"]) }).tokens.G.pose, undefined);
+  const end = stageAt(cs, 5, { tokens: new Set(["G"]) }).tokens.G;
+  assert.equal(end.x, 100);
+  assert.ok(Math.abs(end.pose.y - 3) < 1e-6 && Math.abs(end.pose.x) < 1e-6, "3 squares down (angle 90)");
+});
+
+test("a finisher on a token with no keys plays where it stands, flung away from the striking token", () => {
+  const cs = base();
+  cs.tokens = { W: [{ id: "w", t: 0, x: 100, y: 300, hidden: false }] };
+  cs.clips = [fin({ from: "W" })];
+  const spot = (id) => ({ G: { x: 300, y: 300, w: 100, h: 100 }, W: { x: 0, y: 0, w: 100, h: 100 } })[id] ?? null;
+  const g = stageAt(cs, 5, { tokens: new Set(["G", "W"]), spot }).tokens.G;
+  assert.equal(g.stay, true);
+  assert.equal(g.alpha, 1);
+  assert.ok(Math.abs(g.pose.x - 3) < 1e-6 && Math.abs(g.pose.y) < 1e-6, JSON.stringify(g.pose));
+});
+
+test("a held token is painted at its pose and put back upright when let go", async () => {
+  await withFakeCanvas(async () => null, async () => {
+    const mesh = { position: { set(x, y) { this.x = x; this.y = y; }, x: 350, y: 350 }, rotation: 0.1, scale: { x: 2, y: 2, set(a, b) { this.x = a; this.y = b ?? a; } }, alpha: 1, destroyed: false };
+    const token = { id: "G", w: 100, h: 100, mesh, alpha: 1, renderable: true, destroyed: false, document: { x: 300, y: 300, alpha: 1 },
+      position: { x: 300, y: 300, set(x, y) { this.x = x; this.y = y; } } };
+    globalThis.canvas.tokens = { get: (id) => (id === "G" ? token : null) };
+    globalThis.canvas.dimensions = { size: 100 };
+    const stage = createStage({});
+    stage.paint({ camera: null, tokens: { G: { stay: true, alpha: 1, pose: { x: 2, y: 0, rotation: 1, scale: 1, scaleY: 0.5 } } }, objects: [] }, { playing: false });
+    assert.equal(mesh.position.x, 550);
+    assert.equal(token.position.x, 500, "nameplate and bars go with it");
+    assert.ok(Math.abs(mesh.rotation - 1.1) < 1e-9);
+    assert.equal(mesh.scale.y, 1);
+    stage.paint({ camera: null, tokens: { G: { stay: true, alpha: 1, pose: { x: 0, y: 0, rotation: 0, scale: 1, alpha: 0 } } }, objects: [] }, { playing: false });
+    assert.equal(mesh.alpha, 0);
+    assert.equal(token.renderable, false);
+    stage.release();
+    assert.ok(Math.abs(mesh.rotation - 0.1) < 1e-9);
+    assert.equal(mesh.scale.x, 2);
+    assert.equal(mesh.scale.y, 2);
+  });
+});
+
+test("a finisher's effects play when its clip starts, unless they are off", async () => {
+  await withFakeCanvas(async () => null, async () => {
+    const token = { id: "G", w: 100, h: 100, document: { x: 300, y: 300 } };
+    globalThis.canvas.tokens = { get: (id) => (id === "G" ? token : null) };
+    globalThis.canvas.dimensions = { size: 100 };
+    const played = [];
+    const stage = createStage({ playLocal: (recipe, ctx) => { played.push({ recipe, ctx }); } });
+    const cs = base();
+    cs.clips = [fin({ angle: 0, finisher: "blast" })];
+    stage.fire(cs, 0.5, 1.2);
+    assert.equal(played.length, 1);
+    assert.ok(played[0].recipe.stages.every((s) => s.kind !== "motion"));
+    assert.deepEqual(played[0].recipe.stages.find((s) => s.stageId === "landing").atPoint, { x: 650, y: 350 });
+    assert.equal(played[0].ctx.targets[0], token);
+    cs.clips = [fin({ effects: false })];
+    stage.fire(cs, 0.5, 1.2);
+    assert.equal(played.length, 1);
+    stage.release();
+  });
+});

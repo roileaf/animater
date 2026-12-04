@@ -2,7 +2,7 @@
 // keys the editor takes, how the GM's view frames the camera around the docked panels, the library's view state, and
 // turning a library payload into a clip. No Foundry, PIXI or DOM globals, so all of it runs (and is tested) under node.
 // cutscene-editor.mjs is the shell that wires these to the window and the canvas.
-import { waitBetween, contentEnd, packCutscene, unpackCutscene, MIN_CLIP, cleanFrag } from "../engines/cutscene/cutscene-model.mjs";
+import { waitBetween, contentEnd, packCutscene, unpackCutscene, MIN_CLIP, cleanFrag, finisherInfo } from "../engines/cutscene/cutscene-model.mjs";
 import { FRAGMENT_PATTERNS } from "../engines/fragments/fragments.mjs";
 import { WEATHERS } from "../engines/motion/sky-weather.mjs";
 
@@ -148,10 +148,10 @@ const TEXT_FONTS = new Set(['title', 'speech', 'hand', 'rune']);
 const TEXT_SIZE = { title: 64, speech: 34, hand: 40, rune: 44 };
 
 // What to tell the GM when a drop made nothing.
-const HINTS = { frag: 'Drop pieces on a token: it breaks apart there.', 'world:prop': 'Drop it on a breakable prop on the map.', 'world:light': 'Drop it on a light on the map.' };
+const HINTS = { frag: 'Drop pieces on a token: it breaks apart there.', fin: 'Drop a finisher on a token: it plays there.', 'world:prop': 'Drop it on a breakable prop on the map.', 'world:light': 'Drop it on a light on the map.' };
 export const dropHint = (payload) => {
   const p = String(payload ?? '');
-  return HINTS[p] ?? (p.startsWith('frag:') ? HINTS.frag : 'Drop effects, words, pictures and sounds from the library.');
+  return HINTS[p] ?? (p.startsWith('frag:') ? HINTS.frag : p.startsWith('fin:') ? HINTS.fin : 'Drop effects, words, pictures and sounds from the library.');
 };
 
 export function clipFromPayload(payload, { t = 0, x = 0, y = 0, on, tile, light } = {}, extra = {}) {
@@ -183,6 +183,8 @@ export function clipFromPayload(payload, { t = 0, x = 0, y = 0, on, tile, light 
   if (kind === 'wx') return WEATHERS.includes(value) ? { type: 'wx', t, d: 6, weather: value, strength: 0.7 } : null;
   // Pieces break a token: nothing to break without one.
   if (kind === 'frag') return FRAGMENT_PATTERNS[value] && on ? { type: 'frag', t, d: 1.5, on, frag: cleanFrag({ pattern: value }) } : null;
+  // A finisher plays on a token, for its own length.
+  if (kind === 'fin') { const f = finisherInfo(value); return f && on ? { type: 'fin', t, d: f.d, on, finisher: f.id, angle: 0, effects: true } : null; }
   return null;
 }
 

@@ -493,7 +493,7 @@ export function canvasEdit(api) {
   // ---- Drops from the library onto the map ----
   // Foundry's own drags carry text/plain too (JSON): only the library's payloads are taken, the rest go to Foundry.
   // Pieces, props and lights need something to land on, so they count as ours before the drop finds it.
-  const ours = (payload) => !!clipFromPayload(payload) || /^(frag:.|world:)/.test(String(payload ?? ""));
+  const ours = (payload) => !!clipFromPayload(payload) || /^(frag:.|fin:.|world:)/.test(String(payload ?? ""));
 
   function onDragOver(event) {
     if (event.target !== boardView() || !ed() || off || ed().hidden) return;

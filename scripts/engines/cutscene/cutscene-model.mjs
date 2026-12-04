@@ -4,6 +4,7 @@
 
 import { normalizeFragments, FRAGMENT_BEHAVIORS } from '../fragments/fragments.mjs';
 import { FINISHER_PRESETS } from '../finishers/finisher-presets.mjs';
+import { motionPose, combineMotionPoses } from '../motion/motion.mjs';
 import { WEATHERS } from '../motion/sky-weather.mjs';
 import { WIND_FROM } from '../motion/sky-light.mjs';
 
@@ -26,7 +27,7 @@ export const MIN_CLIP = 0.3;
 export const MAX_TEXT = 500;
 export const MAX_FILE = 512;
 const MAX_LENGTH = 3600;
-export const CLIP_TYPES = ['text', 'fx', 'img', 'sound', 'frag', 'prop', 'light', 'wx'];
+export const CLIP_TYPES = ['text', 'fx', 'img', 'sound', 'frag', 'prop', 'light', 'wx', 'fin'];
 const FONTS = ['title', 'speech', 'hand', 'rune'];
 const ANIMS = ['fade', 'type', 'pop'];
 const SOURCES = ['animater', 'jb2a', 'file'];
@@ -90,6 +91,85 @@ export function fragEdit(clip, key, value, tokenIds = []) {
     if (key === 'behavior' && value === 'absorb' && !next.toward) next.toward = other;
   }
   return { frag: cleanFrag(next) };
+}
+
+// ---- Finishers: a token plays a finisher's own moves (its pieces finishers are on the Pieces row instead) ----
+// Flung ones travel; in-place ones drop or go where they stand.
+export const FIN_GROUPS = {
+  Flung: ['launch', 'wall-slam', 'sky-launch', 'ragdoll-tumble', 'jolt', 'blast', 'skewer', 'struck-down'],
+  'In place': ['ash', 'melt', 'ascend', 'unmade', 'soul-departs', 'fall', 'shaken-apart', 'pancake', 'cleave', 'shatter', 'vortex-spiral'],
+};
+const FIN_IDS = Object.values(FIN_GROUPS).flat();
+const finMoves = (recipe) => (recipe?.stages ?? []).filter((q) => q.kind === 'motion' && (q.subject ?? 'targets') === 'targets');
+// Knocked down stays down: a collapse stops at its deepest (the finisher's own lasting body look is not here).
+const finStagePose = (st, ms, dir) => {
+  const p = (ms - (Number(st.delay) || 0)) / (Number(st.duration) || 1200);
+  if (!(p > 0)) return null;
+  return motionPose(st, st.motion === 'collapse' ? Math.min(p, 0.5) : Math.min(1, p), dir, 1);
+};
+const restPose = () => ({ x: 0, y: 0, rotation: 0, scale: 1 });
+const finInfoCache = new Map();
+
+// One finisher as the track knows it: name, description, length in seconds (its last stage's end), how it ends ("body"
+// or "vanish") and how many squares it carries the token (0 in place); null for one the track does not offer.
+export function finisherInfo(id) {
+  if (!FIN_IDS.includes(id) || !FINISHER_PRESETS[id]) return null;
+  if (finInfoCache.has(id)) return finInfoCache.get(id);
+  let recipe = null;
+  try { recipe = FINISHER_PRESETS[id].build(); } catch { recipe = null; }
+  if (!recipe || recipe.stages?.some((q) => q.motion === 'fragments')) return null;
+  const ms = Math.max(0, ...recipe.stages.map((q) => (Number(q.delay) || 0) + (Number(q.duration) || 1200)));
+  const ending = recipe.finisher?.ending === 'vanish' ? 'vanish' : 'body';
+  // How far it travels: its paths' landing (a collapse's sag is not travel).
+  const end = combineMotionPoses(finMoves(recipe).filter((st) => st.motion === 'path').map((st) => finStagePose(st, ms, { x: 1, y: 0 })).filter(Boolean));
+  const info = { id, name: recipe.name, description: recipe.description ?? '', d: Math.round(ms / 100) / 10, ending,
+    lands: ending === 'vanish' ? 0 : Math.round(Math.hypot(end.x, end.y) * 10) / 10, wall: !!recipe.finisher?.wall, recipe };
+  finInfoCache.set(id, info);
+  return info;
+}
+
+// Which way the blow sends it: away from the striking token's centre (from) when the clip names one, else the clip's
+// angle (degrees, 0 = east, clockwise as the map's y runs down). Centres in map px.
+export function finDirection(clip, target, from) {
+  if (clip?.from && from && target) {
+    const x = target.x - from.x, y = target.y - from.y, l = Math.hypot(x, y);
+    if (l > 1e-6) return { x: x / l, y: y / l };
+  }
+  const a = ((Number(clip?.angle) || 0) * Math.PI) / 180;
+  return { x: Math.cos(a), y: Math.sin(a) };
+}
+
+// The token's pose from a finisher clip at time t, in squares (x, y; multiply by the grid), or null before it starts.
+// It holds where the finisher leaves it; one that vanishes is gone (alpha 0) once it ends.
+export function finPoseAt(clip, t, direction = { x: 1, y: 0 }) {
+  const info = finisherInfo(clip?.finisher);
+  if (!info || !(t >= clip.t)) return null;
+  const ms = (t - clip.t) * 1000;
+  const poses = finMoves(info.recipe).map((st) => finStagePose(st, ms, direction)).filter(Boolean);
+  const pose = poses.length ? combineMotionPoses(poses) : restPose();
+  if (info.ending === 'vanish' && t >= clip.t + info.d) pose.alpha = 0;
+  return pose;
+}
+
+// The finisher's effects as a recipe to play when its clip starts, without its moves (the cutscene poses the token
+// itself). centre: the token's centre then (map px); dir: the blow; grid: px per square. Hits sit on that centre, the
+// landing and the wall crash where it lands; offsets drawn with +x along the blow turn with it. Null for no finisher.
+export function finEffects(clip, centre, dir, grid = 100) {
+  const info = finisherInfo(clip?.finisher);
+  if (!info || !centre) return null;
+  const end = finPoseAt({ ...clip, t: 0 }, info.d, dir) ?? restPose();
+  const land = { x: centre.x + end.x * grid, y: centre.y + end.y * grid };
+  const stages = info.recipe.stages.filter((q) => q.kind !== 'motion').map((q) => {
+    const out = { ...q }, id = String(q.stageId ?? '');
+    if (Number(q.offsetX) || Number(q.offsetY)) {
+      const ox = Number(q.offsetX) || 0, oy = Number(q.offsetY) || 0;
+      out.offsetX = ox * dir.x - oy * dir.y; out.offsetY = ox * dir.y + oy * dir.x;
+    }
+    if (q.kind !== 'impact' && q.kind !== 'aura') return out;
+    out.atPoint = id === 'landing' ? land : id.startsWith('wall') ? { x: land.x + dir.x * 0.6 * grid, y: land.y + dir.y * 0.6 * grid } : { x: centre.x, y: centre.y };
+    return out;
+  });
+  return { ...info.recipe, id: `cutscene-fin-${info.id}`, stages };
 }
 
 // The tokens broken by time t: a pieces clip that has started hides its token for the rest of the cutscene.
@@ -451,6 +531,14 @@ function cleanClipBase(c, len) {
     const on = typeof c.on === 'string' && c.on ? c.on.slice(0, 64) : null;
     if (!on) return null;
     return { ...base, on, frag: cleanFrag(c.frag) };
+  }
+  if (c.type === 'fin') {
+    const on = tokenRef(c.on), info = finisherInfo(c.finisher);
+    if (!on || !info) return null;
+    const out = { ...base, d: Math.max(MIN_CLIP, info.d), on, finisher: info.id, angle: num(c.angle) ? clamp(Math.round(c.angle), 0, 355) : 0, effects: c.effects !== false };
+    const from = tokenRef(c.from);
+    if (from && from !== on) out.from = from;
+    return out;
   }
   const target = (v) => (typeof v === 'string' && v ? v.slice(0, 64) : null);
   if (c.type === 'prop') {

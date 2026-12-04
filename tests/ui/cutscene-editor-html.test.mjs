@@ -621,3 +621,33 @@ test('weather clip: inspector picks the weather, strength and wind, warns it is 
   assert.match(tl, /data-row="wx"/);
   assert.match(tl, /🌧 Rain · 70%/);
 });
+
+test('finishers: World cards in Flung and In place, a 🗡 Finishers row, and the inspector', () => {
+  const lib = libraryHtml({ lib: { tab: 'frag' } });
+  assert.ok(lib.includes('Finish a token'));
+  assert.match(lib, /Flung[\s\S]*data-drag="fin:launch"[\s\S]*In place[\s\S]*data-drag="fin:cleave"/);
+  assert.ok(!/data-drag="fin:slice-in-half"/.test(lib), 'pieces finishers stay under Break a token');
+  const clip = { id: 'f1', type: 'fin', t: 4, d: 1.3, on: 'T1', finisher: 'launch', from: 'T2', angle: 0, effects: true };
+  const s = { cs: { length: 10, cam: [], tokens: {}, clips: [clip], waits: [] }, sel: { kind: 'clip', id: 'f1' }, tokens: { T1: { name: 'Goblin' }, T2: { name: 'Wizard' }, T3: { name: 'Archer' } }, t: 4 };
+  const tl = timelineHtml({ ...s, pps: 80 });
+  assert.match(tl, /🗡 Finishers/);
+  assert.match(tl, /data-row="fin"/);
+  assert.match(tl, /Launch · Goblin/);
+  assert.ok(!/data-clip="f1"[^>]*>(?:(?!<\/div>)[\s\S])*data-edge/.test(tl), 'no length edges on a finisher');
+  const insp = inspectorHtml(s);
+  assert.match(insp, /data-field="fin-id"[\s\S]*<optgroup label="Flung">[\s\S]*value="launch" selected>Launch[\s\S]*<optgroup label="In place">/);
+  assert.match(insp, /data-field="fin-on"[^>]*>(?:(?!<\/select>)[\s\S])*value="T1" selected>Goblin/);
+  assert.match(insp, /data-act="fin-by" data-val="token" class="on"/);
+  assert.match(insp, /data-field="fin-from"[^>]*>(?:(?!<\/select>)[\s\S])*value="T2" selected>Wizard/);
+  assert.ok(!/data-field="fin-from"[^>]*>(?:(?!<\/select>)[\s\S])*value="T1"/.test(insp), 'never struck by itself');
+  assert.ok(!/data-field="fin-angle"/.test(insp));
+  assert.match(insp, /data-field="fin-effects"[^>]*checked/);
+  assert.match(insp, /lands 3 squares away/);
+  assert.match(insp, /data-field="d"[^>]*disabled/, "the finisher's own length");
+  // By an angle; an in-place one that vanishes.
+  const ang = inspectorHtml({ ...s, cs: { ...s.cs, clips: [{ ...clip, from: undefined, angle: 45, finisher: 'ash', effects: false }] } });
+  assert.match(ang, /data-act="fin-by" data-val="angle" class="on"/);
+  assert.match(ang, /data-field="fin-angle"[^>]*value="45"/);
+  assert.match(ang, /vanishes/);
+  assert.ok(!/data-field="fin-effects"[^>]*checked/.test(ang));
+});

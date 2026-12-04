@@ -497,3 +497,90 @@ test('fragEdit: a finisher fills the clip; drawn-to and cut-from pick another to
   assert.equal(fragEdit(clip, 'like', 'soul-drain', ids).frag.seed, 7);
   assert.equal(clip.frag.behavior, undefined, 'the clip itself is untouched');
 });
+
+// ---- Finishers: a token plays a finisher's moves (no attacker: a token or an angle stands for the blow) ----
+import { FIN_GROUPS, finisherInfo, finPoseAt, finDirection } from "../../../scripts/engines/cutscene/cutscene-model.mjs";
+
+test("finisher clip: cleaned to a known finisher on a token, at the finisher's own length", () => {
+  const base = { ...newCutscene("F"), length: 10 };
+  const cs = unpackCutscene({ ...base, clips: [
+    { type: "fin", t: 1, d: 9, on: "G", finisher: "launch", from: "W", angle: 400, effects: false },
+    { type: "fin", t: 1, on: "G", finisher: "nope" },
+    { type: "fin", t: 1, finisher: "launch" },
+    { type: "fin", t: 2, on: "G", finisher: "cleave" },
+  ] });
+  const fins = cs.clips.filter((c) => c.type === "fin");
+  assert.equal(fins.length, 2);
+  assert.equal(fins[0].d, finisherInfo("launch").d);
+  assert.equal(fins[0].from, "W");
+  assert.equal(fins[0].angle, 355);
+  assert.equal(fins[0].effects, false);
+  assert.equal(fins[1].effects, true, "effects on by default");
+  assert.equal(fins[1].angle, 0);
+});
+
+test("finisher groups: every id is a finisher with moves and none breaks into pieces", () => {
+  const ids = Object.values(FIN_GROUPS).flat();
+  assert.ok(ids.includes("launch") && ids.includes("cleave"));
+  for (const id of ids) {
+    const f = finisherInfo(id);
+    assert.ok(f && f.d > 0, id);
+    assert.ok(!f.recipe.stages.some((s) => s.motion === "fragments"), id);
+  }
+  assert.equal(finisherInfo("slice-in-half"), null, "pieces finishers live on the Pieces row");
+});
+
+test("finisher info: how far a flung one lands and how it ends", () => {
+  assert.equal(finisherInfo("launch").lands, 3);
+  assert.equal(finisherInfo("ragdoll-tumble").ending, "body");
+  assert.ok(finisherInfo("ragdoll-tumble").lands > 2);
+  assert.equal(finisherInfo("cleave").lands, 0);
+  assert.equal(finisherInfo("ash").ending, "vanish");
+});
+
+test("finPoseAt: launch lands 3 squares along the blow and holds there", () => {
+  const clip = { type: "fin", t: 1, d: finisherInfo("launch").d, on: "G", finisher: "launch" };
+  assert.equal(finPoseAt(clip, 0.5, { x: 0, y: 1 }), null, "not started");
+  const end = finPoseAt(clip, 1 + clip.d, { x: 0, y: 1 });
+  assert.ok(Math.abs(end.x) < 1e-6 && Math.abs(end.y - 3) < 1e-6, JSON.stringify(end));
+  const later = finPoseAt(clip, 8, { x: 0, y: 1 });
+  assert.ok(Math.abs(later.y - 3) < 1e-6);
+  const mid = finPoseAt(clip, 1 + clip.d / 2, { x: 0, y: 1 });
+  assert.ok(mid.y > 0 && mid.y < 3);
+});
+
+test("finPoseAt: cleave stays down after the end; a vanisher is gone", () => {
+  const cleave = { type: "fin", t: 0, d: finisherInfo("cleave").d, on: "G", finisher: "cleave" };
+  const down = finPoseAt(cleave, 9, { x: 1, y: 0 });
+  assert.ok(Math.abs(down.rotation) > 0.3, "tipped over");
+  const ash = { type: "fin", t: 0, d: finisherInfo("ash").d, on: "G", finisher: "ash" };
+  assert.equal(finPoseAt(ash, 9, { x: 1, y: 0 }).alpha, 0);
+  assert.equal(finPoseAt(ash, 0.01, { x: 1, y: 0 }).alpha ?? 1, 1);
+});
+
+test("finDirection: away from the striking token, else the clip's angle", () => {
+  const d = finDirection({ from: "W", angle: 90 }, { x: 300, y: 100 }, { x: 100, y: 100 });
+  assert.deepEqual(d, { x: 1, y: 0 });
+  const a = finDirection({ angle: 90 }, { x: 0, y: 0 }, null);
+  assert.ok(Math.abs(a.x) < 1e-9 && Math.abs(a.y - 1) < 1e-9);
+  assert.deepEqual(finDirection({ from: "W", angle: 0 }, { x: 5, y: 5 }, { x: 5, y: 5 }), { x: 1, y: 0 }, "same spot: the angle");
+});
+
+test("finEffects: the finisher's effects without its moves, hits on the token, the landing where it lands", async () => {
+  const { finEffects } = await import("../../../scripts/engines/cutscene/cutscene-model.mjs");
+  const clip = { type: "fin", t: 0, on: "G", finisher: "blast" };
+  const r = finEffects(clip, { x: 500, y: 500 }, { x: 0, y: 1 }, 100);
+  assert.ok(r.stages.length > 0);
+  assert.ok(r.stages.every((s) => s.kind !== "motion"));
+  const { validateRecipe } = await import("../../../scripts/core/model.mjs");
+  assert.doesNotThrow(() => validateRecipe(r), "a recipe Animater plays");
+  const land = r.stages.find((s) => s.stageId === "landing");
+  assert.deepEqual(land.atPoint, { x: 500, y: 800 });
+  const hit = r.stages.find((s) => s.stageId === "blast");
+  assert.deepEqual(hit.atPoint, { x: 500, y: 500 });
+  // Sky launch's twinkle sits 3 squares along the blow (drawn east, turned with it).
+  const sky = finEffects({ type: "fin", t: 0, on: "G", finisher: "sky-launch" }, { x: 0, y: 0 }, { x: 0, y: 1 }, 100);
+  const tw = sky.stages.find((s) => s.stageId === "twinkle");
+  assert.ok(Math.abs(tw.offsetX) < 1e-9 && Math.abs(tw.offsetY - 3) < 1e-9, JSON.stringify(tw));
+  assert.equal(finEffects({ type: "fin", finisher: "nope" }, { x: 0, y: 0 }, { x: 1, y: 0 }, 100), null);
+});

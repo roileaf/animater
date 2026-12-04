@@ -147,12 +147,17 @@ export function hideTokenChrome(token) {
 // it may have walked somewhere for a later scene). A token broken into pieces is gone the same way.
 export function keptPositions(cs, endT, ids, scene) {
   const out = [];
-  for (const [id, at] of Object.entries(stageAt(cs, endT, { tokens: ids ?? undefined }).tokens)) {
+  // The token boxes from the scene's documents (not this screen's canvas), for where a finisher is struck from.
+  const grid = scene?.grid?.size ?? 100;
+  const spot = (id) => { const d = scene?.tokens?.get?.(id); return d ? { x: d.x, y: d.y, w: (d.width ?? 1) * grid, h: (d.height ?? 1) * grid, hidden: !!d.hidden } : null; };
+  for (const [id, at] of Object.entries(stageAt(cs, endT, { tokens: ids ?? undefined, spot }).tokens)) {
     const doc = scene?.tokens?.get?.(id);
-    // A broken token with no keys never moved: where its document stands.
+    // A token with no keys never moved: where its document stands (plus a finisher's landing).
     if (at.stay && !doc) continue;
-    const x = Math.round(at.stay ? doc.x : at.x), y = Math.round(at.stay ? doc.y : at.y);
-    if (!(at.alpha > 0)) {
+    let x = Math.round(at.stay ? doc.x : at.x), y = Math.round(at.stay ? doc.y : at.y);
+    // A finisher's landing ends on a square; one that vanished is gone (alpha 0).
+    if (at.pose) { x = Math.round((x + at.pose.x * grid) / grid) * grid; y = Math.round((y + at.pose.y * grid) / grid) * grid; }
+    if (!(at.alpha * (at.pose?.alpha ?? 1) > 0)) {
       if (doc && !doc.hidden) out.push({ _id: id, x, y, hidden: true });
       else if (doc && (doc.x !== x || doc.y !== y)) out.push({ _id: id, x, y });
       continue;

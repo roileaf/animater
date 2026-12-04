@@ -554,3 +554,14 @@ test('deleteSelected: a sun key', () => {
   assert.deepEqual(cs.sun.map((k) => k.id), ['s1']);
   assert.equal(deleteSelected(cs, { kind: 'sun', id: 'nope' }), false);
 });
+
+test('clipFromPayload: a finisher card dropped on a token plays it there, at its own length', () => {
+  const c = clipFromPayload('fin:launch', { t: 2, on: 'G' });
+  assert.equal(c.type, 'fin');
+  assert.equal(c.on, 'G');
+  assert.equal(c.finisher, 'launch');
+  assert.equal(c.effects, true);
+  assert.ok(c.d > 1);
+  assert.equal(clipFromPayload('fin:launch', { t: 2 }), null, 'needs a token');
+  assert.equal(clipFromPayload('fin:nope', { t: 2, on: 'G' }), null);
+});

@@ -2,7 +2,7 @@
 // inspector's, the library search, the timeline zoom, the top bar's cutscene list and "Tokens stay"). Split out of
 // cutscene-editor.mjs, which owns the editor state and hands this part what it needs through `host`. Foundry and the
 // DOM are touched only inside functions, so this file imports under plain node.
-import { tokenAt, setTokenKey, removeKey, addClip, keyNear, cleanFrag, fragEdit, setSunKey, PROP_DAMAGE, LIGHT_TURNS, LIGHT_ANIMS } from "../engines/cutscene/cutscene-model.mjs";
+import { tokenAt, setTokenKey, removeKey, addClip, keyNear, cleanFrag, fragEdit, finisherInfo, setSunKey, PROP_DAMAGE, LIGHT_TURNS, LIGHT_ANIMS } from "../engines/cutscene/cutscene-model.mjs";
 import { libAct, attachFx } from "./cutscene-editor-timeline.mjs";
 import { WEATHERS } from "../engines/motion/sky-weather.mjs";
 import { WIND_FROM } from "../engines/motion/sky-light.mjs";
@@ -149,6 +149,12 @@ export function inspectorPart(host) {
       }
       case "clip-delete": deleteSelection(); return true;
       case "frag-cutby": edit(() => { const c = selClip(); setFrag(c, "cutby", val); }); return true;
+      // Struck from a token (the first other one by name, to start) or from an angle.
+      case "fin-by": edit(() => {
+        const c = selClip();
+        if (c?.type !== "fin") return;
+        if (val === "token") { const other = c.from ?? tokenOrder().find((id) => id !== c.on); if (other) c.from = other; } else delete c.from;
+      }); return true;
       case "frag-reseed": edit(() => { const c = selClip(); if (c?.type === "frag") c.frag = cleanFrag({ ...c.frag, seed: undefined }); }); return true;
       default: return false;
     }
@@ -182,6 +188,10 @@ export function inspectorPart(host) {
       case "size": if (c && n > 0) edit(() => { c.size = n; }, el, { parts: ["top", "tl"] }); break;
       case "fx-scale":
       case "img-scale": if (c && n > 0) edit(() => { c.scale = n; }, el, { parts: ["top", "tl"] }); break;
+      case "fin-angle":
+        if (c?.type === "fin" && Number.isFinite(n)) edit(() => { c.angle = clamp(Math.round(n), 0, 355); }, el, { parts: ["top", "tl"] });
+        if (el.nextElementSibling) el.nextElementSibling.textContent = `${n}°`;
+        break;
       case "frag-pieces": case "frag-spread": case "frag-spin": case "frag-fall": case "frag-angle": case "frag-drift": case "frag-fade":
         if (c && Number.isFinite(n)) edit(() => { setFrag(c, FRAG_FIELDS[field], n); }, el, { parts: ["top", "tl"] });
         if (el.nextElementSibling) el.nextElementSibling.textContent = `${n}${field === "frag-angle" || field === "frag-spin" ? "°" : field === "frag-fade" ? " s" : ""}`;
@@ -226,6 +236,11 @@ export function inspectorPart(host) {
       case "fx-recipe": if (c && v) edit(() => { c.recipe = v; }); break;
       case "fx-on": setFxOn(c, v); break;
       case "frag-on": if (c?.type === "frag" && v) edit(() => { c.on = v; }); break;
+      // A finisher keeps its own length; the token it finishes is never the one striking it.
+      case "fin-id": { const f = finisherInfo(v); if (c?.type === "fin" && f) edit(() => { c.finisher = f.id; c.d = f.d; }); break; }
+      case "fin-on": if (c?.type === "fin" && v) edit(() => { c.on = v; if (c.from === v) delete c.from; }); break;
+      case "fin-from": if (c?.type === "fin" && v && v !== c.on) edit(() => { c.from = v; }); break;
+      case "fin-effects": if (c?.type === "fin") edit(() => { c.effects = !!el.checked; }); break;
       case "prop-tile": if (c?.type === "prop" && v) edit(() => { c.tile = v; }); break;
       case "sun-time": {
         const m = /^(\d{1,2}):(\d{2})/.exec(String(v));

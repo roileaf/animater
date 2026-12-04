@@ -3,7 +3,8 @@
 // the tokens where the cutscene puts them, keeps one PIXI object per clip in a container on the canvas, and fires the
 // effects and sounds that start. PIXI, canvas, foundry and game are only touched inside functions, so this file imports
 // under plain node.
-import { cameraAt, tokenAt, clipsAt, startsBetween, fadeAlpha, textLook, textPx, clipPlace, brokenAt, worldAt } from "../engines/cutscene/cutscene-model.mjs";
+import { cameraAt, tokenAt, clipsAt, startsBetween, fadeAlpha, textLook, textPx, clipPlace, brokenAt, worldAt, finDirection, finPoseAt, finEffects } from "../engines/cutscene/cutscene-model.mjs";
+import { combineMotionPoses } from "../engines/motion/motion.mjs";
 import { createFragmentRenderer } from "../engines/fragments/fragment-render.mjs";
 
 const DEFAULT_SCREEN_W = 1920;
@@ -39,6 +40,18 @@ export function stageAt(cs, t, opts = {}) {
     if (live && !live.has(id)) continue;
     tokens[id] = tokens[id] ? { ...tokens[id], alpha: 0 } : { stay: true, alpha: 0 };
   }
+  // A finisher poses its token from its start on (in squares: the painter turns them into px) and holds it after. One
+  // with no keys plays it where it stands (`stay`), seen as the real one is. `opts.spot(id)`: a token's box on the map
+  // {x, y, w, h, hidden} (default: the canvas), for its size and for one with no keys.
+  const spot = opts?.spot ?? canvasSpot;
+  for (const clip of cs?.clips ?? []) {
+    if (clip.type !== 'fin' || !(clip.t <= t) || (live && !live.has(clip.on))) continue;
+    const dir = finDirection(clip, centreOf(cs, clip.on, clip.t, spot), clip.from ? centreOf(cs, clip.from, clip.t, spot) : null);
+    const pose = finPoseAt(clip, t, dir);
+    if (!pose) continue;
+    const cur = tokens[clip.on] ?? { stay: true, alpha: spot(clip.on)?.hidden ? (gm ? GM_HIDDEN_ALPHA : 0) : 1 };
+    tokens[clip.on] = { ...cur, pose: cur.pose ? combineMotionPoses([cur.pose, pose]) : pose };
+  }
   const camWidth = (opts?.screenWidth ?? DEFAULT_SCREEN_W) / (camera?.scale ?? opts?.fallbackScale ?? 1);
   const objects = [];
   for (const clip of clipsAt(cs, t)) {
@@ -52,6 +65,21 @@ export function stageAt(cs, t, opts = {}) {
     objects.push(obj);
   }
   return { camera, tokens, objects, world: worldAt(cs, t) };
+}
+
+// A token's box on the canvas now {x, y, w, h, hidden} (its document's spot), or null.
+function canvasSpot(id) {
+  const token = globalThis.canvas?.tokens?.get?.(id);
+  if (!token) return null;
+  const doc = token.document;
+  return { x: doc?.x ?? token.x ?? 0, y: doc?.y ?? token.y ?? 0, w: token.w ?? 0, h: token.h ?? 0, hidden: !!doc?.hidden };
+}
+// A token's centre at time t (map px): where the cutscene has it, else where it stands; null when neither knows.
+function centreOf(cs, id, t, spot) {
+  const q = tokenAt(cs, id, t), s = spot?.(id);
+  const x = q ? q.x : s?.x, y = q ? q.y : s?.y;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return { x: x + (s?.w ?? 0) / 2, y: y + (s?.h ?? 0) / 2 };
 }
 
 function objectOf(clip, t, camWidth, tokens, cs) {
@@ -114,11 +142,19 @@ function applyHold() {
   for (const [id, h] of held) {
     const token = h.token;
     if (!token || token.destroyed || !token.mesh || token.mesh.destroyed) { held.delete(id); continue; }
-    const { alpha } = h.at;
-    // `stay`: a broken token with no keys keeps the spot it was grabbed at.
+    // A finisher's pose (squares) moves, turns, squashes and fades the picture, with its nameplate and bars.
+    const pose = h.at.pose, grid = globalThis.canvas?.dimensions?.size ?? 100;
+    const ox = pose ? pose.x * grid : 0, oy = pose ? pose.y * grid : 0;
+    const alpha = h.at.alpha * (pose?.alpha ?? 1);
+    // `stay`: a token with no keys keeps the spot it was grabbed at.
     const x = h.at.stay ? h.x : h.at.x, y = h.at.stay ? h.y : h.at.y;
-    token.position.set(x, y);
-    if (h.at.stay) token.mesh.position.set(h.meshX, h.meshY); else token.mesh.position.set(x + token.w / 2, y + token.h / 2);
+    token.position.set(x + ox, y + oy);
+    if (h.at.stay) token.mesh.position.set(h.meshX + ox, h.meshY + oy); else token.mesh.position.set(x + token.w / 2 + ox, y + token.h / 2 + oy);
+    if (pose) {
+      token.mesh.rotation = h.rotation + pose.rotation;
+      token.mesh.scale.set(h.sx * pose.scale * (pose.scaleX ?? 1), h.sy * pose.scale * (pose.scaleY ?? 1));
+      h.posed = true;
+    } else if (h.posed) { token.mesh.rotation = h.rotation; token.mesh.scale.set(h.sx, h.sy); h.posed = false; }
     // The cutscene's alpha is absolute (times the token's own configured opacity), not times the look the token had when
     // it was grabbed: a token grabbed while hidden must still fade in fully.
     const own = Number.isFinite(token.document?.alpha) ? token.document.alpha : 1;
@@ -137,7 +173,7 @@ function holdTokens(tokens) {
     if (!token?.mesh) continue;
     let h = held.get(id);
     if (!h || h.token !== token) {
-      h = { token, x: token.position.x, y: token.position.y, meshX: token.mesh.position.x, meshY: token.mesh.position.y, alpha: token.mesh.alpha, tokenAlpha: token.alpha, renderable: token.renderable, docX: token.document?.x, docY: token.document?.y, hidden: !!token.document?.hidden, at };
+      h = { token, x: token.position.x, y: token.position.y, meshX: token.mesh.position.x, meshY: token.mesh.position.y, alpha: token.mesh.alpha, tokenAlpha: token.alpha, renderable: token.renderable, rotation: token.mesh.rotation ?? 0, sx: token.mesh.scale?.x ?? 1, sy: token.mesh.scale?.y ?? 1, docX: token.document?.x, docY: token.document?.y, hidden: !!token.document?.hidden, at };
       held.set(id, h);
     }
     h.at = at;
@@ -171,6 +207,7 @@ function releaseToken(id) {
     token.alpha = revealed ? (token._getTargetAlpha?.() ?? 1) : h.tokenAlpha;
     if (token.mesh && !token.mesh.destroyed) token.mesh.alpha = revealed ? token.alpha * (token.document?.alpha ?? 1) : h.alpha;
     token.renderable = h.renderable;
+    if (h.posed && token.mesh && !token.mesh.destroyed) { token.mesh.rotation = h.rotation; token.mesh.scale.set(h.sx, h.sy); }
     token.renderFlags?.set?.({ refreshPosition: true, refreshMesh: true, refreshState: true, refreshVisibility: true });
   } catch { /* the token went away meanwhile */ }
 }
@@ -465,6 +502,20 @@ export function createStage(deps = {}) {
     } catch (error) { console.warn(`Animater | cutscene effect "${name}"`, error); }
   }
 
+  // A finisher's hits, dust and flames (its moves are posed by stageAt), struck by its token or the token itself.
+  function fireFinisher(cs, clip) {
+    const token = canvas()?.tokens?.get?.(clip.on);
+    if (!token) return;
+    try {
+      const centre = centreOf(cs, clip.on, clip.t, canvasSpot);
+      const dir = finDirection(clip, centre, clip.from ? centreOf(cs, clip.from, clip.t, canvasSpot) : null);
+      const recipe = finEffects(clip, centre, dir, canvas()?.dimensions?.size ?? 100);
+      if (!recipe?.stages?.length) return;
+      const source = (clip.from && canvas()?.tokens?.get?.(clip.from)) || token;
+      Promise.resolve(deps.playLocal?.(recipe, { source, targets: [token] })).catch((error) => console.warn(`Animater | cutscene finisher "${clip.finisher}"`, error));
+    } catch (error) { console.warn(`Animater | cutscene finisher "${clip.finisher}"`, error); }
+  }
+
   function fireSound(clip) {
     const src = String(clip.file ?? '').trim();
     const helper = globalThis.foundry?.audio?.AudioHelper;
@@ -487,6 +538,7 @@ export function createStage(deps = {}) {
     for (const clip of startsBetween(cs, t0, t1)) {
       if (clip.type === 'fx' && clip.source === 'animater') fireRecipe(clip);
       else if (clip.type === 'sound') fireSound(clip);
+      else if (clip.type === 'fin' && clip.effects) fireFinisher(cs, clip);
     }
   }
 
