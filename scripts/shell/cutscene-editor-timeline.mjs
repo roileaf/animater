@@ -204,3 +204,27 @@ export function tokenInfo(cs, placeables) {
   for (const id of Object.keys(cs?.tokens ?? {})) if (!out[id]) out[id] = { name: '', img: '', gone: true };
   return out;
 }
+
+// ---- Delete: whatever is selected comes out of the cutscene ----
+// Any key goes, the first one too: the next key then opens the track. A token's last key takes the token out of
+// the cutscene; with no camera key left, the cutscene keeps the view the players already have. True when one went.
+export function deleteSelected(cs, sel) {
+  if (!cs || !sel) return false;
+  if (sel.kind === 'clip') {
+    const i = cs.clips.findIndex((c) => c.id === sel.id);
+    if (i < 0) return false;
+    cs.clips.splice(i, 1);
+    return true;
+  }
+  if (sel.kind === 'wait') {
+    const before = cs.waits.length;
+    cs.waits = cs.waits.filter((w) => w !== sel.t);
+    return cs.waits.length !== before;
+  }
+  const list = sel.kind === 'cam' ? cs.cam : sel.kind === 'tokkey' ? cs.tokens?.[sel.tok] : null;
+  const i = list ? list.findIndex((k) => k.id === sel.id) : -1;
+  if (i < 0) return false;
+  list.splice(i, 1);
+  if (sel.kind === 'tokkey' && !list.length) delete cs.tokens[sel.tok];
+  return true;
+}

@@ -104,13 +104,14 @@ test("camera key inspector: Cut/Glide and glide slider max is the gap", () => {
   assert.match(h, /data-act="cam-frame" data-val="T1"/);
 });
 
-test("camera key inspector: first key has no mode, cut key has no slider", () => {
+test("camera key inspector: first key has no mode but can be removed, cut key has no slider", () => {
   const s = base();
   s.sel = { kind: "cam", id: "c1" };
   let h = inspectorHtml(s);
   assert.match(h, /Where the cutscene opens/);
   assert.doesNotMatch(h, /cam-mode/);
-  assert.doesNotMatch(h, /key-delete/);
+  assert.match(h, /data-act="key-delete"/);
+  assert.match(h, /next key opens the cutscene/);
   s.sel = { kind: "cam", id: "c3" };
   h = inspectorHtml(s);
   assert.doesNotMatch(h, /data-field="glide"/);
@@ -127,7 +128,9 @@ test("token key inspector: Visible/Hidden and effect on token", () => {
   assert.match(h, /Effect on Lich/);
   assert.match(h, /key-delete/);
   s.sel = { kind: "tokkey", tok: "T1", id: "k1" };
-  assert.doesNotMatch(inspectorHtml(s), /key-delete/);
+  assert.match(inspectorHtml(s), /data-act="key-delete">🗑 Remove this key/);
+  s.cs.tokens.T1 = s.cs.tokens.T1.filter((k) => k.id === "k1");
+  assert.match(inspectorHtml(s), /Take Lich out of the cutscene/);
 });
 
 test("token selected with no key near the playhead offers Appear and Vanish", () => {
@@ -431,4 +434,13 @@ test("a JB2A clip whose key is not a library entry still reads as a name, not th
   assert.match(insp, /<h3>✦ Explosion 01 <span class="jbtag">JB2A<\/span>/);
   // Its looks come from the entry that holds its file.
   assert.match(insp, /<option value="j\/e01b\.webm" selected>01 Blue<\/option>/);
+});
+
+test('a selected wait is highlighted and the inspector offers to remove it', () => {
+  const cs = { id: 'a', name: 'A', length: 10, cam: [], tokens: {}, clips: [], waits: [2.5] };
+  const s = { cs, t: 0, sel: { kind: 'wait', t: 2.5 }, tokens: {}, pps: 80 };
+  assert.match(timelineHtml(s), /class="wait sel" data-wait="2.5"/);
+  const h = inspectorHtml(s);
+  assert.match(h, /Wait at 2\.5s/);
+  assert.match(h, /data-act="delete-selection"/);
 });

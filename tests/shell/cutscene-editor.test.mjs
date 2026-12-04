@@ -4,7 +4,7 @@ import {
   undoRedo, timeFromX, snapTime, dragClip, dragKey, dragWait, dragLength, playStep, editorKey, viewFor, libAct,
   clipFromPayload, tokenInfo, snapshotOf, restoreSnapshot, EDITOR_INSETS, DIRECTOR_ZOOM_OUT,
   editorOpen, closeCutsceneEditor, openCutsceneEditor, typesText, revealAfterPresent, editorPresentStarted, editorPresentEnded,
-  paintSig, playersWatching, tokenDropSpot, setCanvasEdit, cutsceneApi,
+  paintSig, playersWatching, tokenDropSpot, setCanvasEdit, cutsceneApi, deleteSelected,
 } from '../../scripts/shell/cutscene-editor.mjs';
 import { canvasEdit } from '../../scripts/shell/cutscene-canvas-edit.mjs';
 import { newCutscene } from '../../scripts/engines/cutscene/cutscene-model.mjs';
@@ -472,4 +472,28 @@ test('after a present ends the editor repaints the stage even with nothing else 
     r.tick();
     assert.ok(r.reads() > before, 'the released stage is painted again');
   } finally { r.done(); }
+});
+
+test('deleteSelected removes any key, the first one too, and waits', () => {
+  const cs = {
+    cam: [{ id: 'c1', t: 0 }, { id: 'c2', t: 2 }],
+    tokens: { T1: [{ id: 'k1', t: 0 }, { id: 'k2', t: 3 }] },
+    clips: [{ id: 'x1', t: 1, d: 1 }],
+    waits: [1.5, 4],
+  };
+  assert.equal(deleteSelected(cs, { kind: 'cam', id: 'c1' }), true);
+  assert.deepEqual(cs.cam.map((k) => k.id), ['c2']);
+  assert.equal(deleteSelected(cs, { kind: 'cam', id: 'c2' }), true);
+  assert.deepEqual(cs.cam, []);
+  assert.equal(deleteSelected(cs, { kind: 'tokkey', tok: 'T1', id: 'k1' }), true);
+  assert.deepEqual(cs.tokens.T1.map((k) => k.id), ['k2']);
+  // The token's last key takes it out of the cutscene.
+  assert.equal(deleteSelected(cs, { kind: 'tokkey', tok: 'T1', id: 'k2' }), true);
+  assert.equal(cs.tokens.T1, undefined);
+  assert.equal(deleteSelected(cs, { kind: 'wait', t: 1.5 }), true);
+  assert.deepEqual(cs.waits, [4]);
+  assert.equal(deleteSelected(cs, { kind: 'clip', id: 'x1' }), true);
+  assert.deepEqual(cs.clips, []);
+  assert.equal(deleteSelected(cs, { kind: 'wait', t: 9 }), false);
+  assert.equal(deleteSelected(cs, null), false);
 });

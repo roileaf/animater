@@ -74,7 +74,7 @@
 //     .lane[data-row]         "ruler" | "cam" | "tok:<tokenId>" | "text" | "fx" | "img" | "sound": click to scrub
 //     .clip[data-clip]        drag to move; its .eg[data-edge="l"|"r"] ends drag to change the length
 //     .key[data-key]          "cam:<keyId>" or "tok:<tokenId>:<keyId>": click selects, drag moves along the row
-//     .wait[data-wait]        a pause marker on the ruler (value = its time): drag to move, double-click to remove
+//     .wait[data-wait]        a pause marker on the ruler (value = its time): drag to move, click + Delete or double-click to remove
 //   Time maps to pixels as X(t) = 10 + t * pps, inside the lanes column.
 //
 // ---- state `s` ---------------------------------------------------------------------------------------------------
@@ -185,6 +185,7 @@ export const EDITOR_CSS = `
 .anim-cut-editor .key.tk{background:var(--tok)}
 .anim-cut-editor .key.cut{border-radius:0;background:#fff}
 .anim-cut-editor .key.sel{box-shadow:0 0 0 3px #fff}
+.anim-cut-editor .wait.sel{background:#ffffff26;border-radius:3px;color:#fff}
 .anim-cut-editor .key.hid{background:#3a3d47}
 .anim-cut-editor .playhead{position:absolute;top:0;bottom:0;width:2px;background:#ff3b3b;pointer-events:none;z-index:5}
 .anim-cut-editor .playhead::before{content:"";position:absolute;top:0;left:-6px;border:7px solid transparent;border-top-color:#ff3b3b}
@@ -347,7 +348,8 @@ function camInspector(s) {
   return `<h3>🎥 Camera at ${f1(k.t)}s</h3>${mode}`
     + `<div class="row"><label>Zoom</label><button data-act="cam-zoom" data-val="1.25">＋</button><button data-act="cam-zoom" data-val="0.8">－</button><span class="dimtxt">${Math.round((k.scale || 1) * 100)}%</span></div>`
     + (toks.length ? `<div class="row"><label>Frame on</label>${toks.map((id) => `<button data-act="cam-frame" data-val="${esc(id)}">${esc(tokName(s, id))}</button>`).join('')}</div>` : '')
-    + (first ? '' : '<div class="row"><button data-act="key-delete">🗑 Remove this camera key</button></div>');
+    + '<div class="row"><button data-act="key-delete">🗑 Remove this camera key</button></div>'
+    + (first && keys.length > 1 ? '<div class="help">Remove it and the next key opens the cutscene.</div>' : '');
 }
 
 function tokInspector(s) {
@@ -366,7 +368,7 @@ function tokInspector(s) {
     + `<div class="row"><label>Seen</label><span class="seg"><button data-act="tok-vis" data-val="1" class="${k.hidden ? '' : 'on'}">👁 Visible</button><button data-act="tok-vis" data-val="0" class="${k.hidden ? 'on' : ''}">🚫 Hidden</button></span></div>`
     + `<div class="help">Hidden tokens fade in or out over half a second.</div>`
     + `<div class="row"><button data-act="tok-fx" data-val="${esc(sel.tok)}">✦ Effect on ${esc(name)}…</button></div>`
-    + (first ? '' : '<div class="row"><button data-act="key-delete">🗑 Remove this key</button></div>');
+    + `<div class="row"><button data-act="key-delete">🗑 ${keys.length > 1 ? 'Remove this key' : `Take ${esc(name)} out of the cutscene`}</button></div>`;
 }
 
 function clipInspector(s) {
@@ -427,6 +429,10 @@ export function inspectorHtml(s) {
   if (sel?.kind === 'cam') h = camInspector(s);
   else if (sel?.kind === 'tok' || sel?.kind === 'tokkey') h = tokInspector(s);
   else if (sel?.kind === 'clip') h = clipInspector(s);
+  else if (sel?.kind === 'wait' && (s.cs?.waits ?? []).includes(sel.t)) {
+    h = `<h3>⏸ Wait at ${f1(sel.t)}s</h3><div class="help">Play and Present stop here until you press Continue.</div>`
+      + '<div class="row"><button data-act="delete-selection">🗑 Remove this wait</button></div>';
+  }
   return h ?? HOW;
 }
 
@@ -475,7 +481,7 @@ export function timelineHtml(s) {
     if (step === 1 && sec + 0.5 <= len) ruler += `<div class="tick minor" style="left:${X(sec + 0.5)}px"></div>`;
   }
   ruler += `<div class="lenend" data-len="1" style="left:${X(cs.length)}px" title="Drag to change how long the cutscene is"></div>`;
-  for (const w of cs.waits ?? []) ruler += `<div class="wait" data-wait="${esc(w)}" style="left:${X(w)}px" title="Waits here for you. Drag to move, double-click to remove.">⏸</div>`;
+  for (const w of cs.waits ?? []) ruler += `<div class="wait${sel?.kind === 'wait' && sel.t === w ? ' sel' : ''}" data-wait="${esc(w)}" style="left:${X(w)}px" title="Waits here for you. Drag to move; click it and press Delete to remove.">⏸</div>`;
   row('<div class="head ruler">Time</div>', `<div class="lane ruler" data-row="ruler">${ruler}</div>`);
 
   // camera

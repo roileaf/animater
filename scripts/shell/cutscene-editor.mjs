@@ -16,7 +16,7 @@
 // - setEditorLibrary(factory): the library data. factory(api) runs on open, fills api.state.lib and calls
 //   api.render('lib'); it returns {destroy?, act?(act, val, el) -> true when handled, rendered?(panelEl, part)}.
 import {
-  newCutscene, cameraAt, removeKey, addClip, removeClip, splitClip, fitLength,
+  newCutscene, cameraAt, addClip, splitClip, fitLength,
 } from "../engines/cutscene/cutscene-model.mjs";
 import { stageAt, createStage } from "./cutscene-stage.mjs";
 import { canvasEdit } from "./cutscene-canvas-edit.mjs";
@@ -27,13 +27,13 @@ import { EDITOR_CSS, editorHtml, topBarHtml, libraryHtml, inspectorHtml, timelin
 import {
   undoRedo, snapshotOf, restoreSnapshot, timeFromX, snapTime, dragClip, dragKey, dragWait, dragLength, playStep,
   editorKey, viewFor, libAct, clipFromPayload, tokenInfo, EDITOR_INSETS, LANE_PAD, typesText, revealAfterPresent,
-  paintSig, playersWatching, tokenDropSpot,
+  paintSig, playersWatching, tokenDropSpot, deleteSelected,
 } from "./cutscene-editor-timeline.mjs";
 
 export {
   undoRedo, timeFromX, snapTime, dragClip, dragKey, dragWait, dragLength, playStep, editorKey, viewFor, libAct,
   clipFromPayload, tokenInfo, snapshotOf, restoreSnapshot, EDITOR_INSETS, DIRECTOR_ZOOM_OUT, typesText, revealAfterPresent,
-  paintSig, playersWatching, tokenDropSpot,
+  paintSig, playersWatching, tokenDropSpot, deleteSelected,
 } from "./cutscene-editor-timeline.mjs";
 
 const SAVE_DELAY_MS = 400;
@@ -657,15 +657,10 @@ function timelineAct(act) {
   return false;
 }
 
-// The first camera key and a token's first key stay: they are where the cutscene opens.
 function deleteSelection() {
   const sel = ed.sel;
   if (!sel) return;
-  edit((cs) => {
-    if (sel.kind === "clip") removeClip(cs, sel.id);
-    else if (sel.kind === "cam" && byT(cs.cam)[0]?.id !== sel.id) removeKey(cs, "cam", sel.id);
-    else if (sel.kind === "tokkey" && byT(cs.tokens[sel.tok])[0]?.id !== sel.id) removeKey(cs, "tok", sel.id);
-  });
+  edit((cs) => { deleteSelected(cs, sel); });
   select(null);
 }
 
@@ -704,7 +699,9 @@ function onTimelineDown(e) {
   } else if (lenEl) {
     drag = { type: "len", x0: x, len0: len };
   } else if (waitEl) {
-    drag = { type: "wait", w: Number(waitEl.dataset.wait), cur: null, x0: x, len };
+    const w = Number(waitEl.dataset.wait);
+    sel = { kind: "wait", t: w };
+    drag = { type: "wait", w, cur: null, x0: x, len };
   } else {
     drag = { type: "scrub" };
     setTime(snapTime(timeFromX(x, ed.pps, len), e.shiftKey));
@@ -772,6 +769,8 @@ function onTimelineUp() {
   for (const list of Object.values(cs.tokens)) list.sort((a, b) => a.t - b.t);
   cs.waits.sort((a, b) => a - b);
   cs.clips.sort((a, b) => a.t - b.t);
+  // A dragged wait stays selected at its new time.
+  if (d?.type === "wait" && d.cur != null && ed.sel?.kind === "wait") select({ kind: "wait", t: d.cur });
 }
 
 function onTimelineDouble(e) {
@@ -779,6 +778,7 @@ function onTimelineDouble(e) {
   if (!waitEl) return;
   const w = Number(waitEl.dataset.wait);
   edit((cs) => { cs.waits = cs.waits.filter((q) => q !== w); });
+  if (ed.sel?.kind === "wait") select(null);
 }
 
 // ---- Drag and drop from the library onto a timeline row: at that time, at the camera's centre ----
