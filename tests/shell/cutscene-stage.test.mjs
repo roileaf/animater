@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { stageAt, pickTopmost, createStage, mediaTarget, speakerLabel } from "../../scripts/shell/cutscene-stage.mjs";
+import { stageAt, pickTopmost, createStage, mediaTarget, speakerLabel, PLACING_ALPHA } from "../../scripts/shell/cutscene-stage.mjs";
 import { newCutscene } from "../../scripts/engines/cutscene/cutscene-model.mjs";
 
 const base = () => {
@@ -392,4 +392,19 @@ test('speakerLabel: a speaker id shows as the token name, never the raw id', () 
   assert.equal(speakerLabel('Narrator', nameOf), 'Narrator');
   assert.equal(speakerLabel('', nameOf), '');
   assert.equal(speakerLabel(undefined, nameOf), '');
+});
+
+test('stageAt placing: words and pictures at their very start can be seen and grabbed', () => {
+  const cs = { length: 10, cam: [], tokens: {}, waits: [], clips: [
+    { id: 'w', type: 'text', t: 2, d: 3, x: 0, y: 0, text: 'Hello there', font: 'title', size: 48, color: '#fff', anim: 'type' },
+    { id: 'p', type: 'img', t: 2, d: 3, x: 0, y: 0, file: 'a.webp', scale: 1 },
+  ] };
+  const exact = stageAt(cs, 2, {});
+  assert.equal(exact.objects.find((o) => o.id === 'w').text, '');
+  assert.equal(exact.objects.find((o) => o.id === 'p').alpha, 0);
+  const placing = stageAt(cs, 2, { placing: true });
+  const w = placing.objects.find((o) => o.id === 'w');
+  assert.equal(w.text, 'Hello there');
+  assert.ok(w.alpha >= PLACING_ALPHA);
+  assert.equal(placing.objects.find((o) => o.id === 'p').alpha, PLACING_ALPHA);
 });

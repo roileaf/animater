@@ -280,7 +280,8 @@ export function canvasEdit(api) {
   function objectBoxes(event, p) {
     const out = [];
     const id = api.stage?.()?.objectAt?.({ x: event.clientX, y: event.clientY });
-    if (id) out.push({ id, x: p.x, y: p.y, w: 0, h: 0 });
+    // Words and pictures are drawn above the tokens: a press on one takes it, not the token under it.
+    if (id) out.push({ id, x: p.x, y: p.y, w: 0, h: 0, top: true });
     const r = MARKER_PX / viewScale();
     for (const m of markers()) out.push({ id: m.id, x: m.x, y: m.y, r, top: !!m.on });
     return out;

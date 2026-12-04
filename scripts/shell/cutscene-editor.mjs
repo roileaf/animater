@@ -546,7 +546,7 @@ function paint() {
     return;
   }
   ed.paintSig = sig;
-  const stage = stageAt(ed.cs, ed.t, { tokens: ids, gm: ed.view === "dir", screenWidth: screen[0] });
+  const stage = stageAt(ed.cs, ed.t, { tokens: ids, gm: ed.view === "dir", placing: ed.view === "dir" && !ed.playing, screenWidth: screen[0] });
   ed.painted = stage;
   // A frame drag on the map holds the view still (holdView), or following would slide the map under the pointer.
   const target = !ed.holdView && (ed.view === "pl" || ed.follow) ? viewFor(stage.camera, { view: ed.view, screen }) : null;

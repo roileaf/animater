@@ -16,9 +16,13 @@ const isVideoFile = (file) => VIDEO_EXT.test(String(file ?? ""));
 // is; one no longer on the scene is left out too, and so are clips placed on it. `opts.gm`: in the director's view a
 // hidden token still shows, faintly. `opts.screenWidth`: the screen's width in pixels, for the size of words.
 // Animater recipe clips and sounds are fired, not painted, so they are not objects.
+// opts.placing (the GM editing, not playing): words and pictures inside their time show at least PLACING_ALPHA and
+// typed words in full, so one dropped at the playhead (where it starts faded out) can be seen and grabbed.
+export const PLACING_ALPHA = 0.5;
 export function stageAt(cs, t, opts = {}) {
   const live = opts?.tokens;
   const gm = !!opts?.gm;
+  const placing = !!opts?.placing;
   const camera = cameraAt(cs, t);
   const tokens = {};
   for (const id of Object.keys(cs?.tokens || {})) {
@@ -33,7 +37,12 @@ export function stageAt(cs, t, opts = {}) {
   for (const clip of clipsAt(cs, t)) {
     if (clip.on && live && !live.has(clip.on)) continue;
     const obj = objectOf(clip, t, camWidth, tokens);
-    if (obj) objects.push(obj);
+    if (!obj) continue;
+    if (placing && (clip.type === 'text' || clip.type === 'img')) {
+      obj.alpha = Math.max(PLACING_ALPHA, obj.alpha);
+      if (clip.type === 'text') { obj.text = String(clip.text ?? ''); obj.scale = 1; }
+    }
+    objects.push(obj);
   }
   return { camera, tokens, objects };
 }
