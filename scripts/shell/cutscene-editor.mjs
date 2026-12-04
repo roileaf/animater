@@ -647,7 +647,7 @@ function libraryAct(act, val) {
 // The inspector's buttons and every panel's fields live in cutscene-editor-inspector.mjs.
 const insp = inspectorPart({
   get state() { return ed; },
-  edit, select, render, endGesture, switchTo, hint, screenDims, isField,
+  edit, select, render, endGesture, switchTo, hint, screenDims, isField, setTime: (t) => setTime(t),
   deleteSelection: () => deleteSelection(),
 });
 const { inspectorAct, onFocusIn, onFocusOut, onInput, onChange, selClip, tokenSpot } = insp;

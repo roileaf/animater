@@ -473,11 +473,16 @@ test('the sound being auditioned shows ■ to stop it; the others show ▶', () 
   assert.match(h, /data-act="sound-preview" data-val="b.ogg"[^>]*title="Listen">▶/);
 });
 
-test("a word with moves shows its marks on its bar and a Clear moves button", () => {
+test("a word with moves shows its marks on its bar, one row per move to go to or delete, and Clear all for several", () => {
   const cs = { id: "x", name: "T", length: 10, cam: [], tokens: {}, waits: [], clips: [{ id: "w", type: "text", t: 1, d: 4, text: "Go", x: 0, y: 0, font: "title", size: 48, color: "#fff", anim: "fade", moves: [{ id: "m", t: 2, x: 5, y: 5 }] }] };
   const s = { cs, t: 0, sel: { kind: "clip", id: "w" }, tokens: {}, lib: {}, zoom: 1 };
   assert.match(timelineHtml(s), /class="mv"/);
+  assert.match(inspectorHtml(s), /data-act="clip-move-del" data-val="m"/);
+  assert.match(inspectorHtml(s), /data-act="clip-move-go" data-val="m"[^>]*>◆ 3.0 s/);
+  assert.doesNotMatch(inspectorHtml(s), /clip-moves-clear/);
+  cs.clips[0].moves.push({ id: "m2", t: 3, x: 1, y: 1 });
   assert.match(inspectorHtml(s), /data-act="clip-moves-clear"/);
+  assert.equal(inspectorHtml(s).match(/clip-move-del/g).length, 2);
   cs.clips[0].moves = undefined;
   assert.doesNotMatch(timelineHtml(s), /class="mv"/);
   assert.doesNotMatch(inspectorHtml(s), /clip-moves-clear/);

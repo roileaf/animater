@@ -344,8 +344,10 @@ function whereRow(s, c) {
 
 // Words and pictures: how to make them move, and how many moves they have.
 export function movesRow(c) {
-  const n = (c.moves ?? []).length;
-  return `<div class="row"><label>Moves</label>${n ? `<span>${n} ◆</span><button data-act="clip-moves-clear" title="It stays where it starts">Clear moves</button>` : '<span>None</span>'}</div>`
+  const list = c.moves ?? [];
+  const n = list.length;
+  return `<div class="row"><label>Moves</label>${n ? `<span>${n} ◆</span>${n > 1 ? '<button data-act="clip-moves-clear" title="It stays where it starts">Clear all</button>' : ''}` : '<span>None</span>'}</div>`
+    + list.map((m) => `<div class="row mvrow"><button data-act="clip-move-go" data-val="${esc(m.id)}" title="Put the playhead here">◆ ${f1(c.t + m.t)} s</button><button data-act="clip-move-del" data-val="${esc(m.id)}" title="Remove this move">✕</button></div>`).join('')
     + '<div class="help">Put the playhead later and drag it on the map: it glides there. Its ◆ marks show on its bar.</div>';
 }
 
