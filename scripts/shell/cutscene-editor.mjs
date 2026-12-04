@@ -25,6 +25,7 @@ import { inspectorPart } from "./cutscene-editor-inspector.mjs";
 import { presentCutscene, presenting, loadCutscenes, saveCutscene, deleteCutscene, initPresent, stopPresenting } from "./cutscene-present.mjs";
 import { CUT_TOURS, CUT_TOUR_ID, tourCast, runCutsceneTour } from "../ui/cutscene-tour.mjs";
 import { PRACTICE_OPS } from "./cutscene-practice-scene.mjs";
+import { playCutsceneRef, findAnyCutscene, cutsceneLink } from "./cutscene-journal.mjs";
 import { EDITOR_CSS, editorHtml, topBarHtml, libraryHtml, inspectorHtml, timelineHtml, esc } from "../ui/cutscene-editor-html.mjs";
 import {
   undoRedo, snapshotOf, restoreSnapshot, timeFromX, snapTime, dragClip, dragKey, dragWait, dragLength, playStep,
@@ -1013,20 +1014,17 @@ const api = {
 };
 
 // The macro API (main.mjs hangs it on the module's api as `cutscene`): open the editor, list this scene's cutscenes,
-// present one by id or name (case-insensitive) to every screen, or stop. present() is false when none matches.
+// present one by id or name (case-insensitive) to every screen, link() one for a journal, or stop.
+// present(nameOrId, { scene }) looks on this scene first, then on every scene (or only on `scene`, an id or a name);
+// a cutscene on another scene activates that scene for everyone first. It resolves true once the cutscene plays.
 export function cutsceneApi() {
   const mine = () => Object.values(loadCutscenes(globalThis.canvas?.scene));
   return {
     open: (id) => openCutsceneEditor(id),
     list: () => mine().map((cs) => ({ id: cs.id, name: cs.name })),
-    present: (nameOrId) => {
-      const key = String(nameOrId ?? "").trim().toLowerCase();
-      if (!key) return false;
-      const all = mine();
-      const cs = all.find((c) => c.id === nameOrId) ?? all.find((c) => String(c.name ?? "").trim().toLowerCase() === key);
-      if (!cs) { notify("warn", `No cutscene named "${String(nameOrId).trim()}" on this scene.`); return false; }
-      return presentCutscene(cs);
-    },
+    present: async (nameOrId, { scene } = {}) => (String(nameOrId ?? "").trim() ? playCutsceneRef(String(nameOrId).trim(), scene) : false),
+    // The journal link to a cutscene ("@Cutscene[sceneId.id]{name}"), or null.
+    link: (nameOrId, { scene } = {}) => { const f = findAnyCutscene(String(nameOrId ?? ""), scene); return f ? cutsceneLink({ sceneId: f.sceneId, id: f.cs.id, name: f.cs.name }) : null; },
     stop: () => stopPresenting(),
   };
 }

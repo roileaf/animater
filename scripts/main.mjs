@@ -410,6 +410,7 @@ import { cutsceneHeard, initPresent, cutsceneHolds } from "./shell/cutscene-pres
 import { initCutsceneEditor, cutsceneApi } from "./shell/cutscene-editor.mjs";
 import { lightBlend, aheadOf, lightOwnReach } from "./engines/cutscene/cutscene-model.mjs";
 import { toggleCutsceneList, initCutsceneQuick } from "./shell/cutscene-quick.mjs";
+import { initCutsceneJournal } from "./shell/cutscene-journal.mjs";
 import { createMapBuilder } from "./shell/map-builder.mjs";
 import { createSkyLook } from "./shell/sky-look.mjs";
 import { createSmoke } from "./shell/smoke.mjs";
@@ -18203,6 +18204,8 @@ Hooks.once("ready", () => {
   const cutsceneDeps = { findRecipe, playLocal: (recipe, context) => playTest(recipe, context, { preview: true }), world: cutsceneWorld, tokenshade: cutsceneTokenshade };
   initPresent(cutsceneDeps);
   initCutsceneQuick();
+  // @Cutscene[...] links in journals, and cutscenes dragged from the 🎬 list into a journal (shell/cutscene-journal.mjs).
+  initCutsceneJournal();
   initCutsceneEditor({ ...cutsceneDeps, listRecipes: () => recipes().map((r) => ({ id: r.id, name: r.name, group: r.group })), mediaLoader: mediaLibraryLoader });
   game.modules.get(ID).api = {
     // Cutscenes on this scene: open(id?) the editor, list() them, present(nameOrId) to every screen, stop().

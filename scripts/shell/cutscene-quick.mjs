@@ -97,7 +97,7 @@ function onDragStart(e) {
   if (!grip || !e.dataTransfer) return;
   const cs = loadCutscenes(pop?.scene)[grip.dataset.dragCs];
   if (!cs) return;
-  e.dataTransfer.setData("text/plain", JSON.stringify({ type: QUICK_DRAG_TYPE, id: cs.id, name: cs.name }));
+  e.dataTransfer.setData("text/plain", JSON.stringify({ type: QUICK_DRAG_TYPE, sceneId: pop?.scene?.id, id: cs.id, name: cs.name }));
   e.dataTransfer.effectAllowed = "copy";
 }
 

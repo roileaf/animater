@@ -444,12 +444,27 @@ test('dropGesture takes back the step a cancelled gesture made, keeping the sele
   } finally { r.done(); }
 });
 
-test('the macro present warns when no cutscene matches', () => {
+test('the macro present warns when no cutscene matches', async () => {
   const r = openRig();
   try {
-    assert.equal(cutsceneApi().present('No such scene'), false);
+    assert.equal(await cutsceneApi().present('No such scene'), false);
     assert.match(r.warned[0], /No cutscene named "No such scene"/);
   } finally { r.done(); }
+});
+
+test('the macro API finds cutscenes on any scene, or on the one named, and writes their journal link', async () => {
+  const r = openRig();
+  try {
+    const town = { id: 'TownScene0000001', name: 'Town', flags: { animater: { cutscenes: { abc: { id: 'abc', name: 'The ambush', length: 5, cam: [], tokens: {}, clips: [], waits: [] } } } } };
+    const cave = { id: 'CaveScene0000002', name: 'Cave', flags: { animater: { cutscenes: { ghi: { id: 'ghi', name: 'The ambush', length: 5, cam: [], tokens: {}, clips: [], waits: [] } } } } };
+    globalThis.game.scenes = { contents: [town, cave], get: (id) => [town, cave].find((s) => s.id === id) };
+    const api = cutsceneApi();
+    assert.equal(api.link('The ambush', { scene: 'Cave' }), '@Cutscene[CaveScene0000002.ghi]{The ambush}');
+    assert.equal(api.link('abc'), '@Cutscene[TownScene0000001.abc]{The ambush}');
+    assert.equal(api.link('Nope'), null);
+    assert.equal(await api.present('The ambush', { scene: 'Nowhere' }), false);
+    assert.match(r.warned.at(-1), /on Nowhere/);
+  } finally { delete globalThis.game?.scenes; r.done(); }
 });
 
 test('paintSig: playing and paused differ, so a pause repaints and stops the preview videos', () => {

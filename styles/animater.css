@@ -5249,3 +5249,6 @@ body.animater-aiming #board {
   color: #fff;
   font-weight: 600;
 }
+
+/* @Cutscene[...] journal links (scripts/shell/cutscene-journal.mjs): a gone cutscene is struck out. */
+a.content-link.animater-cutscene-link.is-missing { opacity: 0.6; text-decoration: line-through; cursor: default; }
