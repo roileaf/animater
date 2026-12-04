@@ -1,0 +1,301 @@
+// The cutscene timeline: one camera track, one track of keys per token, clips (words, effects, pictures, sounds) and
+// pause points, all on a single clock in seconds. Everything here is pure data in, data out: no Foundry globals, so it
+// runs under plain node and the same numbers drive the editor, the preview and what the players see.
+
+// ---- Small helpers ----
+const ID_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+export function newId() {
+  let out = '';
+  const bytes = globalThis.crypto?.getRandomValues?.(new Uint8Array(16));
+  for (let i = 0; i < 16; i++) out += ID_CHARS[(bytes ? bytes[i] : Math.floor(Math.random() * 256)) % ID_CHARS.length];
+  return out;
+}
+
+const num = Number.isFinite;
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const smooth = (u) => { const c = clamp(u, 0, 1); return c * c * (3 - 2 * c); };
+const lerp = (a, b, u) => a + (b - a) * u;
+const byT = (list) => [...list].sort((a, b) => a.t - b.t);
+
+export const MIN_CLIP = 0.3;
+export const MAX_TEXT = 500;
+export const MAX_FILE = 512;
+const MAX_LENGTH = 3600;
+export const CLIP_TYPES = ['text', 'fx', 'img', 'sound'];
+const FONTS = ['title', 'speech', 'hand', 'rune'];
+const ANIMS = ['fade', 'type', 'pop'];
+const SOURCES = ['animater', 'jb2a', 'file'];
+
+export function newCutscene(name) {
+  return { id: newId(), name: String(name ?? 'Cutscene'), keepEnd: false, length: 10, cam: [], tokens: {}, clips: [], waits: [] };
+}
+
+// ---- Camera ----
+// Before the first key, the first key. Into a cut key, the earlier key holds and the cut lands on its time. Into a glide
+// key, the earlier key holds until (key time - glide) and the camera eases to it; glide 0 means the whole gap.
+export function cameraAt(cs, t) {
+  const keys = byT(cs?.cam ?? []);
+  if (!keys.length) return null;
+  let i = -1;
+  for (let k = 0; k < keys.length; k++) if (keys[k].t <= t) i = k;
+  const pick = (k) => ({ x: k.x, y: k.y, scale: k.scale });
+  if (i < 0) return pick(keys[0]);
+  const a = keys[i];
+  const b = keys[i + 1];
+  if (!b || b.mode === 'cut') return pick(a);
+  const gap = b.t - a.t;
+  const g = Math.min(b.glide || gap, gap);
+  const start = b.t - g;
+  if (t < start || g <= 0) return pick(a);
+  const u = smooth((t - start) / g);
+  return { x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), scale: lerp(a.scale, b.scale, u) };
+}
+
+// ---- Tokens ----
+export const FADE_WINDOW = 0.5;
+
+export function tokenAt(cs, tokenId, t) {
+  const keys = byT(cs?.tokens?.[tokenId] ?? []);
+  if (!keys.length) return null;
+  let i = -1;
+  for (let k = 0; k < keys.length; k++) if (keys[k].t <= t) i = k;
+  if (i < 0) return { x: keys[0].x, y: keys[0].y, alpha: keys[0].hidden ? 0 : 1, hidden: !!keys[0].hidden };
+  const a = keys[i];
+  const b = keys[i + 1];
+  let alpha = a.hidden ? 0 : 1;
+  if (!b) return { x: a.x, y: a.y, alpha, hidden: !!a.hidden };
+  const u = smooth((t - a.t) / (b.t - a.t));
+  if (!!a.hidden !== !!b.hidden) {
+    const w = Math.min(FADE_WINDOW, b.t - a.t);
+    const f = clamp((t - (b.t - w)) / w, 0, 1);
+    alpha = a.hidden ? f : 1 - f;
+  }
+  return { x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), alpha, hidden: alpha === 0 };
+}
+
+// ---- Clips and waits ----
+export const clipsAt = (cs, t) => (cs?.clips ?? []).filter((c) => c.t <= t && t < c.t + c.d);
+export const startsBetween = (cs, t0, t1) => (cs?.clips ?? []).filter((c) => c.t > t0 && c.t <= t1);
+export function waitBetween(cs, t0, t1) {
+  const hit = [...(cs?.waits ?? [])].sort((a, b) => a - b).find((w) => w > t0 && w <= t1);
+  return hit ?? null;
+}
+
+export const FADE_S = 0.35;
+export function fadeAlpha(clip, t) {
+  const inn = (t - clip.t) / FADE_S;
+  const out = (clip.t + clip.d - t) / FADE_S;
+  return clamp(Math.min(inn, out, 1), 0, 1);
+}
+
+export const TYPE_RATE = 22;
+export const POP_S = 0.25;
+export function textLook(clip, t) {
+  const full = String(clip.text ?? '');
+  const out = clamp((clip.t + clip.d - t) / FADE_S, 0, 1);
+  if (clip.anim === 'type') {
+    const n = clamp(Math.floor((t - clip.t) * TYPE_RATE), 0, full.length);
+    return { text: full.slice(0, n), alpha: out, scale: 1 };
+  }
+  if (clip.anim === 'pop') {
+    const u = clamp((t - clip.t) / POP_S, 0, 1);
+    return { text: full, alpha: out, scale: lerp(0.6, 1, u) };
+  }
+  return { text: full, alpha: fadeAlpha(clip, t), scale: 1 };
+}
+
+// Words are sized against the camera frame, so they read the same at any zoom.
+export const textPx = (clip, camWidth) => (clip.size * camWidth) / 1000;
+
+// ---- Keys ----
+export function keyNear(list, t, eps = 0.06) {
+  let best = null;
+  for (const k of list ?? []) {
+    const d = Math.abs(k.t - t);
+    if (d <= eps && (!best || d < Math.abs(best.t - t))) best = k;
+  }
+  return best;
+}
+
+const insertSorted = (list, key) => { list.push(key); list.sort((a, b) => a.t - b.t); return key; };
+const inLength = (cs, t) => clamp(num(t) ? t : 0, 0, cs.length);
+
+export function setCamKey(cs, t, { x, y, scale }) {
+  const near = keyNear(cs.cam, t);
+  if (near) { Object.assign(near, { x, y, scale }); return near; }
+  return insertSorted(cs.cam, { id: newId(), t: inLength(cs, t), x, y, scale, mode: 'glide', glide: 0 });
+}
+
+export function setTokenKey(cs, tokenId, t, patch = {}) {
+  const list = (cs.tokens[tokenId] ??= []);
+  const near = keyNear(list, t);
+  const own = {};
+  for (const f of ['x', 'y', 'hidden']) if (patch[f] !== undefined) own[f] = f === 'hidden' ? !!patch[f] : patch[f];
+  if (near) { Object.assign(near, own); return near; }
+  const here = tokenAt(cs, tokenId, t);
+  const base = here ? { x: here.x, y: here.y, hidden: here.hidden } : { x: 0, y: 0, hidden: false };
+  return insertSorted(list, { id: newId(), t: inLength(cs, t), ...base, ...own });
+}
+
+export function removeKey(cs, kind, id) {
+  if (kind === 'cam') {
+    const i = cs.cam.findIndex((k) => k.id === id);
+    if (i < 0) return false;
+    cs.cam.splice(i, 1);
+    return true;
+  }
+  for (const [tid, list] of Object.entries(cs.tokens)) {
+    const i = list.findIndex((k) => k.id === id);
+    if (i < 0) continue;
+    list.splice(i, 1);
+    if (!list.length) delete cs.tokens[tid];
+    return true;
+  }
+  return false;
+}
+
+export function addClip(cs, clip) {
+  const made = { ...clip, id: newId(), t: inLength(cs, clip.t), d: Math.max(MIN_CLIP, num(clip.d) ? clip.d : MIN_CLIP) };
+  insertSorted(cs.clips, made);
+  return made;
+}
+
+export function removeClip(cs, id) {
+  const i = cs.clips.findIndex((c) => c.id === id);
+  if (i < 0) return false;
+  cs.clips.splice(i, 1);
+  return true;
+}
+
+// Cuts a clip in two at t; the halves cover exactly what the whole did. Null unless both halves stay at least MIN_CLIP long (unpack would stretch shorter ones).
+export function splitClip(cs, clipId, t) {
+  const c = cs.clips.find((k) => k.id === clipId);
+  if (!c || !(t - c.t >= MIN_CLIP - 1e-9 && c.t + c.d - t >= MIN_CLIP - 1e-9)) return null;
+  const end = c.t + c.d;
+  c.d = t - c.t;
+  return insertSorted(cs.clips, { ...c, id: newId(), t, d: end - t });
+}
+
+// ---- Length ----
+export function contentEnd(cs) {
+  let end = 0;
+  for (const c of cs.clips ?? []) end = Math.max(end, c.t + c.d);
+  for (const k of cs.cam ?? []) end = Math.max(end, k.t);
+  for (const list of Object.values(cs.tokens ?? {})) for (const k of list) end = Math.max(end, k.t);
+  for (const w of cs.waits ?? []) end = Math.max(end, w);
+  return end;
+}
+
+export function fitLength(cs) {
+  cs.length = Math.max(cs.length, contentEnd(cs) + 1);
+  return cs.length;
+}
+
+export function endState(cs) {
+  const tokens = {};
+  for (const [id, list] of Object.entries(cs.tokens ?? {})) {
+    if (!list.length) continue;
+    const at = tokenAt(cs, id, Math.max(cs.length, ...list.map((k) => k.t)));
+    tokens[id] = { x: at.x, y: at.y, hidden: !!byT(list).at(-1).hidden };
+  }
+  return { tokens };
+}
+
+// ---- Storing and loading ----
+const str = (v, max, fallback = '') => (typeof v === 'string' ? v.slice(0, max) : fallback);
+const keepId = (v) => (typeof v === 'string' && v.length > 0 && v.length <= 64 ? v : newId());
+const pos = (v, fallback) => (num(v) && v > 0 ? v : fallback);
+
+function cleanCam(list, len) {
+  return byT((Array.isArray(list) ? list : []).flatMap((k) => {
+    if (!k || ![k.t, k.x, k.y].every(num)) return [];
+    return [{ id: keepId(k.id), t: clamp(k.t, 0, len), x: k.x, y: k.y, scale: pos(k.scale, 1), mode: k.mode === 'cut' ? 'cut' : 'glide', glide: num(k.glide) && k.glide > 0 ? k.glide : 0 }];
+  }));
+}
+
+function cleanTokens(map, len) {
+  const out = {};
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return out;
+  for (const [tid, list] of Object.entries(map)) {
+    if (!Array.isArray(list)) continue;
+    const keys = byT(list.flatMap((k) => (k && [k.t, k.x, k.y].every(num) ? [{ id: keepId(k.id), t: clamp(k.t, 0, len), x: k.x, y: k.y, hidden: !!k.hidden }] : [])));
+    if (keys.length) out[tid] = keys;
+  }
+  return out;
+}
+
+function cleanClip(c, len) {
+  if (!c || !CLIP_TYPES.includes(c.type) || !num(c.t)) return null;
+  const base = { id: keepId(c.id), type: c.type, t: clamp(c.t, 0, len), d: Math.max(MIN_CLIP, num(c.d) ? c.d : 3) };
+  const xy = num(c.x) && num(c.y);
+  if (c.type === 'text') {
+    if (!xy) return null;
+    const out = { ...base, text: str(c.text, MAX_TEXT), x: c.x, y: c.y, font: FONTS.includes(c.font) ? c.font : 'title', size: pos(c.size, 48), color: str(c.color, 32, '#ffffff'), anim: ANIMS.includes(c.anim) ? c.anim : 'fade' };
+    if (typeof c.who === 'string' && c.who) out.who = c.who.slice(0, 100);
+    return out;
+  }
+  if (c.type === 'fx') {
+    const on = typeof c.on === 'string' && c.on ? c.on.slice(0, 64) : undefined;
+    if (!xy && !on) return null;
+    const out = { ...base, source: SOURCES.includes(c.source) ? c.source : 'animater', x: xy ? c.x : 0, y: xy ? c.y : 0, scale: pos(c.scale, 1), loop: !!c.loop };
+    for (const [f, max] of [['recipe', 100], ['file', MAX_FILE], ['key', 200], ['look', 100]]) if (typeof c[f] === 'string' && c[f]) out[f] = c[f].slice(0, max);
+    if (on) out.on = on;
+    return out;
+  }
+  if (c.type === 'img') {
+    const file = str(c.file, MAX_FILE);
+    if (!xy || !file) return null;
+    return { ...base, file, x: c.x, y: c.y, scale: pos(c.scale, 1) };
+  }
+  const file = str(c.file, MAX_FILE);
+  if (!file) return null;
+  return { ...base, file, volume: num(c.volume) ? clamp(c.volume, 0, 1) : 1, fadeOut: num(c.fadeOut) && c.fadeOut > 0 ? c.fadeOut : 0 };
+}
+
+// What goes into the scene flag: a clean plain copy.
+export const packCutscene = (cs) => unpackCutscene(cs) ?? null;
+
+// What comes out of the flag: whatever is stored, made safe. Anything without cam and clips arrays loads empty.
+export function unpackCutscene(stored) {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return null;
+  const base = { id: keepId(stored.id), name: str(stored.name, 200, 'Cutscene'), keepEnd: !!stored.keepEnd };
+  if (!Array.isArray(stored.cam) || !Array.isArray(stored.clips)) {
+    return { ...base, length: 10, cam: [], tokens: {}, clips: [], waits: [] };
+  }
+  const length = num(stored.length) ? clamp(stored.length, 1, MAX_LENGTH) : 10;
+  return {
+    ...base,
+    length,
+    cam: cleanCam(stored.cam, length),
+    tokens: cleanTokens(stored.tokens, length),
+    clips: byT(stored.clips.map((c) => cleanClip(c, length)).filter(Boolean)),
+    waits: (Array.isArray(stored.waits) ? stored.waits : []).filter(num).map((w) => clamp(w, 0, length)).sort((a, b) => a - b),
+  };
+}
+
+// ---- Shared clock ----
+// Every screen derives the time from the same server clock, so they agree without sending ticks around. A start still
+// in the future (the lead a present gives every screen to load) holds the clock at `from`: it never runs backwards.
+export const clockAt = (state, serverNow) => (state.held ? state.from : state.from + Math.max(0, (serverNow - state.startedAt) / 1000));
+
+// ---- Quiet saves: the director writing its own flag is not a map edit ----
+//
+// The note every cutscene write is stamped with (hand Foundry a fresh one: it writes into options objects), and the
+// reader quiet-writes.mjs asks: true when the note is there AND the only change is under flags.animater.cutscenes, so
+// the map's rebuilds skip it. Anything else riding along in the same update is a real edit. Pure.
+export const CUTSCENE_MARK = 'cutscenes';
+export const cutsceneNote = () => ({ animater: { [CUTSCENE_MARK]: true } });
+const CUTSCENE_OWN = new Set(['cutscenes', '-=cutscenes']);
+
+export function cutsceneOnlySave(changes, options) {
+  if (options?.animater?.[CUTSCENE_MARK] !== true) return false;
+  const keys = Object.keys(changes ?? {}).filter((k) => k !== '_id' && k !== '_stats');
+  if (!keys.length) return false;
+  if (keys.length === 1 && keys[0] === 'flags') {
+    const scopes = Object.keys(changes.flags ?? {});
+    if (scopes.length !== 1 || scopes[0] !== 'animater') return false;
+    const own = Object.keys(changes.flags.animater ?? {});
+    return own.length > 0 && own.every((k) => CUTSCENE_OWN.has(k));
+  }
+  return keys.every((k) => k.startsWith('flags.animater.') && CUTSCENE_OWN.has(k.slice('flags.animater.'.length).split('.')[0]));
+}

@@ -1,0 +1,230 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  newCutscene, cameraAt, tokenAt, clipsAt, startsBetween, waitBetween, fadeAlpha, textLook, textPx, keyNear,
+  setCamKey, setTokenKey, removeKey, addClip, removeClip, splitClip, contentEnd, fitLength, endState,
+  packCutscene, unpackCutscene, clockAt,
+} from "../../../scripts/engines/cutscene/cutscene-model.mjs";
+
+const cam = (t, x, scale = 1, mode = "glide", glide = 0) => ({ id: "c" + t, t, x, y: 100, scale, mode, glide });
+
+test("newCutscene has the stored shape and a 16-character id", () => {
+  const cs = newCutscene("Intro");
+  assert.match(cs.id, /^[A-Za-z0-9]{16}$/);
+  assert.deepEqual({ ...cs, id: 0 }, { id: 0, name: "Intro", keepEnd: false, length: 10, cam: [], tokens: {}, clips: [], waits: [] });
+});
+
+test("cameraAt: a cut key holds the earlier key until its own time", () => {
+  const cs = newCutscene("a");
+  cs.cam = [cam(0, 100, 1), cam(4, 500, 2, "cut")];
+  assert.equal(cameraAt(cs, 3.99).x, 100);
+  const at = cameraAt(cs, 4);
+  assert.equal(at.x, 500);
+  assert.equal(at.scale, 2);
+});
+
+test("cameraAt: a glide of 2 over a 4 s gap holds, then eases with smoothstep", () => {
+  const cs = newCutscene("a");
+  cs.cam = [cam(0, 100), cam(4, 500, 1, "glide", 2)];
+  assert.equal(cameraAt(cs, 1).x, 100);
+  assert.equal(cameraAt(cs, 3).x, 300);
+  assert.equal(cameraAt(cs, 4).x, 500);
+});
+
+test("cameraAt: glide 0 means the whole gap", () => {
+  const cs = newCutscene("a");
+  cs.cam = [cam(0, 100), cam(4, 500)];
+  assert.equal(cameraAt(cs, 2).x, 300);
+});
+
+test("cameraAt: no keys is null; before the first key it is the first key; after the last it is the last", () => {
+  const cs = newCutscene("a");
+  assert.equal(cameraAt(cs, 1), null);
+  cs.cam = [cam(2, 100), cam(4, 500)];
+  assert.equal(cameraAt(cs, 0).x, 100);
+  assert.equal(cameraAt(cs, 9).x, 500);
+});
+
+test("tokenAt walks with smoothstep and fades over the last half second before a hidden flag changes", () => {
+  const cs = newCutscene("a");
+  cs.tokens.T = [{ id: "a", t: 0, x: 0, y: 0, hidden: false }, { id: "b", t: 4, x: 400, y: 0, hidden: false }];
+  assert.equal(tokenAt(cs, "T", 2).x, 200);
+  assert.equal(tokenAt(cs, "T", 2).alpha, 1);
+  assert.equal(tokenAt(cs, "nobody", 2), null);
+  cs.tokens.H = [{ id: "a", t: 0, x: 0, y: 0, hidden: true }, { id: "b", t: 4, x: 0, y: 0, hidden: false }];
+  assert.equal(tokenAt(cs, "H", 3.5).alpha, 0);
+  assert.equal(tokenAt(cs, "H", 3.75).alpha, 0.5);
+  assert.equal(tokenAt(cs, "H", 4).alpha, 1);
+  assert.equal(tokenAt(cs, "H", 1).hidden, true);
+});
+
+test("waitBetween finds the first wait in (t0, t1]", () => {
+  const cs = newCutscene("a");
+  cs.waits = [7.6];
+  assert.equal(waitBetween(cs, 6, 7.6), 7.6);
+  assert.equal(waitBetween(cs, 7.6, 9), null);
+});
+
+test("startsBetween excludes t0 and includes t1; clipsAt is t <= time < t + d", () => {
+  const cs = newCutscene("a");
+  const c = addClip(cs, { type: "sound", t: 2, d: 1, file: "a.ogg" });
+  assert.equal(startsBetween(cs, 2, 3).length, 0);
+  assert.equal(startsBetween(cs, 1, 2).length, 1);
+  assert.equal(clipsAt(cs, 2)[0].id, c.id);
+  assert.equal(clipsAt(cs, 3).length, 0);
+});
+
+test("setCamKey near an existing key updates it instead of adding one", () => {
+  const cs = newCutscene("a");
+  cs.cam = [cam(3, 100)];
+  const key = setCamKey(cs, 3.02, { x: 9, y: 8, scale: 2 });
+  assert.equal(cs.cam.length, 1);
+  assert.equal(key, cs.cam[0]);
+  assert.equal(key.x, 9);
+  const fresh = setCamKey(cs, 6, { x: 1, y: 2, scale: 1 });
+  assert.equal(cs.cam.length, 2);
+  assert.equal(fresh.mode, "glide");
+  assert.equal(fresh.glide, 0);
+});
+
+test("setTokenKey starts from tokenAt, or from the patch when the token has no keys; removeKey drops it", () => {
+  const cs = newCutscene("a");
+  const first = setTokenKey(cs, "T", 1, { x: 10, y: 20 });
+  assert.deepEqual([first.x, first.y, first.hidden], [10, 20, false]);
+  const second = setTokenKey(cs, "T", 5, { hidden: true });
+  assert.deepEqual([second.x, second.y, second.hidden], [10, 20, true]);
+  assert.equal(cs.tokens.T.length, 2);
+  assert.equal(removeKey(cs, "token", second.id), true);
+  assert.equal(removeKey(cs, "token", second.id), false);
+  const k = setCamKey(cs, 0, { x: 1, y: 1, scale: 1 });
+  assert.equal(removeKey(cs, "cam", k.id), true);
+  assert.equal(cs.cam.length, 0);
+});
+
+test("addClip assigns an id and clamps; removeClip removes", () => {
+  const cs = newCutscene("a");
+  const c = addClip(cs, { type: "text", t: 99, d: 0.01, text: "x" });
+  assert.match(c.id, /^[A-Za-z0-9]{16}$/);
+  assert.equal(c.t, 10);
+  assert.equal(c.d, 0.3);
+  assert.equal(removeClip(cs, c.id), true);
+  assert.equal(cs.clips.length, 0);
+});
+
+test("splitClip at the middle gives two clips covering the original; outside gives null", () => {
+  const cs = newCutscene("a");
+  const c = addClip(cs, { type: "img", t: 2, d: 4, file: "a.png", x: 0, y: 0, scale: 1 });
+  const tail = splitClip(cs, c.id, 4);
+  assert.equal(cs.clips.length, 2);
+  assert.deepEqual([c.t, c.d, tail.t, tail.d], [2, 2, 4, 2]);
+  assert.notEqual(tail.id, c.id);
+  assert.equal(splitClip(cs, c.id, 9), null);
+  assert.equal(splitClip(cs, c.id, 2), null);
+});
+
+test("textLook: Typed shows floor(elapsed * 22) characters; Pop scales 0.6 to 1", () => {
+  const clip = { t: 1, d: 5, text: "Who dares", anim: "type" };
+  assert.equal(textLook(clip, 1.5).text, "Who dares");
+  assert.equal(textLook(clip, 1.1).text.length, 2);
+  const pop = { t: 0, d: 5, text: "x", anim: "pop" };
+  assert.equal(textLook(pop, 0).scale, 0.6);
+  assert.equal(textLook(pop, 0.25).scale, 1);
+  assert.equal(textPx({ size: 50 }, 2000), 100);
+  assert.equal(fadeAlpha({ t: 0, d: 5 }, 0), 0);
+  assert.equal(fadeAlpha({ t: 0, d: 5 }, 2), 1);
+  assert.equal(fadeAlpha({ t: 0, d: 5 }, 5), 0);
+});
+
+test("keyNear finds the closest key within eps", () => {
+  const list = [{ t: 1 }, { t: 1.05 }];
+  assert.equal(keyNear(list, 1.04).t, 1.05);
+  assert.equal(keyNear(list, 2), null);
+});
+
+test("unpackCutscene: missing arrays load empty keeping id and name", () => {
+  const cs = unpackCutscene({ id: "abc", name: "x" });
+  assert.equal(cs.id, "abc");
+  assert.equal(cs.name, "x");
+  assert.deepEqual([cs.cam, cs.clips, cs.waits, cs.tokens], [[], [], [], {}]);
+  assert.equal(unpackCutscene(null), null);
+});
+
+test("unpackCutscene sanitises numbers, types and lengths", () => {
+  const long = "a".repeat(600);
+  const cs = unpackCutscene({
+    id: "abc", name: "n", length: 10,
+    cam: [{ t: NaN, x: 1, y: 1 }, { id: "k", t: 50, x: 1, y: 1, scale: -3 }],
+    tokens: { T: [{ t: 1, x: 1, y: 1 }, { t: "z", x: 1, y: 1 }] },
+    clips: [
+      { id: "ok", type: "text", t: 1, d: 0, x: 0, y: 0, text: long, file: "no" },
+      { id: "bad", type: "video", t: 1, d: 1 },
+      { id: "nan", type: "text", t: NaN, d: 1, x: 0, y: 0 },
+      { id: "f", type: "sound", t: 1, d: 1, file: "f".repeat(600) },
+    ],
+    waits: [NaN, 99, 3],
+  });
+  assert.equal(cs.cam.length, 1);
+  assert.equal(cs.cam[0].id, "k");
+  assert.equal(cs.cam[0].t, 10);
+  assert.equal(cs.cam[0].scale, 1);
+  assert.equal(cs.tokens.T.length, 1);
+  assert.deepEqual(cs.clips.map((c) => c.id), ["ok", "f"]);
+  assert.equal(cs.clips[0].text.length, 500);
+  assert.equal(cs.clips[0].d, 0.3);
+  assert.equal(cs.clips[1].file.length, 512);
+  assert.deepEqual(cs.waits, [3, 10]);
+  assert.deepEqual(packCutscene(cs), cs);
+});
+
+test("fitLength grows to the last end + 1 and never shrinks", () => {
+  const cs = newCutscene("a");
+  cs.length = 5;
+  cs.clips = [{ id: "a", type: "text", t: 8, d: 4 }];
+  assert.equal(contentEnd(cs), 12);
+  assert.equal(fitLength(cs), 13);
+  cs.clips = [];
+  assert.equal(fitLength(cs), 13);
+});
+
+test("endState gives each token's last key position and hidden flag", () => {
+  const cs = newCutscene("a");
+  cs.tokens.T = [{ id: "a", t: 0, x: 0, y: 0, hidden: false }, { id: "b", t: 4, x: 7, y: 9, hidden: true }];
+  assert.deepEqual(endState(cs), { tokens: { T: { x: 7, y: 9, hidden: true } } });
+});
+
+test("clockAt runs from the server clock unless held", () => {
+  assert.equal(clockAt({ held: false, from: 2, startedAt: 1000 }, 4000), 5);
+  assert.equal(clockAt({ held: true, from: 2, startedAt: 1000 }, 4000), 2);
+});
+
+test("clockAt holds at from while the start is still ahead (the present's lead)", () => {
+  assert.equal(clockAt({ held: false, from: 0, startedAt: 5000 }, 3500), 0);
+  assert.equal(clockAt({ held: false, from: 2, startedAt: 5000 }, 4999), 2);
+  assert.equal(clockAt({ held: false, from: 0, startedAt: 5000 }, 6000), 1);
+});
+
+test("splitClip refuses a cut that would leave a half under 0.3 s", () => {
+  const cs = newCutscene("a");
+  const c = addClip(cs, { type: "img", t: 2, d: 4, file: "a.png", x: 0, y: 0, scale: 1 });
+  assert.equal(splitClip(cs, c.id, 2.01), null);
+  assert.equal(splitClip(cs, c.id, 5.9), null);
+  assert.equal(cs.clips.length, 1);
+  assert.equal(c.d, 4);
+  assert.notEqual(splitClip(cs, c.id, 4), null);
+});
+
+test("cameraAt: a glide longer than the gap is clamped to the gap", () => {
+  const cs = newCutscene("a");
+  cs.cam = [cam(0, 100), cam(4, 500, 1, "glide", 10)];
+  assert.equal(cameraAt(cs, 0).x, 100);
+  assert.equal(cameraAt(cs, 2).x, 300);
+  assert.equal(cameraAt(cs, 4).x, 500);
+});
+
+test("tokenAt: the hidden fade spans the whole gap when it is under half a second", () => {
+  const cs = newCutscene("a");
+  cs.tokens.H = [{ id: "a", t: 1, x: 0, y: 0, hidden: true }, { id: "b", t: 1.4, x: 0, y: 0, hidden: false }];
+  assert.equal(tokenAt(cs, "H", 1).alpha, 0);
+  assert.ok(Math.abs(tokenAt(cs, "H", 1.2).alpha - 0.5) < 1e-9);
+  assert.equal(tokenAt(cs, "H", 1.4).alpha, 1);
+});
