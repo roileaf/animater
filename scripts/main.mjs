@@ -408,7 +408,7 @@ import { builtinPreset } from "./engines/tokenshade/presets.mjs";
 import { createMapPainting, NEW_DECOR_REGION } from "./shell/map-painting.mjs";
 import { cutsceneHeard, initPresent, cutsceneHolds } from "./shell/cutscene-present.mjs";
 import { initCutsceneEditor, cutsceneApi } from "./shell/cutscene-editor.mjs";
-import { lightBlend, aheadOf } from "./engines/cutscene/cutscene-model.mjs";
+import { lightBlend, aheadOf, lightOwnReach } from "./engines/cutscene/cutscene-model.mjs";
 import { toggleCutsceneList, initCutsceneQuick } from "./shell/cutscene-quick.mjs";
 import { createMapBuilder } from "./shell/map-builder.mjs";
 import { createSkyLook } from "./shell/sky-look.mjs";
@@ -1595,13 +1595,14 @@ Hooks.on("canvasTearDown", () => { flierLights.clear(); bodyLift.clear(); });
 // Simple Calendar Reborn's or Calendaria's own day (their sunrise and sunset) when one is active, else Foundry's clock
 // with the sun up from 6 to 18 (Animater settings → Sun picks which).
 let cutsceneHour = null; // a cutscene's sun hour (0-24) shown on this screen, or null for the game clock's
-const clockNow = () => {
+const clockNow = ({ real = false } = {}) => {
   try {
     const time = game.time, c = time?.components, d = time?.calendar?.days ?? {};
     if (!c) return null;
     const hours = d.hoursPerDay || 24, minutes = d.minutesPerHour || 60, seconds = d.secondsPerMinute || 60;
-    // A cutscene's sun shows its own hour of the day on this screen while it plays (cutsceneWorld.preview).
-    const day = cutsceneHour !== null ? cutsceneHour / 24 : ((c.hour ?? 0) + ((c.minute ?? 0) + (c.second ?? 0) / seconds) / minutes) / hours;
+    // A cutscene's sun shows its own hour of the day on this screen while it plays (cutsceneWorld.preview); what is
+    // written for real (darkness, the ground) asks for the real clock.
+    const day = !real && cutsceneHour !== null ? cutsceneHour / 24 : ((c.hour ?? 0) + ((c.minute ?? 0) + (c.second ?? 0) / seconds) / minutes) / hours;
     let rise = 0.25, set = 0.75, moon = 0;
     const okHours = (v) => Number.isFinite(v) && v >= 0 && v <= hours;
     // The calendar chosen in Animater settings → Sun (automatic: Calendaria, else Simple Calendar Reborn, else Foundry).
@@ -1824,24 +1825,31 @@ let calendariaSettled = false;
 Hooks.once("calendaria.ready", () => { calendariaSettled = true; void quietCalendarDarkness(); sunDarknessSoon(); });
 const clockSettled = () => calendariaSettled || !game.modules.get("calendaria")?.active;
 let sunDarknessTimer = null;
+// The darkness the sun asks of a scene at a clock's hour, or null where the sun does not set it (the setting off, the
+// darkness locked, under the ground, a scene Calendaria was told to leave alone).
+const sunDarknessFor = (scene, clock) => {
+  if (!scene || !clock || !sunDarknessOn() || scene.environment?.darknessLock === true) return null;
+  if (undergroundOf(scene.flags?.[ID], null)) return null;
+  const own = scene.flags?.calendaria?.darknessSync;
+  if (own === false || own === "false" || own === "disabled") return null;
+  const hours = game.time?.calendar?.days?.hoursPerDay || 24;
+  // A bright moon keeps the night from full dark (Animater settings → Moonlight).
+  const lift = hotSetting("moonLight") === false ? 0 : moonLift(clock);
+  return Math.round(darknessBySun(sunElevation({ ...clock, hours }), lift) * 1000) / 1000;
+};
 const sunDarknessSoon = () => {
   if (sunDarknessTimer || !sunDarknessOn() || !clockSettled()) return;
   sunDarknessTimer = setTimeout(() => {
     sunDarknessTimer = null;
     try {
-      if (cutsceneHour !== null) return; // a cutscene's sun is only shown: its hour is not the clock's (the clock moving after it writes this)
-      const scene = game.scenes?.active, clock = clockNow();
-      if (!scene || !clock || !leadGM() || !sunDarknessOn() || !clockSettled() || scene.environment?.darknessLock === true) return;
-      // Not under the ground, and not a scene where Calendaria was told to leave the darkness alone.
-      if (undergroundOf(scene.flags?.[ID], null)) return;
-      const own = scene.flags?.calendaria?.darknessSync;
-      if (own === false || own === "false" || own === "disabled") return;
-      const hours = game.time?.calendar?.days?.hoursPerDay || 24;
-      // A bright moon keeps the night from full dark (Animater settings → Moonlight).
-      const lift = hotSetting("moonLight") === false ? 0 : moonLift(clock);
-      const want = Math.round(darknessBySun(sunElevation({ ...clock, hours }), lift) * 1000) / 1000;
+      // The real clock: a cutscene's previewed hour (cutsceneDarkShow) is only shown, never written.
+      const scene = game.scenes?.active;
+      if (!leadGM() || !clockSettled()) return;
+      const want = sunDarknessFor(scene, clockNow({ real: true }));
+      if (want === null) return;
       // In a storm, what the clock asked for is kept beside the storm's own (storm-darkness.mjs): compare with that.
-      const kept = scene.flags?.[ID]?.stormDark, now = Number(kept ? kept.base : scene.environment?.darknessLevel) || 0;
+      // (The scene's own darkness: this screen may be previewing a cutscene's.)
+      const kept = scene.flags?.[ID]?.stormDark, now = Number(kept ? kept.base : scene._source?.environment?.darknessLevel ?? scene.environment?.darknessLevel) || 0;
       if (Math.abs(want - now) < 0.01) return;
       void scene.update({ environment: { darknessLevel: want } }, { animateDarkness: 2000 }).catch(() => { /* tried again at the next tick */ });
     } catch { /* not ready */ }
@@ -8281,7 +8289,7 @@ const groundAway = () => {
   groundAwayTimer = setTimeout(() => {
     groundAwayTimer = null;
     try {
-      const now = Number(game.time?.worldTime) || 0, clock = clockNow();
+      const now = Number(game.time?.worldTime) || 0, clock = clockNow({ real: true });
       const daylight = clock && clock.day > clock.sunrise && clock.day < clock.sunset ? 0.6 : 0;
       for (const scene of game.scenes) {
         if (scene.id === canvas?.scene?.id) continue;
@@ -13370,7 +13378,10 @@ const cutsceneLights = new Map();
 const lightTypeOf = (anim) => (anim === "none" ? null : anim ?? null);
 function cutsceneLightBase(obj) {
   const c = obj.document.config, color = c.color ? String(c.color.css ?? c.color) : null;
-  return { on: !obj.document.hidden, color, bright: Number(obj.brightRadius) || 0, dim: Number(obj.dimRadius) || 0, anim: c.animation?.type ?? null };
+  // A light a present already wrote starts from its own reach (lightOwnReach), on a screen that joined late too.
+  const own = lightOwnReach(c, obj.document.flags?.[ID]?.cutsceneReach), px = Number(canvas?.dimensions?.distancePixels) || 1;
+  const radius = (units, now, r) => (Number(now) > 0 ? (Number(r) || 0) * (units / Number(now)) : units * px);
+  return { on: !obj.document.hidden, color, bright: radius(own.bright, c.bright, obj.brightRadius), dim: radius(own.dim, c.dim, obj.dimRadius), anim: c.animation?.type ?? null };
 }
 function cutsceneLightShow(obj, look) {
   const key = `${look.on}|${look.color}|${look.bright.toFixed(1)}|${look.dim.toFixed(1)}|${look.anim}`, held = cutsceneLights.get(obj.id);
@@ -13395,10 +13406,36 @@ function cutsceneLightLetGo(id) {
 const CUTSCENE_SUN_STEP = 0.1; // hours (six minutes): a glide redraws the sunlit look about ten times a second, not every frame
 function cutsceneSunTo(hour) {
   cutsceneHour = hour;
+  cutsceneDarkShow();
   refreshSun(); refreshSunWash(); lookSunlit();
   try { heightShadowsSoon(); } catch { /* none here */ }
   if (hour === null) sunDarknessSoon();
 }
+// The darkness the previewed hour would bring (sunDarknessFor, as "Darkness follows the sun" writes it), on this screen
+// only: Foundry's own environment set as its darkness animation sets it, the scene untouched. Let go: the scene's own.
+let cutsceneDark = false;
+function cutsceneDarkShow() {
+  const scene = canvas?.scene, env = canvas?.environment;
+  if (!scene || !env?.initialize) return;
+  const want = cutsceneHour !== null ? sunDarknessFor(scene, clockNow()) : null;
+  if (want === null && !cutsceneDark) return;
+  cutsceneDark = want !== null;
+  try { CanvasAnimation.terminateAnimation("lighting.animateDarkness"); } catch { /* none running */ }
+  const level = want ?? (Number(scene._source?.environment?.darknessLevel) || 0);
+  if (Math.abs(level - (Number(env.darknessLevel) || 0)) < 0.001) return;
+  try { canvas.environment.initialize({ environment: { darknessLevel: level } }); } catch { /* the canvas is going */ }
+}
+// A real darkness write meanwhile (a storm, the clock, a GM) animates this screen's darkness: the preview is shown again
+// once Foundry has let go of it (its stopped animation sets the target in a promise first).
+const cutsceneDarkAgain = () => {
+  const want = cutsceneDark && cutsceneHour !== null ? sunDarknessFor(canvas?.scene, clockNow()) : null;
+  if (want !== null) { try { canvas.environment.initialize({ environment: { darknessLevel: want } }); } catch { /* going */ } }
+};
+Hooks.on("updateScene", (scene, change) => {
+  if (!cutsceneDark || scene?.id !== canvas?.scene?.id || change?.environment?.darknessLevel === undefined) return;
+  try { CanvasAnimation.terminateAnimation("lighting.animateDarkness"); } catch { /* none running */ }
+  setTimeout(cutsceneDarkAgain, 0);
+});
 // A cutscene's weather as the scene's would be with it: its preset, its strength as the Amount (0.7, the clips' default,
 // is the weather's own), the wind's way when the clip says.
 const CUTSCENE_WX_OWN = 0.7;
@@ -13415,6 +13452,16 @@ function cutsceneWxShow(w) {
   if (core) core.renderable = !w;
   try { lookSky(); rebuildSky(); refreshSun(); lookSunlit(); } catch { /* no scene shown */ }
 }
+// The cutscene world's state on this screen forgotten (what it drew is let go by clear, or goes with the canvas).
+function cutsceneWorldReset() {
+  cutsceneHour = null;
+  cutsceneProps.clear();
+  cutsceneLights.clear();
+  if (cutsceneWx !== null) { cutsceneWx = null; weatherPreview = null; }
+}
+// A canvas torn down mid-preview: the state goes with it, and the scene's document keeps its own darkness (a preview
+// sets it there on this screen, which the next draw of the scene would read).
+Hooks.on("canvasTearDown", () => { cutsceneWorldReset(); if (cutsceneDark) { cutsceneDark = false; try { const s = canvas?.scene; if (s?._source?.environment) s.environment.darknessLevel = s._source.environment.darknessLevel; } catch { /* gone */ } } });
 // The game clock's hour of the day now, 0-24 (never a cutscene's), or null with no clock.
 function realDayNow() {
   const t = game.time, c = t?.components, d = t?.calendar?.days ?? {};
@@ -13479,10 +13526,14 @@ const cutsceneWorld = {
     cutsceneWxShow(editing ? world?.weather ?? null : null);
   },
   clear() {
-    for (const id of [...cutsceneProps.keys()]) cutsceneUnbreak(id);
-    for (const id of [...cutsceneLights.keys()]) cutsceneLightLetGo(id);
-    if (cutsceneHour !== null) cutsceneSunTo(null);
-    cutsceneWxShow(null);
+    // What it showed, taken first and the state reset (cutsceneHour = null and the rest): a step that throws on a canvas
+    // being torn down can never leave the sun or the weather held for the next scene.
+    const props = [...cutsceneProps.keys()], lights = [...cutsceneLights.keys()], sun = cutsceneHour !== null, wx = cutsceneWx !== null;
+    cutsceneWorldReset();
+    try { for (const id of props) cutsceneUnbreak(id); } catch { /* the canvas is going */ }
+    try { for (const id of lights) cutsceneLightLetGo(id); } catch { /* the canvas is going */ }
+    try { if (sun) cutsceneSunTo(null); } catch { /* the canvas is going */ }
+    try { if (wx) { cutsceneWx = "clearing"; cutsceneWxShow(null); } } catch { /* the canvas is going */ }
   },
   // A presented cutscene's real weather (GM), written as the Weather panel writes the scene's: the weather, its strength
   // as the Amount over the scene's own settings, the wind's way when the clip says. It stays after.
@@ -13500,7 +13551,12 @@ const cutsceneWorld = {
     if (m.turn !== "change") return doc.hidden === !m.on ? false : doc.update({ hidden: !m.on });
     const update = {};
     if (m.color) update["config.color"] = m.color;
-    if (m.bright !== undefined) { const k = m.bright / 100; update["config.bright"] = doc.config.bright * k; update["config.dim"] = doc.config.dim * k; }
+    if (m.bright !== undefined) {
+      // Scaled from the light's own reach, kept with the write (lightOwnReach): presenting twice never compounds it.
+      const k = m.bright / 100, own = lightOwnReach(doc.config, doc.flags?.[ID]?.cutsceneReach), wrote = { bright: own.bright * k, dim: own.dim * k };
+      update["config.bright"] = wrote.bright; update["config.dim"] = wrote.dim;
+      update[`flags.${ID}.cutsceneReach`] = { ...own, wrote };
+    }
     if (m.anim !== undefined) update["config.animation.type"] = lightTypeOf(m.anim);
     return Object.keys(update).length ? doc.update(update) : false;
   },

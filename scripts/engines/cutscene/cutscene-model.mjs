@@ -119,6 +119,15 @@ export function lightBlend(base, w) {
   return { ...base, color, bright: base.bright * s, dim: base.dim * s, anim: w.anim !== undefined ? w.anim : base.anim };
 }
 
+// A light's own reach (bright, dim) before a cutscene changed it: the one kept with the last write while the light still
+// has the written reach, else (never written, or changed by hand since) its reach now. Presenting twice scales from the
+// same reach, not from the last present's.
+export function lightOwnReach(now, kept) {
+  const same = (a, b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) < 1e-6;
+  if (kept?.wrote && same(now?.bright, kept.wrote.bright) && same(now?.dim, kept.wrote.dim)) return { bright: Number(kept.bright) || 0, dim: Number(kept.dim) || 0 };
+  return { bright: Number(now?.bright) || 0, dim: Number(now?.dim) || 0 };
+}
+
 // How far forward from now to a target on a clock of `period` (hours by default): never back, so an earlier target is the
 // next day's; the same is no time at all.
 export const aheadOf = (now, target, period = 24) => ((target - now) % period + period) % period;

@@ -431,3 +431,14 @@ test('setSunKey: one key per moment, kept in time order', () => {
   assert.equal(setSunKey(cs, 3, 30).hour, 24, 'hours stay in the day');
   assert.ok(b.id && a.id !== b.id);
 });
+
+import { lightOwnReach } from "../../../scripts/engines/cutscene/cutscene-model.mjs";
+test('lightOwnReach: a light a cutscene wrote scales from its own reach again, not the written one (presented twice)', () => {
+  // Never written: its reach now.
+  assert.deepEqual(lightOwnReach({ bright: 10, dim: 20 }, undefined), { bright: 10, dim: 20 });
+  // Written at 140% and untouched since: its own 10/20 again, not 14/28.
+  const kept = { bright: 10, dim: 20, wrote: { bright: 14, dim: 28 } };
+  assert.deepEqual(lightOwnReach({ bright: 14, dim: 28 }, kept), { bright: 10, dim: 20 });
+  // Changed by hand since the write: that is its own reach now.
+  assert.deepEqual(lightOwnReach({ bright: 30, dim: 60 }, kept), { bright: 30, dim: 60 });
+});

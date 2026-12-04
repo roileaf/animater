@@ -25,6 +25,9 @@ export { cutsceneHolds };
 // its return the clock has run on: only the last second goes off, not every effect and sound of the gap at once.
 export const FIRE_CATCH_UP_S = 1;
 export const fireWindow = (lastT, at) => [Math.max(lastT, at - FIRE_CATCH_UP_S), at];
+// The real world changes (props broken, weather, lights) of the same stretch are never capped: a change the gap skipped
+// would never be made at all.
+export const writesBetween = (cs, lastT, at) => worldMoments(cs, lastT, at);
 
 // When a hidden token's fade-in begins: FADE_WINDOW before its visible key (less when the keys are closer together).
 // Players cannot see a hidden token at all, so the director unhides the document right then and they watch the same
@@ -505,7 +508,7 @@ function presentFrameBody() {
     }
   }
   stage?.fire(s.cs, ...fireWindow(presentLastT, at));
-  if (directing) for (const m of worldMoments(s.cs, ...fireWindow(presentLastT, at))) writeWorld(m);
+  if (directing) for (const m of writesBetween(s.cs, presentLastT, at)) writeWorld(m);
   presentLastT = Math.max(presentLastT, at);
   stage?.paint(stageAt(s.cs, at, { tokens: liveIds, screenWidth: screenWidth() }), { playing: !s.held && !done });
   if (done) {

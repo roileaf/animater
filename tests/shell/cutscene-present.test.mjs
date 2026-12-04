@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   presentReducer, presentTime, revealsBetween, keptPositions, hideTokenChrome, fireWindow, FIRE_CATCH_UP_S,
   writesLanded, askAllowed, ASK_REPLY_MS, NO_GM_GRACE_MS, cutsceneHolds, cutsceneHeard, presenting, loadCutscenes,
-  startsFresh, inLead, PRESENT_LEAD_MS, initPresent,
+  startsFresh, inLead, PRESENT_LEAD_MS, initPresent, writesBetween,
 } from '../../scripts/shell/cutscene-present.mjs';
 import { stageAt } from '../../scripts/shell/cutscene-stage.mjs';
 import { newCutscene, clockAt, packCutscene, cutsceneNote } from '../../scripts/engines/cutscene/cutscene-model.mjs';
@@ -187,6 +187,15 @@ test('presenting fires at most the last second of a gap (a tab back from the bac
   assert.deepEqual(fireWindow(2, 2.016), [2, 2.016]);
   assert.deepEqual(fireWindow(1, 30), [30 - FIRE_CATCH_UP_S, 30]);
   assert.deepEqual(fireWindow(5, 5), [5, 5]);
+});
+
+test('real world writes are never capped to the last second (a tab back from the background)', () => {
+  const cs = { clips: [
+    { id: 'a', type: 'prop', t: 2, d: 1, tile: 'T', damage: 'fire' },
+    { id: 'b', type: 'wx', t: 3, d: 1, weather: 'snow', strength: 0.7 },
+  ] };
+  assert.deepEqual(writesBetween(cs, 0, 6).map((m) => m.kind), ['prop', 'wx']);
+  assert.deepEqual(writesBetween(cs, 2, 6).map((m) => m.kind), ['wx']);
 });
 
 test('a late joiner is answered at most once per 2 s per asking user', () => {
