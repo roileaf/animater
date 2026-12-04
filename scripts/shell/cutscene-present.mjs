@@ -126,10 +126,16 @@ export function presentReducer(state, message, ctx = {}) {
 }
 
 // While a cutscene is presented a token shows no selection border and no tooltip (its elevation), on every screen.
+// Everything drawn around a token that is not the token itself: border, tooltip (elevation), name plate, resource bars,
+// status icons, target marks and the combat turn marker. Foundry's refresh puts each back (TOKEN_CHROME_REFRESH).
+export const TOKEN_CHROME = ['border', 'tooltip', 'nameplate', 'bars', 'effects', 'targetArrows', 'targetPips', 'turnMarker'];
+export const TOKEN_CHROME_REFRESH = { refreshState: true, refreshBorder: true, refreshTooltip: true, refreshNameplate: true, refreshBars: true, refreshEffects: true, refreshTarget: true, refreshTurnMarker: true };
 export function hideTokenChrome(token) {
   if (!token || token.destroyed) return;
-  if (token.border) token.border.visible = false;
-  if (token.tooltip) token.tooltip.visible = false;
+  for (const part of TOKEN_CHROME) {
+    const obj = token[part];
+    if (obj && typeof obj === 'object' && 'visible' in obj) obj.visible = false;
+  }
 }
 
 // Where each token stands at the end, for "Tokens stay where it ends". A token still hidden in the cutscene at that
@@ -315,10 +321,7 @@ function applyPresent(next, fresh = false) {
 }
 
 const FRAME_CSS = `
-body.animater-cutscene-on #ui-left, body.animater-cutscene-on #ui-right, body.animater-cutscene-on #hotbar,
-body.animater-cutscene-on #players, body.animater-cutscene-on #sidebar, body.animater-cutscene-on #pause,
-body.animater-cutscene-player #notifications, body.animater-cutscene-player #ui-top,
-body.animater-cutscene-player .application, body.animater-cutscene-player .window-app { visibility: hidden !important; }
+body.animater-cutscene-on > :not(#board):not(#animater-cutscene-frame):not(script):not(style):not(link) { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }
 #animater-cutscene-frame { position: fixed; inset: 0; pointer-events: none; z-index: 99980; }
 #animater-cutscene-frame .bar { position: absolute; left: 0; right: 0; height: 11vh; background: #000; }
 #animater-cutscene-frame .bar.top { top: 0; display: flex; align-items: center; justify-content: center; }
@@ -454,7 +457,7 @@ function beginPresent(state, fresh) {
   drawFrame();
   blockInput();
   suspendVision();
-  // Borders and tooltips off now; the refreshToken hook keeps them off through every Foundry refresh until it ends.
+  // Token chrome off now; the refreshToken hook keeps it off through every Foundry refresh until it ends.
   for (const token of canvas.tokens?.placeables ?? []) hideTokenChrome(token);
   presentLoop = presentFrame;
   canvas.app.ticker.add(presentLoop, null, globalThis.PIXI?.UPDATE_PRIORITY?.NORMAL ?? 0);
@@ -568,10 +571,10 @@ async function finishPresent(state) {
 async function putBack(state, { canvas, director, endT, ids }) {
   unblockInput();
   removeFrame();
-  // Foundry's own refresh puts each token's border and tooltip back as they should be (present is null: no hook hides).
+  // Foundry's own refresh puts everything around each token back as it should be (present is null: no hook hides).
   if (!tearingDown) {
     for (const token of canvas?.tokens?.placeables ?? []) {
-      try { if (!token.destroyed) token.renderFlags?.set?.({ refreshState: true }); } catch { /* token going away */ }
+      try { if (!token.destroyed) token.renderFlags?.set?.(TOKEN_CHROME_REFRESH); } catch { /* token going away */ }
     }
   }
   restoreVision();

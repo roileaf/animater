@@ -339,3 +339,12 @@ test('a present runs: nothing fires in the lead, a bad payload leaves it running
     assert.equal(r.ticks.size, 0);
   } finally { console.warn = warn; console.error = error; r.done(); }
 });
+
+test('hideTokenChrome also hides name plate, bars, status icons, target marks and turn marker', () => {
+  const part = () => ({ visible: true });
+  const t = { border: part(), tooltip: part(), nameplate: part(), bars: part(), effects: part(), targetArrows: part(), targetPips: part(), turnMarker: part(), mesh: part() };
+  hideTokenChrome(t);
+  for (const k of ['border', 'tooltip', 'nameplate', 'bars', 'effects', 'targetArrows', 'targetPips', 'turnMarker']) assert.equal(t[k].visible, false, k);
+  // The token's own picture stays.
+  assert.equal(t.mesh.visible, true);
+});
