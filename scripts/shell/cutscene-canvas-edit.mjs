@@ -764,5 +764,6 @@ export function canvasEdit(api) {
     listen(win, "drop", guard(onDrop), true);
   }
 
-  return { paint: guard(paint), hidden: setHidden, destroy, cancelGesture };
+  // closeWords: the tour putting a step back drops words still open for typing.
+  return { paint: guard(paint), hidden: setHidden, destroy, cancelGesture, closeWords };
 }

@@ -99,6 +99,7 @@ import { FRAGMENT_PATTERNS, FRAGMENT_COUNTS, FRAGMENT_TINTS } from '../engines/f
 import { fragmentsPreviewSVG } from './fragments-ui.mjs';
 import { FRAG_BEHAVIORS, FRAG_OVERLAYS, finisherPieces, PROP_DAMAGE, FIN_GROUPS, finisherInfo } from '../engines/cutscene/cutscene-model.mjs';
 import { WEATHERS } from '../engines/motion/sky-weather.mjs';
+import { CUT_TOURS } from './cutscene-tour.mjs';
 import { WIND_FROM } from '../engines/motion/sky-light.mjs';
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -128,6 +129,10 @@ export const EDITOR_CSS = `
 .anim-cut-editor .ce-top .time{font-variant-numeric:tabular-nums;color:var(--dim);min-width:96px}
 .anim-cut-editor .ce-top .sp{flex:1 1 0;min-width:0}
 .anim-cut-editor .ce-top .keep{display:inline-flex;align-items:center;gap:5px;color:var(--dim);cursor:pointer}
+.anim-cut-editor .ce-top .tourmenu{position:fixed;top:46px;right:12px;z-index:5;display:flex;flex-direction:column;gap:2px;padding:4px;background:var(--panel);border:1px solid var(--gold);border-radius:6px;box-shadow:0 6px 18px #000a;white-space:normal}
+.anim-cut-editor .ce-top .tourmenu button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;width:260px;border:0;background:transparent;padding:6px 8px}
+.anim-cut-editor .ce-top .tourmenu button:hover{background:#3a2f1c}
+.anim-cut-editor .ce-top .tourmenu small{color:var(--dim);font-size:11px}
 .anim-cut-editor .ce-top .held{background:#000c;padding:4px 8px;border-radius:5px;color:var(--wait)}
 .anim-cut-editor .ce-top .seg button{white-space:nowrap}
 .anim-cut-editor .ce-top .ico{display:none}
@@ -253,7 +258,15 @@ export function topBarHtml(s) {
     + `<span class="seg"><button data-act="view" data-val="dir" class="${dir ? 'on' : ''}" title="Director view: see the whole map with the camera frame"><span class="ico">🗺</span><span class="lbl">Director view</span></button>`
     + `<button data-act="view" data-val="pl" class="${dir ? '' : 'on'}" title="Player view: see exactly what players will see"><span class="ico">👁</span><span class="lbl">Player view</span></button></span>`
     + `<button data-act="present" class="primary">Present to players</button>`
+    + toursHtml(s)
     + `<button data-act="close" title="Back to the normal table">✕ Close</button>`;
+}
+
+// The "Show me" button and its menu of guided tours (none while one runs).
+function toursHtml(s) {
+  const open = !!s.tourMenu && !s.touring;
+  const menu = open ? `<span class="tourmenu" role="menu">${Object.entries(CUT_TOURS).map(([id, t]) => `<button role="menuitem" data-act="tour" data-val="${id}"><b>${esc(t.label)}</b><small>${esc(t.detail)}</small></button>`).join('')}</span>` : '';
+  return `<span class="tours"><button data-act="tours" aria-expanded="${open}" title="Guided walkthroughs: watch a cutscene being made, step by step"${s.touring ? ' disabled' : ''}>🎓 <span class="lbl">Show me</span> ▾</button>${menu}</span>`;
 }
 
 // ---- Library ----

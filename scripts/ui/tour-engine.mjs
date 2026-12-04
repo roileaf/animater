@@ -1,7 +1,8 @@
 // "Show me" tours: a caption and a virtual mouse that demonstrates each step once on the real
 // interface, at the user's pace. Next moves on once the step has been shown, Back returns to the
 // step before (restoring the snapshot taken before it) and Replay shows this step again. Stop, Esc
-// or a real click outside the caption ends the tour; `cleanup` then puts the editor back.
+// or a real click outside the caption ends the tour; `cleanup` then puts the editor back. An aborted `signal` ends it
+// too (the editor closing under it).
 // Editors add their own primitives through `surface(hand)`: Flash its stage and time slider, the
 // studio its timeline, path grid and settings dialog (flash-tour.mjs, finisher-tour.mjs).
 import { floated } from "./float-panel.mjs";
@@ -10,7 +11,7 @@ export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export const center = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
 export class Interrupted extends Error {}
 
-export async function runTour({ root, steps, snapshot, restore, cleanup = () => {}, surface = () => ({}), lead = 700 }) {
+export async function runTour({ root, steps, snapshot, restore, cleanup = () => {}, surface = () => ({}), lead = 700, signal = null }) {
   const cursor = document.createElement("div"), caption = document.createElement("div");
   cursor.className = "an-tour-cursor";
   cursor.innerHTML = `<svg viewBox="0 0 24 24" width="26" height="26"><path d="M4 2l15 11-6.5 1.2 3.8 6.8-2.6 1.4-3.8-6.9L5 20z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
@@ -26,6 +27,7 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
   const onKey = (e) => { if (e.key !== "Escape") return; e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation?.(); end(); };
   window.addEventListener("pointerdown", onPointer, { capture: true });
   window.addEventListener("keydown", onKey, { capture: true });
+  if (signal?.aborted) end(); else signal?.addEventListener?.("abort", end, { once: true });
 
   // ---- the virtual hand (each demonstration has a run number; Back/Next/Replay/Stop interrupt it)
   let pos = { x: innerWidth / 2, y: innerHeight / 2 };

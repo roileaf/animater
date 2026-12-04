@@ -217,3 +217,17 @@ test("Esc ends a Flash tour and puts the Flash editor back exactly", async () =>
     assert.ok(renders >= 2);
   } finally { dom.restore(); }
 });
+
+test("an aborted signal ends the tour and runs cleanup (the editor closing under it)", async () => {
+  const stop = new AbortController();
+  const t = start([{ say: "One", show: async () => {} }, { say: "Two", show: async () => {} }], { signal: stop.signal });
+  try {
+    await settle();
+    stop.abort(); await t.done;
+    assert.deepEqual(t.cleaned, ["original"]);
+    assert.equal(t.dom.caption(), null, "caption gone");
+    const late = start([{ say: "One", show: async () => {} }], { signal: stop.signal });
+    await late.done;
+    assert.equal(late.cleaned.length, 1, "already aborted: ends at once");
+  } finally { t.dom.restore(); }
+});
