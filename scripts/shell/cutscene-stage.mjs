@@ -3,7 +3,7 @@
 // the tokens where the cutscene puts them, keeps one PIXI object per clip in a container on the canvas, and fires the
 // effects and sounds that start. PIXI, canvas, foundry and game are only touched inside functions, so this file imports
 // under plain node.
-import { cameraAt, tokenAt, clipsAt, startsBetween, fadeAlpha, textLook, textPx, clipPlace, brokenAt } from "../engines/cutscene/cutscene-model.mjs";
+import { cameraAt, tokenAt, clipsAt, startsBetween, fadeAlpha, textLook, textPx, clipPlace, brokenAt, worldAt } from "../engines/cutscene/cutscene-model.mjs";
 import { createFragmentRenderer } from "../engines/fragments/fragment-render.mjs";
 
 const DEFAULT_SCREEN_W = 1920;
@@ -51,7 +51,7 @@ export function stageAt(cs, t, opts = {}) {
     }
     objects.push(obj);
   }
-  return { camera, tokens, objects };
+  return { camera, tokens, objects, world: worldAt(cs, t) };
 }
 
 function objectOf(clip, t, camWidth, tokens, cs) {
@@ -429,6 +429,10 @@ export function createStage(deps = {}) {
     }
     holdTokens(stage.tokens ?? {});
     paintObjects(stage, playing);
+    // The world (props, lights, sun, weather) shown on this screen as the cutscene has it now: main.mjs's own code does
+    // it (deps.world), so this file stays free of the scene's own engines. `editing`: the director's editor, which also
+    // previews what a present writes for real (props, weather).
+    if (stage.world) { try { deps.world?.preview?.(stage.world, { editing: !!deps.editing }); } catch (error) { console.warn('Animater | cutscene world', error?.message ?? error); } }
   }
 
   // An Animater recipe clip plays on this screen only, at its spot or on its token.
@@ -549,6 +553,7 @@ export function createStage(deps = {}) {
 
   function release() {
     released = true;
+    try { deps.world?.clear?.(); } catch { /* the scene went away */ }
     stopSounds();
     dropWarm();
     lastPan = null;

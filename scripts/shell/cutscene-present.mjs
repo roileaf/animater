@@ -13,7 +13,7 @@
 
 import { ID } from "../core/model.mjs";
 import {
-  clockAt, waitBetween, packCutscene, unpackCutscene, cutsceneNote, FADE_WINDOW,
+  clockAt, waitBetween, packCutscene, unpackCutscene, cutsceneNote, FADE_WINDOW, worldMoments,
 } from "../engines/cutscene/cutscene-model.mjs";
 import { stageAt, createStage, cutsceneHolds } from "./cutscene-stage.mjs";
 
@@ -453,7 +453,7 @@ function beginPresent(state, fresh) {
   // A fresh present fires what sits right at its start; a late joiner fires only what is still ahead.
   presentLastT = (fresh ? state.from : presentTime(state, serverNow())) - 1e-6;
   presentFirstFrame = true;
-  stage ??= createStage({ findRecipe: (n) => deps.findRecipe?.(n) ?? null, playLocal: (...a) => deps.playLocal?.(...a) });
+  stage ??= createStage({ findRecipe: (n) => deps.findRecipe?.(n) ?? null, playLocal: (...a) => deps.playLocal?.(...a), world: deps.world });
   // Pictures, videos and sounds start loading now, inside the lead a fresh present gives every screen.
   try { void stage.preload(state.cs); } catch (error) { console.warn("Animater | cutscene preload", error); }
   drawFrame();
@@ -505,9 +505,19 @@ function presentFrameBody() {
     }
   }
   stage?.fire(s.cs, ...fireWindow(presentLastT, at));
+  if (directing) for (const m of worldMoments(s.cs, ...fireWindow(presentLastT, at))) writeWorld(m);
   presentLastT = Math.max(presentLastT, at);
   stage?.paint(stageAt(s.cs, at, { tokens: liveIds, screenWidth: screenWidth() }), { playing: !s.held && !done });
   if (done) applyPresent(next);
+}
+
+// The world changes a presented cutscene makes for real, written by the directing GM through main.mjs (deps.world).
+function writeWorld(m) {
+  const w = deps.world;
+  try {
+    const done = m.kind === 'prop' ? w?.breakProp?.(m.tile, m.damage) : m.kind === 'wx' ? w?.setWeather?.(m) : m.kind === 'light' ? w?.setLight?.(m.light, m) : null;
+    Promise.resolve(done).catch((error) => console.warn(`Animater | cutscene ${m.kind}`, error?.message ?? error));
+  } catch (error) { console.warn(`Animater | cutscene ${m.kind}`, error?.message ?? error); }
 }
 
 // The one real change a cutscene always makes: a hidden token that fades in is unhidden for good.

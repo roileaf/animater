@@ -309,7 +309,7 @@ test('brokenAt: a token is broken from its pieces clip start on', () => {
 });
 
 // ---- World: props, lights, weather, the sun ----
-import { sunAt, worldAt, PROP_DAMAGE } from "../../../scripts/engines/cutscene/cutscene-model.mjs";
+import { sunAt, worldAt, worldMoments, PROP_DAMAGE } from "../../../scripts/engines/cutscene/cutscene-model.mjs";
 
 test('world clips need their target and keep clean values', () => {
   const out = unpackCutscene({ ...newCutscene('W'), length: 20, clips: [
@@ -362,7 +362,7 @@ test('worldAt: latest weather, each light fading, props broken', () => {
   const a = worldAt(cs, 3);
   assert.equal(a.weather.weather, 'rain');
   assert.deepEqual(a.lights.L1, { on: false, k: 0.5 });
-  assert.deepEqual([...a.props], ['T1']);
+  assert.deepEqual([...a.props], [['T1', 'fire']]);
   assert.equal(a.sun, 12);
   const b = worldAt(cs, 5);
   assert.equal(b.weather.weather, 'snow', 'the later-started one wins');
@@ -374,3 +374,18 @@ test('worldAt: latest weather, each light fading, props broken', () => {
   assert.deepEqual(z.lights, {});
   assert.equal(z.props.size, 0);
 });
+
+test('worldMoments: props and weather at their start, lights at their end, once each', () => {
+  const cs = { clips: [
+    { type: 'prop', t: 1, d: 1, tile: 'T1', damage: 'fire' },
+    { type: 'wx', t: 2, d: 5, weather: 'snow', strength: 0.4, windFrom: 'n' },
+    { type: 'light', t: 1, d: 2, light: 'L1', turn: 'change', color: '#00ff00', bright: 80 },
+    { type: 'text', t: 1, d: 1, text: 'x' },
+  ] };
+  assert.deepEqual(worldMoments(cs, 0, 1), [{ kind: 'prop', tile: 'T1', damage: 'fire' }]);
+  assert.deepEqual(worldMoments(cs, 1, 2), [{ kind: 'wx', weather: 'snow', strength: 0.4, windFrom: 'n' }]);
+  assert.deepEqual(worldMoments(cs, 2, 3), [{ kind: 'light', light: 'L1', on: true, color: '#00ff00', bright: 80 }]);
+  assert.deepEqual(worldMoments(cs, 3, 9), []);
+  assert.equal(worldMoments(cs, -1, 9).length, 3);
+});
+

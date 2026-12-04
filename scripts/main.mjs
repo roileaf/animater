@@ -3211,7 +3211,7 @@ const syncTileProps = () => {
       // (Its middle, which is not where it is placed unless its picture is anchored there: issue 29, tile-props.mjs propMiddle.)
       const wide = mesh.width * (mesh.scale?.x < 0 ? -1 : 1), tall = mesh.height * (mesh.scale?.y < 0 ? -1 : 1);
       const at = propMiddle({ x: mesh.x, y: mesh.y, width: wide, height: tall, anchorX: mesh.anchor?.x, anchorY: mesh.anchor?.y, rotation: mesh.rotation });
-      tiles.push({ id: d.id, src: d.texture?.src, choice, own: d.flags?.[ID]?.sunHeight ?? null, hidden: d.hidden, overhead: (Number(d.elevation) || 0) > base, solid: tileSolid(mesh.texture).solid, texture: mesh.texture, x: at.x, y: at.y, width: wide, height: tall, rotation: (mesh.rotation * 180) / Math.PI, alpha: Number(d.alpha ?? 1) || 1, indoors: underCeiling(at) });
+      tiles.push({ id: d.id, src: d.texture?.src, choice, own: d.flags?.[ID]?.sunHeight ?? null, hidden: d.hidden || cutsceneProps.has(d.id), overhead: (Number(d.elevation) || 0) > base, solid: tileSolid(mesh.texture).solid, texture: mesh.texture, x: at.x, y: at.y, width: wide, height: tall, rotation: (mesh.rotation * 180) / Math.PI, alpha: Number(d.alpha ?? 1) || 1, indoors: underCeiling(at) });
     }
     let wet = 0; try { wet = wetOn() && groundOf().now.wet > DECOR_WET ? 1 : 0; } catch { /* dry */ }
     const season = undergroundScene() ? null : seasonNow(), formShade = tileReliefHere(); tileSeasonLeft = TILE_SEASON_A_PASS;
@@ -13346,6 +13346,52 @@ const propHudButton = (hud, element) => {
   (root.querySelector(".col.right") ?? root).append(button);
 };
 Hooks.on("renderTileHUD", (hud, element) => propSafe("tile hud", () => propHudButton(hud, element)));
+// ---- Cutscenes change the world (shell/cutscene-stage.mjs previews, shell/cutscene-present.mjs writes) ----
+// A prop's readable name: its picture's file name ("old_barrel-2.webp" -> "Old barrel 2").
+const propName = (doc) => { const file = String(doc?.texture?.src ?? "").split(/[\\/]/).pop().replace(/\.[a-z0-9]+$/i, "").replace(/[-_]+/g, " ").trim(); return file ? file.charAt(0).toUpperCase() + file.slice(1) : "Prop"; };
+const isProp = (doc, scene = doc?.parent) => !!doc && scene?.flags?.[ID]?.breakableProps === true && propMaterial(propTileView(doc), propGrid(scene)) !== "none";
+const cutsceneProps = new Map(); // tile id -> the damage its preview wreck shows
+const cutsceneSeed = (id) => { let h = 7; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) % 0x7fffffff; return h; };
+function cutsceneUnbreak(id) {
+  cutsceneProps.delete(id);
+  syncTileProps(); // its standing art (the tile props layer) back
+  propWreckage.hide(id);
+  const doc = canvas?.scene?.tiles?.get(id);
+  if (doc?.object?.mesh) doc.object.mesh.renderable = true;
+  if (doc) drawPropWreck(doc, false); // a prop broken for real meanwhile keeps its own wreck
+}
+const cutsceneWorld = {
+  // The scene's breakable props, for the inspector: [{ id, name }].
+  props: () => { const scene = canvas?.scene; return (scene?.tiles?.contents ?? []).filter((d) => isProp(d, scene)).map((d) => ({ id: d.id, name: propName(d) })); },
+  // The prop under a map point (topmost), or null.
+  propAt: (p) => { const scene = canvas?.scene; const hit = (scene?.tiles?.contents ?? []).filter((d) => isProp(d, scene) && !d.hidden && propViewed(d)).filter((d) => { const r = tileRect(d); return p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height; }); return hit.sort((a, b) => (b.sort ?? 0) - (a.sort ?? 0))[0]?.id ?? null; },
+  breakableHere: () => canvas?.scene?.flags?.[ID]?.breakableProps === true,
+  // This screen's look of the cutscene's world now. Props only in the editor: a present breaks them for real.
+  preview(world, { editing = false } = {}) {
+    const scene = canvas?.scene, want = editing ? world?.props ?? new Map() : new Map();
+    for (const id of [...cutsceneProps.keys()]) if (!want.has(id) || want.get(id) !== cutsceneProps.get(id)) cutsceneUnbreak(id);
+    for (const [id, damage] of want) {
+      const doc = scene?.tiles?.get(id);
+      if (!doc || doc.hidden || !isProp(doc, scene)) continue;
+      if (!cutsceneProps.has(id)) {
+        const r = tileRect(doc), centre = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        const note = breakNoteFor({ tile: propTileView(doc), walls: [], grid: propGrid(scene), cause: { kind: "area", damageType: damage }, seed: cutsceneSeed(id), from: centre, scene });
+        cutsceneProps.set(id, damage);
+        syncTileProps(); // its standing art (the tile props layer) goes with the mesh
+        void propWreckage.show(doc.object ?? doc, note, propContents(doc), { animate: true });
+      }
+      if (doc.object?.mesh) doc.object.mesh.renderable = false;
+    }
+  },
+  clear() { for (const id of [...cutsceneProps.keys()]) cutsceneUnbreak(id); },
+  // A presented cutscene's real break: the GM's own hammer, with the clip's damage.
+  breakProp(id, damage) {
+    const doc = canvas?.scene?.tiles?.get(id);
+    if (!doc || doc.hidden || !isProp(doc)) return false;
+    const r = tileRect(doc);
+    return requestPropBreak(doc, { kind: "area", damageType: damage, at: { x: r.x + r.width / 2, y: r.y + r.height / 2 } });
+  },
+};
 // Repair (GM): every broken tile of the scene unhidden and cleared in one tile batch; its walls, and every broken door
 // put back to its own type, state and restrictions (a locked door stays locked), in one wall batch. Prop walls are never
 // doors (broken ones included), and the batch names each wall once anyway (mergeWallFixes).
@@ -17976,7 +18022,7 @@ Hooks.once("ready", () => {
     (root.querySelector(".col.right")??root.querySelector(".right")??root).append(button);
   });
   // Cutscenes present and edit with Animater's own recipes, played locally for the editor's preview (shell/cutscene-*.mjs).
-  const cutsceneDeps = { findRecipe, playLocal: (recipe, context) => playTest(recipe, context, { preview: true }) };
+  const cutsceneDeps = { findRecipe, playLocal: (recipe, context) => playTest(recipe, context, { preview: true }), world: cutsceneWorld };
   initPresent(cutsceneDeps);
   initCutsceneQuick();
   initCutsceneEditor({ ...cutsceneDeps, listRecipes: () => recipes().map((r) => ({ id: r.id, name: r.name, group: r.group })), mediaLoader: mediaLibraryLoader });

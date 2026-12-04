@@ -511,8 +511,16 @@ export function canvasEdit(api) {
     const boxes = tokenBoxes();
     let on;
     for (let i = boxes.length - 1; i >= 0; i--) if (inside(p, boxes[i])) { on = boxes[i].id; break; }
-    const made = api.addClipFromPayload(payload, { t: ed().t, x: Math.round(p.x), y: Math.round(p.y), on });
-    if (!made) { api.hint?.(dropHint(payload)); return; }
+    // A prop or a light is the one under the drop.
+    const world = api.deps?.world;
+    const tile = payload === "world:prop" ? world?.propAt?.(p) ?? undefined : undefined;
+    const light = payload === "world:light" ? world?.lightAt?.(p) ?? undefined : undefined;
+    const made = api.addClipFromPayload(payload, { t: ed().t, x: Math.round(p.x), y: Math.round(p.y), on, ...(tile ? { tile } : {}), ...(light ? { light } : {}) });
+    if (!made) {
+      const flat = payload === "world:prop" && world?.breakableHere?.() === false;
+      api.hint?.(flat ? "This scene's props are not breakable (Scene config → Animater)." : dropHint(payload));
+      return;
+    }
     // New words open for typing straight away.
     if (made.type === "text") setTimeout(() => { if (ed() && !off && ed().cs.clips.some((c) => c.id === made.id)) openWords(made.id); }, 30);
   }

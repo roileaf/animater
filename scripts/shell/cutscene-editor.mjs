@@ -119,7 +119,7 @@ export function openCutsceneEditor(id, { fresh: makeNew = false } = {}) {
       history: undoRedo(HISTORY), gesture: null, drag: null, dragOff: null, rdown: null,
       saveTimer: null, savePending: false, saving: null, stageReleased: false, lastFire: 0, lastPan: null, missingSize: 0, hidden: false, inspPending: false, holdView: false,
       rev: 0, paintSig: null, painted: null, pendingWas: 0,
-      stage: createStage({ findRecipe: (n) => deps.findRecipe?.(n) ?? null, playLocal: (...a) => deps.playLocal?.(...a) }),
+      stage: createStage({ findRecipe: (n) => deps.findRecipe?.(n) ?? null, playLocal: (...a) => deps.playLocal?.(...a), world: deps.world, editing: true }),
       offs: [], host: null, panels: null, canvasEdit: null, library: null,
       priorView: { x: canvas.stage.pivot.x, y: canvas.stage.pivot.y, scale: canvas.stage.scale.x },
     };
@@ -264,6 +264,7 @@ function present() {
 }
 
 // ---- State for the panels ----
+const safeList = (fn) => { try { const v = fn(); return Array.isArray(v) ? v : []; } catch { return []; } };
 function viewState() {
   const cs = ed.cs;
   return {
@@ -274,6 +275,9 @@ function viewState() {
     lib: ed.lib,
     tokens: tokenInfo(cs, placeables().map((tk) => ({ id: tk.id, name: tk.document?.name ?? tk.name, img: tk.document?.texture?.src }))),
     missing: ed.stage.missing,
+    // The scene's props and lights a world clip can name (main.mjs lends them).
+    props: safeList(() => deps.world?.props?.()),
+    lights: safeList(() => deps.world?.lights?.()),
   };
 }
 
@@ -838,7 +842,7 @@ function addClipFromPayload(payload, at = {}) {
   const spot = token ? tokenSpot(at.on, t) : null;
   const box = spot ? { x: spot.x, y: spot.y, w: token.w ?? 0, h: token.h ?? 0 } : null;
   const place = (box && tokenDropSpot(payload, box, cv()?.dimensions?.size)) ?? { x, y };
-  const clip = clipFromPayload(payload, { t, x: Math.round(place.x), y: Math.round(place.y), on: at.on }, { label });
+  const clip = clipFromPayload(payload, { t, x: Math.round(place.x), y: Math.round(place.y), on: at.on, tile: at.tile, light: at.light }, { label });
   if (!clip) return null;
   // A picture starts fitted to the camera frame (its library thumbnail already knows its size).
   if (clip.type === "img") {

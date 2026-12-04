@@ -2,7 +2,7 @@
 // inspector's, the library search, the timeline zoom, the top bar's cutscene list and "Tokens stay"). Split out of
 // cutscene-editor.mjs, which owns the editor state and hands this part what it needs through `host`. Foundry and the
 // DOM are touched only inside functions, so this file imports under plain node.
-import { tokenAt, setTokenKey, removeKey, addClip, keyNear, cleanFrag } from "../engines/cutscene/cutscene-model.mjs";
+import { tokenAt, setTokenKey, removeKey, addClip, keyNear, cleanFrag, PROP_DAMAGE } from "../engines/cutscene/cutscene-model.mjs";
 import { libAct, attachFx } from "./cutscene-editor-timeline.mjs";
 
 const FRAME_ON_SQUARES = 6;
@@ -192,6 +192,8 @@ export function inspectorPart(host) {
       case "fx-recipe": if (c && v) edit(() => { c.recipe = v; }); break;
       case "fx-on": setFxOn(c, v); break;
       case "frag-on": if (c?.type === "frag" && v) edit(() => { c.on = v; }); break;
+      case "prop-tile": if (c?.type === "prop" && v) edit(() => { c.tile = v; }); break;
+      case "prop-damage": if (c?.type === "prop" && PROP_DAMAGE.includes(v)) edit(() => { c.damage = v; }); break;
       case "frag-pattern": case "frag-behavior": case "frag-tint": if (c && v) edit(() => { setFrag(c, FRAG_FIELDS[field], v); }); break;
       case "jb-look":
         if (c && v) {

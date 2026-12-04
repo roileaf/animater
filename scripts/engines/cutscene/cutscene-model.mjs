@@ -69,16 +69,31 @@ export function sunAt(cs, t) {
   return (a.hour + ahead * smooth((t - a.t) / (b.t - a.t))) % 24;
 }
 
+// The real writes a presenting GM makes in (t0, t1]: a prop breaks and the weather changes at their clip's start; a light
+// is written as it ends up when its clip (its fade) ends.
+export function worldMoments(cs, t0, t1) {
+  const out = [];
+  for (const c of byT(cs?.clips ?? [])) {
+    if (c.type === 'prop' && c.t > t0 && c.t <= t1) out.push({ kind: 'prop', tile: c.tile, damage: c.damage });
+    else if (c.type === 'wx' && c.t > t0 && c.t <= t1) out.push({ kind: 'wx', weather: c.weather, strength: c.strength, ...(c.windFrom ? { windFrom: c.windFrom } : {}) });
+    else if (c.type === 'light' && c.t + c.d > t0 && c.t + c.d <= t1) {
+      const { k, ...end } = worldAt({ clips: [c] }, c.t + c.d).lights[c.light];
+      out.push({ kind: 'light', light: c.light, ...end });
+    }
+  }
+  return out;
+}
+
 // What the world looks like at time t: the sun's hour, the latest weather started, each light by its latest clip (k: how
-// far its fade has come, 0..1), and the props broken so far.
+// far its fade has come, 0..1), and the props broken so far (tile id -> damage).
 export function worldAt(cs, t) {
   const started = byT((cs?.clips ?? []).filter((c) => c.t <= t));
   let weather = null;
   const lights = {};
-  const props = new Set();
+  const props = new Map();
   for (const c of started) {
     if (c.type === 'wx') weather = { weather: c.weather, strength: c.strength, ...(c.windFrom ? { windFrom: c.windFrom } : {}) };
-    else if (c.type === 'prop') props.add(c.tile);
+    else if (c.type === 'prop') props.set(c.tile, c.damage);
     else if (c.type === 'light') {
       const out = { on: c.turn !== 'off' };
       for (const f of ['color', 'bright', 'anim']) if (c.turn === 'change' && c[f] !== undefined) out[f] = c[f];

@@ -439,3 +439,11 @@ test('stageAt: a broken token is hidden to the end, pieces fly only during the c
   assert.equal(late.tokens.K.alpha, 0);
   assert.ok(!late.objects.some((o) => o.type === 'frag'));
 });
+
+test('stageAt carries the world at that time', () => {
+  const cs = { ...newCutscene('W'), clips: [{ id: 'p', type: 'prop', t: 1, d: 1, tile: 'T1', damage: 'cold' }], sun: [{ id: 's', t: 0, hour: 9, mode: 'glide' }] };
+  const w = stageAt(cs, 2).world;
+  assert.equal(w.sun, 9);
+  assert.equal(w.props.get('T1'), 'cold');
+  assert.equal(stageAt(cs, 0.5).world.props.size, 0);
+});

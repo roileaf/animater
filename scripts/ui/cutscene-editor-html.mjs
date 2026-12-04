@@ -67,6 +67,7 @@
 //   clip-dup        duplicate the selected clip right after itself
 //   clip-delete     delete the selected clip
 //   frag-reseed     pieces: cut them a new way (a new seed)
+//   prop-tile / prop-damage fields  a prop clip's tile (select, tile id) and damage (select)
 //   frag-* fields   pieces: frag-on (select, token id), frag-pattern / frag-behavior / frag-tint (selects),
 //                   frag-pieces / frag-spread / frag-spin / frag-fall / frag-angle (ranges)
 //   data-field names, all on the selected clip unless noted:
@@ -96,7 +97,7 @@
 
 import { FRAGMENT_PATTERNS, FRAGMENT_COUNTS, FRAGMENT_TINTS } from '../engines/fragments/fragments.mjs';
 import { fragmentsPreviewSVG } from './fragments-ui.mjs';
-import { FRAG_BEHAVIORS } from '../engines/cutscene/cutscene-model.mjs';
+import { FRAG_BEHAVIORS, PROP_DAMAGE } from '../engines/cutscene/cutscene-model.mjs';
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (m) => ESC[m]);
@@ -108,7 +109,7 @@ const byT = (list) => [...(list ?? [])].sort((a, b) => a.t - b.t);
 
 // ---- CSS: ported from the approved mock, all scoped under the root class ----
 export const EDITOR_CSS = `
-.anim-cut-editor{--bg:#15161a;--panel:#1d1f25;--panel2:#24262d;--line:#33363f;--text:#e7e3da;--dim:#9a968c;--gold:#e0b25b;--cam:#ff6a3d;--tok:#7fb0ff;--txt:#f0d27a;--fx:#c58cff;--img:#6fd3a8;--snd:#7fd1e8;--frag:#ff9a6a;--wait:#ff4d6d;position:fixed;inset:0;z-index:60;display:grid;grid-template-columns:250px 1fr 250px;grid-template-rows:44px 1fr 300px;pointer-events:none;color:var(--text);font:13px/1.35 "Segoe UI",system-ui,sans-serif;user-select:none}
+.anim-cut-editor{--bg:#15161a;--panel:#1d1f25;--panel2:#24262d;--line:#33363f;--text:#e7e3da;--dim:#9a968c;--gold:#e0b25b;--cam:#ff6a3d;--tok:#7fb0ff;--txt:#f0d27a;--fx:#c58cff;--img:#6fd3a8;--snd:#7fd1e8;--frag:#ff9a6a;--prop:#d4a373;--wait:#ff4d6d;position:fixed;inset:0;z-index:60;display:grid;grid-template-columns:250px 1fr 250px;grid-template-rows:44px 1fr 300px;pointer-events:none;color:var(--text);font:13px/1.35 "Segoe UI",system-ui,sans-serif;user-select:none}
 .anim-cut-editor *{box-sizing:border-box}
 .anim-cut-editor .ce-top,.anim-cut-editor .ce-lib,.anim-cut-editor .ce-insp,.anim-cut-editor .ce-tl{pointer-events:auto}
 .anim-cut-editor .ce-mid{pointer-events:none;background:transparent}
@@ -194,6 +195,7 @@ export const EDITOR_CSS = `
 .anim-cut-editor .clip.img{background:var(--img)}
 .anim-cut-editor .clip.sound{background:var(--snd)}
 .anim-cut-editor .clip.frag{background:var(--frag)}
+.anim-cut-editor .clip.prop{background:var(--prop)}
 .anim-cut-editor .an-fragments-preview{width:100%;height:100%;display:block}
 .anim-cut-editor .an-fragments-preview polygon{fill:#d9c9a8;stroke:#15161a;stroke-width:.02}
 .anim-cut-editor .an-fragments-preview .an-fragments-outline{fill:none;stroke:#555a66;stroke-width:.02;stroke-dasharray:.06 .05}
@@ -395,6 +397,26 @@ export function movesRow(c) {
     + '<div class="help">Put the playhead later and drag it on the map: it glides there. Its ◆ marks show on its bar.</div>';
 }
 
+// What a world clip's Present does for real (the editor only shows it on this screen).
+const realNote = (txt) => `<div class="help" style="color:var(--gold)">⚠ ${txt}</div>`;
+const capital = (v) => String(v).charAt(0).toUpperCase() + String(v).slice(1);
+// A select of the scene's props or lights (s.props / s.lights: [{id, name}]); one no longer there shows as gone.
+function targetSelect(field, list, cur, goneLabel) {
+  const opts = (list ?? []).map((o) => `<option value="${esc(o.id)}"${o.id === cur ? ' selected' : ''}>${esc(o.name)}</option>`);
+  if (!(list ?? []).some((o) => o.id === cur)) opts.unshift(`<option value="" selected>${goneLabel}</option>`);
+  return `<select data-field="${field}" style="max-width:150px">${opts.join('')}</select>`;
+}
+const targetName = (list, id, fallback) => (list ?? []).find((o) => o.id === id)?.name ?? fallback;
+
+function propInspector(s, c) {
+  return `<h3>🪓 ${esc(targetName(s.props, c.tile, 'Prop (gone)'))}</h3>`
+    + `<div class="row"><label>Breaks</label>${targetSelect('prop-tile', s.props, c.tile, 'A prop that is gone')}</div>`
+    + `<div class="row"><label>Damage</label><select data-field="prop-damage" style="max-width:150px">${PROP_DAMAGE.map((d) => `<option value="${d}"${d === c.damage ? ' selected' : ''}>${capital(d)}</option>`).join('')}</select></div>`
+    + '<div class="help">The wreck looks like the damage: fire chars and burns, cold shatters frosted, bludgeoning splinters.</div>'
+    + realNote('Present breaks it for real (put it back from its tile as usual). Here in the editor it only shows on your screen.')
+    + whenRow(c);
+}
+
 // Pieces: which token breaks, the cut, how the pieces move, their tint, and the knobs that pattern uses.
 function fragInspector(s, c) {
   const f = c.frag ?? {};
@@ -499,6 +521,8 @@ function clipInspector(s) {
     }
   } else if (c.type === 'frag') {
     h = fragInspector(s, c);
+  } else if (c.type === 'prop') {
+    h = propInspector(s, c);
   } else if (c.type === 'img') {
     h = `<h3>🖼 ${esc(base(c.file))}</h3><div class="row"><label>Size</label><input data-field="img-scale" type="range" min="0.05" max="3" step="0.05" value="${esc(c.scale)}" style="width:120px"></div><div class="help">Fades in and out.</div>` + movesRow(c) + whenRow(c);
   } else {
@@ -531,7 +555,7 @@ export function inspectorHtml(s) {
 
 // ---- Timeline ----
 const MAX_TICKS = 400;
-const CLIP_ROWS = [['text', 'T Words', 'var(--txt)'], ['fx', '✦ Effects', 'var(--fx)'], ['img', '🖼 Pictures', 'var(--img)'], ['sound', '♪ Sound', 'var(--snd)'], ['frag', '💥 Pieces', 'var(--frag)']];
+const CLIP_ROWS = [['text', 'T Words', 'var(--txt)'], ['fx', '✦ Effects', 'var(--fx)'], ['img', '🖼 Pictures', 'var(--img)'], ['sound', '♪ Sound', 'var(--snd)'], ['frag', '💥 Pieces', 'var(--frag)'], ['prop', '🪓 Props', 'var(--prop)']];
 
 // Greedy: a clip takes the first line in its row that is free by its start.
 function lanesOf(clips) {
@@ -553,6 +577,7 @@ function clipLabel(s, c) {
     const look = c.source === 'jb2a' && c.look ? ` · ${(s.lib?.jb2a ?? []).find((g) => g.key === c.key)?.files.find((f) => f.file === c.file)?.label ?? base(c.look)}` : '';
     return (c.source === 'jb2a' ? 'JB2A ' : '') + fxName(s, c) + look + on;
   }
+  if (c.type === 'prop') return `${targetName(s.props, c.tile, '(gone)')} · ${c.damage}`;
   if (c.type === 'frag') return `${FRAGMENT_PATTERNS[c.frag?.pattern] ?? 'Pieces'} · ${tokName(s, c.on) ?? '(gone)'}`;
   return base(c.file);
 }

@@ -519,3 +519,20 @@ test('World tab: break a token, props & lights, time of day, weather', () => {
   assert.match(lib, /data-drag="wx:rain"/);
   assert.match(lib, /data-drag="wx:thunderstorm"/);
 });
+
+test('prop clip: inspector picks the prop and damage, warns it is real, has its row', () => {
+  const clip = { id: 'p1', type: 'prop', t: 6.5, d: 1.2, tile: 'TL1', damage: 'fire' };
+  const s = { cs: { length: 10, cam: [], tokens: {}, clips: [clip], waits: [], sun: [] }, sel: { kind: 'clip', id: 'p1' }, tokens: {}, t: 6.5, props: [{ id: 'TL1', name: 'Barrel' }, { id: 'TL2', name: 'Crate' }] };
+  const insp = inspectorHtml(s);
+  assert.match(insp, /🪓 Barrel/);
+  assert.match(insp, /data-field="prop-tile"/);
+  assert.match(insp, /<option value="TL1" selected>Barrel/);
+  assert.match(insp, /data-field="prop-damage"/);
+  assert.match(insp, /<option value="fire" selected>Fire/);
+  assert.match(insp, /Present breaks it for real/);
+  const gone = inspectorHtml({ ...s, props: [] });
+  assert.match(gone, /A prop that is gone/);
+  const tl = timelineHtml({ ...s, pps: 80 });
+  assert.match(tl, /data-row="prop"/);
+  assert.match(tl, /Barrel · fire/);
+});
