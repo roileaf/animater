@@ -583,3 +583,20 @@ test('sun row: keys with their hour beside them; inspector sets the time and say
   assert.doesNotMatch(first, /data-act="sun-mode"/, 'the first key has nothing to glide from');
   assert.match(inspectorHtml({ ...s, clock: null, sel: { kind: 'sun', id: 's1' } }), /moves forward to 22:00\./);
 });
+
+test('weather clip: inspector picks the weather, strength and wind, warns it is real, has its row', () => {
+  const clip = { id: 'w1', type: 'wx', t: 3, d: 9, weather: 'rain', strength: 0.7 };
+  const s = { cs: { length: 12, cam: [], tokens: {}, clips: [clip], waits: [], sun: [] }, sel: { kind: 'clip', id: 'w1' }, tokens: {}, t: 3, pps: 80 };
+  const insp = inspectorHtml(s);
+  assert.match(insp, /🌧 Rain/);
+  assert.match(insp, /data-field="wx-weather"/);
+  assert.match(insp, /<option value="rain" selected>/);
+  assert.match(insp, /data-field="wx-strength"[^>]*value="70"/);
+  assert.match(insp, /data-field="wx-wind"/);
+  assert.match(insp, /<option value="" selected>As now<\/option>/);
+  assert.match(insp, /Present sets the scene's weather for real/);
+  assert.match(inspectorHtml({ ...s, cs: { ...s.cs, clips: [{ ...clip, windFrom: 'nw' }] } }), /<option value="nw" selected>/);
+  const tl = timelineHtml(s);
+  assert.match(tl, /data-row="wx"/);
+  assert.match(tl, /🌧 Rain · 70%/);
+});

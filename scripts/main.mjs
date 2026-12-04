@@ -8406,7 +8406,7 @@ const weatherBurstShow = (call) => {
 };
 const lookSky = () => {
   try {
-    const tune = weatherPreview ? cleanTune() : weatherTuneNow();
+    const tune = weatherPreview ? cleanTune(weatherPreview.tune) : weatherTuneNow();
     const clock = clockNow(), sky = clock?.sky, weather = weatherNow(), season = seasonNow();
     const fall = sunNow ? canopyFall(sunNow, { grid: canvas.grid.size, darkness: Number(canvas.environment?.darknessLevel) || 0 }) : null;
     const calendaria = calendarWeather();
@@ -13399,6 +13399,22 @@ function cutsceneSunTo(hour) {
   try { heightShadowsSoon(); } catch { /* none here */ }
   if (hour === null) sunDarknessSoon();
 }
+// A cutscene's weather as the scene's would be with it: its preset, its strength as the Amount (0.7, the clips' default,
+// is the weather's own), the wind's way when the clip says.
+const CUTSCENE_WX_OWN = 0.7;
+const cutsceneWxTune = (w) => ({ amount: Math.min(2, Math.max(0, (Number(w.strength) || 0) / CUTSCENE_WX_OWN)) });
+let cutsceneWx = null; // the key of the weather a cutscene shows on this screen (weatherPreview is then its own)
+function cutsceneWxShow(w) {
+  const key = w ? `${w.weather}|${w.strength}|${w.windFrom ?? ""}` : null;
+  if (key === cutsceneWx) return;
+  if (!w && cutsceneWx === null) return;
+  cutsceneWx = key;
+  weatherPreview = w ? { preset: w.weather, tune: cutsceneWxTune(w), ...(w.windFrom in WIND_FROM ? { windAngle: ((WIND_FROM[w.windFrom] + 90) * Math.PI) / 180 } : {}) } : null;
+  // Foundry's own weather (a scene on core "Rain") stands down meanwhile: Present writes Animater's, which has none.
+  const core = canvas?.weather?.weatherEffects;
+  if (core) core.renderable = !w;
+  try { lookSky(); rebuildSky(); refreshSun(); lookSunlit(); } catch { /* no scene shown */ }
+}
 // The game clock's hour of the day now, 0-24 (never a cutscene's), or null with no clock.
 function realDayNow() {
   const t = game.time, c = t?.components, d = t?.calendar?.days ?? {};
@@ -13459,11 +13475,23 @@ const cutsceneWorld = {
     const hour = Number.isFinite(world?.sun) ? world.sun : null;
     if (hour === null) { if (cutsceneHour !== null) cutsceneSunTo(null); }
     else if (cutsceneHour === null || Math.abs(hour - cutsceneHour) >= CUTSCENE_SUN_STEP) cutsceneSunTo(hour);
+    // Weather only in the editor: a present writes it for real at the clip's start, rolling in as the scene's does.
+    cutsceneWxShow(editing ? world?.weather ?? null : null);
   },
   clear() {
     for (const id of [...cutsceneProps.keys()]) cutsceneUnbreak(id);
     for (const id of [...cutsceneLights.keys()]) cutsceneLightLetGo(id);
     if (cutsceneHour !== null) cutsceneSunTo(null);
+    cutsceneWxShow(null);
+  },
+  // A presented cutscene's real weather (GM), written as the Weather panel writes the scene's: the weather, its strength
+  // as the Amount over the scene's own settings, the wind's way when the clip says. It stays after.
+  setWeather(w) {
+    const scene = canvas?.scene;
+    if (!scene || !game.user?.isGM || !WEATHERS.includes(w?.weather)) return false;
+    const update = { weather: `${SCENE_WEATHER_PREFIX}${w.weather}`, [`flags.${ID}.weatherOff`]: false, [`flags.${ID}.weatherTune`]: cleanTune({ ...cleanTune(scene.flags?.[ID]?.weatherTune), ...cutsceneWxTune(w) }) };
+    if (w.windFrom in WIND_FROM) update[`flags.${ID}.windFrom`] = w.windFrom;
+    return scene.update(update);
   },
   // A presented cutscene's real light change, when its clip (its fade) ends: on, off, or the new look.
   setLight(id, m) {

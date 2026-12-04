@@ -4,6 +4,8 @@
 // DOM are touched only inside functions, so this file imports under plain node.
 import { tokenAt, setTokenKey, removeKey, addClip, keyNear, cleanFrag, setSunKey, PROP_DAMAGE, LIGHT_TURNS, LIGHT_ANIMS } from "../engines/cutscene/cutscene-model.mjs";
 import { libAct, attachFx } from "./cutscene-editor-timeline.mjs";
+import { WEATHERS } from "../engines/motion/sky-weather.mjs";
+import { WIND_FROM } from "../engines/motion/sky-light.mjs";
 
 const FRAME_ON_SQUARES = 6;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -183,6 +185,10 @@ export function inspectorPart(host) {
         if (c?.type === "light" && Number.isFinite(n)) edit(() => { c.bright = clamp(n, 10, 200); }, el, { parts: ["top", "tl"] });
         if (el.nextElementSibling) el.nextElementSibling.textContent = `${n}%`;
         break;
+      case "wx-strength":
+        if (c?.type === "wx" && Number.isFinite(n)) edit(() => { c.strength = clamp(n / 100, 0, 1); }, el, { parts: ["top", "tl"] });
+        if (el.nextElementSibling) el.nextElementSibling.textContent = `${n}%`;
+        break;
       case "light-fade":
         if (c?.type === "light" && Number.isFinite(n)) edit((cs) => { c.d = clamp(n, 0.3, Math.max(0.3, cs.length - c.t)); }, el, { parts: ["top", "tl"] });
         if (el.nextElementSibling) el.nextElementSibling.textContent = `${n.toFixed(1)} s`;
@@ -221,6 +227,8 @@ export function inspectorPart(host) {
         if (m) edit((cs) => { const k = selSunKey(cs); if (k) k.hour = clamp(Number(m[1]) + Number(m[2]) / 60, 0, 24); });
         break;
       }
+      case "wx-weather": if (c?.type === "wx" && WEATHERS.includes(v)) edit(() => { c.weather = v; }); break;
+      case "wx-wind": if (c?.type === "wx") edit(() => { if (Object.hasOwn(WIND_FROM, v)) c.windFrom = v; else delete c.windFrom; }); break;
       case "light-light": if (c?.type === "light" && v) edit(() => { c.light = v; }); break;
       case "prop-damage": if (c?.type === "prop" && PROP_DAMAGE.includes(v)) edit(() => { c.damage = v; }); break;
       case "frag-pattern": case "frag-behavior": case "frag-tint": if (c && v) edit(() => { setFrag(c, FRAG_FIELDS[field], v); }); break;

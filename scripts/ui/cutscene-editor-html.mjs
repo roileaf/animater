@@ -98,6 +98,8 @@
 import { FRAGMENT_PATTERNS, FRAGMENT_COUNTS, FRAGMENT_TINTS } from '../engines/fragments/fragments.mjs';
 import { fragmentsPreviewSVG } from './fragments-ui.mjs';
 import { FRAG_BEHAVIORS, PROP_DAMAGE } from '../engines/cutscene/cutscene-model.mjs';
+import { WEATHERS } from '../engines/motion/sky-weather.mjs';
+import { WIND_FROM } from '../engines/motion/sky-light.mjs';
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (m) => ESC[m]);
@@ -109,7 +111,7 @@ const byT = (list) => [...(list ?? [])].sort((a, b) => a.t - b.t);
 
 // ---- CSS: ported from the approved mock, all scoped under the root class ----
 export const EDITOR_CSS = `
-.anim-cut-editor{--bg:#15161a;--panel:#1d1f25;--panel2:#24262d;--line:#33363f;--text:#e7e3da;--dim:#9a968c;--gold:#e0b25b;--cam:#ff6a3d;--tok:#7fb0ff;--txt:#f0d27a;--fx:#c58cff;--img:#6fd3a8;--snd:#7fd1e8;--frag:#ff9a6a;--prop:#d4a373;--light:#ffe066;--sun:#ffb347;--wait:#ff4d6d;position:fixed;inset:0;z-index:60;display:grid;grid-template-columns:250px 1fr 250px;grid-template-rows:44px 1fr 300px;pointer-events:none;color:var(--text);font:13px/1.35 "Segoe UI",system-ui,sans-serif;user-select:none}
+.anim-cut-editor{--bg:#15161a;--panel:#1d1f25;--panel2:#24262d;--line:#33363f;--text:#e7e3da;--dim:#9a968c;--gold:#e0b25b;--cam:#ff6a3d;--tok:#7fb0ff;--txt:#f0d27a;--fx:#c58cff;--img:#6fd3a8;--snd:#7fd1e8;--frag:#ff9a6a;--prop:#d4a373;--light:#ffe066;--sun:#ffb347;--wx:#8fb8de;--wait:#ff4d6d;position:fixed;inset:0;z-index:60;display:grid;grid-template-columns:250px 1fr 250px;grid-template-rows:44px 1fr 300px;pointer-events:none;color:var(--text);font:13px/1.35 "Segoe UI",system-ui,sans-serif;user-select:none}
 .anim-cut-editor *{box-sizing:border-box}
 .anim-cut-editor .ce-top,.anim-cut-editor .ce-lib,.anim-cut-editor .ce-insp,.anim-cut-editor .ce-tl{pointer-events:auto}
 .anim-cut-editor .ce-mid{pointer-events:none;background:transparent}
@@ -195,7 +197,7 @@ export const EDITOR_CSS = `
 .anim-cut-editor .clip.img{background:var(--img)}
 .anim-cut-editor .clip.sound{background:var(--snd)}
 .anim-cut-editor .clip.frag{background:var(--frag)}
-.anim-cut-editor .clip.prop{background:var(--prop)}.anim-cut-editor .clip.light{background:var(--light)}
+.anim-cut-editor .clip.prop{background:var(--prop)}.anim-cut-editor .clip.light{background:var(--light)}.anim-cut-editor .clip.wx{background:var(--wx)}
 .anim-cut-editor .an-fragments-preview{width:100%;height:100%;display:block}
 .anim-cut-editor .an-fragments-preview polygon{fill:#d9c9a8;stroke:#15161a;stroke-width:.02}
 .anim-cut-editor .an-fragments-preview .an-fragments-outline{fill:none;stroke:#555a66;stroke-width:.02;stroke-dasharray:.06 .05}
@@ -341,6 +343,7 @@ export function libraryHtml(s) {
 // ---- The World tab: breaking a token, props and lights on the map, the time of day, the weather ----
 export const SUN_CARDS = [[6, '🌅', 'Dawn'], [12, '☀', 'Noon'], [18, '🌇', 'Dusk'], [22, '🌙', 'Night']];
 export const WX_CARDS = [['clear', '☀'], ['cloudy', '☁'], ['rain', '🌧'], ['thunderstorm', '⛈'], ['snow', '❄'], ['fog', '🌫'], ['blizzard', '🌨'], ['autumn-leaves', '🍂']];
+const wxIcon = (id) => WX_CARDS.find(([w]) => w === id)?.[1] ?? '🌦';
 const wxName = (id) => String(id).split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 const card = (attrs, icon, name) => `<div class="item" ${attrs}><div class="ph wcard">${icon}</div>${esc(name)}</div>`;
 function worldLibrary() {
@@ -458,6 +461,19 @@ function lightInspector(s, c) {
     + whenRow(c);
 }
 
+// The weather: which, how strong, the wind's way; from the clip's start to the end of the cutscene (or the next one).
+const WIND_NAMES = { n: 'North', ne: 'North-east', e: 'East', se: 'South-east', s: 'South', sw: 'South-west', w: 'West', nw: 'North-west' };
+function wxInspector(s, c) {
+  const pct = Math.round((c.strength ?? 0.7) * 100);
+  return `<h3>${wxIcon(c.weather)} ${esc(wxName(c.weather))}</h3>`
+    + `<div class="row"><label>Weather</label><select data-field="wx-weather" style="max-width:150px">${WEATHERS.map((w) => `<option value="${w}"${w === c.weather ? ' selected' : ''}>${wxIcon(w)} ${esc(wxName(w))}</option>`).join('')}</select></div>`
+    + `<div class="row"><label>Strength</label><input data-field="wx-strength" type="range" min="0" max="100" step="5" value="${pct}" style="width:110px"> <span>${pct}%</span></div>`
+    + `<div class="row"><label>Wind from</label><select data-field="wx-wind" style="max-width:150px"><option value=""${c.windFrom ? '' : ' selected'}>As now</option>${Object.keys(WIND_FROM).map((k) => `<option value="${k}"${k === c.windFrom ? ' selected' : ''}>${WIND_NAMES[k] ?? k}</option>`).join('')}</select></div>`
+    + '<div class="help">From the clip\'s start it holds to the end of the cutscene, or until the next weather clip.</div>'
+    + realNote("Present sets the scene's weather for real (as the Weather panel does); it stays after. Here in the editor it only shows on your screen.")
+    + whenRow(c);
+}
+
 // Pieces: which token breaks, the cut, how the pieces move, their tint, and the knobs that pattern uses.
 function fragInspector(s, c) {
   const f = c.frag ?? {};
@@ -566,6 +582,8 @@ function clipInspector(s) {
     h = propInspector(s, c);
   } else if (c.type === 'light') {
     h = lightInspector(s, c);
+  } else if (c.type === 'wx') {
+    h = wxInspector(s, c);
   } else if (c.type === 'img') {
     h = `<h3>🖼 ${esc(base(c.file))}</h3><div class="row"><label>Size</label><input data-field="img-scale" type="range" min="0.05" max="3" step="0.05" value="${esc(c.scale)}" style="width:120px"></div><div class="help">Fades in and out.</div>` + movesRow(c) + whenRow(c);
   } else {
@@ -599,7 +617,7 @@ export function inspectorHtml(s) {
 
 // ---- Timeline ----
 const MAX_TICKS = 400;
-const CLIP_ROWS = [['text', 'T Words', 'var(--txt)'], ['fx', '✦ Effects', 'var(--fx)'], ['img', '🖼 Pictures', 'var(--img)'], ['sound', '♪ Sound', 'var(--snd)'], ['frag', '💥 Pieces', 'var(--frag)'], ['prop', '🪓 Props', 'var(--prop)'], ['light', '💡 Lights', 'var(--light)']];
+const CLIP_ROWS = [['text', 'T Words', 'var(--txt)'], ['fx', '✦ Effects', 'var(--fx)'], ['img', '🖼 Pictures', 'var(--img)'], ['sound', '♪ Sound', 'var(--snd)'], ['frag', '💥 Pieces', 'var(--frag)'], ['prop', '🪓 Props', 'var(--prop)'], ['light', '💡 Lights', 'var(--light)'], ['wx', '🌦 Weather', 'var(--wx)']];
 
 // Greedy: a clip takes the first line in its row that is free by its start.
 function lanesOf(clips) {
@@ -622,6 +640,7 @@ function clipLabel(s, c) {
     return (c.source === 'jb2a' ? 'JB2A ' : '') + fxName(s, c) + look + on;
   }
   if (c.type === 'prop') return `${targetName(s.props, c.tile, '(gone)')} · ${c.damage}`;
+  if (c.type === 'wx') return `${wxIcon(c.weather)} ${wxName(c.weather)} · ${Math.round((c.strength ?? 0.7) * 100)}%`;
   if (c.type === 'light') return `${targetName(s.lights, c.light, '(gone)')} → ${c.turn === 'change' ? 'changes' : c.turn}`;
   if (c.type === 'frag') return `${FRAGMENT_PATTERNS[c.frag?.pattern] ?? 'Pieces'} · ${tokName(s, c.on) ?? '(gone)'}`;
   return base(c.file);
