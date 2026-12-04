@@ -28,6 +28,19 @@ export const tileDrawnAt = ({ alpha = 1, unoccludedAlpha = 1, occludedAlpha = 0,
 // a torch's about a third of a square, a big brazier's half again as tall.
 export const flameUnit = (size = 1, grid = 100) => grid * 0.22 * Math.sqrt(Math.min(2.5, Math.max(0.3, size)) * 2) * 0.75;
 
+// A light's own flame size (Light configuration → Animater → Flame size), times what its light makes it (pure): a slider
+// from FLAME_SCALE.min to FLAME_SCALE.max. Scenes saved with the old fixed sizes ("0.4" … "2", strings) read the same;
+// empty, missing or nonsense is 1, as its light.
+export const FLAME_SCALE = Object.freeze({ min: 0.25, max: 4, step: 0.05 });
+export const flameScaleOf = (v) => {
+  const n = Number(v);
+  if (v === '' || v === null || v === undefined || !Number.isFinite(n) || n <= 0) return 1;
+  return Math.min(FLAME_SCALE.max, Math.max(FLAME_SCALE.min, n));
+};
+// How much finer a big flame's licks are drawn (pure): its pattern is laid in its own radii, so a flame four times the size
+// would show licks four times as coarse; a real big fire has more of them, not fatter ones. Only above 1.
+export const flameDetail = (scale = 1) => Math.sqrt(Math.max(1, Number(scale) || 1));
+
 // The kinds of fire (pure): a torch one tongue; a brazier a bed across a bowl about a square wide; a bonfire a wider,
 // taller bed. Auto: one flame (maps light their candles and lanterns with Foundry's flame animation too); a bed is chosen.
 // A lantern burns one tongue as a torch does, and a cooking pot a brazier's bed under the pot; each sounds its own (fire-sound.mjs).
@@ -87,6 +100,7 @@ uniform float uHole;
 uniform float uSpark;
 uniform vec3 uTint;
 uniform float uTinted;
+uniform float uDetail;
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
@@ -107,7 +121,7 @@ void main() {
   float glow = exp(-r0 * r0 * 1.3) * 0.30 * (0.9 + 0.06 * sin(t * 4.1) + 0.04 * sin(t * 9.7));
   col.rgb += vec3(1.0, 0.5, 0.15) * glow; col.a += glow * 0.55;
   // A few embers glowing round the foot of the flame.
-  float e = noise(p * 9.0 + 3.1 + uSeed);
+  float e = noise(p * 9.0 * uDetail + 3.1 + uSeed);
   float coal = smoothstep(0.62, 0.8, e) * smoothstep(1.0, 0.6, r0) * smoothstep(0.3, 0.55, r0) * (0.6 + 0.4 * sin(t * 1.7 + e * 20.0));
   col.rgb += vec3(0.9, 0.25, 0.05) * coal * 0.7; col.a += coal * 0.5;
   // The flame, blown over in the wind.
@@ -115,7 +129,7 @@ void main() {
   float alS = al > 0.0 ? al / (1.0 + wk) : al * (1.0 + 0.45 * wk);
   vec2 qs = wn * alS + wp * ac * (1.0 + 0.3 * wk);
   float r = length(qs); vec2 dir = qs / max(r, 0.001);
-  vec2 pw = qs - wn * t * 0.4 * wk + uSeed;
+  vec2 pw = (qs - wn * t * 0.4 * wk) * uDetail + uSeed;   // a big flame: more licks, not fatter ones (flameDetail)
   vec2 warp = 0.9 * vec2(fbm(pw * 2.0 + vec2(0.0, -t * 0.9)), fbm(pw * 2.0 + vec2(4.3, -t * 0.8))) - 0.45;
   // The pattern grows out from the middle: two copies half a cycle apart crossfading, so it never jumps.
   float ph = fract(t * 0.22), ph2 = fract(ph + 0.5);
@@ -179,11 +193,11 @@ void main() {
 
 // A fire seen from above, its own mesh centred on (0, 0); null where shaders are unavailable. Uniforms `uTime`, `uWind`
 // ([x, y], each -1..1, canvas axes), `uSpark` (a spark's radius, in the fire's radii), `uAlpha` (colour: tintFlame).
-export function topFlameMesh(PIXI, kind, unit, seed = 0) {
+export function topFlameMesh(PIXI, kind, unit, seed = 0, detail = 1) {
   if (typeof PIXI?.Mesh !== 'function' || typeof PIXI?.Shader?.from !== 'function') return null;
   try {
     const { radius, hole } = topFire(kind, unit), s = radius * TOP_SPAN / 2;
-    const shader = PIXI.Shader.from(TOP_VERT, TOP_FRAG, { uTime: 0, uSeed: seed, uWind: new Float32Array(2), uAlpha: 1, uHole: hole, uSpark: 0.05, uTint: [1, 1, 1], uTinted: 0 });
+    const shader = PIXI.Shader.from(TOP_VERT, TOP_FRAG, { uTime: 0, uSeed: seed, uWind: new Float32Array(2), uAlpha: 1, uHole: hole, uSpark: 0.05, uTint: [1, 1, 1], uTinted: 0, uDetail: Math.max(1, Number(detail) || 1) });
     const geometry = new PIXI.Geometry()
       .addAttribute('aVertexPosition', [-s, -s, s, -s, s, s, -s, s], 2)
       .addAttribute('aUvs', [0, 0, 1, 0, 1, 1, 0, 1], 2)
@@ -224,7 +238,7 @@ export const burnTongue = (tongue, t, lean = 0, { alpha = 1, size = 1 } = {}) =>
   return k.height;
 };
 
-/** The layer: sync([{ key, x, y, unit, color, kind, grid, visible, view }]) keeps one fire a light (`view` 'above', the default, or 'side': flameViewOf); look(lean(key) -> -1..1) leans them; tick(t); clear(). */
+/** The layer: sync([{ key, x, y, unit, color, kind, grid, visible, view, scale }]) (`scale` its Flame size: flameScaleOf) keeps one fire a light (`view` 'above', the default, or 'side': flameViewOf); look(lean(key) -> -1..1) leans them; tick(t); clear(). */
 export function createLightFlames({ PIXI, root }) {
   const flames = new Map();
   let glowTex = null;
@@ -238,14 +252,14 @@ export function createLightFlames({ PIXI, root }) {
         want.add(spec.key);
         const kind = spec.kind ?? 'torch', view = flameViewOf(spec.view);
         let f = flames.get(spec.key);
-        if (f && (f.unit !== spec.unit || f.kind !== kind || f.view !== view)) { drop(f); flames.delete(spec.key); f = null; }
+        if (f && (f.unit !== spec.unit || f.kind !== kind || f.view !== view || (f.scale ?? 1) !== (spec.scale ?? 1))) { drop(f); flames.delete(spec.key); f = null; }
         if (!f && view === 'above') {
-          const made = topFlameMesh(PIXI, kind, spec.unit, (flames.size * 7.31) % 97);
+          const made = topFlameMesh(PIXI, kind, spec.unit, (flames.size * 7.31) % 97, flameDetail(spec.scale));
           if (!made) continue;
           const box = new PIXI.Container(), halo = glowSprite();
           box.eventMode = 'none'; box.addChild(halo, made.mesh);
           root().addChild(box);
-          f = { box, halo, top: made, key: spec.key, unit: spec.unit, kind, view, lean: 0, wind: { x: 0, y: 0 }, grid: spec.grid ?? spec.unit * 4 };
+          f = { box, halo, top: made, key: spec.key, unit: spec.unit, scale: spec.scale ?? 1, kind, view, lean: 0, wind: { x: 0, y: 0 }, grid: spec.grid ?? spec.unit * 4 };
           flames.set(spec.key, f);
         }
         if (!f) {
@@ -258,7 +272,7 @@ export function createLightFlames({ PIXI, root }) {
           });
           if (!tongues.length) { box.destroy({ children: true }); continue; }
           root().addChild(box);
-          f = { box, halo, heart, tongues, unit: spec.unit, kind, view, spread: kind === 'torch' ? 0 : Math.max(...fireTongues(kind, spec.grid ?? spec.unit * 4).map((t) => Math.hypot(t.x, t.y))), lean: 0 };
+          f = { box, halo, heart, tongues, unit: spec.unit, scale: spec.scale ?? 1, kind, view, spread: kind === 'torch' ? 0 : Math.max(...fireTongues(kind, spec.grid ?? spec.unit * 4).map((t) => Math.hypot(t.x, t.y))), lean: 0 };
           flames.set(spec.key, f);
         }
         f.speed = spec.speed;

@@ -115,3 +115,12 @@ test('every smoke colour has four tones, a paler set for the chimney, and none o
   assert.deepEqual(smokeRamp('green'), SMOKE_COLOURS.green.dark);
   assert.deepEqual(smokeRamp(undefined, true), SMOKE_COLOURS[''].pale, 'a fire with no colour still smokes');
 });
+
+import { SMOKE_MAX_SIZE } from '../../../scripts/engines/motion/fire-smoke.mjs';
+
+test('a flame drawn up to twice a bonfire still smokes bigger, and no more past the cap', () => {
+  const at = { key: 'ring', x: 0, y: 0 };
+  assert.ok(SMOKE_MAX_SIZE >= 5);
+  assert.ok(smokePuff({ ...at, size: 5 }, { n: 1 }).radius > smokePuff({ ...at, size: 2.5 }, { n: 1 }).radius, 'a 200% bonfire smokes fuller than a plain one');
+  assert.equal(smokePuff({ ...at, size: 10 }, { n: 1 }).radius, smokePuff({ ...at, size: SMOKE_MAX_SIZE }, { n: 1 }).radius);
+});

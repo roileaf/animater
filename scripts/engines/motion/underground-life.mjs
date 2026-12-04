@@ -72,6 +72,9 @@ export function mothHome(light, { grid = 100 } = {}) {
   const k = n ? 0.6 : 0;
   return { x: light.x + (n ? (sx / n) * k : 0), y: light.y + (n ? (sy / n) * k : 0), shape };
 }
+// How much wider moths loop round a fire whose flame is drawn bigger than its light makes it (pure): `flame` its Flame
+// size (light-flames.mjs flameScaleOf). Round the flame, not through it; a smaller flame keeps the usual loop.
+export const mothLoopScale = (flame = 1) => Math.max(1, Number(flame) || 1);
 // A point pulled back toward `home` until it is inside `shape` (or at home).
 export function keepInside(p, home, shape) {
   if (!shape || inside(p, shape)) return p;
@@ -317,7 +320,7 @@ export function createUndergroundLife({ PIXI, floor, above, glow, shadowFloor = 
         while (moths.length > want.length) { const m = moths.pop(); m.s.destroy(); m.shadow.destroy(); }
         while (moths.length < want.length) { const s = sprite(T('moth:3', () => mothCanvas(1)), above()), shadow = sprite(T('moth:3', () => mothCanvas(1)), (shadowFloor ?? floor)()); shadow.tint = 0x000000; moths.push({ s, shadow, a: Math.random() * TAU, rad: 0.5 + Math.random() * 0.45, sp: 2.5 + Math.random() * 3, p: Math.random() * TAU, z: 0.3 + Math.random() * 0.7 }); }
         moths.forEach((m, n) => {
-          const { l } = want[n]; m.a += dt * m.sp * (0.7 + 0.6 * Math.sin(time * 1.3 + m.p)); const rr = grid * m.rad * (0.7 + 0.5 * Math.sin(time * 0.9 + m.p * 2));
+          const { l } = want[n]; m.a += dt * m.sp * (0.7 + 0.6 * Math.sin(time * 1.3 + m.p)); const rr = grid * m.rad * (0.7 + 0.5 * Math.sin(time * 0.9 + m.p * 2)) * mothLoopScale(l.flame);
           // Round the light's open side, never through a wall (kept inside where the light reaches).
           const home = homes.get(l) ?? homes.set(l, mothHome(l, { grid })).get(l);
           const { x, y } = keepInside({ x: home.x + Math.cos(m.a) * rr + Math.sin(time * 7 + m.p) * grid * 0.03, y: home.y + Math.sin(m.a) * rr * 0.8 + Math.cos(time * 6 + m.p) * grid * 0.03 }, home, home.shape);

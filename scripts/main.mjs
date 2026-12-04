@@ -356,7 +356,7 @@ import { createFlyoverLayer } from "./engines/motion/flyover-draw.mjs";
 import { createWakeRipples, wakeAim } from "./engines/motion/wake-ripples.mjs";
 import { createWaterEngine, overLiftOf, seaShore, wakeRingDue } from "./engines/motion/water-engine.mjs";
 import { createFloorShadows, floorBody, longEdges, postSpots } from "./engines/motion/floor-shadows.mjs";
-import { createLightFlames, flameUnit, fireKindOf, underTile, tileDrawnAt, flameViewOf } from "./engines/motion/light-flames.mjs";
+import { createLightFlames, flameUnit, fireKindOf, underTile, tileDrawnAt, flameViewOf, flameScaleOf, FLAME_SCALE } from "./engines/motion/light-flames.mjs";
 import { draftField, sceneOpenings, draftStrength, draftPixels, gustDelays, createSmokeAir, MIST_AIR } from "./engines/motion/indoor-air.mjs";
 import { createCavern, fungusTouches, skylightShare } from "./engines/motion/cavern.mjs";
 import { createWebs, webCorners } from "./engines/motion/webs.mjs";
@@ -2255,6 +2255,8 @@ const rebuildLampAir = () => {
           carried: source.object?.document?.documentName === "Token",
           // What kind of fire (Light configuration → Animater → Fire): bats keep away from a campfire, brazier or cooking pot.
           kind: typeof own.fireKind === "string" ? own.fireKind : "",
+          // Its flame drawn bigger or smaller (Light configuration → Animater → Flame size): its sparks and moths go with it.
+          flame: fire ? flameScaleOf(own.flameSize) : 1,
           // Moths round it (Light configuration → Animater → Moths): Auto a fire light underground, On or Off this one.
           moths: own.moths === true || own.moths === "true" ? true : own.moths === false || own.moths === "false" ? false : null,
           // Soot on the wall behind it (Light configuration → Animater → Soot): Auto a fire light underground, On or Off.
@@ -2265,7 +2267,7 @@ const rebuildLampAir = () => {
     // The smoke's and the moths' layers raised to the highest fire now (they are asked for only when made).
     try { smokeRootOf(); underAboveOf(); mothShadowsOf(); } catch { /* no canvas */ }
     fillSmoke();
-    const lightsKey = lampLights.map((l) => `${Math.round(l.x)},${Math.round(l.y)},${Math.round(l.radius)},${l.fire ? 1 : 0},${l.sparks ? 1 : 0},${l.soot},${l.moths},${l.kind}`).join(";");
+    const lightsKey = lampLights.map((l) => `${Math.round(l.x)},${Math.round(l.y)},${Math.round(l.radius)},${l.fire ? 1 : 0},${l.sparks ? 1 : 0},${l.soot},${l.moths},${l.kind},${l.flame}`).join(";");
     if (lightsKey !== lampLightsKey) { lampLightsKey = lightsKey; lifeSoon(); }
     lampLookAt = 0;
   } catch { lampAir.clear(); }
@@ -6228,14 +6230,14 @@ const setFlamesAsk = async () => {
   const content = `<p>${chosen.length ? `The ${lights.length} selected light(s)` : `All ${lights.length} light(s) in this scene (none selected)`}:</p>
     ${select("flame", "Flame", [keep, ["", "Auto (fire lights)"], ["true", "On"], ["false", "Off"]])}
     ${select("fireKind", "Fire", [keep, ["", "Auto: one flame"], ["torch", "Torch or candle: one flame"], ["lantern", "Lantern: one flame, quieter"], ["brazier", "Brazier or fire bowl: a bed of flames"], ["bonfire", "Campfire or bonfire: a big bed of flames"], ["pot", "Cooking pot: a bed of flames, bubbling"]])}
-    ${select("flameSize", "Flame size", [keep, ["", "As its light (100%)"], ["0.4", "Tiny (40%): a candle"], ["0.6", "Small (60%)"], ["0.8", "A little smaller (80%)"], ["1.25", "A little bigger (125%)"], ["1.5", "Big (150%)"], ["2", "Huge (200%)"]])}
+    <div class="form-group"><label>Flame size</label><div class="form-fields"><label class="checkbox" data-tooltip="Leave unticked to keep each light's own size"><input type="checkbox" name="flameSizeSet"> Set</label><range-picker name="flameSize" value="1" min="${FLAME_SCALE.min}" max="${FLAME_SCALE.max}" step="${FLAME_SCALE.step}"></range-picker></div><p class="hint">Ticked: every one of them this size, times what its light makes it. 1 as its light, 0.4 a candle, up to 4 (400%) for a great ring of fire.</p></div>
     ${select("moths", "Moths", [keep, ["", "Auto (fire lights underground)"], ["true", "On (any map)"], ["false", "Off"]])}
     ${[["fireSound", "Sound"], ["soot", "Soot"], ["smoke", "Smoke"], ["heatHaze", "Heat haze"], ["sparks", "Sparks"], ["chimney", "Chimney smoke"]].map(([k, label]) => select(k, label, [keep, ["", "Auto (fire lights)"], ["true", "On"], ["false", "Off"]])).join("")}
     ${select("smokeColor", "Smoke colour", [keep, ...Object.entries(SMOKE_COLOURS).map(([key, c]) => [key, `${c.name}: ${c.about}`])])}`;
   flamesAsking = true;
   try {
     const picked = await foundry.applications.api.DialogV2.prompt({ window: { title: "Flames (Animater)" }, content,
-      ok: { label: "Apply", callback: (event, button) => Object.fromEntries(["flame", "fireKind", "flameSize", "moths", "fireSound", "soot", "smoke", "heatHaze", "sparks", "chimney", "smokeColor"].map((k) => [k, button.form.elements[k].value])) } });
+      ok: { label: "Apply", callback: (event, button) => ({ ...Object.fromEntries(["flame", "fireKind", "moths", "fireSound", "soot", "smoke", "heatHaze", "sparks", "chimney", "smokeColor"].map((k) => [k, button.form.elements[k].value])), flameSize: button.form.querySelector("[name=flameSizeSet]")?.checked ? flameScaleOf(button.form.querySelector("[name=flameSize]")?.value) : "keep" }) } });
     const change = Object.fromEntries(Object.entries(picked ?? {}).filter(([, v]) => v !== "keep").map(([k, v]) => [`flags.${ID}.${k}`, v]));
     if (!Object.keys(change).length) return;
     await canvas.scene.updateEmbeddedDocuments("AmbientLight", lights.map((l) => ({ _id: l.id, ...change })));
@@ -10406,7 +10408,7 @@ const listSmokeFires = () => {
       // Whether this screen sees a standing fire, tested with the list (twice a second), not every frame.
       let seen = true;
       if (!token) { try { seen = canvas.visibility?.testVisibility?.({ x: d.x, y: d.y }, { tolerance: 2 }) !== false; } catch { /* shown */ } }
-      out.push({ source, token, seen, key: source.sourceId ?? source.object?.id ?? `${d.x},${d.y}`, size: token ? 0.35 : fireSize(d, grid), far: Math.hypot(d.x - mid.x, d.y - mid.y), elevation: Number(source.object?.document?.elevation ?? d.elevation) || 0 });
+      out.push({ source, token, seen, key: source.sourceId ?? source.object?.id ?? `${d.x},${d.y}`, size: token ? 0.35 : fireSize(d, grid) * flameScaleOf(own.flameSize), far: Math.hypot(d.x - mid.x, d.y - mid.y), elevation: Number(source.object?.document?.elevation ?? d.elevation) || 0 });
     } catch { /* a broken light never breaks the rest */ }
   }
   return out.sort((a, b) => a.far - b.far).slice(0, SMOKE_FIRES);
@@ -10447,7 +10449,7 @@ const syncLightFlames = () => {
         let visible = true;
         try { visible = canvas.visibility?.testVisibility?.(light.center, { tolerance: grid * 0.1, object: light }) !== false; } catch { /* shown */ }
         if (visible && flameCovered(`light:${light.id}`, light.center, light.document.elevation)) visible = false;
-        list.push({ key: light.id, visible, x: light.center.x, y: light.center.y, unit: Math.round(flameUnit(fireSize(src.data, grid), grid) * low * (Number(own.flameSize) > 0 ? Math.min(3, Number(own.flameSize)) : 1)), color: src.data?.color ?? null, kind, grid, view: flameView, speed: src.data?.animation?.speed ?? light.document.config?.animation?.speed });
+        list.push({ key: light.id, visible, x: light.center.x, y: light.center.y, unit: Math.round(flameUnit(fireSize(src.data, grid), grid) * low * flameScaleOf(own.flameSize)), scale: flameScaleOf(own.flameSize), color: src.data?.color ?? null, kind, grid, view: flameView, speed: src.data?.animation?.speed ?? light.document.config?.animation?.speed });
       } catch { /* a light mid-change */ }
     }
   }
@@ -16975,12 +16977,12 @@ Hooks.on("renderAmbientLightConfig", (app, html) => {
   };
   const set = document.createElement("fieldset");
   const kinds = [["", "Auto", "One flame"], ["torch", "Torch", "Torch or candle: one flame"], ["lantern", "Lantern", "Lantern: one flame, and a quieter sound"], ["brazier", "Brazier", "Brazier or fire bowl: a bed of flames"], ["bonfire", "Campfire", "Campfire or bonfire: a big bed of flames"], ["pot", "Cooking pot", "Cooking pot: a bed of flames under it, bubbling"]];
-  const sizes = [["0.4", "40%", "Tiny: a candle"], ["0.6", "60%", "Small"], ["0.8", "80%", "A little smaller"], ["", "100%", "As its light"], ["1.25", "125%", "A little bigger"], ["1.5", "150%", "Big"], ["2", "200%", "Huge"]];
-  const sizeNow = sizes.some(([o]) => o === String(flags.flameSize ?? "")) ? String(flags.flameSize ?? "") : "";
+  // Flame size a slider (flameScaleOf): an old scene's fixed sizes ("0.4" … "2") show where they were.
+  const sizeNow = flameScaleOf(flags.flameSize);
   set.innerHTML = `<legend>Animater</legend>
     ${autoOnOff("flame", "Flame", "A flame burning where this light stands (\"Flames on fire lights\"). Off where the map already draws its fire.")}
     ${buttons("fireKind", "Fire", kinds, kinds.some(([o]) => o === flags.fireKind) ? flags.fireKind : "", "One tongue for a torch or lantern, a bed of them across a brazier's bowl, a campfire or under a cooking pot. Each kind has its own sound.")}
-    ${buttons("flameSize", "Flame size", sizes, sizeNow, "Bigger or smaller than its light makes it, to fit the sconce or bowl the map draws.")}
+    <div class="form-group animater-light-pick"><label data-tooltip="${esc("Bigger or smaller than its light makes it, to fit the sconce or bowl the map draws: 1 as its light, 0.4 a candle, 4 (400%) a great ring of fire.")}">Flame size</label><div class="form-fields"><range-picker name="flags.${ID}.flameSize" value="${sizeNow}" min="${FLAME_SCALE.min}" max="${FLAME_SCALE.max}" step="${FLAME_SCALE.step}"></range-picker></div></div>
     ${autoOnOff("moths", "Moths", "Moths loop round it (\"Moths and crawlers\"). Auto: every fire light in an underground scene; On: this light, on any map.", "Fire lights underground")}
     ${autoOnOff("soot", "Soot", "The wall behind it blackened (\"Soot over torches\"). Auto: a fire light against a wall in an underground scene; On: any light against a wall, anywhere.", "Fire lights underground, against a wall")}
     ${autoOnOff("smoke", "Smoke", "Smoke rising from this light.")}

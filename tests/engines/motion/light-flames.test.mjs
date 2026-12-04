@@ -144,3 +144,44 @@ test('a scene can say for itself how its fire lights are seen', () => {
   assert.ok(main.includes('sceneSelect("fireView", str("fireView"), [["", `World setting (${worldView})`], ["above", "From above here"], ["side", "From the side here"]])'));
   assert.ok(tab.includes('"acoustics", "fireView"'), 'listed under The place');
 });
+
+import { flameScaleOf, FLAME_SCALE, flameDetail, flameUnit, TOP_SPAN } from '../../../scripts/engines/motion/light-flames.mjs';
+
+test('flame size is a slider up to 400%, and scenes saved with the old fixed sizes keep theirs', () => {
+  assert.equal(FLAME_SCALE.max, 4, 'tops out at 400%');
+  assert.ok(FLAME_SCALE.min > 0 && FLAME_SCALE.min <= 0.4, 'still small enough for a candle');
+  // The old buttons saved strings: each reads as the same size.
+  for (const [saved, size] of [['0.4', 0.4], ['0.6', 0.6], ['0.8', 0.8], ['1.25', 1.25], ['1.5', 1.5], ['2', 2]]) assert.equal(flameScaleOf(saved), size, saved);
+  for (const asLight of ['', null, undefined, 'nonsense', 0, -2, NaN]) assert.equal(flameScaleOf(asLight), 1, `as its light: ${String(asLight)}`);
+  assert.equal(flameScaleOf(4), 4);
+  assert.equal(flameScaleOf('3.5'), 3.5, 'the slider saves numbers or numeric strings');
+  assert.equal(flameScaleOf(9), 4, 'never past 400%');
+  assert.equal(flameScaleOf(0.01), FLAME_SCALE.min);
+  // 400% really is four times the unit (the old code stopped at 3).
+  const grid = 100, base = flameUnit(1, grid);
+  assert.equal(Math.round(base * flameScaleOf(4)), Math.round(base * 4));
+});
+
+test('a big flame is drawn with finer licks, not stretched ones, and stays inside its own quad', () => {
+  assert.equal(flameDetail(1), 1);
+  assert.equal(flameDetail(0.4), 1, 'a small flame keeps the look it had');
+  assert.equal(flameDetail(4), 2, 'licks half as big again in its radii at 400%');
+  const src = readFileSync(new URL('../../../scripts/engines/motion/light-flames.mjs', import.meta.url), 'utf8');
+  assert.match(src, /uniform float uDetail;/);
+  assert.match(src, /vec2 pw = \(qs - wn \* t \* 0\.4 \* wk\) \* uDetail \+ uSeed;/, 'the flame pattern is sampled finer');
+  // The quad is laid in the fire's own radii, so a bigger unit makes a bigger quad: the flame can't reach its edge.
+  const small = topFire('bonfire', 23), big = topFire('bonfire', 23 * 4);
+  assert.ok(Math.abs(big.radius / small.radius - 4) < 1e-9);
+  assert.ok(TOP_SPAN / 2 >= 2.5, 'room past the ragged edge (about 1.1 radii) for the smoke');
+});
+
+test('the light config and the Flames dialog offer the slider; the render list no longer stops at 3x', () => {
+  const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
+  assert.match(main, /<range-picker name="flags\.\$\{ID\}\.flameSize" value="\$\{sizeNow\}" min="\$\{FLAME_SCALE\.min\}" max="\$\{FLAME_SCALE\.max\}"/);
+  assert.match(main, /<range-picker name="flameSize" value="1" min="\$\{FLAME_SCALE\.min\}" max="\$\{FLAME_SCALE\.max\}"/);
+  assert.doesNotMatch(main, /"Huge \(200%\)"|\["2", "200%", "Huge"\]/, 'the fixed sizes are gone');
+  assert.doesNotMatch(main, /Math\.min\(3, Number\(own\.flameSize\)\)/);
+  assert.match(main, /flameScaleOf\(own\.flameSize\)\), scale: flameScaleOf\(own\.flameSize\)/);
+  assert.match(main, /flame: fire \? flameScaleOf\(own\.flameSize\) : 1,/, 'sparks and moths are told the flame size');
+  assert.match(main, /fireSize\(d, grid\) \* flameScaleOf\(own\.flameSize\)/, 'and the smoke');
+});

@@ -344,14 +344,16 @@ export function fireLayerElevation(lights = [], base = 0) {
 }
 
 // The fires to throw sparks, nearest the view first: [{ x, y, size }] from the lights that throw them ({ x, y, radius, sparks }, else `fire`), at most
-// MAX_FIRES, within `margin` of the view ({ x, y, w, h }).
+// MAX_FIRES, within `margin` of the view ({ x, y, w, h }). A light's `flame` (its Flame size, light-flames.mjs flameScaleOf) sizes its
+// sparks with its flame, so a flame drawn four times as big throws them from all over it and out past its edge.
+export const SPARK_MAX_SIZE = 4;
 export function fireSparksOf(lights = [], view = null, grid = 100) {
   const inView = (l) => !view || (l.x > view.x - grid * 2 && l.y > view.y - grid * 2 && l.x < view.x + view.w + grid * 2 && l.y < view.y + view.h + grid * 2);
   const mid = view ? { x: view.x + view.w / 2, y: view.y + view.h / 2 } : { x: 0, y: 0 };
   return lights.filter((l) => (l.sparks ?? l.fire) && inView(l))
     .sort((a, b) => Math.hypot(a.x - mid.x, a.y - mid.y) - Math.hypot(b.x - mid.x, b.y - mid.y))
     .slice(0, MAX_FIRES)
-    .map((l) => ({ x: l.x, y: l.y, elevation: Number(l.elevation) || 0, reach: l.reach, size: Math.min(2, Math.max(0.4, (Number(l.radius) || grid * 3) / (grid * 5))) }));
+    .map((l) => ({ x: l.x, y: l.y, elevation: Number(l.elevation) || 0, reach: l.reach, size: Math.min(SPARK_MAX_SIZE, Math.min(2, Math.max(0.4, (Number(l.radius) || grid * 3) / (grid * 5))) * (Number(l.flame) > 0 ? Number(l.flame) : 1)) }));
 }
 
 // What it draws with, for warming ahead of the first frame (scene-shaders.mjs).

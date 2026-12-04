@@ -4,6 +4,7 @@
 
 - **The Critical! screen waits for the 3D dice.** With Dice So Nice or Dicer, a critical hit’s flash screen now plays once the dice have landed instead of covering them while they still roll. It never waits more than 12 seconds, and without a 3D dice module it plays as soon as the roll is in, as before. (PF2e, SF2e and D&D 5e.)
 - **Several sounds for one flash screen.** In the flash screen editor’s Screen tab, + Add another sound lists more sounds under the first. Each time the screen plays, one of them is picked at random, never the same one twice in a row, and every player hears the same one. Screens with one sound work as before.
+- **Fire flames up to 400%.** A fire light’s Flame size (Light configuration → Animater, and the Flames tool in the lighting controls) is now a slider from 25% to 400% instead of fixed sizes up to 200%, big enough for a great ring of fire round a magic circle. A big flame is drawn with more, finer licks rather than stretched ones, and its sparks, smoke and moths grow with it, so moths loop round it instead of through it. Lights set to one of the old sizes keep it.
 
 ## 4.18.9
 

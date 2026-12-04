@@ -83,3 +83,12 @@ test('a vent fades to nothing before the edge of its picture, so it can never sh
   assert.ok(ventShade(0, 0, 0.5) > 0.5, 'dark along its middle');
   assert.ok(ventShade(0, 0.8, 0.5) < ventShade(0, 0, 0.5), 'and lighter away from it');
 });
+
+import { mothLoopScale } from '../../../scripts/engines/motion/underground-life.mjs';
+
+test('moths loop round a big flame, not through it; small flames keep the usual loop', () => {
+  assert.equal(mothLoopScale(), 1);
+  assert.equal(mothLoopScale(0.4), 1);
+  assert.equal(mothLoopScale(4), 4);
+  assert.equal(mothLoopScale('nonsense'), 1);
+});

@@ -77,12 +77,15 @@ export function smokeWander(key, n, span) {
 // within the lean. Their steps do not divide into one another, so neither lines up with the other twice the same way.
 const smokeLean = (key, n) => smokeWander(key, n, 9.3) * 0.17 + smokeWander(key, n, 3.1) * 0.07;
 
+// The biggest fire a puff is sized for: a bonfire (fireSize 2.5) with its flame drawn twice as big (Flame size), and more.
+export const SMOKE_MAX_SIZE = 5;
+
 // The `n`th puff of a fire { key, x, y, size, drift?, reach? }: a small soft grey disc just above the flame that rises steadily,
 // drifts a little to one side, widens and fades over a few seconds. `drift` ({ x, y }, in rises): the wind carrying it
 // off (a chimney's plume above the roofs leans downwind); `pale`: a chimney's paler, fuller smoke; `smokeColor`: which
 // of SMOKE_COLOURS this fire sends up (grey when it has none).
 export function smokePuff(fire, { grid = 100, n = 0 } = {}) {
-  const random = rng(`${fire.key}:${n}:smoke`), size = Math.min(2.5, Math.max(0.3, Number(fire.size) || 1));
+  const random = rng(`${fire.key}:${n}:smoke`), size = Math.min(SMOKE_MAX_SIZE, Math.max(0.3, Number(fire.size) || 1));
   const unit = grid * Math.sqrt(size), rise = grid * (0.55 + random() * 0.25) * Math.sqrt(size);
   // A slow sideways lean that changes puff to puff, so the column sways, and a small dice on top of it.
   const lean = smokeLean(fire.key, n) + (random() - 0.5) * 0.08;
