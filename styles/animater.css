@@ -2445,6 +2445,10 @@
 .animater .an-flash-inspector { display: grid; gap: 10px; }
 .animater .an-flash-sound { display: flex; gap: 4px; }
 .animater .an-flash-sound button { width: 30px; flex: none; }
+.animater .an-flash-sounds { display: grid; gap: 4px; }
+.animater .an-flash-sounds-title { font-size: 10px; line-height: 1.5; color: var(--an-muted); }
+.animater .an-flash-sounds .an-hint { margin: 0; }
+.animater .an-flash-sound-add { width: auto; justify-self: start; padding: 0 10px; }
 .animater .an-flash-defaults { display: flex; flex-wrap: wrap; gap: 6px; }
 .animater .an-flash-defaults button { width: auto; height: 30px; font-size: 12px; }
 @container (max-width: 1100px) { .animater .an-flash-page { grid-template-columns: minmax(0, 1fr); } }

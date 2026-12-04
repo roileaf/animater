@@ -3,9 +3,10 @@
 // combat's own pick from the Combat Tracker, else the world default) and sends it
 // to everyone, so all clients show the same screen once. Any client may notice a
 // moment (a crit it rolled, a creature it dropped) and ask the active GM to play it.
-import { STARTER_FLASHES, MOMENT_EVENTS, flashesOn, validateFlashes, validateFlash, dedupeFlashes, remapFlashDefaults, chooseFlash, FLASH_EVENTS, manualPrompts, TURN_EVENTS, turnFits, turnAudience, TURN_STARTER_IDS, addStarters } from "./flash-model.mjs";
+import { STARTER_FLASHES, MOMENT_EVENTS, flashesOn, validateFlashes, validateFlash, dedupeFlashes, remapFlashDefaults, chooseFlash, FLASH_EVENTS, manualPrompts, flashSounds, pickFlashSound, TURN_EVENTS, turnFits, turnAudience, TURN_STARTER_IDS, addStarters } from "./flash-model.mjs";
 import { createFlash } from "./flash-render.mjs";
 import { pickFlash } from "./flash-picker.mjs";
+import { diceLanded } from "./dice-wait.mjs";
 import { floated } from "../../ui/float-panel.mjs";
 import { hpState, isKillTransition } from "../../systems/hp-state.mjs";
 
@@ -101,7 +102,16 @@ export function flashScreens(host) {
     const playing = foundry.audio.AudioHelper.play({ src, volume, loop: false }, false);
     if (ms > 0) void Promise.resolve(playing).then((sound) => setTimeout(() => sound?.stop?.({ fade: 150 }), ms)).catch(() => {});
   };
-  function sound(screen) { playSound(screen.sound.file, screen.sound.volume); }
+  // A screen with several sounds plays one at random, not the one it played last time.
+  const lastSound = new Map();
+  function soundPicked(screen) {
+    const valid = validateFlash(screen);
+    if (flashSounds(valid.sound).length < 2) return screen;
+    const file = pickFlashSound(valid.sound, lastSound.get(valid.id));
+    lastSound.set(valid.id, file);
+    return { ...screen, sound: { ...valid.sound, file, alternates: [] } };
+  }
+  function sound(screen) { const { file, volume } = validateFlash(soundPicked(screen)).sound; playSound(file, volume); }
   // Playing music dips while a screen shows, then comes back.
   function duck() {
     const restore = [];
@@ -146,7 +156,9 @@ export function flashScreens(host) {
   }
   // here: false when this client is not in the audience (a turn screen for another player's character).
   function send(screen, { everyone = false, combat, extra, audience, here = true } = {}, manual = null) {
-    const v = { ...vars(combat, extra), ...(manual ? { manual } : {}) };
+    // The sound is picked here, once, so every client hears the same one.
+    screen = soundPicked(screen);
+    const v ={ ...vars(combat, extra), ...(manual ? { manual } : {}) };
     if (everyone) busyUntil = Math.max(busyUntil, Date.now() + validateFlash(screen).duration);
     // A player's private roll: only its audience (main.mjs drops the message elsewhere).
     if (everyone) game.socket.emit(`module.${ID}`, { type: "flash", sender: host.clientId, screen, vars: v, ...(Array.isArray(audience) ? { audience } : {}) });
@@ -295,14 +307,16 @@ export function flashScreens(host) {
     const event = downMoment(combatant.combat, combatant.actor);
     if (event) moment(event, { name: combatant.name ?? combatant.actor?.name ?? "" }, combatant.combat);
   });
-  // A critical hit: told by the client that rolled it.
+  // A critical hit: told by the client that rolled it, once its 3D dice (Dice So Nice, Dicer) have landed.
+  const crit = (messageId, name) => void diceLanded(messageId).then(() => moment("crit", { name }));
   if (["pf2e", "sf2e"].includes(game.system.id)) Hooks.on("createChatMessage", (message) => {
     const context = message.flags?.[game.system.id]?.context;
     if ((message.author?.id ?? message.user?.id) === game.user.id && /attack-roll/.test(context?.type ?? "") && context?.outcome === "criticalSuccess")
-      moment("crit", { name: message.speaker?.alias ?? message.actor?.name ?? "" });
+      crit(message.id, message.speaker?.alias ?? message.actor?.name ?? "");
   });
+  // D&D 5e's rolls carry the chat message they were posted in.
   if (game.system.id === "dnd5e") Hooks.on("dnd5e.rollAttackV2", (rolls, data) => {
-    if (rolls?.[0]?.isCritical) moment("crit", { name: data?.subject?.actor?.name ?? data?.subject?.item?.actor?.name ?? "" });
+    if (rolls?.[0]?.isCritical) crit(rolls[0].parent?.id, data?.subject?.actor?.name ?? data?.subject?.item?.actor?.name ?? "");
   });
 
   // The GM picks a combat's opening and ending screens in two small menus, plus a preview.

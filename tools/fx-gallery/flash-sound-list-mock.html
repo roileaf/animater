@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Flash sound list mock</title>
+<style>
+  body { margin: 0; background: #0e1116; font: 13px/1.4 "Signika", system-ui, sans-serif; color: #d9dde4; display: flex; gap: 32px; padding: 24px; flex-wrap: wrap; }
+  .panel { width: 260px; background: #171b22; border: 1px solid #2a303b; border-radius: 6px; padding: 12px; display: grid; gap: 10px; align-content: start; }
+  h2 { font-size: 12px; letter-spacing: .08em; color: #ffd34d; margin: 0 0 4px; text-transform: uppercase; }
+  label { display: grid; gap: 3px; font-size: 11px; color: #9aa3b2; }
+  input, select { background: #0f1218; border: 1px solid #333b48; color: #d9dde4; border-radius: 4px; height: 28px; padding: 0 6px; font: inherit; font-size: 12px; min-width: 0; }
+  button { background: #222834; border: 1px solid #3a4352; color: #d9dde4; border-radius: 4px; height: 28px; font: inherit; font-size: 12px; cursor: pointer; }
+  button:hover { border-color: #ffd34d; }
+  .row { display: flex; gap: 4px; }
+  .row input { flex: 1; }
+  .row button { width: 28px; flex: none; padding: 0; }
+  .check { display: flex; gap: 6px; align-items: center; font-size: 12px; color: #d9dde4; }
+  .hint { font-size: 11px; color: #7f8896; margin: 0; }
+  .add { width: auto; justify-self: start; padding: 0 10px; }
+  .muted { opacity: .45; }
+  .note { width: 100%; color: #9aa3b2; max-width: 560px; }
+</style></head><body>
+<p class="note">Mock: the Sound part of the flash screen editor's right panel. Option A grows the existing Sound field into a list. Click + Add another sound and ✕ to try it.</p>
+
+<div class="panel" id="a">
+  <h2>Option A: list in place</h2>
+  <label>Game scene behind it<select><option>As is</option></select></label>
+  <label class="check"><input type="checkbox" checked> Lower the music while it plays</label>
+  <label>Sound</label>
+  <div id="list"></div>
+  <button class="add" id="add">+ Add another sound</button>
+  <p class="hint" id="hint"></p>
+  <label>Volume<input type="number" value="0.6" step="0.05"></label>
+</div>
+
+<div class="panel">
+  <h2>Option B: one line + count</h2>
+  <label class="check"><input type="checkbox" checked> Lower the music while it plays</label>
+  <label>Sound<span class="row"><input value="sounds/crit-drums.ogg"><button>…</button></span></label>
+  <button class="add">♪ 3 sounds, one at random ▾</button>
+  <p class="hint">Opens the list below it (same rows as Option A).</p>
+  <label>Volume<input type="number" value="0.6" step="0.05"></label>
+</div>
+
+<script>
+const files = ["sounds/crit-drums.ogg", "sounds/crit-gong.ogg"];
+const list = document.getElementById("list"), hint = document.getElementById("hint");
+function draw() {
+  list.innerHTML = "";
+  list.style.display = "grid"; list.style.gap = "4px";
+  files.forEach((f, i) => {
+    const row = document.createElement("span"); row.className = "row";
+    row.innerHTML = `<input value="${f}" placeholder="sounds/drums.ogg"><button title="Choose a sound">…</button><button title="Listen">▶</button>${files.length > 1 ? `<button title="Remove">✕</button>` : ""}`;
+    row.querySelector("input").oninput = (e) => { files[i] = e.target.value; };
+    const x = row.querySelectorAll("button")[2]; if (x) x.onclick = () => { files.splice(i, 1); draw(); };
+    list.append(row);
+  });
+  hint.textContent = files.length > 1 ? `Each time it plays, one of these ${files.length} is picked at random (never the same twice in a row).` : "Add more to have one picked at random each time.";
+}
+document.getElementById("add").onclick = () => { files.push(""); draw(); list.lastChild.querySelector("input").focus(); };
+draw();
+</script>
+</body></html>

@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.18.10
+
+- **The Critical! screen waits for the 3D dice.** With Dice So Nice or Dicer, a critical hit’s flash screen now plays once the dice have landed instead of covering them while they still roll. It never waits more than 12 seconds, and without a 3D dice module it plays as soon as the roll is in, as before. (PF2e, SF2e and D&D 5e.)
+- **Several sounds for one flash screen.** In the flash screen editor’s Screen tab, + Add another sound lists more sounds under the first. Each time the screen plays, one of them is picked at random, never the same one twice in a row, and every player hears the same one. Screens with one sound work as before.
+
 ## 4.18.9
 
 - **The water is back sooner after an update.** After an update or a cleared browser cache, the map’s water shader is now built right after the sky’s and in half the steps, and Animater’s token effect shaders wait until the map’s own are done. The water now shows about 13 seconds after login instead of about 20.

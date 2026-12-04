@@ -64,7 +64,7 @@ const fileAddress = (s, kind) => {
   return !/^[a-z][a-z0-9+.-]*:/i.test(s) && !s.includes("..") ? s : "";
 };
 const safeAudio = (v) => fileAddress(text(v, PATH_MAX).trim(), AUDIO);
-export const FLASH_LIMIT = 40, LAYER_LIMIT = 12;
+export const FLASH_LIMIT = 40, LAYER_LIMIT = 12, SOUND_LIMIT = 12;
 const num = (v, min, max, fallback) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback; };
 const text = (v, max, fallback = "") => (typeof v === "string" ? v.slice(0, max) : fallback);
 const color = (v, fallback) => (/^#[\da-f]{6}$/i.test(v ?? "") ? v : fallback);
@@ -157,11 +157,22 @@ export function validateFlash(s = {}) {
       freeze: pick(s.backdrop?.freeze, SCENE_LOOKS, "normal") },
     // Playing music dips while the screen shows.
     duck: s.duck !== false,
-    sound: { file: text(s.sound?.file, PATH_MAX).trim(), volume: num(s.sound?.volume, 0, 1, 0.6) },
+    // file is the first sound; alternates are more, one picked at random each time it plays (pickFlashSound).
+    // Empty alternates stay while the GM is filling them in; they never play.
+    sound: { file: text(s.sound?.file, PATH_MAX).trim(), volume: num(s.sound?.volume, 0, 1, 0.6),
+      alternates: (Array.isArray(s.sound?.alternates) ? s.sound.alternates : []).slice(0, SOUND_LIMIT - 1).map((f) => text(f, PATH_MAX).trim()) },
     layers: (Array.isArray(s.layers) ? s.layers : []).slice(0, LAYER_LIMIT).map((l) => validateLayer(l, duration)),
   };
 }
 export const validateFlashes = (list) => (Array.isArray(list) ? list : []).slice(0, FLASH_LIMIT).map(validateFlash);
+
+// A screen's sounds: its first file and the alternates, each once, empty ones left out.
+export const flashSounds = (sound = {}) => [...new Set([sound.file, ...(Array.isArray(sound.alternates) ? sound.alternates : [])].map((f) => String(f ?? "").trim()).filter(Boolean))];
+// The sound this showing plays: one of them at random, never the one it played last time when there is a choice.
+export function pickFlashSound(sound, last = "", random = Math.random) {
+  const all = flashSounds(sound), fresh = all.length > 1 ? all.filter((f) => f !== last) : all;
+  return fresh[Math.min(fresh.length - 1, Math.floor(random() * fresh.length))] ?? "";
+}
 
 // A layer's keyframed values at a moment (between keyframes, eased; outside them, held).
 export function keyValueAt(layer, t) {
