@@ -408,6 +408,7 @@ import { builtinPreset } from "./engines/tokenshade/presets.mjs";
 import { createMapPainting, NEW_DECOR_REGION } from "./shell/map-painting.mjs";
 import { cutsceneHeard, initPresent, cutsceneHolds } from "./shell/cutscene-present.mjs";
 import { initCutsceneEditor, cutsceneApi } from "./shell/cutscene-editor.mjs";
+import { lightBlend } from "./engines/cutscene/cutscene-model.mjs";
 import { toggleCutsceneList, initCutsceneQuick } from "./shell/cutscene-quick.mjs";
 import { createMapBuilder } from "./shell/map-builder.mjs";
 import { createSkyLook } from "./shell/sky-look.mjs";
@@ -13360,7 +13361,43 @@ function cutsceneUnbreak(id) {
   if (doc?.object?.mesh) doc.object.mesh.renderable = true;
   if (doc) drawPropWreck(doc, false); // a prop broken for real meanwhile keeps its own wreck
 }
+// Lights a cutscene shows changed on this screen: light id -> { base (how it really was when the preview began), key }.
+// Its source reads the blended look (lightBlend) instead of its document until the preview lets go of it.
+const cutsceneLights = new Map();
+const lightTypeOf = (anim) => (anim === "none" ? null : anim ?? null);
+function cutsceneLightBase(obj) {
+  const c = obj.document.config, color = c.color ? String(c.color.css ?? c.color) : null;
+  return { on: !obj.document.hidden, color, bright: Number(obj.brightRadius) || 0, dim: Number(obj.dimRadius) || 0, anim: c.animation?.type ?? null };
+}
+function cutsceneLightShow(obj, look) {
+  const key = `${look.on}|${look.color}|${look.bright.toFixed(1)}|${look.dim.toFixed(1)}|${look.anim}`, held = cutsceneLights.get(obj.id);
+  if (held.key === key) return;
+  held.key = key;
+  obj._getLightSourceData = function () {
+    const d = foundry.canvas.placeables.AmbientLight.prototype._getLightSourceData.call(this);
+    const type = lightTypeOf(look.anim);
+    return { ...d, bright: look.bright, dim: look.dim, ...(look.color ? { color: look.color } : {}), disabled: !look.on || !look.dim,
+      animation: { ...(d.animation ?? {}), type } };
+  };
+  obj.initializeLightSource();
+}
+function cutsceneLightLetGo(id) {
+  cutsceneLights.delete(id);
+  const obj = canvas?.lighting?.get?.(id);
+  if (!obj || obj.destroyed) return;
+  delete obj._getLightSourceData; // back to its own
+  obj.initializeLightSource();
+}
 const cutsceneWorld = {
+  // The scene's lights, for the inspector: [{ id, name }] ("Light 3": lights have no names of their own).
+  lights: () => (canvas?.scene?.lights?.contents ?? []).map((d, i) => ({ id: d.id, name: `Light ${i + 1}` })),
+  // The light whose icon is under a map point (nearest within about half a square), or null.
+  lightAt: (p) => {
+    const reach = Math.max(40, (canvas?.grid?.size ?? 100) * 0.6);
+    let best = null, bestD = reach;
+    for (const d of canvas?.scene?.lights?.contents ?? []) { const dist = Math.hypot(d.x - p.x, d.y - p.y); if (dist <= bestD) { best = d.id; bestD = dist; } }
+    return best;
+  },
   // The scene's breakable props, for the inspector: [{ id, name }].
   props: () => { const scene = canvas?.scene; return (scene?.tiles?.contents ?? []).filter((d) => isProp(d, scene)).map((d) => ({ id: d.id, name: propName(d) })); },
   // The prop under a map point (topmost), or null.
@@ -13382,8 +13419,28 @@ const cutsceneWorld = {
       }
       if (doc.object?.mesh) doc.object.mesh.renderable = false;
     }
+    // Lights on every screen, editing or presented: the fade plays everywhere (the GM writes the end for real).
+    const lit = world?.lights ?? {};
+    for (const id of [...cutsceneLights.keys()]) if (!lit[id]) cutsceneLightLetGo(id);
+    for (const [id, w] of Object.entries(lit)) {
+      const obj = canvas?.lighting?.get?.(id);
+      if (!obj || obj.destroyed) { cutsceneLights.delete(id); continue; }
+      if (!cutsceneLights.has(id)) cutsceneLights.set(id, { base: cutsceneLightBase(obj), key: null });
+      cutsceneLightShow(obj, lightBlend(cutsceneLights.get(id).base, w));
+    }
   },
-  clear() { for (const id of [...cutsceneProps.keys()]) cutsceneUnbreak(id); },
+  clear() { for (const id of [...cutsceneProps.keys()]) cutsceneUnbreak(id); for (const id of [...cutsceneLights.keys()]) cutsceneLightLetGo(id); },
+  // A presented cutscene's real light change, when its clip (its fade) ends: on, off, or the new look.
+  setLight(id, m) {
+    const doc = canvas?.scene?.lights?.get(id);
+    if (!doc || !game.user?.isGM) return false;
+    if (m.turn !== "change") return doc.hidden === !m.on ? false : doc.update({ hidden: !m.on });
+    const update = {};
+    if (m.color) update["config.color"] = m.color;
+    if (m.bright !== undefined) { const k = m.bright / 100; update["config.bright"] = doc.config.bright * k; update["config.dim"] = doc.config.dim * k; }
+    if (m.anim !== undefined) update["config.animation.type"] = lightTypeOf(m.anim);
+    return Object.keys(update).length ? doc.update(update) : false;
+  },
   // A presented cutscene's real break: the GM's own hammer, with the clip's damage.
   breakProp(id, damage) {
     const doc = canvas?.scene?.tiles?.get(id);

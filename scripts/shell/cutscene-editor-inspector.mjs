@@ -2,7 +2,7 @@
 // inspector's, the library search, the timeline zoom, the top bar's cutscene list and "Tokens stay"). Split out of
 // cutscene-editor.mjs, which owns the editor state and hands this part what it needs through `host`. Foundry and the
 // DOM are touched only inside functions, so this file imports under plain node.
-import { tokenAt, setTokenKey, removeKey, addClip, keyNear, cleanFrag, PROP_DAMAGE } from "../engines/cutscene/cutscene-model.mjs";
+import { tokenAt, setTokenKey, removeKey, addClip, keyNear, cleanFrag, PROP_DAMAGE, LIGHT_TURNS, LIGHT_ANIMS } from "../engines/cutscene/cutscene-model.mjs";
 import { libAct, attachFx } from "./cutscene-editor-timeline.mjs";
 
 const FRAME_ON_SQUARES = 6;
@@ -108,6 +108,9 @@ export function inspectorPart(host) {
         return true;
       case "text-color": edit(() => { const c = selClip(); if (c && /^#[0-9a-f]{6}$/i.test(String(val))) c.color = val; }); return true;
       case "text-anim": edit(() => { const c = selClip(); if (c && ["fade", "type", "pop"].includes(val)) c.anim = val; }); return true;
+      case "light-turn": edit(() => { const c = selClip(); if (c?.type === "light" && LIGHT_TURNS.includes(val)) c.turn = val; }); return true;
+      case "light-color": edit(() => { const c = selClip(); if (c?.type === "light" && /^#[0-9a-f]{6}$/i.test(String(val))) c.color = val; }); return true;
+      case "light-anim": edit(() => { const c = selClip(); if (c?.type === "light" && LIGHT_ANIMS.includes(val)) c.anim = val; }); return true;
       case "fx-loop": edit(() => { const c = selClip(); if (c) c.loop = val === "1"; }); return true;
       case "clip-move-del": edit(() => { const c = selClip(); if (!c?.moves) return; c.moves = c.moves.filter((m) => m.id !== val); if (!c.moves.length) delete c.moves; }); return true;
       case "clip-move-go": { const c = selClip(); const m = c?.moves?.find((q) => q.id === val); if (m) setTime?.(c.t + m.t); return true; }
@@ -164,6 +167,14 @@ export function inspectorPart(host) {
         if (c && Number.isFinite(n)) edit(() => { setFrag(c, FRAG_FIELDS[field], n); }, el, { parts: ["top", "tl"] });
         if (el.nextElementSibling) el.nextElementSibling.textContent = `${n}${field === "frag-angle" || field === "frag-spin" ? "°" : ""}`;
         break;
+      case "light-bright":
+        if (c?.type === "light" && Number.isFinite(n)) edit(() => { c.bright = clamp(n, 10, 200); }, el, { parts: ["top", "tl"] });
+        if (el.nextElementSibling) el.nextElementSibling.textContent = `${n}%`;
+        break;
+      case "light-fade":
+        if (c?.type === "light" && Number.isFinite(n)) edit((cs) => { c.d = clamp(n, 0.3, Math.max(0.3, cs.length - c.t)); }, el, { parts: ["top", "tl"] });
+        if (el.nextElementSibling) el.nextElementSibling.textContent = `${n.toFixed(1)} s`;
+        break;
       case "volume": if (c && Number.isFinite(n)) edit(() => { c.volume = clamp(n, 0, 1); }, el, { parts: ["top"] }); break;
       case "glide":
         if (Number.isFinite(n)) edit((cs) => { const k = selCamKey(cs); if (k) k.glide = Math.max(0, n); }, el, { parts: ["top", "tl"] });
@@ -193,6 +204,7 @@ export function inspectorPart(host) {
       case "fx-on": setFxOn(c, v); break;
       case "frag-on": if (c?.type === "frag" && v) edit(() => { c.on = v; }); break;
       case "prop-tile": if (c?.type === "prop" && v) edit(() => { c.tile = v; }); break;
+      case "light-light": if (c?.type === "light" && v) edit(() => { c.light = v; }); break;
       case "prop-damage": if (c?.type === "prop" && PROP_DAMAGE.includes(v)) edit(() => { c.damage = v; }); break;
       case "frag-pattern": case "frag-behavior": case "frag-tint": if (c && v) edit(() => { setFrag(c, FRAG_FIELDS[field], v); }); break;
       case "jb-look":

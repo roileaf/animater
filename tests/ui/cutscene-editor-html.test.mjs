@@ -536,3 +536,29 @@ test('prop clip: inspector picks the prop and damage, warns it is real, has its 
   assert.match(tl, /data-row="prop"/);
   assert.match(tl, /Barrel · fire/);
 });
+
+test('light clip: inspector turns it on, off or changes it, warns it is real, has its row', () => {
+  const off = { id: 'l1', type: 'light', t: 1, d: 1.5, light: 'AL1', turn: 'off' };
+  const red = { id: 'l2', type: 'light', t: 7, d: 0.6, light: 'AL1', turn: 'change', color: '#ff4d4d', bright: 140, anim: 'torch' };
+  const s = { cs: { length: 10, cam: [], tokens: {}, clips: [off, red], waits: [], sun: [] }, sel: { kind: 'clip', id: 'l1' }, tokens: {}, t: 1, lights: [{ id: 'AL1', name: 'Torch 2' }, { id: 'AL2', name: 'Brazier' }] };
+  const a = inspectorHtml(s);
+  assert.match(a, /💡 Torch 2/);
+  assert.match(a, /data-field="light-light"/);
+  assert.match(a, /<option value="AL1" selected>Torch 2/);
+  assert.match(a, /data-act="light-turn" data-val="off" class="on"/);
+  assert.match(a, /data-field="light-fade"/);
+  assert.doesNotMatch(a, /data-field="light-bright"/, 'colour and brightness only for a change');
+  assert.match(a, /Present changes the light for real; it stays off after/);
+  const b = inspectorHtml({ ...s, sel: { kind: 'clip', id: 'l2' } });
+  assert.match(b, /data-act="light-turn" data-val="change" class="on"/);
+  assert.match(b, /data-act="light-color" data-val="#ff4d4d" style="background:#ff4d4d"/);
+  assert.match(b, /class="sw on" data-act="light-color" data-val="#ff4d4d"/);
+  assert.match(b, /data-field="light-bright"[^>]*value="140"/);
+  assert.match(b, /data-act="light-anim" data-val="torch" class="on"/);
+  assert.match(b, /it stays like this after/);
+  assert.match(inspectorHtml({ ...s, lights: [] }), /A light that is gone/);
+  const tl = timelineHtml({ ...s, pps: 80 });
+  assert.match(tl, /data-row="light"/);
+  assert.match(tl, /Torch 2 → off/);
+  assert.match(tl, /Torch 2 → changes/);
+});

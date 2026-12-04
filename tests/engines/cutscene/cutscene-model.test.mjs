@@ -361,14 +361,14 @@ test('worldAt: latest weather, each light fading, props broken', () => {
   ], sun: [{ t: 0, hour: 12 }] };
   const a = worldAt(cs, 3);
   assert.equal(a.weather.weather, 'rain');
-  assert.deepEqual(a.lights.L1, { on: false, k: 0.5 });
+  assert.deepEqual(a.lights.L1, { on: false, turn: 'off', k: 0.5 });
   assert.deepEqual([...a.props], [['T1', 'fire']]);
   assert.equal(a.sun, 12);
   const b = worldAt(cs, 5);
   assert.equal(b.weather.weather, 'snow', 'the later-started one wins');
   assert.equal(b.lights.L1.k, 1);
   const c = worldAt(cs, 6.5);
-  assert.deepEqual(c.lights.L1, { on: true, color: '#ff0000', bright: 50, k: 0.5 });
+  assert.deepEqual(c.lights.L1, { on: true, turn: 'change', color: '#ff0000', bright: 50, k: 0.5 });
   const z = worldAt(cs, 0.5);
   assert.equal(z.weather, null);
   assert.deepEqual(z.lights, {});
@@ -384,8 +384,29 @@ test('worldMoments: props and weather at their start, lights at their end, once 
   ] };
   assert.deepEqual(worldMoments(cs, 0, 1), [{ kind: 'prop', tile: 'T1', damage: 'fire' }]);
   assert.deepEqual(worldMoments(cs, 1, 2), [{ kind: 'wx', weather: 'snow', strength: 0.4, windFrom: 'n' }]);
-  assert.deepEqual(worldMoments(cs, 2, 3), [{ kind: 'light', light: 'L1', on: true, color: '#00ff00', bright: 80 }]);
+  assert.deepEqual(worldMoments(cs, 2, 3), [{ kind: 'light', light: 'L1', on: true, turn: 'change', color: '#00ff00', bright: 80 }]);
   assert.deepEqual(worldMoments(cs, 3, 9), []);
   assert.equal(worldMoments(cs, -1, 9).length, 3);
 });
 
+import { lightBlend } from "../../../scripts/engines/cutscene/cutscene-model.mjs";
+test('lightBlend: off fades the reach to nothing, on grows it, change blends colour and brightness', () => {
+  const lit = { on: true, color: '#ffffff', bright: 100, dim: 200, anim: null };
+  const dark = { ...lit, on: false };
+  assert.deepEqual(lightBlend(lit, { on: false, turn: 'off', k: 0.25 }), { ...lit, bright: 75, dim: 150 });
+  assert.deepEqual(lightBlend(lit, { on: false, turn: 'off', k: 1 }), { ...lit, on: false, bright: 0, dim: 0 });
+  assert.deepEqual(lightBlend(dark, { on: false, turn: 'off', k: 0.5 }), dark, 'already off stays off');
+  assert.deepEqual(lightBlend(dark, { on: true, turn: 'on', k: 0.5 }), { ...lit, bright: 50, dim: 100 });
+  assert.deepEqual(lightBlend(dark, { on: true, turn: 'on', k: 0 }), { ...lit, on: false, bright: 0, dim: 0 });
+  assert.deepEqual(lightBlend(lit, { on: true, turn: 'on', k: 0.5 }), lit, 'already on stays as it is');
+  const half = lightBlend(lit, { on: true, turn: 'change', color: '#000000', bright: 50, anim: 'torch', k: 0.5 });
+  assert.equal(half.color, '#808080');
+  assert.equal(half.bright, 75);
+  assert.equal(half.dim, 150);
+  assert.equal(half.anim, 'torch');
+  assert.deepEqual(lightBlend(lit, { on: true, turn: 'change', k: 1 }), lit, 'a change of nothing changes nothing');
+  assert.deepEqual(lightBlend(dark, { on: true, turn: 'change', color: '#ff0000', k: 1 }), { ...dark, color: '#ff0000' }, 'a change keeps it off');
+  assert.equal(lightBlend({ ...lit, color: null }, { on: true, turn: 'change', color: '#000000', k: 0.5 }).color, '#808080', 'no colour of its own blends from white');
+  assert.equal(lightBlend({ ...lit, color: null }, { on: false, turn: 'off', k: 0.5 }).color, null, 'and keeps none when the colour is not changed');
+  assert.equal(lightBlend(null, { on: false, k: 1 }), null);
+});

@@ -95,13 +95,28 @@ export function worldAt(cs, t) {
     if (c.type === 'wx') weather = { weather: c.weather, strength: c.strength, ...(c.windFrom ? { windFrom: c.windFrom } : {}) };
     else if (c.type === 'prop') props.set(c.tile, c.damage);
     else if (c.type === 'light') {
-      const out = { on: c.turn !== 'off' };
+      const out = { on: c.turn !== 'off', turn: c.turn };
       for (const f of ['color', 'bright', 'anim']) if (c.turn === 'change' && c[f] !== undefined) out[f] = c[f];
       out.k = c.d > 0 ? clamp((t - c.t) / c.d, 0, 1) : 1;
       lights[c.light] = out;
     }
   }
   return { sun: sunAt(cs, t), weather, lights, props };
+}
+
+// A light as a screen shows it under its clip's state w (worldAt's lights[id]), from how it really is (base: { on, color
+// '#rrggbb', bright, dim (reach, px), anim }): off fades its reach to nothing, on grows it from nothing (a light already
+// on stays), a change blends colour and brightness (a share of its reach) and takes the new flicker at once.
+const mixHex = (a, b, u) => '#' + [1, 3, 5].map((i) => Math.round(lerp(parseInt(a.slice(i, i + 2), 16), parseInt(b.slice(i, i + 2), 16), u)).toString(16).padStart(2, '0')).join('');
+export function lightBlend(base, w) {
+  if (!base) return null;
+  if (!w) return { ...base };
+  const k = clamp(Number(w.k ?? 1) || 0, 0, 1);
+  if (w.turn === 'off' || w.on === false) return base.on ? { ...base, on: k < 1, bright: base.bright * (1 - k), dim: base.dim * (1 - k) } : { ...base };
+  if (w.turn !== 'change') return base.on ? { ...base } : { ...base, on: k > 0, bright: base.bright * k, dim: base.dim * k };
+  const s = w.bright === undefined ? 1 : lerp(1, w.bright / 100, k);
+  const color = w.color && HEX.test(w.color) ? mixHex(HEX.test(base.color ?? '') ? base.color : '#ffffff', w.color, k) : base.color;
+  return { ...base, color, bright: base.bright * s, dim: base.dim * s, anim: w.anim !== undefined ? w.anim : base.anim };
 }
 
 function cleanSun(list, len) {

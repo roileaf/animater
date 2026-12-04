@@ -109,7 +109,7 @@ const byT = (list) => [...(list ?? [])].sort((a, b) => a.t - b.t);
 
 // ---- CSS: ported from the approved mock, all scoped under the root class ----
 export const EDITOR_CSS = `
-.anim-cut-editor{--bg:#15161a;--panel:#1d1f25;--panel2:#24262d;--line:#33363f;--text:#e7e3da;--dim:#9a968c;--gold:#e0b25b;--cam:#ff6a3d;--tok:#7fb0ff;--txt:#f0d27a;--fx:#c58cff;--img:#6fd3a8;--snd:#7fd1e8;--frag:#ff9a6a;--prop:#d4a373;--wait:#ff4d6d;position:fixed;inset:0;z-index:60;display:grid;grid-template-columns:250px 1fr 250px;grid-template-rows:44px 1fr 300px;pointer-events:none;color:var(--text);font:13px/1.35 "Segoe UI",system-ui,sans-serif;user-select:none}
+.anim-cut-editor{--bg:#15161a;--panel:#1d1f25;--panel2:#24262d;--line:#33363f;--text:#e7e3da;--dim:#9a968c;--gold:#e0b25b;--cam:#ff6a3d;--tok:#7fb0ff;--txt:#f0d27a;--fx:#c58cff;--img:#6fd3a8;--snd:#7fd1e8;--frag:#ff9a6a;--prop:#d4a373;--light:#ffe066;--wait:#ff4d6d;position:fixed;inset:0;z-index:60;display:grid;grid-template-columns:250px 1fr 250px;grid-template-rows:44px 1fr 300px;pointer-events:none;color:var(--text);font:13px/1.35 "Segoe UI",system-ui,sans-serif;user-select:none}
 .anim-cut-editor *{box-sizing:border-box}
 .anim-cut-editor .ce-top,.anim-cut-editor .ce-lib,.anim-cut-editor .ce-insp,.anim-cut-editor .ce-tl{pointer-events:auto}
 .anim-cut-editor .ce-mid{pointer-events:none;background:transparent}
@@ -195,7 +195,7 @@ export const EDITOR_CSS = `
 .anim-cut-editor .clip.img{background:var(--img)}
 .anim-cut-editor .clip.sound{background:var(--snd)}
 .anim-cut-editor .clip.frag{background:var(--frag)}
-.anim-cut-editor .clip.prop{background:var(--prop)}
+.anim-cut-editor .clip.prop{background:var(--prop)}.anim-cut-editor .clip.light{background:var(--light)}
 .anim-cut-editor .an-fragments-preview{width:100%;height:100%;display:block}
 .anim-cut-editor .an-fragments-preview polygon{fill:#d9c9a8;stroke:#15161a;stroke-width:.02}
 .anim-cut-editor .an-fragments-preview .an-fragments-outline{fill:none;stroke:#555a66;stroke-width:.02;stroke-dasharray:.06 .05}
@@ -417,6 +417,25 @@ function propInspector(s, c) {
     + whenRow(c);
 }
 
+// A light: which one, on / off / a change (colour, brightness, flicker), and the fade (the clip's length).
+const LIGHT_COLOURS = ['#ffffff', '#ffd27a', '#ff9a3c', '#ff4d4d', '#7dff9b', '#9cc7ff', '#c58cff'];
+function lightInspector(s, c) {
+  const seg = (act, opts, cur) => `<span class="seg">${opts.map(([v, n]) => `<button data-act="${act}" data-val="${v}" class="${v === cur ? 'on' : ''}">${n}</button>`).join('')}</span>`;
+  const change = c.turn === 'change', bright = c.bright ?? 100;
+  return `<h3>💡 ${esc(targetName(s.lights, c.light, 'Light (gone)'))}</h3>`
+    + `<div class="row"><label>Light</label>${targetSelect('light-light', s.lights, c.light, 'A light that is gone')}</div>`
+    + `<div class="row"><label>Turns</label>${seg('light-turn', [['on', 'On'], ['off', 'Off'], ['change', 'Changes']], c.turn)}</div>`
+    + (change
+      ? `<div class="row"><label>Colour</label>${LIGHT_COLOURS.map((k) => `<span class="sw${c.color === k ? ' on' : ''}" data-act="light-color" data-val="${k}" style="background:${k}"></span>`).join('')}</div>`
+        + `<div class="row"><label>Brightness</label><input data-field="light-bright" type="range" min="10" max="200" step="5" value="${esc(bright)}" style="width:110px"> <span>${esc(bright)}%</span></div>`
+        + `<div class="row"><label>Flicker</label>${seg('light-anim', [['none', 'None'], ['torch', 'Torch'], ['pulse', 'Pulse']], c.anim ?? 'none')}</div>`
+      : '')
+    + `<div class="row"><label>Fade</label><input data-field="light-fade" type="range" min="0.3" max="5" step="0.1" value="${f1(c.d)}" style="width:110px"> <span>${f1(c.d)} s</span></div>`
+    + `<div class="help">Over the clip's length it fades from how it was to ${change ? 'the new look' : c.turn}.</div>`
+    + realNote(`Present changes the light for real; it stays ${change ? 'like this' : c.turn} after. Here in the editor it only shows on your screen.`)
+    + whenRow(c);
+}
+
 // Pieces: which token breaks, the cut, how the pieces move, their tint, and the knobs that pattern uses.
 function fragInspector(s, c) {
   const f = c.frag ?? {};
@@ -523,6 +542,8 @@ function clipInspector(s) {
     h = fragInspector(s, c);
   } else if (c.type === 'prop') {
     h = propInspector(s, c);
+  } else if (c.type === 'light') {
+    h = lightInspector(s, c);
   } else if (c.type === 'img') {
     h = `<h3>🖼 ${esc(base(c.file))}</h3><div class="row"><label>Size</label><input data-field="img-scale" type="range" min="0.05" max="3" step="0.05" value="${esc(c.scale)}" style="width:120px"></div><div class="help">Fades in and out.</div>` + movesRow(c) + whenRow(c);
   } else {
@@ -555,7 +576,7 @@ export function inspectorHtml(s) {
 
 // ---- Timeline ----
 const MAX_TICKS = 400;
-const CLIP_ROWS = [['text', 'T Words', 'var(--txt)'], ['fx', '✦ Effects', 'var(--fx)'], ['img', '🖼 Pictures', 'var(--img)'], ['sound', '♪ Sound', 'var(--snd)'], ['frag', '💥 Pieces', 'var(--frag)'], ['prop', '🪓 Props', 'var(--prop)']];
+const CLIP_ROWS = [['text', 'T Words', 'var(--txt)'], ['fx', '✦ Effects', 'var(--fx)'], ['img', '🖼 Pictures', 'var(--img)'], ['sound', '♪ Sound', 'var(--snd)'], ['frag', '💥 Pieces', 'var(--frag)'], ['prop', '🪓 Props', 'var(--prop)'], ['light', '💡 Lights', 'var(--light)']];
 
 // Greedy: a clip takes the first line in its row that is free by its start.
 function lanesOf(clips) {
@@ -578,6 +599,7 @@ function clipLabel(s, c) {
     return (c.source === 'jb2a' ? 'JB2A ' : '') + fxName(s, c) + look + on;
   }
   if (c.type === 'prop') return `${targetName(s.props, c.tile, '(gone)')} · ${c.damage}`;
+  if (c.type === 'light') return `${targetName(s.lights, c.light, '(gone)')} → ${c.turn === 'change' ? 'changes' : c.turn}`;
   if (c.type === 'frag') return `${FRAGMENT_PATTERNS[c.frag?.pattern] ?? 'Pieces'} · ${tokName(s, c.on) ?? '(gone)'}`;
   return base(c.file);
 }
