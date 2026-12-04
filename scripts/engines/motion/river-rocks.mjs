@@ -48,7 +48,7 @@ export function rockLumps(solid, w, h) {
 // How the water lies round each rock (pure), by the rock's own shape in the current, 0-255 a cell:
 // `mound` the smooth pressure bulge piled up ahead of it; `arm` a V of two lines leaving its flanks, spreading and soon fading;
 // `pocket` the slack water right behind it; `eddy` where the two sides close again; `band` the wet edge on the rock where the
-// water strikes it. `solid` 1 on a rock, `wet(i)` whether a cell is water, `flowAt(x, y)` the unit way it runs ([0, 0] still),
+// water strikes it. `solid` 1 on a rock, `wet(i)` whether a cell is water (unused now: the shapes run on under rock and land), `flowAt(x, y)` the unit way it runs ([0, 0] still),
 // `cell` cells to a square, `run` how hard it runs (rockRun), `way` the unit way the river runs, for a rock with no current read round
 // it (by a bank, say): it still breaks the water, the river's way.
 export function rockShapes(solid, w, h, wet, flowAt, cell, run, way = null) {
@@ -73,7 +73,9 @@ export function rockShapes(solid, w, h, wet, flowAt, cell, run, way = null) {
       // (Its place in the wake goes all round it, the rock too and past where the wake ends, so the foam never meets an edge of it.)
       const dn = Math.hypot(ahead / (hl + cell), b / (hw + cell));
       if (dn < nearest[i]) { nearest[i] = dn; along[i] = frameAlong(ahead / cell); across[i] = frameAcross(side / cell); }
-      if (s > armLen || solid[i] || !wet(i)) continue;
+      // (It runs on over rock and dry land, under where the water stops: the shader stops it on the rock's smooth edge and the region's
+      // soft outline. Stopped here, cell by cell, it ended in steps along a hole or a bank, blocks of white and pale.)
+      if (s > armLen) continue;
       const mu = ahead / (hl + (ahead < 0 ? lead : cell * 0.1)), mv = b / (hw + lead * 0.55), md = Math.hypot(mu, mv);
       const m = (1 - Math.min(1, Math.max(0, (md - 0.45) / 0.55))) ** 2 * (ahead < 0 ? 1 : Math.max(0, 1 - ahead / (hl * 0.6 + px)));
       const on = Math.min(1, Math.max(0, (s + hl * 0.6) / Math.max(px, hl * 0.6))), past = Math.max(0, s);

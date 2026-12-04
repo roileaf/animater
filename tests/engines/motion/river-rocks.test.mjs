@@ -238,14 +238,43 @@ test('the water fills a drawn outline by its smoothed edge, and the check has a 
   assert.match(marking, /if \(r\.replaced\) continue;/, 'their rings are hidden');
 });
 
-test('rapids break white over the rocks: piled on each rock, static breaks with rushing lace, no ragged edge, no shear', async () => {
+test('rapids break white over the rocks: piled on each rock, static breaks with rushing lace going with the river, no edge rim', async () => {
   const { WATER_SHADERS: S } = await import('../../../scripts/engines/motion/water-engine.mjs');
   for (const frag of [S.full, S.simple]) {
     assert.match(frag, /else if \(uRapids > 0\.5\)/, 'the rapids draw their own white water');
-    assert.match(frag, /float inside = smoothstep\(0\.05, 0\.95, mask\.g \+/, "faded in raggedly from the region's edge, never an outlined blob");
-    assert.match(frag, /vec2 carry = dir0 \* length\(drift\);/, "the lace is carried the region's one way, so its holes never shear into whirls");
+    assert.match(frag, /float inside = smoothstep\(0\.05, 0\.95, edgeDeep \+/, "faded in raggedly over a square from the region's edge, never cut on its outline");
+    assert.match(frag, /vec2 lies = streamAt\(uv\)/, 'laid out by where it lies down the river and across it, so it bends with every bend smoothly');
+    assert.match(frag, /rapidsFoam\(lies - downRiver \* pa\)/, "and carried down the river at the water's pace (Roi: not on another layer)");
+    assert.match(frag, /vec4 still = rapidsStill\(lies, w\)/, 'the standing breaks lie along the river too');
+    assert.doesNotMatch(frag, /dir0 \* length\(drift\)|cellMix|rockHash\(c\)/, "not the region's one way, nor cells each their own way (it turned in steps)");
+    assert.match(frag, /col \*= 1\.0 - \(1\.0 - smoothstep\(0\.15, 0\.5, breaks\)\) \* 0\.18 \* calm;/, 'darkened right to the edge: faded with inside, it left a pale rim along every edge');
     assert.match(frag, /rockHeap = max\(face \* 0\.9, tongue/, 'each rock heaps the white on its face and trails a tongue');
-    assert.match(frag, /rockFoam \*= hug; rockCrest \*= hug;/, "the rocks' own streaks give way to the rapids' white");
+    assert.match(frag, /rockFoam = 0\.0; rockCrest = 0\.0;/, "the rocks' own foam gives way to the rapids' white, cushion too (grey blocks along holes)");
     assert.doesNotMatch(frag, /rapidsRidge|rockWave/, 'no random relief or wave chains (rejected)');
   }
+});
+
+test('the wake runs on under rock and dry land, cut only by the shader on smooth edges (stepped blocks along holes)', () => {
+  const w = 200, h = 100, dry = rockShapes(solidIn(w, h, 50, 50, 6), w, h, () => false, () => [1, 0], 25, 1);
+  assert.ok(dry.arm.reduce((m, v) => Math.max(m, v), 0) > 100 && dry.mound.reduce((m, v) => Math.max(m, v), 0) > 100, 'drawn whether or not the cell is water');
+});
+
+test('where water lies down its river and across it: straight lines on a straight river, and the same across all round a bend', async () => {
+  const { streamField, flowField, streamPicture } = await import('../../../scripts/engines/motion/water-engine.mjs');
+  const blur = (soft, w, h) => { for (let p = 0; p < 4; p++) { const o = soft.slice(); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let t = 0, c = 0; for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) { const X = x + a, Y = y + b; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; t += o[Y * w + X]; c++; } soft[y * w + x] = t / c; } } return soft; };
+  // Straight, flowing east: down it is x, across it (to its right, down the map) is y, a fifth of a square a cell.
+  const w = 60, h = 50, flat = blur(Uint8Array.from({ length: w * h }, (_, i) => ((i / w) | 0) > 19 && ((i / w) | 0) < 30 ? 255 : 0), w, h);
+  const s = streamField(flat, flowField(flat, w, h, 0), w, h, 0.2, 0);
+  const at = (f, x, y) => f[y * w + x];
+  assert.ok(Math.abs(at(s.along, 40, 25) - at(s.along, 20, 25) - 4) < 0.05, 'four squares down over twenty cells');
+  assert.ok(Math.abs(at(s.across, 30, 27) - at(s.across, 30, 23) - 0.8) < 0.05, 'and across, steady');
+  const dry = flat.findIndex((v) => v <= 4); assert.ok(dry >= 0 && Number.isNaN(s.along[dry]), 'nothing off the water');
+  // A quarter bend: across it stays the same all the way round, so streaks laid by it follow the bend and never drift over it.
+  const R = 80, ring = blur(Uint8Array.from({ length: R * R }, (_, i) => { const r = Math.hypot(i % R, (i / R) | 0); return r > 38 && r < 62 ? 255 : 0; }), R, R);
+  const way = (3 * Math.PI) / 4, b = streamField(ring, flowField(ring, R, R, way), R, R, 0.2, way), on = (deg, r) => { const a = (deg * Math.PI) / 180; return Math.round(r * Math.sin(a)) * R + Math.round(r * Math.cos(a)); };
+  const across = [30, 45, 60].map((d) => b.across[on(d, 50)]);
+  assert.ok(Math.max(...across) - Math.min(...across) < 0.4, `across holds round the bend (${across.map((v) => v.toFixed(2))})`);
+  assert.ok(b.along[on(60, 50)] > b.along[on(30, 50)] + 4, 'and down it goes on round');
+  const pic = streamPicture(s, w, h);
+  assert.equal(pic.pixels.length, w * h * 4); assert.equal(pic.range.length, 4);
 });
