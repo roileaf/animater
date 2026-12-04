@@ -546,6 +546,12 @@ export function canvasEdit(api) {
       gfx.pool[k] = t;
       gfx.labels.addChild(t);
     }
+    // Pooled labels are shared by position: each use sets its own colour, size and weight (the 🔗 before the frame's
+    // label would otherwise paint the frame label purple).
+    const weight = bold ? "700" : "400";
+    if (t.style.fill !== fill) t.style.fill = fill;
+    if (t.style.fontSize !== size) t.style.fontSize = size;
+    if (t.style.fontWeight !== weight) t.style.fontWeight = weight;
     if (t.text !== text) t.text = text;
     t.visible = true;
     return t;
