@@ -3,7 +3,7 @@
 // the tokens where the cutscene puts them, keeps one PIXI object per clip in a container on the canvas, and fires the
 // effects and sounds that start. PIXI, canvas, foundry and game are only touched inside functions, so this file imports
 // under plain node.
-import { cameraAt, tokenAt, clipsAt, startsBetween, fadeAlpha, textLook, textPx } from "../engines/cutscene/cutscene-model.mjs";
+import { cameraAt, tokenAt, clipsAt, startsBetween, fadeAlpha, textLook, textPx, clipPlace } from "../engines/cutscene/cutscene-model.mjs";
 
 const DEFAULT_SCREEN_W = 1920;
 const GM_HIDDEN_ALPHA = 0.3;
@@ -50,13 +50,15 @@ export function stageAt(cs, t, opts = {}) {
 function objectOf(clip, t, camWidth, tokens) {
   if (clip.type === 'text') {
     const look = textLook(clip, t);
-    return { id: clip.id, type: 'text', x: clip.x, y: clip.y, alpha: look.alpha, text: look.text, font: clip.font, size: textPx(clip, camWidth), color: clip.color, scale: look.scale, who: clip.who };
+    const at = clipPlace(clip, t);
+    return { id: clip.id, type: 'text', x: at.x, y: at.y, alpha: look.alpha, text: look.text, font: clip.font, size: textPx(clip, camWidth), color: clip.color, scale: look.scale, who: clip.who };
   }
   const alpha = fadeAlpha(clip, t);
   const mediaTime = t - clip.t;
   if (clip.type === 'img') {
     if (!clip.file) return null;
-    const base = { id: clip.id, x: clip.x, y: clip.y, alpha, file: clip.file, scale: clip.scale };
+    const at = clipPlace(clip, t);
+    const base = { id: clip.id, x: at.x, y: at.y, alpha, file: clip.file, scale: clip.scale };
     return isVideoFile(clip.file) ? { ...base, type: 'video', loop: true, mediaTime } : { ...base, type: 'img' };
   }
   if (clip.type === 'fx' && clip.source !== 'animater' && clip.file) {

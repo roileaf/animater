@@ -107,6 +107,35 @@ export function textLook(clip, t) {
 // Words are sized against the camera frame, so they read the same at any zoom.
 export const textPx = (clip, camWidth) => (clip.size * camWidth) / 1000;
 
+// ---- Words and pictures that move ----
+// A word or picture starts at its own x, y; clip.moves are later spots, t counted from the clip's start. It glides from
+// one to the next as a token does, and stays at the last.
+export const MOVES_OF = ['text', 'img'];
+export const MAX_MOVES = 64;
+export function clipPlace(clip, t) {
+  const keys = [{ t: 0, x: clip.x, y: clip.y }, ...byT(clip.moves ?? [])];
+  const at = t - clip.t;
+  let i = 0;
+  for (let k = 0; k < keys.length; k++) if (keys[k].t <= at) i = k;
+  const a = keys[i];
+  const b = keys[i + 1];
+  if (!b || b.t <= a.t) return { x: a.x, y: a.y };
+  const u = smooth((at - a.t) / (b.t - a.t));
+  return { x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u) };
+}
+
+// Puts a word or picture at x, y at time t: at its start that is its own spot, later a move (one already near t is
+// changed, not doubled). Other clips just take the spot.
+export function setClipPlace(clip, t, { x, y }) {
+  const at = t - clip.t;
+  if (!MOVES_OF.includes(clip.type) || at <= 0.06) { clip.x = x; clip.y = y; return null; }
+  const list = (clip.moves ??= []);
+  const near = keyNear(list, at);
+  if (near) { near.x = x; near.y = y; return near; }
+  if (list.length >= MAX_MOVES) return null;
+  return insertSorted(list, { id: newId(), t: Math.min(at, clip.d), x, y });
+}
+
 // ---- Keys ----
 export function keyNear(list, t, eps = 0.06) {
   let best = null;
@@ -224,7 +253,18 @@ function cleanTokens(map, len) {
   return out;
 }
 
+function cleanMoves(list, d) {
+  const out = byT((Array.isArray(list) ? list : []).flatMap((k) => (k && [k.t, k.x, k.y].every(num) && k.t > 0 ? [{ id: keepId(k.id), t: Math.min(k.t, d), x: k.x, y: k.y }] : []))).slice(0, MAX_MOVES);
+  return out.length ? out : null;
+}
+
 function cleanClip(c, len) {
+  const out = cleanClipBase(c, len);
+  if (out && MOVES_OF.includes(out.type)) { const moves = cleanMoves(c.moves, out.d); if (moves) out.moves = moves; }
+  return out;
+}
+
+function cleanClipBase(c, len) {
   if (!c || !CLIP_TYPES.includes(c.type) || !num(c.t)) return null;
   const base = { id: keepId(c.id), type: c.type, t: clamp(c.t, 0, len), d: Math.max(MIN_CLIP, num(c.d) ? c.d : 3) };
   const xy = num(c.x) && num(c.y);

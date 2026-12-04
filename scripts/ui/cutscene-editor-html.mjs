@@ -174,6 +174,7 @@ export const EDITOR_CSS = `
 .anim-cut-editor .clip .eg{position:absolute;top:0;width:7px;height:100%;cursor:ew-resize}
 .anim-cut-editor .clip .eg.l{left:0}
 .anim-cut-editor .clip .eg.r{right:0}
+.anim-cut-editor .clip .mv{position:absolute;bottom:1px;width:7px;height:7px;margin-left:-3.5px;background:#111;transform:rotate(45deg);pointer-events:none;opacity:.7}
 .anim-cut-editor .clip.text{background:var(--txt)}
 .anim-cut-editor .clip.fx{background:var(--fx)}
 .anim-cut-editor .clip.img{background:var(--img)}
@@ -341,6 +342,13 @@ function whereRow(s, c) {
       : '<div class="help">Drag it onto a token on the map to attach it; it then follows that token.</div>');
 }
 
+// Words and pictures: how to make them move, and how many moves they have.
+export function movesRow(c) {
+  const n = (c.moves ?? []).length;
+  return `<div class="row"><label>Moves</label>${n ? `<span>${n} ◆</span><button data-act="clip-moves-clear" title="It stays where it starts">Clear moves</button>` : '<span>None</span>'}</div>`
+    + '<div class="help">Put the playhead later and drag it on the map: it glides there. Its ◆ marks show on its bar.</div>';
+}
+
 const whenRow = (c) => `<div class="row"><label>From</label><input data-field="t" type="number" step="0.1" value="${f1(c.t)}" style="width:60px"> s <label style="min-width:0">for</label><input data-field="d" type="number" step="0.1" value="${f1(c.d)}" style="width:60px"> s</div>`;
 
 function camInspector(s) {
@@ -388,11 +396,12 @@ function clipInspector(s) {
   let h;
   if (c.type === 'text') {
     const tokIds = Object.keys(s.tokens ?? {}).filter((id) => tokName(s, id) || id === c.who);
-    h = `<h3>T Words</h3><textarea data-field="text">${esc(c.text)}</textarea><div class="help">Or double-click the words on the map. Drag them anywhere.</div>`
+    h = `<h3>T Words</h3><textarea data-field="text">${esc(c.text)}</textarea><div class="help">Or double-click the words on the map.</div>`
       + `<div class="row"><label>Style</label><select data-field="font">${Object.entries(FONT_NAMES).map(([f, n]) => `<option value="${f}"${c.font === f ? ' selected' : ''}>${n}</option>`).join('')}</select></div>`
       + `<div class="row"><label>Size</label><input data-field="size" type="range" min="14" max="120" value="${esc(c.size)}" style="width:120px"></div>`
       + `<div class="row"><label>Colour</label>${COLOURS.map((k) => `<span class="sw${c.color === k ? ' on' : ''}" data-act="text-color" data-val="${k}" style="background:${k}"></span>`).join('')}</div>`
       + `<div class="row"><label>Shows</label><span class="seg">${[['fade', 'Fade'], ['type', 'Typed'], ['pop', 'Pop']].map(([a, n]) => `<button data-act="text-anim" data-val="${a}" class="${c.anim === a ? 'on' : ''}">${n}</button>`).join('')}</span></div>`
+      + movesRow(c)
       + `<div class="row"><label>Speaker</label><select data-field="who"><option value="">—</option>${tokIds.map((id) => `<option value="${esc(id)}"${c.who === id ? ' selected' : ''}>${esc(tokName(s, id) ?? '(gone)')}</option>`).join('')}</select></div>`
       + whenRow(c);
   } else if (c.type === 'fx') {
@@ -418,7 +427,7 @@ function clipInspector(s) {
         + `<div class="row"><label>Swap</label><select data-field="fx-recipe">${recipes.map((r) => `<option value="${esc(r.id)}"${r.id === c.recipe ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select></div>` + whenRow(c);
     }
   } else if (c.type === 'img') {
-    h = `<h3>🖼 ${esc(base(c.file))}</h3><div class="row"><label>Size</label><input data-field="img-scale" type="range" min="0.05" max="3" step="0.05" value="${esc(c.scale)}" style="width:120px"></div><div class="help">Fades in and out. Drag it on the map to place it.</div>` + whenRow(c);
+    h = `<h3>🖼 ${esc(base(c.file))}</h3><div class="row"><label>Size</label><input data-field="img-scale" type="range" min="0.05" max="3" step="0.05" value="${esc(c.scale)}" style="width:120px"></div><div class="help">Fades in and out.</div>` + movesRow(c) + whenRow(c);
   } else {
     h = `<h3>♪ ${esc(base(c.file))}</h3><div class="row"><label>Volume</label><input data-field="volume" type="range" min="0" max="1" step="0.05" value="${esc(c.volume ?? 1)}" style="width:120px"></div>`
       + `<div class="row"><label>Fade out</label><input data-field="fadeOut" type="number" min="0" step="0.1" value="${f1(c.fadeOut)}" style="width:60px"> s</div>` + whenRow(c);
@@ -537,7 +546,7 @@ export function timelineHtml(s) {
       const miss = s.missing?.has?.(c.id);
       const cls = `clip ${type}${sel?.kind === 'clip' && sel.id === c.id ? ' sel' : ''}${miss ? ' missing' : ''}`;
       const ln = L.line.get(c.id);
-      inner += `<div class="${cls}" data-clip="${esc(c.id)}" data-lane="${ln}" style="left:${X(c.t)}px;width:${Math.max(14, c.d * pps)}px;top:${3 + ln * 28}px"><span class="eg l" data-edge="l"></span>${miss ? '⚠ ' : ''}${esc(clipLabel(s, c))}<span class="eg r" data-edge="r"></span></div>`;
+      inner += `<div class="${cls}" data-clip="${esc(c.id)}" data-lane="${ln}" style="left:${X(c.t)}px;width:${Math.max(14, c.d * pps)}px;top:${3 + ln * 28}px"><span class="eg l" data-edge="l"></span>${miss ? '⚠ ' : ''}${esc(clipLabel(s, c))}${(c.moves ?? []).map((m) => `<span class="mv" style="left:${(m.t * pps).toFixed(1)}px" title="Moves here"></span>`).join('')}<span class="eg r" data-edge="r"></span></div>`;
     }
     row(`<div class="head" style="height:${28 * L.n}px;color:${col}">${label}</div>`, `<div class="lane" data-row="${type}" style="height:${28 * L.n}px">${inner}</div>`);
   }

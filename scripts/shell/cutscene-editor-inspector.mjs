@@ -94,6 +94,7 @@ export function inspectorPart(host) {
       case "text-color": edit(() => { const c = selClip(); if (c && /^#[0-9a-f]{6}$/i.test(String(val))) c.color = val; }); return true;
       case "text-anim": edit(() => { const c = selClip(); if (c && ["fade", "type", "pop"].includes(val)) c.anim = val; }); return true;
       case "fx-loop": edit(() => { const c = selClip(); if (c) c.loop = val === "1"; }); return true;
+      case "clip-moves-clear": edit(() => { const c = selClip(); if (c) delete c.moves; }); return true;
       case "fx-detach": setFxOn(selClip(), ""); return true;
       case "fx-other":
         E().lib = { ...libAct({ ...E().lib, tab: "fx" }, "lib-src", "jb2a"), open: null };

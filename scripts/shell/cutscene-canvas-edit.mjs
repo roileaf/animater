@@ -10,7 +10,7 @@
 // so on the map the frame is screenW / scale wide and screenH / scale high, centred on (x, y), where [screenW, screenH]
 // is canvas.screenDimensions. Player view fits exactly that rectangle into the middle between the editor's panels
 // (middleWidth / viewScale on its limiting side); Director view shows it 1.75 times smaller.
-import { cameraAt, clipsAt, keyNear, setCamKey, setTokenKey, textPx } from "../engines/cutscene/cutscene-model.mjs";
+import { cameraAt, clipsAt, keyNear, setCamKey, setTokenKey, textPx, clipPlace, setClipPlace } from "../engines/cutscene/cutscene-model.mjs";
 import { viewFor, clipFromPayload, EDITOR_INSETS, DIRECTOR_ZOOM_OUT } from "./cutscene-editor-timeline.mjs";
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -231,7 +231,7 @@ export function canvasEdit(api) {
 
   // Where a placed clip shows: on its token (centre, where the stage holds it) or at its own spot.
   function clipSpot(clip) {
-    if (!clip.on) return num(clip.x) && num(clip.y) ? { x: clip.x, y: clip.y } : null;
+    if (!clip.on) return num(clip.x) && num(clip.y) ? clipPlace(clip, ed()?.t ?? clip.t) : null;
     const tk = cvs()?.tokens?.get?.(clip.on);
     if (!tk) return null;
     const at = lastStage?.tokens?.[clip.on];
@@ -336,7 +336,7 @@ export function canvasEdit(api) {
     } else if (hit.kind === "clip") {
       const clip = ed().cs.clips.find((c) => c.id === hit.id);
       // An effect on a token is dragged from where it shows (the token's middle); letting go on a token attaches it.
-      const from = clip?.on ? clipSpot(clip) : clip;
+      const from = clip ? clipSpot(clip) ?? clip : null;
       g.x0 = from?.x;
       g.y0 = from?.y;
       g.fx = clip?.type === "fx";
@@ -396,7 +396,7 @@ export function canvasEdit(api) {
     } else if (hit.kind === "clip" && num(g.x0) && num(g.y0)) {
       const x = Math.round(g.x0 + p.x - g.p0.x), y = Math.round(g.y0 + p.y - g.p0.y);
       // Dragging an effect off its token leaves it at a spot; over a token it is shown where it would attach.
-      api.edit((cs) => { const c = cs.clips.find((q) => q.id === hit.id); if (c && (g.fx || !c.on)) { c.x = x; c.y = y; delete c.on; } }, g);
+      api.edit((cs) => { const c = cs.clips.find((q) => q.id === hit.id); if (!c || !(g.fx || !c.on)) return; if (g.fx) { c.x = x; c.y = y; delete c.on; } else setClipPlace(c, ed().t, { x, y }); }, g);
       if (g.fx) g.over = tokenUnder(p);
     }
     // Empty map: the box is drawn by paint from the gesture.
@@ -448,7 +448,7 @@ export function canvasEdit(api) {
     const doc = globalThis.document, canvas = cvs(), e = ed();
     const clip = e?.cs?.clips?.find((c) => c.id === id);
     if (!doc?.createElement || !canvas?.ready || !clip) return;
-    const at = canvas.clientCoordinatesFromCanvas({ x: clip.x, y: clip.y });
+    const at = canvas.clientCoordinatesFromCanvas(clipPlace(clip, e.t));
     const cam = frameCam();
     const px = clamp(textPx(clip, screen()[0] / (cam?.scale || 1)) * viewScale(), 12, 96);
     const input = doc.createElement("input");

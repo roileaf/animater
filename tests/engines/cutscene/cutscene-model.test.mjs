@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   newCutscene, cameraAt, tokenAt, clipsAt, startsBetween, waitBetween, fadeAlpha, textLook, textPx, keyNear,
   setCamKey, setTokenKey, removeKey, addClip, removeClip, splitClip, contentEnd, fitLength, endState,
-  packCutscene, unpackCutscene, clockAt,
+  packCutscene, unpackCutscene, clockAt, clipPlace, setClipPlace, MAX_MOVES,
 } from "../../../scripts/engines/cutscene/cutscene-model.mjs";
 
 const cam = (t, x, scale = 1, mode = "glide", glide = 0) => ({ id: "c" + t, t, x, y: 100, scale, mode, glide });
@@ -227,4 +227,50 @@ test("tokenAt: the hidden fade spans the whole gap when it is under half a secon
   assert.equal(tokenAt(cs, "H", 1).alpha, 0);
   assert.ok(Math.abs(tokenAt(cs, "H", 1.2).alpha - 0.5) < 1e-9);
   assert.equal(tokenAt(cs, "H", 1.4).alpha, 1);
+});
+
+test("words glide between their start spot and their moves, then stay", () => {
+  const clip = { type: "text", t: 2, d: 6, x: 0, y: 0, moves: [{ id: "m", t: 2, x: 100, y: 50 }] };
+  assert.deepEqual(clipPlace(clip, 1), { x: 0, y: 0 });
+  assert.deepEqual(clipPlace(clip, 2), { x: 0, y: 0 });
+  const mid = clipPlace(clip, 3);
+  assert.ok(mid.x > 0 && mid.x < 100);
+  assert.deepEqual(clipPlace(clip, 4), { x: 100, y: 50 });
+  assert.deepEqual(clipPlace(clip, 7), { x: 100, y: 50 });
+  assert.deepEqual(clipPlace({ type: "img", t: 0, d: 3, x: 5, y: 6 }, 1), { x: 5, y: 6 });
+});
+
+test("setClipPlace moves the start spot at the clip start and adds or changes a move later", () => {
+  const clip = { type: "text", t: 1, d: 5, x: 0, y: 0 };
+  assert.equal(setClipPlace(clip, 1, { x: 10, y: 20 }), null);
+  assert.deepEqual([clip.x, clip.y, clip.moves], [10, 20, undefined]);
+  const m = setClipPlace(clip, 3, { x: 40, y: 50 });
+  assert.deepEqual([m.t, m.x, m.y], [2, 40, 50]);
+  setClipPlace(clip, 3.03, { x: 41, y: 51 });
+  assert.equal(clip.moves.length, 1);
+  assert.deepEqual([clip.moves[0].x, clip.moves[0].y], [41, 51]);
+  setClipPlace(clip, 2, { x: 1, y: 1 });
+  assert.deepEqual(clip.moves.map((k) => k.t), [1, 2]);
+  setClipPlace(clip, 99, { x: 0, y: 0 });
+  assert.equal(clip.moves.at(-1).t, 5);
+  const fx = { type: "fx", t: 0, d: 3, x: 0, y: 0 };
+  setClipPlace(fx, 2, { x: 7, y: 8 });
+  assert.deepEqual([fx.x, fx.y, fx.moves], [7, 8, undefined]);
+});
+
+test("moves survive pack and bad ones are dropped", () => {
+  const cs = newCutscene("M");
+  cs.clips = [
+    { id: "a", type: "text", t: 0, d: 4, text: "Hi", x: 0, y: 0, moves: [{ id: "k2", t: 9, x: 3, y: 3 }, { t: 1, x: 1, y: 1 }, { t: 0, x: 9, y: 9 }, { t: 1, x: "no" }] },
+    { id: "b", type: "img", t: 0, d: 4, file: "a.webp", x: 0, y: 0, moves: [] },
+    { id: "c", type: "sound", t: 0, d: 4, file: "a.ogg", moves: [{ t: 1, x: 1, y: 1 }] },
+  ];
+  const out = unpackCutscene(packCutscene(cs));
+  const a = out.clips.find((c) => c.id === "a");
+  assert.deepEqual(a.moves.map((k) => [k.t, k.x]), [[1, 1], [4, 3]]);
+  assert.equal(out.clips.find((c) => c.id === "b").moves, undefined);
+  assert.equal(out.clips.find((c) => c.id === "c").moves, undefined);
+  const many = { id: "z", type: "text", t: 0, d: 999, text: "", x: 0, y: 0, moves: Array.from({ length: MAX_MOVES + 5 }, (_, i) => ({ t: i + 1, x: i, y: i })) };
+  cs.clips = [many]; cs.length = 999;
+  assert.equal(unpackCutscene(packCutscene(cs)).clips[0].moves.length, MAX_MOVES);
 });

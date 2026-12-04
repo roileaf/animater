@@ -408,3 +408,15 @@ test('stageAt placing: words and pictures at their very start can be seen and gr
   assert.ok(w.alpha >= PLACING_ALPHA);
   assert.equal(placing.objects.find((o) => o.id === 'p').alpha, PLACING_ALPHA);
 });
+
+test("words and pictures are painted where their moves put them", () => {
+  const cs = base();
+  cs.clips = [
+    { id: "w", type: "text", t: 0, d: 6, text: "Go", x: 0, y: 0, font: "title", size: 48, color: "#fff", anim: "fade", moves: [{ id: "m", t: 2, x: 200, y: 100 }] },
+    { id: "p", type: "img", t: 0, d: 6, file: "a.webp", x: 10, y: 10, scale: 1, moves: [{ id: "n", t: 2, x: 30, y: 10 }] },
+  ];
+  const at = (t, id) => stageAt(cs, t).objects.find((o) => o.id === id);
+  assert.deepEqual([at(3, "w").x, at(3, "w").y], [200, 100]);
+  assert.deepEqual([at(3, "p").x, at(3, "p").y], [30, 10]);
+  assert.ok(at(1, "w").x > 0 && at(1, "w").x < 200);
+});
