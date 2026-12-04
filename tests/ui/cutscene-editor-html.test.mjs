@@ -169,7 +169,7 @@ test("animater fx clip inspector", () => {
   assert.match(h, /Fire burst/);
   assert.match(h, /data-field="fx-scale"/);
   assert.match(h, /data-field="fx-recipe"/);
-  assert.match(h, /At a spot/);
+  assert.match(h, /<option value="">A spot on the map/);
 });
 
 test("jb2a fx clip inspector: look select and loop", () => {
@@ -182,7 +182,7 @@ test("jb2a fx clip inspector: look select and loop", () => {
   assert.match(h, /data-field="jb-look"/);
   assert.match(h, /<option value="jb\/2\/blue.webm" selected>Blue/);
   assert.match(h, /data-act="fx-loop" data-val="1" class="on"/);
-  assert.match(h, /On Valeros/);
+  assert.match(h, /<option value="T2" selected>🔗 Valeros/);
   assert.match(h, /<video muted loop playsinline preload="none" data-vsrc="jb\/2\/blue.webm"/);
 });
 
@@ -443,4 +443,20 @@ test('a selected wait is highlighted and the inspector offers to remove it', () 
   const h = inspectorHtml(s);
   assert.match(h, /Wait at 2\.5s/);
   assert.match(h, /data-act="delete-selection"/);
+});
+
+test('an effect on a token: the clip says 🔗 and the inspector picks the token or detaches', () => {
+  const cs = { id: 'a', name: 'A', length: 10, cam: [], tokens: {}, waits: [],
+    clips: [{ id: 'f1', type: 'fx', source: 'animater', recipe: 'boom', t: 0, d: 2, x: 0, y: 0, scale: 1, on: 'T1' }] };
+  const s = { cs, t: 0, sel: { kind: 'clip', id: 'f1' }, tokens: { T1: { name: 'Lich', gone: false }, T2: { name: 'Guard', gone: false } }, pps: 80, lib: { recipes: [] } };
+  assert.match(timelineHtml(s), /🔗 Lich/);
+  let h = inspectorHtml(s);
+  assert.match(h, /data-field="fx-on"/);
+  assert.match(h, /<option value="T1" selected>🔗 Lich/);
+  assert.match(h, /<option value="T2">🔗 Guard/);
+  assert.match(h, /data-act="fx-detach"/);
+  delete cs.clips[0].on;
+  h = inspectorHtml(s);
+  assert.doesNotMatch(h, /fx-detach/);
+  assert.match(h, /Drag it onto a token/);
 });

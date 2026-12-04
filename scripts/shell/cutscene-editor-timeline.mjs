@@ -228,3 +228,20 @@ export function deleteSelected(cs, sel) {
   if (sel.kind === 'tokkey' && !list.length) delete cs.tokens[sel.tok];
   return true;
 }
+
+// ---- Effects on tokens: attach one to a token, or leave it at a spot ----
+// With a token id the effect follows that token. Without one it stays where it shows now (`centre`, the token's middle
+// at the playhead), so detaching never makes it jump. True when the clip changed.
+export function attachFx(clip, tokenId, centre) {
+  if (!clip || clip.type !== 'fx') return false;
+  const id = typeof tokenId === 'string' ? tokenId.trim() : '';
+  if (id) {
+    if (clip.on === id) return false;
+    clip.on = id;
+    return true;
+  }
+  if (!clip.on) return false;
+  if (centre && Number.isFinite(centre.x) && Number.isFinite(centre.y)) { clip.x = Math.round(centre.x); clip.y = Math.round(centre.y); }
+  delete clip.on;
+  return true;
+}

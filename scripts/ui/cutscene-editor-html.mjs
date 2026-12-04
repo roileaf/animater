@@ -325,9 +325,17 @@ function fxName(s, c) {
   return (s.lib?.recipes ?? []).find((r) => r.id === c.recipe)?.name ?? c.recipe ?? 'Effect';
 }
 
+// Effects pick a token to follow, or a spot; pictures and words only have a spot.
 function whereRow(s, c) {
-  const on = c.on ? (tokName(s, c.on) ? `On ${esc(tokName(s, c.on))} (follows them)` : 'On a token that is gone') : 'At a spot: drag it on the map';
-  return `<div class="row"><label>Where</label><span>${on}</span></div>`;
+  if (c.type !== 'fx') return '<div class="row"><label>Where</label><span>At a spot: drag it on the map</span></div>';
+  const live = Object.entries(s.tokens ?? {}).filter(([, t]) => !t.gone).sort((a, b) => String(a[1].name).localeCompare(String(b[1].name)));
+  const opts = ['<option value="">A spot on the map</option>']
+    .concat(live.map(([id, t]) => `<option value="${esc(id)}"${c.on === id ? ' selected' : ''}>🔗 ${esc(t.name || 'Token')}</option>`));
+  if (c.on && !live.some(([id]) => id === c.on)) opts.push('<option value="" selected>🔗 A token that is gone</option>');
+  const name = tokName(s, c.on);
+  return `<div class="row"><label>On</label><select data-field="fx-on">${opts.join('')}</select></div>`
+    + (c.on ? `<div class="row"><button data-act="fx-detach">Detach (stay here)</button></div><div class="help">${name ? `Follows ${esc(name)} wherever they walk.` : 'Its token is not on this scene.'} Drag it off them on the map to leave it at a spot.</div>`
+      : '<div class="help">Drag it onto a token on the map to attach it; it then follows that token.</div>');
 }
 
 const whenRow = (c) => `<div class="row"><label>From</label><input data-field="t" type="number" step="0.1" value="${f1(c.t)}" style="width:60px"> s <label style="min-width:0">for</label><input data-field="d" type="number" step="0.1" value="${f1(c.d)}" style="width:60px"> s</div>`;
@@ -456,7 +464,7 @@ function lanesOf(clips) {
 function clipLabel(s, c) {
   if (c.type === 'text') return `“${c.text ?? ''}”`;
   if (c.type === 'fx') {
-    const on = c.on ? ` on ${tokName(s, c.on) ?? '(gone)'}` : '';
+    const on = c.on ? ` 🔗 ${tokName(s, c.on) ?? '(gone)'}` : '';
     const look = c.source === 'jb2a' && c.look ? ` · ${(s.lib?.jb2a ?? []).find((g) => g.key === c.key)?.files.find((f) => f.file === c.file)?.label ?? base(c.look)}` : '';
     return (c.source === 'jb2a' ? 'JB2A ' : '') + fxName(s, c) + look + on;
   }

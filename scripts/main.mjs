@@ -407,7 +407,8 @@ import { WoundedLooks, bleedTier, tokenMoving } from "./engines/playback/wounded
 import { builtinPreset } from "./engines/tokenshade/presets.mjs";
 import { createMapPainting, NEW_DECOR_REGION } from "./shell/map-painting.mjs";
 import { cutsceneHeard, initPresent, cutsceneHolds } from "./shell/cutscene-present.mjs";
-import { initCutsceneEditor, openCutsceneEditor, cutsceneApi } from "./shell/cutscene-editor.mjs";
+import { initCutsceneEditor, cutsceneApi } from "./shell/cutscene-editor.mjs";
+import { toggleCutsceneList, initCutsceneQuick } from "./shell/cutscene-quick.mjs";
 import { createMapBuilder } from "./shell/map-builder.mjs";
 import { createSkyLook } from "./shell/sky-look.mjs";
 import { createSmoke } from "./shell/smoke.mjs";
@@ -6630,7 +6631,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
     add({ name: "animaterMoments", title: "Moments: call a shudder, a pulse, a grey world — on every screen, changing nothing", icon: "fa-solid fa-wand-sparkles", order: order + 1.8, button: true, visible: toolShown("toolMoments"),
       onChange: () => openMomentsPanel() });
     add({ name: "animaterCutscenes", title: "Cutscenes: lay out a short scene on a timeline (camera, tokens, effects, pictures, sounds) and play it on every screen", icon: "fa-solid fa-clapperboard", order: order + 1.82, button: true, visible: !!game.user?.isGM && toolShown("toolCutscenes"),
-      onChange: () => openCutsceneEditor() });
+      onChange: (event) => toggleCutsceneList(event?.target?.closest?.("[data-tool]") ?? null) });
     // A boss's entrance: the panel for the selected creature (or the next one selected), pressed again to close.
     add({ name: "animaterBossEntrance", title: "Boss entrance: a creature arrives the way it moves, then its title card, on every screen", icon: "fa-solid fa-crown", order: order + 1.85, button: true, visible: !!game.user?.isGM && toolShown("toolBossEntrance"),
       onChange: () => { if (bossPanel?.isOpen) bossPanel.close(); else bossPanel?.open(); } });
@@ -17975,6 +17976,7 @@ Hooks.once("ready", () => {
   // Cutscenes present and edit with Animater's own recipes, played locally for the editor's preview (shell/cutscene-*.mjs).
   const cutsceneDeps = { findRecipe, playLocal: (recipe, context) => playTest(recipe, context, { preview: true }) };
   initPresent(cutsceneDeps);
+  initCutsceneQuick();
   initCutsceneEditor({ ...cutsceneDeps, listRecipes: () => recipes().map((r) => ({ id: r.id, name: r.name, group: r.group })), mediaLoader: mediaLibraryLoader });
   game.modules.get(ID).api = {
     // Cutscenes on this scene: open(id?) the editor, list() them, present(nameOrId) to every screen, stop().

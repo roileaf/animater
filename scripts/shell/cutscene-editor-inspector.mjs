@@ -3,7 +3,7 @@
 // cutscene-editor.mjs, which owns the editor state and hands this part what it needs through `host`. Foundry and the
 // DOM are touched only inside functions, so this file imports under plain node.
 import { tokenAt, setTokenKey, removeKey, addClip, keyNear } from "../engines/cutscene/cutscene-model.mjs";
-import { libAct } from "./cutscene-editor-timeline.mjs";
+import { libAct, attachFx } from "./cutscene-editor-timeline.mjs";
 
 const FRAME_ON_SQUARES = 6;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -30,6 +30,20 @@ export function inspectorPart(host) {
     if (at) return { x: at.x, y: at.y };
     const doc = cv()?.tokens?.get?.(id)?.document;
     return doc && Number.isFinite(doc.x) ? { x: doc.x, y: doc.y } : null;
+  }
+
+  // The middle of a token at time t, where an effect on it shows.
+  function tokenCentre(id, t) {
+    const spot = tokenSpot(id, t);
+    const tk = cv()?.tokens?.get?.(id);
+    const grid = cv()?.dimensions?.size ?? 100;
+    return spot ? { x: spot.x + (tk?.w ?? grid) / 2, y: spot.y + (tk?.h ?? grid) / 2 } : null;
+  }
+
+  function setFxOn(c, id) {
+    if (!c) return;
+    const centre = c.on ? tokenCentre(c.on, Math.max(c.t, Math.min(E().t, c.t + c.d))) : null;
+    edit(() => { attachFx(c, id, centre); });
   }
 
   function inspectorAct(act, val) {
@@ -80,6 +94,7 @@ export function inspectorPart(host) {
       case "text-color": edit(() => { const c = selClip(); if (c && /^#[0-9a-f]{6}$/i.test(String(val))) c.color = val; }); return true;
       case "text-anim": edit(() => { const c = selClip(); if (c && ["fade", "type", "pop"].includes(val)) c.anim = val; }); return true;
       case "fx-loop": edit(() => { const c = selClip(); if (c) c.loop = val === "1"; }); return true;
+      case "fx-detach": setFxOn(selClip(), ""); return true;
       case "fx-other":
         E().lib = { ...libAct({ ...E().lib, tab: "fx" }, "lib-src", "jb2a"), open: null };
         render("lib");
@@ -152,6 +167,7 @@ export function inspectorPart(host) {
       case "font": if (c && ["title", "speech", "hand", "rune"].includes(v)) edit(() => { c.font = v; }); break;
       case "who": if (c) edit(() => { if (v) c.who = v; else delete c.who; }); break;
       case "fx-recipe": if (c && v) edit(() => { c.recipe = v; }); break;
+      case "fx-on": setFxOn(c, v); break;
       case "jb-look":
         if (c && v) {
           const label = (E().lib.jb2a ?? []).find((g) => g.key === c.key)?.files?.find((f) => f.file === v)?.label;

@@ -33,7 +33,7 @@ import {
 export {
   undoRedo, timeFromX, snapTime, dragClip, dragKey, dragWait, dragLength, playStep, editorKey, viewFor, libAct,
   clipFromPayload, tokenInfo, snapshotOf, restoreSnapshot, EDITOR_INSETS, DIRECTOR_ZOOM_OUT, typesText, revealAfterPresent,
-  paintSig, playersWatching, tokenDropSpot, deleteSelected,
+  paintSig, playersWatching, tokenDropSpot, deleteSelected, attachFx,
 } from "./cutscene-editor-timeline.mjs";
 
 const SAVE_DELAY_MS = 400;
@@ -95,13 +95,15 @@ const isControl = (el) => !!el?.closest?.("input, textarea, select") || !!el?.is
 
 // ---- Open / close ----
 
-export function openCutsceneEditor(id) {
+// { fresh: true } opens it on a new cutscene (the 🎬 list's "+ New cutscene").
+export function openCutsceneEditor(id, { fresh: makeNew = false } = {}) {
   const game = globalThis.game, canvas = cv(), doc = globalThis.document;
   if (!game?.user?.isGM || !canvas?.ready || !canvas.scene || !doc?.createElement || !canvas.app?.ticker) return false;
   if (ed) {
     // Hidden by a present that never told it it ended (its end threw): bring it back rather than stay lost.
     if (revealAfterPresent(ed.hidden, presenting())) presentEnded();
-    if (id && ed.all[id]) switchTo(id);
+    if (makeNew) newOne();
+    else if (id && ed.all[id]) switchTo(id);
     return true;
   }
   if (presenting()) { notify("warn", "A cutscene is playing: stop it first."); return false; }
@@ -109,7 +111,7 @@ export function openCutsceneEditor(id) {
   const all = loadCutscenes(scene);
   let cs = (id && all[id]) || Object.values(all)[0];
   let fresh = false;
-  if (!cs) { cs = newCutscene("Cutscene 1"); all[cs.id] = cs; fresh = true; }
+  if (!cs || makeNew) { cs = newCutscene(`Cutscene ${Object.keys(all).length + 1}`); all[cs.id] = cs; fresh = true; }
   try {
     ed = {
       scene, all, cs, t: 0, playing: false, held: false, view: "dir", follow: true, sel: null, pps: 80,

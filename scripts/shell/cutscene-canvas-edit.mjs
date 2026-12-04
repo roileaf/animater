@@ -102,12 +102,11 @@ export function hitTest(point, { frame = null, handlesPx = HANDLE_PX, edgePx = E
     }
     if (inside(point, labelRect) || onEdge(point, frame, edgePx / s)) return { kind: "edge" };
   }
+  const hits = (o) => (num(o.r) ? Math.hypot(point.x - o.x, point.y - o.y) <= o.r : inside(point, o));
+  // Markers of effects on a token sit on the token's edge: they come before the token they sit on.
+  for (let i = (objects?.length ?? 0) - 1; i >= 0; i--) if (objects[i].top && hits(objects[i])) return { kind: "clip", id: objects[i].id };
   for (let i = (tokens?.length ?? 0) - 1; i >= 0; i--) if (inside(point, tokens[i])) return { kind: "token", id: tokens[i].id };
-  for (let i = (objects?.length ?? 0) - 1; i >= 0; i--) {
-    const o = objects[i];
-    const hit = num(o.r) ? Math.hypot(point.x - o.x, point.y - o.y) <= o.r : inside(point, o);
-    if (hit) return { kind: "clip", id: o.id };
-  }
+  for (let i = (objects?.length ?? 0) - 1; i >= 0; i--) if (hits(objects[i])) return { kind: "clip", id: objects[i].id };
   return { kind: "empty" };
 }
 
@@ -240,13 +239,38 @@ export function canvasEdit(api) {
     return num(x) && num(y) ? { x: x + tk.w / 2, y: y + tk.h / 2 } : null;
   }
 
-  // Effect markers for the effects on screen at the playhead (Animater recipes have nothing else to grab).
+  // A token's box where it stands now (held at the playhead, or on the scene).
+  function tokenBox(id) {
+    const tk = cvs()?.tokens?.get?.(id);
+    if (!tk) return null;
+    const at = lastStage?.tokens?.[id];
+    const x = at ? at.x : tk.document?.x, y = at ? at.y : tk.document?.y;
+    return num(x) && num(y) ? { x, y, w: tk.w, h: tk.h } : null;
+  }
+
+  // The token under a map point, topmost first, or null.
+  function tokenUnder(p) {
+    const boxes = tokenBoxes();
+    for (let i = boxes.length - 1; i >= 0; i--) {
+      const b = boxes[i];
+      if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) return b.id;
+    }
+    return null;
+  }
+
+  // Effect markers for the effects on screen at the playhead (Animater recipes have nothing else to grab). An effect on
+  // a token has its marker on the token's top-right edge: the token itself stays grabbable, and the effect too.
   function markers() {
     const e = ed();
     if (!e) return [];
     const out = [];
     for (const clip of clipsAt(e.cs, e.t)) {
       if (clip.type !== "fx") continue;
+      if (clip.on) {
+        const b = tokenBox(clip.on);
+        if (b) out.push({ id: clip.id, x: b.x + b.w * 0.85, y: b.y + b.h * 0.15, on: clip.on, box: b });
+        continue;
+      }
       const at = clipSpot(clip);
       if (at) out.push({ id: clip.id, ...at });
     }
@@ -258,7 +282,7 @@ export function canvasEdit(api) {
     const id = api.stage?.()?.objectAt?.({ x: event.clientX, y: event.clientY });
     if (id) out.push({ id, x: p.x, y: p.y, w: 0, h: 0 });
     const r = MARKER_PX / viewScale();
-    for (const m of markers()) out.push({ id: m.id, x: m.x, y: m.y, r });
+    for (const m of markers()) out.push({ id: m.id, x: m.x, y: m.y, r, top: !!m.on });
     return out;
   }
 
@@ -310,8 +334,11 @@ export function canvasEdit(api) {
       if (!((sel?.kind === "tok" || sel?.kind === "tokkey") && sel.tok === hit.id)) api.select({ kind: "tok", tok: hit.id });
     } else if (hit.kind === "clip") {
       const clip = ed().cs.clips.find((c) => c.id === hit.id);
-      g.x0 = clip?.x;
-      g.y0 = clip?.y;
+      // An effect on a token is dragged from where it shows (the token's middle); letting go on a token attaches it.
+      const from = clip?.on ? clipSpot(clip) : clip;
+      g.x0 = from?.x;
+      g.y0 = from?.y;
+      g.fx = clip?.type === "fx";
       if (!(ed().sel?.kind === "clip" && ed().sel.id === hit.id)) api.select({ kind: "clip", id: hit.id });
     }
     begin(g);
@@ -367,8 +394,9 @@ export function canvasEdit(api) {
       api.edit((cs) => { setTokenKey(cs, hit.id, ed().t, { x, y }); }, g);
     } else if (hit.kind === "clip" && num(g.x0) && num(g.y0)) {
       const x = Math.round(g.x0 + p.x - g.p0.x), y = Math.round(g.y0 + p.y - g.p0.y);
-      // A clip on a token follows the token: it has no spot of its own to drag.
-      api.edit((cs) => { const c = cs.clips.find((q) => q.id === hit.id); if (c && !c.on) { c.x = x; c.y = y; } }, g);
+      // Dragging an effect off its token leaves it at a spot; over a token it is shown where it would attach.
+      api.edit((cs) => { const c = cs.clips.find((q) => q.id === hit.id); if (c && (g.fx || !c.on)) { c.x = x; c.y = y; delete c.on; } }, g);
+      if (g.fx) g.over = tokenUnder(p);
     }
     // Empty map: the box is drawn by paint from the gesture.
   }
@@ -383,6 +411,10 @@ export function canvasEdit(api) {
     // A lost gesture (cancelled, or the pointer taken away) draws no frame from its box.
     if (!lost && g.hit.kind === "empty" && g.moved && directing() && boxBigEnough(g.p0, g.p1, viewScale())) {
       setCam(frameFromBox(g.p0, g.p1, screen(), zoom()), g);
+    }
+    // An effect let go on a token attaches to it (the same undo step as the drag).
+    if (!lost && g.hit.kind === "clip" && g.fx && g.moved && g.over) {
+      api.edit((cs) => { const c = cs.clips.find((q) => q.id === g.hit.id); if (c) c.on = g.over; }, g);
     }
     api.endGesture?.(g);
     if (cursorSet) setCursor(cursorFor(g.hit));
@@ -581,6 +613,29 @@ export function canvasEdit(api) {
       g.beginFill(TOK_INK, on ? 1 : 0.4);
       for (const q of pts) g.drawCircle(q.x, q.y, 5 * k);
       g.endFill();
+    }
+
+    // A token an effect being dragged would attach to.
+    const over = gesture?.fx && gesture.over ? tokenBox(gesture.over) : null;
+    if (over) {
+      g.lineStyle(4 * k, FX_INK, 0.9);
+      g.drawCircle(over.x + over.w / 2, over.y + over.h / 2, Math.max(over.w, over.h) / 2 + 8 * k);
+    }
+
+    // Effects on a token: a dashed ring around the token and a 🔗 in the marker on its edge.
+    for (const m of markers()) {
+      if (!m.on) continue;
+      const picked = sel?.kind === "clip" && sel.id === m.id;
+      g.lineStyle(3 * k, FX_INK, picked ? 1 : 0.7);
+      dashCircle(g, m.box.x + m.box.w / 2, m.box.y + m.box.h / 2, Math.max(m.box.w, m.box.h) / 2 + 6 * k, 9 * k, 6 * k);
+      g.lineStyle(0);
+      g.beginFill(0x1d1f25, 0.9);
+      g.drawCircle(m.x, m.y, MARKER_PX * k);
+      g.endFill();
+      const t = label(used++, "🔗", FX_INK, 18);
+      t.anchor?.set?.(0.5, 0.5);
+      t.scale.set(k);
+      t.position.set(m.x, m.y);
     }
 
     // Effect markers: dashed circles (solid when selected).

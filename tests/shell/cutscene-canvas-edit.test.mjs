@@ -367,3 +367,11 @@ test('canvasEdit: cancelGesture (Escape) ends a drag as lost and asks the editor
     assert.equal(r.cs.cam.length, 0);
   } finally { r.done(); }
 });
+
+test('hitTest: the marker of an effect on a token wins over that token', () => {
+  const tokens = [{ id: 'T1', x: 0, y: 0, w: 100, h: 100 }];
+  const objects = [{ id: 'f1', x: 85, y: 15, r: 20, top: true }, { id: 'f2', x: 50, y: 50, r: 20 }];
+  assert.deepEqual(hitTest({ x: 85, y: 15 }, { tokens, objects }), { kind: 'clip', id: 'f1' });
+  // A plain marker under a token still loses to the token.
+  assert.deepEqual(hitTest({ x: 50, y: 50 }, { tokens, objects }), { kind: 'token', id: 'T1' });
+});

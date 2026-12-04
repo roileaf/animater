@@ -4,7 +4,7 @@ import {
   undoRedo, timeFromX, snapTime, dragClip, dragKey, dragWait, dragLength, playStep, editorKey, viewFor, libAct,
   clipFromPayload, tokenInfo, snapshotOf, restoreSnapshot, EDITOR_INSETS, DIRECTOR_ZOOM_OUT,
   editorOpen, closeCutsceneEditor, openCutsceneEditor, typesText, revealAfterPresent, editorPresentStarted, editorPresentEnded,
-  paintSig, playersWatching, tokenDropSpot, setCanvasEdit, cutsceneApi, deleteSelected,
+  paintSig, playersWatching, tokenDropSpot, setCanvasEdit, cutsceneApi, deleteSelected, attachFx,
 } from '../../scripts/shell/cutscene-editor.mjs';
 import { canvasEdit } from '../../scripts/shell/cutscene-canvas-edit.mjs';
 import { newCutscene } from '../../scripts/engines/cutscene/cutscene-model.mjs';
@@ -496,4 +496,17 @@ test('deleteSelected removes any key, the first one too, and waits', () => {
   assert.deepEqual(cs.clips, []);
   assert.equal(deleteSelected(cs, { kind: 'wait', t: 9 }), false);
   assert.equal(deleteSelected(cs, null), false);
+});
+
+test('attachFx puts an effect on a token, and detaching leaves it where it shows', () => {
+  const c = { type: 'fx', x: 10, y: 20 };
+  assert.equal(attachFx(c, 'T1'), true);
+  assert.equal(c.on, 'T1');
+  assert.equal(attachFx(c, 'T1'), false);
+  assert.equal(attachFx(c, '', { x: 300.4, y: 199.6 }), true);
+  assert.equal(c.on, undefined);
+  assert.deepEqual([c.x, c.y], [300, 200]);
+  assert.equal(attachFx(c, ''), false);
+  // Only effects follow tokens.
+  assert.equal(attachFx({ type: 'img', x: 0, y: 0 }, 'T1'), false);
 });
