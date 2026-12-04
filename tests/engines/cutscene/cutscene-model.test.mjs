@@ -11,7 +11,7 @@ const cam = (t, x, scale = 1, mode = "glide", glide = 0) => ({ id: "c" + t, t, x
 test("newCutscene has the stored shape and a 16-character id", () => {
   const cs = newCutscene("Intro");
   assert.match(cs.id, /^[A-Za-z0-9]{16}$/);
-  assert.deepEqual({ ...cs, id: 0 }, { id: 0, name: "Intro", keepEnd: false, length: 10, cam: [], tokens: {}, clips: [], waits: [] });
+  assert.deepEqual({ ...cs, id: 0 }, { id: 0, name: "Intro", keepEnd: false, length: 10, cam: [], tokens: {}, clips: [], waits: [], sun: [] });
 });
 
 test("cameraAt: a cut key holds the earlier key until its own time", () => {
@@ -306,4 +306,71 @@ test('brokenAt: a token is broken from its pieces clip start on', () => {
   assert.deepEqual([...brokenAt(cs, 2.9)], []);
   assert.deepEqual([...brokenAt(cs, 3)], ['T1']);
   assert.deepEqual([...brokenAt(cs, 50)], ['T1']);
+});
+
+// ---- World: props, lights, weather, the sun ----
+import { sunAt, worldAt, PROP_DAMAGE } from "../../../scripts/engines/cutscene/cutscene-model.mjs";
+
+test('world clips need their target and keep clean values', () => {
+  const out = unpackCutscene({ ...newCutscene('W'), length: 20, clips: [
+    { id: 'p', type: 'prop', t: 1, d: 1, tile: 'TILE1', damage: 'fire' },
+    { id: 'p2', type: 'prop', t: 1, d: 1 },
+    { id: 'p3', type: 'prop', t: 1, d: 1, tile: 'TILE2', damage: 'nope' },
+    { id: 'l', type: 'light', t: 2, d: 1.5, light: 'L1', turn: 'change', color: '#ff0000', bright: 900, anim: 'torch' },
+    { id: 'l2', type: 'light', t: 2, d: 1.5, turn: 'off' },
+    { id: 'l3', type: 'light', t: 2, d: 1.5, light: 'L2', turn: 'blink', color: 'red' },
+    { id: 'w', type: 'wx', t: 3, d: 6, weather: 'rain', strength: 3, windFrom: 'n' },
+    { id: 'w2', type: 'wx', t: 3, d: 6, weather: 'lava' },
+  ], sun: [{ id: 's', t: 0, hour: 30, mode: 'cut' }, { id: 's2', t: 4, hour: 18 }, { t: 'x', hour: 3 }] });
+  const by = Object.fromEntries(out.clips.map((c) => [c.id, c]));
+  assert.deepEqual(Object.keys(by).sort(), ['l', 'l3', 'p', 'p3', 'w']);
+  assert.equal(by.p.damage, 'fire');
+  assert.equal(by.p3.damage, 'bludgeoning');
+  assert.ok(PROP_DAMAGE.includes('force'));
+  assert.equal(by.l.bright, 200);
+  assert.equal(by.l.anim, 'torch');
+  assert.equal(by.l3.turn, 'off');
+  assert.equal(by.l3.color, undefined);
+  assert.equal(by.w.strength, 1);
+  assert.equal(by.w.windFrom, 'n');
+  assert.equal(out.sun.length, 2);
+  assert.equal(out.sun[0].hour, 24);
+  assert.equal(out.sun[1].mode, 'glide');
+  assert.deepEqual(unpackCutscene({ ...newCutscene('x') }).sun, []);
+});
+
+test('sunAt glides forward through midnight, cut holds', () => {
+  const cs = { sun: [{ t: 0, hour: 22, mode: 'glide' }, { t: 4, hour: 2, mode: 'glide' }] };
+  assert.equal(sunAt(cs, 0), 22);
+  assert.equal(sunAt(cs, 2), 0);
+  assert.equal(sunAt(cs, 9), 2);
+  assert.equal(sunAt({ sun: [] }, 1), null);
+  const cut = { sun: [{ t: 0, hour: 8 }, { t: 4, hour: 12, mode: 'cut' }] };
+  assert.equal(sunAt(cut, 3.9), 8);
+  assert.equal(sunAt(cut, 4), 12);
+  assert.equal(sunAt({ sun: [{ t: 2, hour: 6 }] }, 0), 6, 'before the first key, the first key');
+});
+
+test('worldAt: latest weather, each light fading, props broken', () => {
+  const cs = { clips: [
+    { type: 'wx', t: 1, d: 9, weather: 'rain', strength: 0.5 },
+    { type: 'wx', t: 4, d: 2, weather: 'snow', strength: 1 },
+    { type: 'light', t: 2, d: 2, light: 'L1', turn: 'off' },
+    { type: 'light', t: 6, d: 1, light: 'L1', turn: 'change', color: '#ff0000', bright: 50 },
+    { type: 'prop', t: 3, d: 1, tile: 'T1', damage: 'fire' },
+  ], sun: [{ t: 0, hour: 12 }] };
+  const a = worldAt(cs, 3);
+  assert.equal(a.weather.weather, 'rain');
+  assert.deepEqual(a.lights.L1, { on: false, k: 0.5 });
+  assert.deepEqual([...a.props], ['T1']);
+  assert.equal(a.sun, 12);
+  const b = worldAt(cs, 5);
+  assert.equal(b.weather.weather, 'snow', 'the later-started one wins');
+  assert.equal(b.lights.L1.k, 1);
+  const c = worldAt(cs, 6.5);
+  assert.deepEqual(c.lights.L1, { on: true, color: '#ff0000', bright: 50, k: 0.5 });
+  const z = worldAt(cs, 0.5);
+  assert.equal(z.weather, null);
+  assert.deepEqual(z.lights, {});
+  assert.equal(z.props.size, 0);
 });

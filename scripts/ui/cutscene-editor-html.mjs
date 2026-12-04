@@ -27,7 +27,8 @@
 //   data-field "keepEnd"  checkbox "Tokens stay where it ends" (cs.keepEnd)
 //
 // ---- data-act: library -----------------------------------------------------------------------------------------------
-//   lib-tab         data-val "fx" | "text" | "img" | "sound" | "frag"
+//   lib-tab         data-val "fx" | "text" | "img" | "sound" | "frag" (the World tab)
+//   sun-add         data-val hour: a sun key at that hour at the playhead
 //   lib-src         data-val "own" | "jb2a": the Animater | JB2A switch (not rendered when lib.jb2a is null)
 //   lib-cat         data-val category name (Animater groups, JB2A quick categories); "All" clears it
 //   jb-open         data-val JB2A entry key: open it to list its looks (clicking a grid card; the card is draggable too)
@@ -45,6 +46,9 @@
 //   img:<file>                          a picture or video
 //   sound:<file>                        a sound
 //   frag:<pattern>                      pieces: a token broken apart with that cut (only lands on a token)
+//   world:prop / world:light            break the prop / change the light it is dropped on
+//   world:sun:<hour>                    a sun key at that hour (dropped on the timeline: at that time)
+//   wx:<weatherId>                      a weather clip
 //
 // ---- data-act: inspector ---------------------------------------------------------------------------------------------
 //   cam-mode        data-val "cut" | "glide": how the selected camera key is reached
@@ -193,6 +197,9 @@ export const EDITOR_CSS = `
 .anim-cut-editor .an-fragments-preview{width:100%;height:100%;display:block}
 .anim-cut-editor .an-fragments-preview polygon{fill:#d9c9a8;stroke:#15161a;stroke-width:.02}
 .anim-cut-editor .an-fragments-preview .an-fragments-outline{fill:none;stroke:#555a66;stroke-width:.02;stroke-dasharray:.06 .05}
+.anim-cut-editor .sec{font-size:11px;color:var(--gold);margin:10px 2px 4px;text-transform:uppercase;letter-spacing:.06em}
+.anim-cut-editor .sec:first-child{margin-top:2px}
+.anim-cut-editor .item .wcard{font-size:22px}
 .anim-cut-editor .fragprev{height:120px;background:#0b0c0f;border-radius:6px;margin-bottom:6px}
 .anim-cut-editor .walk{position:absolute;top:12px;height:4px;background:#7fb0ff66;border-radius:2px;pointer-events:none}
 .anim-cut-editor .camseg{position:absolute;top:9px;height:10px;pointer-events:none;border-radius:2px}
@@ -303,7 +310,7 @@ const thumb = (file) => (isVideo(file) ? `<video muted loop playsinline preload=
 export function libraryHtml(s) {
   const lib = s.lib ?? {};
   const tab = lib.tab ?? 'fx';
-  const tabs = [['fx', '✦', 'Effects'], ['text', 'T', 'Text'], ['img', '🖼', 'Images'], ['sound', '♪', 'Sound'], ['frag', '💥', 'Pieces']];
+  const tabs = [['fx', '✦', 'Effects'], ['text', 'T', 'Text'], ['img', '🖼', 'Images'], ['sound', '♪', 'Sound'], ['frag', '🌍', 'World']];
   let body;
   if (tab === 'text') {
     body = `<div class="grid">${TEXT_STYLES.map(([k, n, css]) => `<div class="item" draggable="true" data-drag="text:${k}"><div class="ph"><span class="txtstyle" style="${css}">Aa</span></div>${n}</div>`).join('')}</div>`
@@ -319,12 +326,31 @@ export function libraryHtml(s) {
       + `<div class="snd pick" data-act="pick-sound">＋ From your files or playlists…</div>`
       + `<div class="libhelp">Drag a sound onto the timeline. Its clip shows how long it plays.</div>`;
   } else if (tab === 'frag') {
-    body = `<div class="grid">${Object.entries(FRAGMENT_PATTERNS).map(([k, n]) => `<div class="item" draggable="true" data-drag="frag:${k}"><div class="ph">${fragmentsPreviewSVG({ pattern: k, seed: 7, cut: 'fixed', angle: 30 }, 0.35)}</div>${esc(n)}</div>`).join('')}</div>`
-      + '<div class="libhelp">Drag a cut onto a token on the map (or onto its row on the timeline): it breaks apart there and stays gone to the end.</div>';
+    body = worldLibrary();
   } else {
     body = fxLibrary(lib);
   }
   return `<div class="tabs">${tabs.map(([k, i, n]) => `<button data-act="lib-tab" data-val="${k}" class="${k === tab ? 'on' : ''}"><b>${i}</b>${n}</button>`).join('')}</div><div class="body">${body}</div>`;
+}
+
+// ---- The World tab: breaking a token, props and lights on the map, the time of day, the weather ----
+export const SUN_CARDS = [[6, '🌅', 'Dawn'], [12, '☀', 'Noon'], [18, '🌇', 'Dusk'], [22, '🌙', 'Night']];
+export const WX_CARDS = [['clear', '☀'], ['cloudy', '☁'], ['rain', '🌧'], ['thunderstorm', '⛈'], ['snow', '❄'], ['fog', '🌫'], ['blizzard', '🌨'], ['autumn-leaves', '🍂']];
+const wxName = (id) => String(id).split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+const card = (attrs, icon, name) => `<div class="item" ${attrs}><div class="ph wcard">${icon}</div>${esc(name)}</div>`;
+function worldLibrary() {
+  return '<div class="sec">Break a token</div>'
+    + `<div class="grid">${Object.entries(FRAGMENT_PATTERNS).map(([k, n]) => `<div class="item" draggable="true" data-drag="frag:${k}"><div class="ph">${fragmentsPreviewSVG({ pattern: k, seed: 7, cut: 'fixed', angle: 30 }, 0.35)}</div>${esc(n)}</div>`).join('')}</div>`
+    + '<div class="libhelp">Drag a cut onto a token on the map (or onto its row on the timeline): it breaks apart there and stays gone to the end.</div>'
+    + '<div class="sec">Props &amp; lights</div>'
+    + `<div class="grid">${card('draggable="true" data-drag="world:prop"', '🪓', 'Break a prop')}${card('draggable="true" data-drag="world:light"', '💡', 'Change a light')}</div>`
+    + '<div class="libhelp">Drag onto a breakable prop or a scene light on the map.</div>'
+    + '<div class="sec">Time of day</div>'
+    + `<div class="grid">${SUN_CARDS.map(([h, i, n]) => card(`draggable="true" data-drag="world:sun:${h}" data-act="sun-add" data-val="${h}" style="cursor:pointer"`, i, n)).join('')}</div>`
+    + '<div class="libhelp">Click to add a sun key at the playhead, or drag onto the ☀ Sun row.</div>'
+    + '<div class="sec">Weather</div>'
+    + `<div class="grid">${WX_CARDS.map(([id, i]) => card(`draggable="true" data-drag="wx:${id}"`, i, wxName(id))).join('')}</div>`
+    + '<div class="libhelp">Drag onto the timeline: the weather changes from there. Every other weather is in its settings.</div>';
 }
 
 // ---- Inspector ----

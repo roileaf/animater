@@ -534,3 +534,15 @@ test('clipFromPayload: pieces only land on a token', async () => {
   assert.equal(clipFromPayload('frag:bogus', { t: 2, on: 'T1' }), null);
   assert.match(dropHint('frag:dust'), /token/);
 });
+
+test('clipFromPayload: world items need their target', async () => {
+  const { dropHint } = await import('../../scripts/shell/cutscene-editor-timeline.mjs');
+  assert.equal(clipFromPayload('world:prop', { t: 1 }), null);
+  assert.deepEqual(clipFromPayload('world:prop', { t: 1, tile: 'TL' }), { type: 'prop', t: 1, d: 1.2, tile: 'TL', damage: 'bludgeoning' });
+  assert.equal(clipFromPayload('world:light', { t: 1 }), null);
+  assert.deepEqual(clipFromPayload('world:light', { t: 1, light: 'L' }), { type: 'light', t: 1, d: 1.5, light: 'L', turn: 'off' });
+  assert.deepEqual(clipFromPayload('wx:rain', { t: 2 }), { type: 'wx', t: 2, d: 6, weather: 'rain', strength: 0.7 });
+  assert.equal(clipFromPayload('wx:lava', { t: 2 }), null);
+  assert.match(dropHint('world:prop'), /prop/);
+  assert.match(dropHint('world:light'), /light/);
+});

@@ -4,6 +4,7 @@
 // cutscene-editor.mjs is the shell that wires these to the window and the canvas.
 import { waitBetween, contentEnd, packCutscene, unpackCutscene, MIN_CLIP, cleanFrag } from "../engines/cutscene/cutscene-model.mjs";
 import { FRAGMENT_PATTERNS } from "../engines/fragments/fragments.mjs";
+import { WEATHERS } from "../engines/motion/sky-weather.mjs";
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const MAX_LENGTH = 3600;
@@ -147,9 +148,13 @@ const TEXT_FONTS = new Set(['title', 'speech', 'hand', 'rune']);
 const TEXT_SIZE = { title: 64, speech: 34, hand: 40, rune: 44 };
 
 // What to tell the GM when a drop made nothing.
-export const dropHint = (payload) => (String(payload ?? '').startsWith('frag:') ? 'Drop pieces on a token: it breaks apart there.' : 'Drop effects, words, pictures and sounds from the library.');
+const HINTS = { frag: 'Drop pieces on a token: it breaks apart there.', 'world:prop': 'Drop it on a breakable prop on the map.', 'world:light': 'Drop it on a light on the map.' };
+export const dropHint = (payload) => {
+  const p = String(payload ?? '');
+  return HINTS[p] ?? (p.startsWith('frag:') ? HINTS.frag : 'Drop effects, words, pictures and sounds from the library.');
+};
 
-export function clipFromPayload(payload, { t = 0, x = 0, y = 0, on } = {}, extra = {}) {
+export function clipFromPayload(payload, { t = 0, x = 0, y = 0, on, tile, light } = {}, extra = {}) {
   if (typeof payload !== 'string') return null;
   const at = { t, x, y };
   const own = on ? { on } : {};
@@ -172,6 +177,10 @@ export function clipFromPayload(payload, { t = 0, x = 0, y = 0, on } = {}, extra
   if (kind === 'fx') return { type: 'fx', ...at, d: 2, source: 'animater', recipe: value, scale: 1, loop: false, ...own };
   if (kind === 'img') return { type: 'img', ...at, d: 4, file: value, scale: 1 };
   if (kind === 'sound') return { type: 'sound', t, d: 3, file: value, volume: 0.8, fadeOut: 0 };
+  // World: a prop or a light needs the one it was dropped on; a weather needs to be one the sky knows.
+  if (payload === 'world:prop') return tile ? { type: 'prop', t, d: 1.2, tile, damage: 'bludgeoning' } : null;
+  if (payload === 'world:light') return light ? { type: 'light', t, d: 1.5, light, turn: 'off' } : null;
+  if (kind === 'wx') return WEATHERS.includes(value) ? { type: 'wx', t, d: 6, weather: value, strength: 0.7 } : null;
   // Pieces break a token: nothing to break without one.
   if (kind === 'frag') return FRAGMENT_PATTERNS[value] && on ? { type: 'frag', t, d: 1.5, on, frag: cleanFrag({ pattern: value }) } : null;
   return null;

@@ -506,3 +506,16 @@ test('pieces: library tab of cuts, inspector knobs, timeline row', () => {
   assert.match(tl, /data-row="frag"/);
   assert.match(tl, /Shards · Goblin/);
 });
+
+test('World tab: break a token, props & lights, time of day, weather', () => {
+  const lib = libraryHtml({ lib: { tab: 'frag' } });
+  assert.match(lib, /🌍<\/b>World/);
+  for (const sec of ['Break a token', 'Props &amp; lights', 'Time of day', 'Weather']) assert.ok(lib.includes(sec), sec);
+  assert.match(lib, /data-drag="frag:shards"/);
+  assert.match(lib, /data-drag="world:prop"/);
+  assert.match(lib, /data-drag="world:light"/);
+  assert.match(lib, /data-act="sun-add" data-val="18"/);
+  assert.match(lib, /data-drag="world:sun:6"/);
+  assert.match(lib, /data-drag="wx:rain"/);
+  assert.match(lib, /data-drag="wx:thunderstorm"/);
+});

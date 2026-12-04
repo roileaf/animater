@@ -3,6 +3,8 @@
 // runs under plain node and the same numbers drive the editor, the preview and what the players see.
 
 import { normalizeFragments, FRAGMENT_BEHAVIORS } from '../fragments/fragments.mjs';
+import { WEATHERS } from '../motion/sky-weather.mjs';
+import { WIND_FROM } from '../motion/sky-light.mjs';
 
 // ---- Small helpers ----
 const ID_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -23,7 +25,7 @@ export const MIN_CLIP = 0.3;
 export const MAX_TEXT = 500;
 export const MAX_FILE = 512;
 const MAX_LENGTH = 3600;
-export const CLIP_TYPES = ['text', 'fx', 'img', 'sound', 'frag'];
+export const CLIP_TYPES = ['text', 'fx', 'img', 'sound', 'frag', 'prop', 'light', 'wx'];
 const FONTS = ['title', 'speech', 'hand', 'rune'];
 const ANIMS = ['fade', 'type', 'pop'];
 const SOURCES = ['animater', 'jb2a', 'file'];
@@ -47,8 +49,52 @@ export function cleanFrag(raw) {
 // The tokens broken by time t: a pieces clip that has started hides its token for the rest of the cutscene.
 export const brokenAt = (cs, t) => new Set((cs?.clips ?? []).filter((c) => c.type === 'frag' && c.on && c.t <= t).map((c) => c.on));
 
+// ---- The world: props broken, lights changed, the weather and the sun (real when presented, previews in the editor) ----
+export const PROP_DAMAGE = ['bludgeoning', 'slashing', 'piercing', 'fire', 'cold', 'acid', 'electricity', 'force'];
+export const LIGHT_TURNS = ['on', 'off', 'change'];
+export const LIGHT_ANIMS = ['none', 'torch', 'pulse'];
+const HEX = /^#[0-9a-f]{6}$/i;
+
+// The sun's hour at time t: before the first key the first key; into a cut key the earlier one holds; into a glide key
+// it sweeps forward from the earlier hour (through midnight when the later hour is smaller: 22 -> 2 passes 0).
+export function sunAt(cs, t) {
+  const keys = byT(cs?.sun ?? []);
+  if (!keys.length) return null;
+  let i = -1;
+  for (let k = 0; k < keys.length; k++) if (keys[k].t <= t) i = k;
+  if (i < 0) return keys[0].hour;
+  const a = keys[i], b = keys[i + 1];
+  if (!b || b.mode === 'cut' || b.t <= a.t) return a.hour;
+  const ahead = ((b.hour - a.hour) % 24 + 24) % 24;
+  return (a.hour + ahead * smooth((t - a.t) / (b.t - a.t))) % 24;
+}
+
+// What the world looks like at time t: the sun's hour, the latest weather started, each light by its latest clip (k: how
+// far its fade has come, 0..1), and the props broken so far.
+export function worldAt(cs, t) {
+  const started = byT((cs?.clips ?? []).filter((c) => c.t <= t));
+  let weather = null;
+  const lights = {};
+  const props = new Set();
+  for (const c of started) {
+    if (c.type === 'wx') weather = { weather: c.weather, strength: c.strength, ...(c.windFrom ? { windFrom: c.windFrom } : {}) };
+    else if (c.type === 'prop') props.add(c.tile);
+    else if (c.type === 'light') {
+      const out = { on: c.turn !== 'off' };
+      for (const f of ['color', 'bright', 'anim']) if (c.turn === 'change' && c[f] !== undefined) out[f] = c[f];
+      out.k = c.d > 0 ? clamp((t - c.t) / c.d, 0, 1) : 1;
+      lights[c.light] = out;
+    }
+  }
+  return { sun: sunAt(cs, t), weather, lights, props };
+}
+
+function cleanSun(list, len) {
+  return byT((Array.isArray(list) ? list : []).flatMap((k) => (k && num(k.t) && num(k.hour) ? [{ id: keepId(k.id), t: clamp(k.t, 0, len), hour: clamp(k.hour, 0, 24), mode: k.mode === 'cut' ? 'cut' : 'glide' }] : [])));
+}
+
 export function newCutscene(name) {
-  return { id: newId(), name: String(name ?? 'Cutscene'), keepEnd: false, length: 10, cam: [], tokens: {}, clips: [], waits: [] };
+  return { id: newId(), name: String(name ?? 'Cutscene'), keepEnd: false, length: 10, cam: [], tokens: {}, clips: [], waits: [], sun: [] };
 }
 
 // ---- Camera ----
@@ -308,6 +354,28 @@ function cleanClipBase(c, len) {
     if (!on) return null;
     return { ...base, on, frag: cleanFrag(c.frag) };
   }
+  const target = (v) => (typeof v === 'string' && v ? v.slice(0, 64) : null);
+  if (c.type === 'prop') {
+    const tile = target(c.tile);
+    return tile ? { ...base, tile, damage: PROP_DAMAGE.includes(c.damage) ? c.damage : 'bludgeoning' } : null;
+  }
+  if (c.type === 'light') {
+    const light = target(c.light);
+    if (!light) return null;
+    const out = { ...base, light, turn: LIGHT_TURNS.includes(c.turn) ? c.turn : 'off' };
+    if (out.turn === 'change') {
+      if (HEX.test(String(c.color ?? ''))) out.color = c.color;
+      if (num(c.bright)) out.bright = clamp(Math.round(c.bright), 10, 200);
+      if (LIGHT_ANIMS.includes(c.anim)) out.anim = c.anim;
+    }
+    return out;
+  }
+  if (c.type === 'wx') {
+    if (!WEATHERS.includes(c.weather)) return null;
+    const out = { ...base, weather: c.weather, strength: num(c.strength) ? clamp(c.strength, 0, 1) : 0.7 };
+    if (c.windFrom in WIND_FROM) out.windFrom = c.windFrom;
+    return out;
+  }
   if (c.type === 'img') {
     const file = str(c.file, MAX_FILE);
     if (!xy || !file) return null;
@@ -326,7 +394,7 @@ export function unpackCutscene(stored) {
   if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return null;
   const base = { id: keepId(stored.id), name: str(stored.name, 200, 'Cutscene'), keepEnd: !!stored.keepEnd };
   if (!Array.isArray(stored.cam) || !Array.isArray(stored.clips)) {
-    return { ...base, length: 10, cam: [], tokens: {}, clips: [], waits: [] };
+    return { ...base, length: 10, cam: [], tokens: {}, clips: [], waits: [], sun: [] };
   }
   const length = num(stored.length) ? clamp(stored.length, 1, MAX_LENGTH) : 10;
   return {
@@ -336,6 +404,7 @@ export function unpackCutscene(stored) {
     tokens: cleanTokens(stored.tokens, length),
     clips: byT(stored.clips.map((c) => cleanClip(c, length)).filter(Boolean)),
     waits: (Array.isArray(stored.waits) ? stored.waits : []).filter(num).map((w) => clamp(w, 0, length)).sort((a, b) => a - b),
+    sun: cleanSun(stored.sun, length),
   };
 }
 
