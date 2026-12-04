@@ -246,3 +246,15 @@ export function attachFx(clip, tokenId, centre) {
   delete clip.on;
   return true;
 }
+
+// ---- Pictures: a dropped picture fits the camera frame ----
+// The size a picture of `media` {w, h} (its own pixels) gets so it takes at most `share` of the camera frame
+// {w, h} (map px) either way; never enlarged past its own size. 1 when a size is unknown.
+export const PICTURE_SHARE = 0.6;
+export const PICTURE_MIN_SCALE = 0.05;
+export function fitPicture(media, frame, share = PICTURE_SHARE) {
+  const ok = (v) => Number.isFinite(v) && v > 0;
+  if (!ok(media?.w) || !ok(media?.h) || !ok(frame?.w) || !ok(frame?.h)) return 1;
+  const fit = Math.min(1, (frame.w * share) / media.w, (frame.h * share) / media.h);
+  return Math.max(PICTURE_MIN_SCALE, Math.round(fit * 100) / 100);
+}

@@ -4,7 +4,7 @@ import {
   undoRedo, timeFromX, snapTime, dragClip, dragKey, dragWait, dragLength, playStep, editorKey, viewFor, libAct,
   clipFromPayload, tokenInfo, snapshotOf, restoreSnapshot, EDITOR_INSETS, DIRECTOR_ZOOM_OUT,
   editorOpen, closeCutsceneEditor, openCutsceneEditor, typesText, revealAfterPresent, editorPresentStarted, editorPresentEnded,
-  paintSig, playersWatching, tokenDropSpot, setCanvasEdit, cutsceneApi, deleteSelected, attachFx,
+  paintSig, playersWatching, tokenDropSpot, setCanvasEdit, cutsceneApi, deleteSelected, attachFx, fitPicture,
 } from '../../scripts/shell/cutscene-editor.mjs';
 import { canvasEdit } from '../../scripts/shell/cutscene-canvas-edit.mjs';
 import { newCutscene } from '../../scripts/engines/cutscene/cutscene-model.mjs';
@@ -514,4 +514,11 @@ test('attachFx puts an effect on a token, and detaching leaves it where it shows
 test('editorKey: Home stops and goes back to the start', () => {
   assert.equal(editorKey({ key: 'Home' }), 'stop');
   assert.equal(editorKey({ key: 'Home', field: true }), null);
+});
+
+test('fitPicture: a big picture fits 60% of the camera frame, a small one keeps its size', () => {
+  assert.equal(fitPicture({ w: 4000, h: 3000 }, { w: 2000, h: 1000 }), 0.2);
+  assert.equal(fitPicture({ w: 300, h: 200 }, { w: 2000, h: 1000 }), 1);
+  assert.equal(fitPicture(null, { w: 2000, h: 1000 }), 1);
+  assert.equal(fitPicture({ w: 100000, h: 100000 }, { w: 1000, h: 1000 }), 0.05);
 });

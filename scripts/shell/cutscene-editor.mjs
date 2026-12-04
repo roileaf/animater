@@ -27,13 +27,13 @@ import { EDITOR_CSS, editorHtml, topBarHtml, libraryHtml, inspectorHtml, timelin
 import {
   undoRedo, snapshotOf, restoreSnapshot, timeFromX, snapTime, dragClip, dragKey, dragWait, dragLength, playStep,
   editorKey, viewFor, libAct, clipFromPayload, tokenInfo, EDITOR_INSETS, LANE_PAD, typesText, revealAfterPresent,
-  paintSig, playersWatching, tokenDropSpot, deleteSelected,
+  paintSig, playersWatching, tokenDropSpot, deleteSelected, fitPicture,
 } from "./cutscene-editor-timeline.mjs";
 
 export {
   undoRedo, timeFromX, snapTime, dragClip, dragKey, dragWait, dragLength, playStep, editorKey, viewFor, libAct,
   clipFromPayload, tokenInfo, snapshotOf, restoreSnapshot, EDITOR_INSETS, DIRECTOR_ZOOM_OUT, typesText, revealAfterPresent,
-  paintSig, playersWatching, tokenDropSpot, deleteSelected, attachFx,
+  paintSig, playersWatching, tokenDropSpot, deleteSelected, attachFx, fitPicture,
 } from "./cutscene-editor-timeline.mjs";
 
 const SAVE_DELAY_MS = 400;
@@ -840,10 +840,28 @@ function addClipFromPayload(payload, at = {}) {
   const place = (box && tokenDropSpot(payload, box, cv()?.dimensions?.size)) ?? { x, y };
   const clip = clipFromPayload(payload, { t, x: Math.round(place.x), y: Math.round(place.y), on: at.on }, { label });
   if (!clip) return null;
+  // A picture starts fitted to the camera frame (its library thumbnail already knows its size).
+  if (clip.type === "img") {
+    const [W, H] = screenDims();
+    const zoom = cam?.scale || cv()?.stage?.scale?.x || 1;
+    clip.scale = fitPicture(mediaSize(clip.file), { w: W / zoom, h: H / zoom });
+  }
   let made = null;
   edit((cs) => { made = addClip(cs, clip); });
   if (made) select({ kind: "clip", id: made.id });
   return made;
+}
+
+// A picture's own size from its thumbnail in the library, or null while it has not loaded.
+function mediaSize(file) {
+  const tiles = ed?.panels?.lib?.querySelectorAll?.("[data-drag]") ?? [];
+  for (const tile of tiles) {
+    if (tile.dataset.drag !== `img:${file}`) continue;
+    const m = tile.querySelector("img, video");
+    const w = m?.naturalWidth || m?.videoWidth, h = m?.naturalHeight || m?.videoHeight;
+    return w && h ? { w, h } : null;
+  }
+  return null;
 }
 
 // ---- What the plug-ins (map editing, library) get ----

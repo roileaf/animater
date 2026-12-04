@@ -151,6 +151,7 @@ export const EDITOR_CSS = `
 .anim-cut-editor .ce-insp .jbtag{color:var(--dim);font-size:11px}
 .anim-cut-editor .ce-insp video{width:100%;height:120px;object-fit:contain;background:#0b0c0f;border-radius:6px}
 .anim-cut-editor .sw{width:20px;height:20px;border-radius:50%;border:2px solid #000;cursor:pointer;display:inline-block}
+.anim-cut-editor .ce-lib .item img,.anim-cut-editor .ce-lib .item video,.anim-cut-editor .ce-lib .item canvas{pointer-events:none}
 .anim-cut-editor .sw.on{outline:2px solid var(--gold)}
 .anim-cut-editor .ce-tl{grid-column:1/4;background:var(--panel);border-top:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 .anim-cut-editor .tlbar{display:flex;align-items:center;gap:8px;padding:5px 10px;border-bottom:1px solid var(--line);color:var(--dim);font-size:12px}
@@ -281,7 +282,7 @@ function fxLibrary(lib) {
     + (list.length > shown ? `<button data-act="jb-more" style="width:100%;margin-top:6px">Show more (${list.length - shown} left)</button>` : '');
 }
 
-const thumb = (file) => (isVideo(file) ? `<video muted loop playsinline preload="none" data-vsrc="${esc(file)}"></video>` : `<img src="${esc(file)}" loading="lazy" alt="">`);
+const thumb = (file) => (isVideo(file) ? `<video muted loop playsinline preload="none" data-vsrc="${esc(file)}"></video>` : `<img src="${esc(file)}" loading="lazy" alt="" draggable="false">`);
 
 export function libraryHtml(s) {
   const lib = s.lib ?? {};
@@ -417,7 +418,7 @@ function clipInspector(s) {
         + `<div class="row"><label>Swap</label><select data-field="fx-recipe">${recipes.map((r) => `<option value="${esc(r.id)}"${r.id === c.recipe ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select></div>` + whenRow(c);
     }
   } else if (c.type === 'img') {
-    h = `<h3>🖼 ${esc(base(c.file))}</h3><div class="row"><label>Size</label><input data-field="img-scale" type="range" min="0.2" max="3" step="0.05" value="${esc(c.scale)}" style="width:120px"></div><div class="help">Fades in and out. Drag it on the map to place it.</div>` + whenRow(c);
+    h = `<h3>🖼 ${esc(base(c.file))}</h3><div class="row"><label>Size</label><input data-field="img-scale" type="range" min="0.05" max="3" step="0.05" value="${esc(c.scale)}" style="width:120px"></div><div class="help">Fades in and out. Drag it on the map to place it.</div>` + whenRow(c);
   } else {
     h = `<h3>♪ ${esc(base(c.file))}</h3><div class="row"><label>Volume</label><input data-field="volume" type="range" min="0" max="1" step="0.05" value="${esc(c.volume ?? 1)}" style="width:120px"></div>`
       + `<div class="row"><label>Fade out</label><input data-field="fadeOut" type="number" min="0" step="0.1" value="${f1(c.fadeOut)}" style="width:60px"> s</div>` + whenRow(c);
