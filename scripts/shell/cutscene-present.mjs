@@ -141,12 +141,14 @@ export function hideTokenChrome(token) {
 // Where each token stands at the end, for "Tokens stay where it ends". A token still hidden in the cutscene at that
 // moment (alpha 0) is written `hidden: true` at its end position if its document is visible now (it vanished during the
 // cutscene, and would be left standing in view), and only moved if its document is hidden (hidden all the way through,
-// it may have walked somewhere for a later scene).
+// it may have walked somewhere for a later scene). A token broken into pieces is gone the same way.
 export function keptPositions(cs, endT, ids, scene) {
   const out = [];
   for (const [id, at] of Object.entries(stageAt(cs, endT, { tokens: ids ?? undefined }).tokens)) {
     const doc = scene?.tokens?.get?.(id);
-    const x = Math.round(at.x), y = Math.round(at.y);
+    // A broken token with no keys never moved: where its document stands.
+    if (at.stay && !doc) continue;
+    const x = Math.round(at.stay ? doc.x : at.x), y = Math.round(at.stay ? doc.y : at.y);
     if (!(at.alpha > 0)) {
       if (doc && !doc.hidden) out.push({ _id: id, x, y, hidden: true });
       else if (doc && (doc.x !== x || doc.y !== y)) out.push({ _id: id, x, y });

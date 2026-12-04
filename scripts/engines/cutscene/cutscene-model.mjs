@@ -2,6 +2,8 @@
 // pause points, all on a single clock in seconds. Everything here is pure data in, data out: no Foundry globals, so it
 // runs under plain node and the same numbers drive the editor, the preview and what the players see.
 
+import { normalizeFragments, FRAGMENT_BEHAVIORS } from '../fragments/fragments.mjs';
+
 // ---- Small helpers ----
 const ID_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 export function newId() {
@@ -21,10 +23,29 @@ export const MIN_CLIP = 0.3;
 export const MAX_TEXT = 500;
 export const MAX_FILE = 512;
 const MAX_LENGTH = 3600;
-export const CLIP_TYPES = ['text', 'fx', 'img', 'sound'];
+export const CLIP_TYPES = ['text', 'fx', 'img', 'sound', 'frag'];
 const FONTS = ['title', 'speech', 'hand', 'rune'];
 const ANIMS = ['fade', 'type', 'pop'];
 const SOURCES = ['animater', 'jb2a', 'file'];
+
+// ---- Pieces: a token broken apart (the fragments engine), from its clip's start to the end of the cutscene ----
+// "Drawn to the attacker" needs an attacker, which a cutscene does not have.
+export const FRAG_BEHAVIORS = Object.fromEntries(Object.entries(FRAGMENT_BEHAVIORS).filter(([k]) => k !== 'absorb'));
+const FRAG_KEYS = ['pattern', 'pieces', 'spread', 'spin', 'fall', 'drift', 'angle', 'seed', 'behavior', 'tint'];
+
+// The clip's pieces settings, safe: every knob the fragments engine knows except the finisher-only ones. The cut is
+// always the clip's own angle (no attack to cut along).
+export function cleanFrag(raw) {
+  const n = normalizeFragments({ ...(raw && typeof raw === 'object' ? raw : {}), cut: 'fixed' });
+  if (n.behavior === 'absorb') delete n.behavior;
+  const out = {};
+  for (const k of FRAG_KEYS) if (n[k] !== undefined) out[k] = n[k];
+  if (!Number.isInteger(out.seed)) out.seed = Math.floor(Math.random() * 1e9);
+  return out;
+}
+
+// The tokens broken by time t: a pieces clip that has started hides its token for the rest of the cutscene.
+export const brokenAt = (cs, t) => new Set((cs?.clips ?? []).filter((c) => c.type === 'frag' && c.on && c.t <= t).map((c) => c.on));
 
 export function newCutscene(name) {
   return { id: newId(), name: String(name ?? 'Cutscene'), keepEnd: false, length: 10, cam: [], tokens: {}, clips: [], waits: [] };
@@ -281,6 +302,11 @@ function cleanClipBase(c, len) {
     for (const [f, max] of [['recipe', 100], ['file', MAX_FILE], ['key', 200], ['look', 100]]) if (typeof c[f] === 'string' && c[f]) out[f] = c[f].slice(0, max);
     if (on) out.on = on;
     return out;
+  }
+  if (c.type === 'frag') {
+    const on = typeof c.on === 'string' && c.on ? c.on.slice(0, 64) : null;
+    if (!on) return null;
+    return { ...base, on, frag: cleanFrag(c.frag) };
   }
   if (c.type === 'img') {
     const file = str(c.file, MAX_FILE);

@@ -11,7 +11,7 @@
 // is canvas.screenDimensions. Player view fits exactly that rectangle into the middle between the editor's panels
 // (middleWidth / viewScale on its limiting side); Director view shows it 1.75 times smaller.
 import { cameraAt, clipsAt, keyNear, setCamKey, setTokenKey, textPx, clipPlace, setClipPlace } from "../engines/cutscene/cutscene-model.mjs";
-import { viewFor, clipFromPayload, EDITOR_INSETS, DIRECTOR_ZOOM_OUT } from "./cutscene-editor-timeline.mjs";
+import { viewFor, clipFromPayload, dropHint, EDITOR_INSETS, DIRECTOR_ZOOM_OUT } from "./cutscene-editor-timeline.mjs";
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const num = Number.isFinite;
@@ -230,11 +230,14 @@ export function canvasEdit(api) {
   }
 
   // Where a placed clip shows: on its token (centre, where the stage holds it) or at its own spot.
+  // A held token's spot, or null for one that keeps its own (a broken token with no keys).
+  const placed = (at) => (at && !at.stay ? at : null);
+
   function clipSpot(clip) {
     if (!clip.on) return num(clip.x) && num(clip.y) ? clipPlace(clip, ed()?.t ?? clip.t) : null;
     const tk = cvs()?.tokens?.get?.(clip.on);
     if (!tk) return null;
-    const at = lastStage?.tokens?.[clip.on];
+    const at = placed(lastStage?.tokens?.[clip.on]);
     const x = at ? at.x : tk.document?.x, y = at ? at.y : tk.document?.y;
     return num(x) && num(y) ? { x: x + tk.w / 2, y: y + tk.h / 2 } : null;
   }
@@ -243,7 +246,7 @@ export function canvasEdit(api) {
   function tokenBox(id) {
     const tk = cvs()?.tokens?.get?.(id);
     if (!tk) return null;
-    const at = lastStage?.tokens?.[id];
+    const at = placed(lastStage?.tokens?.[id]);
     const x = at ? at.x : tk.document?.x, y = at ? at.y : tk.document?.y;
     return num(x) && num(y) ? { x, y, w: tk.w, h: tk.h } : null;
   }
@@ -489,7 +492,8 @@ export function canvasEdit(api) {
 
   // ---- Drops from the library onto the map ----
   // Foundry's own drags carry text/plain too (JSON): only the library's payloads are taken, the rest go to Foundry.
-  const ours = (payload) => !!clipFromPayload(payload);
+  // Pieces need a token to land on, so they count as ours before the drop finds one.
+  const ours = (payload) => !!clipFromPayload(payload) || /^frag:./.test(String(payload ?? ""));
 
   function onDragOver(event) {
     if (event.target !== boardView() || !ed() || off || ed().hidden) return;
@@ -508,7 +512,7 @@ export function canvasEdit(api) {
     let on;
     for (let i = boxes.length - 1; i >= 0; i--) if (inside(p, boxes[i])) { on = boxes[i].id; break; }
     const made = api.addClipFromPayload(payload, { t: ed().t, x: Math.round(p.x), y: Math.round(p.y), on });
-    if (!made) { api.hint?.("Drop effects, words, pictures and sounds from the library."); return; }
+    if (!made) { api.hint?.(dropHint(payload)); return; }
     // New words open for typing straight away.
     if (made.type === "text") setTimeout(() => { if (ed() && !off && ed().cs.clips.some((c) => c.id === made.id)) openWords(made.id); }, 30);
   }

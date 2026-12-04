@@ -3,7 +3,8 @@
 // the tokens where the cutscene puts them, keeps one PIXI object per clip in a container on the canvas, and fires the
 // effects and sounds that start. PIXI, canvas, foundry and game are only touched inside functions, so this file imports
 // under plain node.
-import { cameraAt, tokenAt, clipsAt, startsBetween, fadeAlpha, textLook, textPx, clipPlace } from "../engines/cutscene/cutscene-model.mjs";
+import { cameraAt, tokenAt, clipsAt, startsBetween, fadeAlpha, textLook, textPx, clipPlace, brokenAt } from "../engines/cutscene/cutscene-model.mjs";
+import { createFragmentRenderer } from "../engines/fragments/fragment-render.mjs";
 
 const DEFAULT_SCREEN_W = 1920;
 const GM_HIDDEN_ALPHA = 0.3;
@@ -32,11 +33,17 @@ export function stageAt(cs, t, opts = {}) {
     // The GM's floor applies to every token on purpose: director view shows hidden ones faintly (visible ones are 1).
     tokens[id] = { x: at.x, y: at.y, alpha: gm ? Math.max(GM_HIDDEN_ALPHA, at.alpha) : at.alpha };
   }
+  // A broken token is gone, even in the director's view (its pieces are what shows). One with no keys stays where it
+  // stands (`stay`), only unseen.
+  for (const id of brokenAt(cs, t)) {
+    if (live && !live.has(id)) continue;
+    tokens[id] = tokens[id] ? { ...tokens[id], alpha: 0 } : { stay: true, alpha: 0 };
+  }
   const camWidth = (opts?.screenWidth ?? DEFAULT_SCREEN_W) / (camera?.scale ?? opts?.fallbackScale ?? 1);
   const objects = [];
   for (const clip of clipsAt(cs, t)) {
     if (clip.on && live && !live.has(clip.on)) continue;
-    const obj = objectOf(clip, t, camWidth, tokens);
+    const obj = objectOf(clip, t, camWidth, tokens, cs);
     if (!obj) continue;
     if (placing && (clip.type === 'text' || clip.type === 'img')) {
       obj.alpha = Math.max(PLACING_ALPHA, obj.alpha);
@@ -47,7 +54,12 @@ export function stageAt(cs, t, opts = {}) {
   return { camera, tokens, objects };
 }
 
-function objectOf(clip, t, camWidth, tokens) {
+function objectOf(clip, t, camWidth, tokens, cs) {
+  if (clip.type === 'frag') {
+    // The pieces fly from where the token stood when it broke (null: its own spot, it has no keys).
+    const from = tokenAt(cs, clip.on, clip.t);
+    return { id: clip.id, type: 'frag', on: clip.on, alpha: 1, p: Math.min(1, Math.max(0, (t - clip.t) / clip.d)), d: clip.d, frag: clip.frag, from: from ? { x: from.x, y: from.y } : null };
+  }
   if (clip.type === 'text') {
     const look = textLook(clip, t);
     const at = clipPlace(clip, t);
@@ -62,7 +74,7 @@ function objectOf(clip, t, camWidth, tokens) {
     return isVideoFile(clip.file) ? { ...base, type: 'video', loop: true, mediaTime } : { ...base, type: 'img' };
   }
   if (clip.type === 'fx' && clip.source !== 'animater' && clip.file) {
-    const own = clip.on ? tokens[clip.on] : null;
+    const own = clip.on && tokens[clip.on] && !tokens[clip.on].stay ? tokens[clip.on] : null;
     const out = { id: clip.id, type: 'video', x: own ? own.x : clip.x, y: own ? own.y : clip.y, alpha, file: clip.file, scale: clip.scale, loop: !!clip.loop, mediaTime };
     if (clip.on) { out.on = clip.on; out.live = !own; }
     return out;
@@ -97,9 +109,11 @@ function applyHold() {
   for (const [id, h] of held) {
     const token = h.token;
     if (!token || token.destroyed || !token.mesh || token.mesh.destroyed) { held.delete(id); continue; }
-    const { x, y, alpha } = h.at;
+    const { alpha } = h.at;
+    // `stay`: a broken token with no keys keeps the spot it was grabbed at.
+    const x = h.at.stay ? h.x : h.at.x, y = h.at.stay ? h.y : h.at.y;
     token.position.set(x, y);
-    token.mesh.position.set(x + token.w / 2, y + token.h / 2);
+    if (h.at.stay) token.mesh.position.set(h.meshX, h.meshY); else token.mesh.position.set(x + token.w / 2, y + token.h / 2);
     // The cutscene's alpha is absolute (times the token's own configured opacity), not times the look the token had when
     // it was grabbed: a token grabbed while hidden must still fade in fully.
     const own = Number.isFinite(token.document?.alpha) ? token.document.alpha : 1;
@@ -276,6 +290,8 @@ export function createStage(deps = {}) {
 
   function disposeEntry(entry) {
     entries.delete(entry.id);
+    try { entry.pieces?.destroy(); } catch { /* already gone */ }
+    entry.pieces = null;
     try {
       if (entry.video) { entry.video.pause(); entry.video.removeAttribute('src'); entry.video.load(); }
       entry.ownTexture?.destroy?.(true);
@@ -338,11 +354,34 @@ export function createStage(deps = {}) {
   function placeOf(obj, tokens) {
     if (!obj.on) return { x: obj.x, y: obj.y };
     const token = canvas()?.tokens?.get?.(obj.on);
-    const at = tokens?.[obj.on];
+    const held = tokens?.[obj.on];
+    const at = held && !held.stay ? held : null;
     const w = token?.w ?? 0, h = token?.h ?? 0;
     if (at) return { x: at.x + w / 2, y: at.y + h / 2 };
     if (token && Number.isFinite(token.document?.x)) return { x: token.document.x + w / 2, y: token.document.y + h / 2 };
     return { x: obj.x, y: obj.y };
+  }
+
+  // A token broken into pieces: the fragments engine cuts its own artwork, made once per settings and moved to the
+  // clip's progress every frame (so scrubbing back and forth replays it exactly).
+  let pieceMaker = null;
+  function paintPieces(entry, obj) {
+    const key = JSON.stringify([obj.frag, obj.d, obj.from]);
+    if (entry.piecesKey !== key) {
+      try { entry.pieces?.destroy(); } catch { /* already gone */ }
+      entry.pieces = null;
+      entry.piecesKey = key;
+      const cv = canvas(), token = cv?.tokens?.get?.(obj.on);
+      if (!token?.mesh || token.mesh.destroyed || !globalThis.PIXI) return;
+      pieceMaker ??= createFragmentRenderer({ PIXI: globalThis.PIXI, grid: () => canvas()?.grid?.size ?? 100 });
+      const doc = token.document ?? {};
+      const x = (obj.from ? obj.from.x : doc.x ?? token.position?.x ?? 0) + (token.w ?? 0) / 2;
+      const y = (obj.from ? obj.from.y : doc.y ?? token.position?.y ?? 0) + (token.h ?? 0) / 2;
+      const frag = { ...obj.frag, cut: 'fixed', duration: Math.round(obj.d * 1000) };
+      try { entry.pieces = pieceMaker.start(token, frag, ((frag.angle ?? 0) * Math.PI) / 180, { x, y }); }
+      catch (error) { console.warn('Animater | cutscene pieces', error?.message ?? error); entry.pieces = null; }
+    }
+    try { entry.pieces?.update(obj.p); } catch { /* the token went away */ }
   }
 
   function paintObjects(stage, playing) {
@@ -358,8 +397,9 @@ export function createStage(deps = {}) {
         entry = { id: obj.id, kind: obj.type, file: obj.file, container: new globalThis.PIXI.Container(), loaded: false, failed: false };
         entries.set(obj.id, entry);
         parent.addChild(entry.container);
-        if (obj.type !== 'text') startLoad(entry, obj);
+        if (obj.type !== 'text' && obj.type !== 'frag') startLoad(entry, obj);
       }
+      if (obj.type === 'frag') { paintPieces(entry, obj); return; }
       if (entry.failed) { entry.container.visible = false; return; }
       const spot = placeOf(obj, stage.tokens);
       entry.container.position.set(spot.x, spot.y);

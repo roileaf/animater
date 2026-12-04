@@ -522,3 +522,15 @@ test('fitPicture: a big picture fits 60% of the camera frame, a small one keeps 
   assert.equal(fitPicture(null, { w: 2000, h: 1000 }), 1);
   assert.equal(fitPicture({ w: 100000, h: 100000 }, { w: 1000, h: 1000 }), 0.05);
 });
+
+test('clipFromPayload: pieces only land on a token', async () => {
+  const { dropHint } = await import('../../scripts/shell/cutscene-editor-timeline.mjs');
+  assert.equal(clipFromPayload('frag:shards', { t: 2 }), null);
+  const c = clipFromPayload('frag:shards', { t: 2, on: 'T1' });
+  assert.equal(c.type, 'frag');
+  assert.equal(c.on, 'T1');
+  assert.equal(c.frag.pattern, 'shards');
+  assert.ok(Number.isInteger(c.frag.seed));
+  assert.equal(clipFromPayload('frag:bogus', { t: 2, on: 'T1' }), null);
+  assert.match(dropHint('frag:dust'), /token/);
+});

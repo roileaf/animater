@@ -26,7 +26,7 @@ import { presentCutscene, presenting, loadCutscenes, saveCutscene, deleteCutscen
 import { EDITOR_CSS, editorHtml, topBarHtml, libraryHtml, inspectorHtml, timelineHtml, esc } from "../ui/cutscene-editor-html.mjs";
 import {
   undoRedo, snapshotOf, restoreSnapshot, timeFromX, snapTime, dragClip, dragKey, dragWait, dragLength, playStep,
-  editorKey, viewFor, libAct, clipFromPayload, tokenInfo, EDITOR_INSETS, LANE_PAD, typesText, revealAfterPresent,
+  editorKey, viewFor, libAct, clipFromPayload, dropHint, tokenInfo, EDITOR_INSETS, LANE_PAD, typesText, revealAfterPresent,
   paintSig, playersWatching, tokenDropSpot, deleteSelected, fitPicture,
 } from "./cutscene-editor-timeline.mjs";
 
@@ -816,7 +816,7 @@ function onTimelineDrop(e) {
   const t = snapTime(timeFromX(lanesX(e.clientX), ed.pps, ed.cs.length), !!e.shiftKey);
   const row = lane.dataset.row;
   const made = addClipFromPayload(payload, { t, on: row.startsWith("tok:") ? row.slice(4) : undefined });
-  if (!made) hint("Drop effects, words, pictures and sounds from the library.");
+  if (!made) hint(dropHint(payload));
 }
 
 // Adds the clip a library payload describes. `at`: {t, x?, y?, on?}; x/y default to the camera's centre at t (or the

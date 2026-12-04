@@ -2,7 +2,7 @@
 // inspector's, the library search, the timeline zoom, the top bar's cutscene list and "Tokens stay"). Split out of
 // cutscene-editor.mjs, which owns the editor state and hands this part what it needs through `host`. Foundry and the
 // DOM are touched only inside functions, so this file imports under plain node.
-import { tokenAt, setTokenKey, removeKey, addClip, keyNear } from "../engines/cutscene/cutscene-model.mjs";
+import { tokenAt, setTokenKey, removeKey, addClip, keyNear, cleanFrag } from "../engines/cutscene/cutscene-model.mjs";
 import { libAct, attachFx } from "./cutscene-editor-timeline.mjs";
 
 const FRAME_ON_SQUARES = 6;
@@ -44,6 +44,16 @@ export function inspectorPart(host) {
     if (!c) return;
     const centre = c.on ? tokenCentre(c.on, Math.max(c.t, Math.min(E().t, c.t + c.d))) : null;
     edit(() => { attachFx(c, id, centre); });
+  }
+
+  // Pieces settings go through the engine's own clean-up, so the stage never sees a value it does not know. A new cut
+  // pattern starts at that pattern's own piece count.
+  const FRAG_FIELDS = { "frag-pattern": "pattern", "frag-behavior": "behavior", "frag-tint": "tint", "frag-pieces": "pieces", "frag-spread": "spread", "frag-spin": "spin", "frag-fall": "fall", "frag-angle": "angle" };
+  function setFrag(c, key, v) {
+    if (c?.type !== "frag") return;
+    const next = { ...c.frag, [key]: v };
+    if (key === "pattern") delete next.pieces;
+    c.frag = cleanFrag(next);
   }
 
   function inspectorAct(act, val) {
@@ -91,6 +101,11 @@ export function inspectorPart(host) {
         render("lib");
         hint("Drag an effect from the left onto the token.");
         return true;
+      case "tok-frag":
+        E().lib = { ...E().lib, tab: "frag" };
+        render("lib");
+        hint("Drag a cut from the left onto the token: it breaks apart at that moment.");
+        return true;
       case "text-color": edit(() => { const c = selClip(); if (c && /^#[0-9a-f]{6}$/i.test(String(val))) c.color = val; }); return true;
       case "text-anim": edit(() => { const c = selClip(); if (c && ["fade", "type", "pop"].includes(val)) c.anim = val; }); return true;
       case "fx-loop": edit(() => { const c = selClip(); if (c) c.loop = val === "1"; }); return true;
@@ -112,6 +127,7 @@ export function inspectorPart(host) {
         return true;
       }
       case "clip-delete": deleteSelection(); return true;
+      case "frag-reseed": edit(() => { const c = selClip(); if (c?.type === "frag") c.frag = cleanFrag({ ...c.frag, seed: undefined }); }); return true;
       default: return false;
     }
   }
@@ -144,6 +160,10 @@ export function inspectorPart(host) {
       case "size": if (c && n > 0) edit(() => { c.size = n; }, el, { parts: ["top", "tl"] }); break;
       case "fx-scale":
       case "img-scale": if (c && n > 0) edit(() => { c.scale = n; }, el, { parts: ["top", "tl"] }); break;
+      case "frag-pieces": case "frag-spread": case "frag-spin": case "frag-fall": case "frag-angle":
+        if (c && Number.isFinite(n)) edit(() => { setFrag(c, FRAG_FIELDS[field], n); }, el, { parts: ["top", "tl"] });
+        if (el.nextElementSibling) el.nextElementSibling.textContent = `${n}${field === "frag-angle" || field === "frag-spin" ? "°" : ""}`;
+        break;
       case "volume": if (c && Number.isFinite(n)) edit(() => { c.volume = clamp(n, 0, 1); }, el, { parts: ["top"] }); break;
       case "glide":
         if (Number.isFinite(n)) edit((cs) => { const k = selCamKey(cs); if (k) k.glide = Math.max(0, n); }, el, { parts: ["top", "tl"] });
@@ -171,6 +191,8 @@ export function inspectorPart(host) {
       case "who": if (c) edit(() => { if (v) c.who = v; else delete c.who; }); break;
       case "fx-recipe": if (c && v) edit(() => { c.recipe = v; }); break;
       case "fx-on": setFxOn(c, v); break;
+      case "frag-on": if (c?.type === "frag" && v) edit(() => { c.on = v; }); break;
+      case "frag-pattern": case "frag-behavior": case "frag-tint": if (c && v) edit(() => { setFrag(c, FRAG_FIELDS[field], v); }); break;
       case "jb-look":
         if (c && v) {
           const label = (E().lib.jb2a ?? []).find((g) => g.key === c.key)?.files?.find((f) => f.file === v)?.label;

@@ -27,7 +27,7 @@
 //   data-field "keepEnd"  checkbox "Tokens stay where it ends" (cs.keepEnd)
 //
 // ---- data-act: library -----------------------------------------------------------------------------------------------
-//   lib-tab         data-val "fx" | "text" | "img" | "sound"
+//   lib-tab         data-val "fx" | "text" | "img" | "sound" | "frag"
 //   lib-src         data-val "own" | "jb2a": the Animater | JB2A switch (not rendered when lib.jb2a is null)
 //   lib-cat         data-val category name (Animater groups, JB2A quick categories); "All" clears it
 //   jb-open         data-val JB2A entry key: open it to list its looks (clicking a grid card; the card is draggable too)
@@ -44,6 +44,7 @@
 //   text:<title|speech|hand|rune>       a words style
 //   img:<file>                          a picture or video
 //   sound:<file>                        a sound
+//   frag:<pattern>                      pieces: a token broken apart with that cut (only lands on a token)
 //
 // ---- data-act: inspector ---------------------------------------------------------------------------------------------
 //   cam-mode        data-val "cut" | "glide": how the selected camera key is reached
@@ -54,12 +55,16 @@
 //   tok-appear      add a visible key for the selected token at the playhead
 //   tok-vanish      add a hidden key for the selected token at the playhead
 //   tok-fx          data-val token id: switch the library to Effects, hint to drop one on that token
+//   tok-frag        switch the library to Pieces, hint to drop a cut on the token
 //   text-color      data-val "#rrggbb": set the words colour
 //   text-anim       data-val "fade" | "type" | "pop"
 //   fx-loop         data-val "1" | "0": JB2A / file effect loops or plays once
 //   fx-other        switch the library to JB2A (to drop another effect in)
 //   clip-dup        duplicate the selected clip right after itself
 //   clip-delete     delete the selected clip
+//   frag-reseed     pieces: cut them a new way (a new seed)
+//   frag-* fields   pieces: frag-on (select, token id), frag-pattern / frag-behavior / frag-tint (selects),
+//                   frag-pieces / frag-spread / frag-spin / frag-fall / frag-angle (ranges)
 //   data-field names, all on the selected clip unless noted:
 //     glide (camera key, seconds)      text (textarea)       font (select)         size (range)
 //     who (select, token id or "")     fx-scale (range)      fx-recipe (select)    jb-look (select, a file)
@@ -72,7 +77,7 @@
 //   delete-selection  delete whatever is selected
 //   data-field "pps"  zoom slider, pixels per second (40..160)
 //   Pointer targets (read by the shell from the DOM, not data-act):
-//     .lane[data-row]         "ruler" | "cam" | "tok:<tokenId>" | "text" | "fx" | "img" | "sound": click to scrub
+//     .lane[data-row]         "ruler" | "cam" | "tok:<tokenId>" | "text" | "fx" | "img" | "sound" | "frag": click to scrub
 //     .clip[data-clip]        drag to move; its .eg[data-edge="l"|"r"] ends drag to change the length
 //     .key[data-key]          "cam:<keyId>" or "tok:<tokenId>:<keyId>": click selects, drag moves along the row
 //     .wait[data-wait]        a pause marker on the ruler (value = its time): drag to move, click + Delete or double-click to remove
@@ -85,6 +90,10 @@
 //   tokens     {tokenId:{name,img,gone}}: an id with no entry, or gone:true, is labelled "(gone)"
 // ---------------------------------------------------------------------------------------------------------------------
 
+import { FRAGMENT_PATTERNS, FRAGMENT_COUNTS, FRAGMENT_TINTS } from '../engines/fragments/fragments.mjs';
+import { fragmentsPreviewSVG } from './fragments-ui.mjs';
+import { FRAG_BEHAVIORS } from '../engines/cutscene/cutscene-model.mjs';
+
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (m) => ESC[m]);
 
@@ -95,7 +104,7 @@ const byT = (list) => [...(list ?? [])].sort((a, b) => a.t - b.t);
 
 // ---- CSS: ported from the approved mock, all scoped under the root class ----
 export const EDITOR_CSS = `
-.anim-cut-editor{--bg:#15161a;--panel:#1d1f25;--panel2:#24262d;--line:#33363f;--text:#e7e3da;--dim:#9a968c;--gold:#e0b25b;--cam:#ff6a3d;--tok:#7fb0ff;--txt:#f0d27a;--fx:#c58cff;--img:#6fd3a8;--snd:#7fd1e8;--wait:#ff4d6d;position:fixed;inset:0;z-index:60;display:grid;grid-template-columns:250px 1fr 250px;grid-template-rows:44px 1fr 300px;pointer-events:none;color:var(--text);font:13px/1.35 "Segoe UI",system-ui,sans-serif;user-select:none}
+.anim-cut-editor{--bg:#15161a;--panel:#1d1f25;--panel2:#24262d;--line:#33363f;--text:#e7e3da;--dim:#9a968c;--gold:#e0b25b;--cam:#ff6a3d;--tok:#7fb0ff;--txt:#f0d27a;--fx:#c58cff;--img:#6fd3a8;--snd:#7fd1e8;--frag:#ff9a6a;--wait:#ff4d6d;position:fixed;inset:0;z-index:60;display:grid;grid-template-columns:250px 1fr 250px;grid-template-rows:44px 1fr 300px;pointer-events:none;color:var(--text);font:13px/1.35 "Segoe UI",system-ui,sans-serif;user-select:none}
 .anim-cut-editor *{box-sizing:border-box}
 .anim-cut-editor .ce-top,.anim-cut-editor .ce-lib,.anim-cut-editor .ce-insp,.anim-cut-editor .ce-tl{pointer-events:auto}
 .anim-cut-editor .ce-mid{pointer-events:none;background:transparent}
@@ -121,7 +130,8 @@ export const EDITOR_CSS = `
 .anim-cut-editor .seg button.on{background:#3a2f1c}
 .anim-cut-editor .ce-lib{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 .anim-cut-editor .ce-lib .tabs{display:flex;border-bottom:1px solid var(--line)}
-.anim-cut-editor .ce-lib .tabs button{flex:1;border:0;border-radius:0;background:transparent;padding:8px 0;color:var(--dim)}
+.anim-cut-editor .ce-lib .tabs button{flex:1;min-width:0;border:0;border-radius:0;background:transparent;padding:5px 0;color:var(--dim);font-size:11px;display:flex;flex-direction:column;align-items:center;gap:1px}
+.anim-cut-editor .ce-lib .tabs button b{font-size:14px;font-weight:400;line-height:1.1}
 .anim-cut-editor .ce-lib .tabs button.on{color:var(--gold);box-shadow:inset 0 -2px var(--gold)}
 .anim-cut-editor .ce-lib .body{padding:8px;overflow:auto;flex:1}
 .anim-cut-editor .ce-lib input.search{width:100%;margin-bottom:6px}
@@ -179,6 +189,11 @@ export const EDITOR_CSS = `
 .anim-cut-editor .clip.fx{background:var(--fx)}
 .anim-cut-editor .clip.img{background:var(--img)}
 .anim-cut-editor .clip.sound{background:var(--snd)}
+.anim-cut-editor .clip.frag{background:var(--frag)}
+.anim-cut-editor .an-fragments-preview{width:100%;height:100%;display:block}
+.anim-cut-editor .an-fragments-preview polygon{fill:#d9c9a8;stroke:#15161a;stroke-width:.02}
+.anim-cut-editor .an-fragments-preview .an-fragments-outline{fill:none;stroke:#555a66;stroke-width:.02;stroke-dasharray:.06 .05}
+.anim-cut-editor .fragprev{height:120px;background:#0b0c0f;border-radius:6px;margin-bottom:6px}
 .anim-cut-editor .walk{position:absolute;top:12px;height:4px;background:#7fb0ff66;border-radius:2px;pointer-events:none}
 .anim-cut-editor .camseg{position:absolute;top:9px;height:10px;pointer-events:none;border-radius:2px}
 .anim-cut-editor .camseg.hold{background:#ff6a3d22;border-top:1px dashed #ff6a3d77;top:13px;height:2px}
@@ -288,7 +303,7 @@ const thumb = (file) => (isVideo(file) ? `<video muted loop playsinline preload=
 export function libraryHtml(s) {
   const lib = s.lib ?? {};
   const tab = lib.tab ?? 'fx';
-  const tabs = [['fx', '✦ Effects'], ['text', 'T Text'], ['img', '🖼 Images'], ['sound', '♪ Sound']];
+  const tabs = [['fx', '✦', 'Effects'], ['text', 'T', 'Text'], ['img', '🖼', 'Images'], ['sound', '♪', 'Sound'], ['frag', '💥', 'Pieces']];
   let body;
   if (tab === 'text') {
     body = `<div class="grid">${TEXT_STYLES.map(([k, n, css]) => `<div class="item" draggable="true" data-drag="text:${k}"><div class="ph"><span class="txtstyle" style="${css}">Aa</span></div>${n}</div>`).join('')}</div>`
@@ -303,10 +318,13 @@ export function libraryHtml(s) {
       + (lib.sounds ?? []).filter((n) => !sq || String(n.name ?? '').toLowerCase().includes(sq)).map((n) => `<div class="snd" draggable="true" data-drag="sound:${esc(n.file)}">${lib.hearing === n.file ? `<button data-act="sound-preview" data-val="${esc(n.file)}" class="on" style="padding:1px 7px" title="Stop">■</button>` : `<button data-act="sound-preview" data-val="${esc(n.file)}" style="padding:1px 7px" title="Listen">▶</button>`}<span>${esc(n.name)}</span><span class="wave"></span></div>`).join('')
       + `<div class="snd pick" data-act="pick-sound">＋ From your files or playlists…</div>`
       + `<div class="libhelp">Drag a sound onto the timeline. Its clip shows how long it plays.</div>`;
+  } else if (tab === 'frag') {
+    body = `<div class="grid">${Object.entries(FRAGMENT_PATTERNS).map(([k, n]) => `<div class="item" draggable="true" data-drag="frag:${k}"><div class="ph">${fragmentsPreviewSVG({ pattern: k, seed: 7, cut: 'fixed', angle: 30 }, 0.35)}</div>${esc(n)}</div>`).join('')}</div>`
+      + '<div class="libhelp">Drag a cut onto a token on the map (or onto its row on the timeline): it breaks apart there and stays gone to the end.</div>';
   } else {
     body = fxLibrary(lib);
   }
-  return `<div class="tabs">${tabs.map(([k, n]) => `<button data-act="lib-tab" data-val="${k}" class="${k === tab ? 'on' : ''}">${n}</button>`).join('')}</div><div class="body">${body}</div>`;
+  return `<div class="tabs">${tabs.map(([k, i, n]) => `<button data-act="lib-tab" data-val="${k}" class="${k === tab ? 'on' : ''}"><b>${i}</b>${n}</button>`).join('')}</div><div class="body">${body}</div>`;
 }
 
 // ---- Inspector ----
@@ -351,6 +369,31 @@ export function movesRow(c) {
     + '<div class="help">Put the playhead later and drag it on the map: it glides there. Its ◆ marks show on its bar.</div>';
 }
 
+// Pieces: which token breaks, the cut, how the pieces move, their tint, and the knobs that pattern uses.
+function fragInspector(s, c) {
+  const f = c.frag ?? {};
+  const pattern = FRAGMENT_PATTERNS[f.pattern] ? f.pattern : 'halves';
+  const [lo, hi] = FRAGMENT_COUNTS[pattern];
+  const sel = (field, table, cur) => `<select data-field="${field}" style="max-width:150px">${Object.entries(table).map(([k, n]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+  const range = (field, label, min, max, step, v, unit = '') => `<div class="row"><label>${label}</label><input data-field="${field}" type="range" min="${min}" max="${max}" step="${step}" value="${esc(v)}" style="width:110px"> <span>${esc(v)}${unit}</span></div>`;
+  const live = Object.entries(s.tokens ?? {}).filter(([, t]) => !t.gone).sort((a, b) => String(a[1].name).localeCompare(String(b[1].name)));
+  const opts = live.map(([id, t]) => `<option value="${esc(id)}"${c.on === id ? ' selected' : ''}>${esc(t.name || 'Token')}</option>`);
+  if (!live.some(([id]) => id === c.on)) opts.unshift('<option value="" selected>A token that is gone</option>');
+  return `<h3>💥 ${esc(FRAGMENT_PATTERNS[pattern])}</h3><div class="fragprev">${fragmentsPreviewSVG({ ...f, pattern, cut: 'fixed' }, 0.6)}</div>`
+    + `<div class="row"><label>Breaks</label><select data-field="frag-on" style="max-width:150px">${opts.join('')}</select></div>`
+    + `<div class="row"><label>Cut</label>${sel('frag-pattern', FRAGMENT_PATTERNS, pattern)}</div>`
+    + `<div class="row"><label>Pieces</label>${sel('frag-behavior', FRAG_BEHAVIORS, f.behavior ?? 'burst')}</div>`
+    + `<div class="row"><label>Tint</label>${sel('frag-tint', FRAGMENT_TINTS, f.tint ?? 'none')}</div>`
+    + (hi > lo ? range('frag-pieces', 'How many', lo, hi, 1, f.pieces ?? lo) : '')
+    + range('frag-angle', 'Cut angle', 0, 180, 5, f.angle ?? 0, '°')
+    + range('frag-spread', 'Spread', 0, 3, 0.1, f.spread ?? 0.6)
+    + range('frag-spin', 'Spin', 0, 720, 10, f.spin ?? 30, '°')
+    + range('frag-fall', 'Fall', 0, 1, 0.05, f.fall ?? 0.3)
+    + '<div class="row"><button data-act="frag-reseed" title="Same settings, new pieces">🎲 Cut another way</button></div>'
+    + '<div class="help">The token breaks at the clip\'s start and is gone to the end of the cutscene. The clip\'s length is how long the pieces fly.</div>'
+    + whenRow(c);
+}
+
 const whenRow = (c) => `<div class="row"><label>From</label><input data-field="t" type="number" step="0.1" value="${f1(c.t)}" style="width:60px"> s <label style="min-width:0">for</label><input data-field="d" type="number" step="0.1" value="${f1(c.d)}" style="width:60px"> s</div>`;
 
 function camInspector(s) {
@@ -388,7 +431,7 @@ function tokInspector(s) {
   return h + `<div class="help">${first ? 'At the start' : `At ${f1(k.t)}s`}${first ? '' : ', after walking from the last key'}.</div>`
     + `<div class="row"><label>Seen</label><span class="seg"><button data-act="tok-vis" data-val="1" class="${k.hidden ? '' : 'on'}">👁 Visible</button><button data-act="tok-vis" data-val="0" class="${k.hidden ? 'on' : ''}">🚫 Hidden</button></span></div>`
     + `<div class="help">Hidden tokens fade in or out over half a second.</div>`
-    + `<div class="row"><button data-act="tok-fx" data-val="${esc(sel.tok)}">✦ Effect on ${esc(name)}…</button></div>`
+    + `<div class="row"><button data-act="tok-fx" data-val="${esc(sel.tok)}">✦ Effect on ${esc(name)}…</button><button data-act="tok-frag" title="Break ${esc(name)} into pieces">💥 Break…</button></div>`
     + `<div class="row"><button data-act="key-delete">🗑 ${keys.length > 1 ? 'Remove this key' : `Take ${esc(name)} out of the cutscene`}</button></div>`;
 }
 
@@ -428,6 +471,8 @@ function clipInspector(s) {
         + whereRow(s, c)
         + `<div class="row"><label>Swap</label><select data-field="fx-recipe">${recipes.map((r) => `<option value="${esc(r.id)}"${r.id === c.recipe ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select></div>` + whenRow(c);
     }
+  } else if (c.type === 'frag') {
+    h = fragInspector(s, c);
   } else if (c.type === 'img') {
     h = `<h3>🖼 ${esc(base(c.file))}</h3><div class="row"><label>Size</label><input data-field="img-scale" type="range" min="0.05" max="3" step="0.05" value="${esc(c.scale)}" style="width:120px"></div><div class="help">Fades in and out.</div>` + movesRow(c) + whenRow(c);
   } else {
@@ -460,7 +505,7 @@ export function inspectorHtml(s) {
 
 // ---- Timeline ----
 const MAX_TICKS = 400;
-const CLIP_ROWS = [['text', 'T Words', 'var(--txt)'], ['fx', '✦ Effects', 'var(--fx)'], ['img', '🖼 Pictures', 'var(--img)'], ['sound', '♪ Sound', 'var(--snd)']];
+const CLIP_ROWS = [['text', 'T Words', 'var(--txt)'], ['fx', '✦ Effects', 'var(--fx)'], ['img', '🖼 Pictures', 'var(--img)'], ['sound', '♪ Sound', 'var(--snd)'], ['frag', '💥 Pieces', 'var(--frag)']];
 
 // Greedy: a clip takes the first line in its row that is free by its start.
 function lanesOf(clips) {
@@ -482,6 +527,7 @@ function clipLabel(s, c) {
     const look = c.source === 'jb2a' && c.look ? ` · ${(s.lib?.jb2a ?? []).find((g) => g.key === c.key)?.files.find((f) => f.file === c.file)?.label ?? base(c.look)}` : '';
     return (c.source === 'jb2a' ? 'JB2A ' : '') + fxName(s, c) + look + on;
   }
+  if (c.type === 'frag') return `${FRAGMENT_PATTERNS[c.frag?.pattern] ?? 'Pieces'} · ${tokName(s, c.on) ?? '(gone)'}`;
   return base(c.file);
 }
 

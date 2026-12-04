@@ -274,3 +274,36 @@ test("moves survive pack and bad ones are dropped", () => {
   cs.clips = [many]; cs.length = 999;
   assert.equal(unpackCutscene(packCutscene(cs)).clips[0].moves.length, MAX_MOVES);
 });
+
+// ---- Pieces ----
+import { cleanFrag, brokenAt, FRAG_BEHAVIORS } from "../../../scripts/engines/cutscene/cutscene-model.mjs";
+
+test('pieces clips need a token and keep only clean fragments settings', () => {
+  const cs = { ...newCutscene('P'), clips: [
+    { id: 'a', type: 'frag', t: 2, d: 1.5, on: 'T1', frag: { pattern: 'shards', pieces: 99, behavior: 'absorb', tint: 'frozen', seed: 5, junk: 1 } },
+    { id: 'b', type: 'frag', t: 1, d: 1 },
+  ] };
+  const out = unpackCutscene(cs);
+  assert.equal(out.clips.length, 1);
+  const c = out.clips[0];
+  assert.equal(c.on, 'T1');
+  assert.equal(c.frag.pattern, 'shards');
+  assert.equal(c.frag.pieces, 10);
+  assert.equal(c.frag.behavior, undefined, 'absorb needs an attacker: dropped');
+  assert.equal(c.frag.tint, 'frozen');
+  assert.equal(c.frag.seed, 5);
+  assert.equal(c.frag.junk, undefined);
+  assert.ok(!('absorb' in FRAG_BEHAVIORS));
+});
+
+test('cleanFrag always gives a seed so every screen cuts alike', () => {
+  assert.ok(Number.isInteger(cleanFrag({ pattern: 'dust' }).seed));
+  assert.equal(cleanFrag({ pattern: 'nope' }).pattern, 'halves');
+});
+
+test('brokenAt: a token is broken from its pieces clip start on', () => {
+  const cs = { clips: [{ type: 'frag', t: 3, d: 1, on: 'T1' }, { type: 'fx', t: 0, d: 9, on: 'T2' }] };
+  assert.deepEqual([...brokenAt(cs, 2.9)], []);
+  assert.deepEqual([...brokenAt(cs, 3)], ['T1']);
+  assert.deepEqual([...brokenAt(cs, 50)], ['T1']);
+});

@@ -420,3 +420,22 @@ test("words and pictures are painted where their moves put them", () => {
   assert.deepEqual([at(3, "p").x, at(3, "p").y], [30, 10]);
   assert.ok(at(1, "w").x > 0 && at(1, "w").x < 200);
 });
+
+test('stageAt: a broken token is hidden to the end, pieces fly only during the clip', () => {
+  const cs = { ...newCutscene('P'), length: 10, tokens: { K: [{ id: 'k', t: 0, x: 100, y: 200, hidden: false }, { id: 'k2', t: 5, x: 300, y: 200, hidden: false }] },
+    clips: [{ id: 'f1', type: 'frag', t: 2, d: 2, on: 'K', frag: { pattern: 'halves', seed: 1 } }, { id: 'f2', type: 'frag', t: 1, d: 1, on: 'S', frag: { pattern: 'dust', seed: 2 } }] };
+  const before = stageAt(cs, 0.5, { gm: true });
+  assert.equal(before.tokens.K.alpha, 1);
+  assert.equal(before.tokens.S, undefined);
+  const mid = stageAt(cs, 3, { gm: true });
+  assert.equal(mid.tokens.K.alpha, 0, 'gone even in the director view');
+  assert.deepEqual(mid.tokens.S, { stay: true, alpha: 0 }, 'no keys: stays put, unseen');
+  const piece = mid.objects.find((o) => o.id === 'f1');
+  assert.equal(piece.type, 'frag');
+  assert.equal(piece.p, 0.5);
+  assert.equal(piece.from.y, 200);
+  assert.ok(piece.from.x > 100 && piece.from.x < 300, 'flies from where it was, mid-walk, at the break');
+  const late = stageAt(cs, 8);
+  assert.equal(late.tokens.K.alpha, 0);
+  assert.ok(!late.objects.some((o) => o.type === 'frag'));
+});

@@ -487,3 +487,22 @@ test("a word with moves shows its marks on its bar, one row per move to go to or
   assert.doesNotMatch(timelineHtml(s), /class="mv"/);
   assert.doesNotMatch(inspectorHtml(s), /clip-moves-clear/);
 });
+
+test('pieces: library tab of cuts, inspector knobs, timeline row', () => {
+  const lib = libraryHtml({ lib: { tab: 'frag' } });
+  assert.match(lib, /data-drag="frag:halves"/);
+  assert.match(lib, /data-drag="frag:dust"/);
+  assert.match(lib, /data-val="frag" class="on"/);
+  const clip = { id: 'p1', type: 'frag', t: 1, d: 1.5, on: 'T1', frag: { pattern: 'shards', pieces: 7, seed: 3 } };
+  const s = { cs: { length: 10, cam: [], tokens: {}, clips: [clip], waits: [] }, sel: { kind: 'clip', id: 'p1' }, tokens: { T1: { name: 'Goblin' } }, t: 1 };
+  const insp = inspectorHtml(s);
+  for (const f of ['frag-on', 'frag-pattern', 'frag-behavior', 'frag-tint', 'frag-pieces', 'frag-angle', 'frag-spread', 'frag-spin', 'frag-fall']) assert.match(insp, new RegExp(`data-field="${f}"`));
+  assert.match(insp, /data-act="frag-reseed"/);
+  assert.ok(!/value="absorb"/.test(insp));
+  assert.match(insp, /<svg class="an-fragments-preview"/);
+  // halves has one fixed count: no "How many" slider
+  assert.ok(!/frag-pieces/.test(inspectorHtml({ ...s, cs: { ...s.cs, clips: [{ ...clip, frag: { pattern: 'halves', seed: 3 } }] } })));
+  const tl = timelineHtml({ ...s, pps: 80 });
+  assert.match(tl, /data-row="frag"/);
+  assert.match(tl, /Shards · Goblin/);
+});
