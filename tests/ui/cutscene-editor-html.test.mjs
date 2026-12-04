@@ -465,3 +465,10 @@ test('the top bar has a Stop button beside Play', () => {
   const s = { cs: { id: 'a', name: 'A', length: 10, cam: [], tokens: {}, clips: [], waits: [] }, all: [], t: 3, playing: true };
   assert.match(topBarHtml(s), /data-act="play"[^>]*>❚❚ Pause<\/button><button data-act="stop"/);
 });
+
+test('the sound being auditioned shows ■ to stop it; the others show ▶', () => {
+  const s = { cs: { id: 'a', name: 'A', length: 10, cam: [], tokens: {}, clips: [], waits: [] }, t: 0, lib: { tab: 'sound', q: '', hearing: 'a.ogg', sounds: [{ file: 'a.ogg', name: 'A' }, { file: 'b.ogg', name: 'B' }] } };
+  const h = libraryHtml(s);
+  assert.match(h, /data-act="sound-preview" data-val="a.ogg" class="on"[^>]*title="Stop">■/);
+  assert.match(h, /data-act="sound-preview" data-val="b.ogg"[^>]*title="Listen">▶/);
+});

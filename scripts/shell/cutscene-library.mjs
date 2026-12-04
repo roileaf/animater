@@ -281,10 +281,16 @@ export function libraryFactory(api) {
     if (name === "sound-preview") {
       const helper = globalThis.foundry?.audio?.AudioHelper;
       if (!val || !helper) return false;
-      const was = preview;
-      preview = null;
-      try { Promise.resolve(was).then((s) => s?.stop?.()).catch(() => {}); } catch { /* nothing playing */ }
-      preview = Promise.resolve(helper.play({ src: val, volume: 0.8, loop: false }, false)).catch(() => null);
+      const again = api.state?.lib?.hearing === val;
+      stopHearing();
+      // The same sound's ■ only stops it.
+      if (again) return true;
+      const mine = Promise.resolve(helper.play({ src: val, volume: 0.8, loop: false }, false)).catch(() => null);
+      preview = mine;
+      setLib({ hearing: val });
+      api.render("lib");
+      // When it ends by itself, its button turns back to ▶.
+      mine.then((s) => s?.addEventListener?.("end", () => { if (preview === mine) { preview = null; setLib({ hearing: null }); if (!dead) api.render("lib"); } }, { once: true })).catch(() => {});
       return true;
     }
     // The search box is shared by Effects and Sound: it starts empty on each tab.
@@ -317,6 +323,14 @@ export function libraryFactory(api) {
     }, { root: panel.querySelector(".body") ?? null, rootMargin: "80px" });
     for (const video of videos) observer.observe(video);
   };
+
+  // Stops the sound being auditioned, if any, and turns its button back to ▶.
+  function stopHearing() {
+    const was = preview;
+    preview = null;
+    try { Promise.resolve(was).then((s) => s?.stop?.()).catch(() => {}); } catch { /* nothing playing */ }
+    if (api.state?.lib?.hearing) { setLib({ hearing: null }); if (!dead) api.render("lib"); }
+  }
 
   const destroy = () => {
     dead = true;
