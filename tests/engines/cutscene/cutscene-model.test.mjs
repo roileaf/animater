@@ -289,11 +289,11 @@ test('pieces clips need a token and keep only clean fragments settings', () => {
   assert.equal(c.on, 'T1');
   assert.equal(c.frag.pattern, 'shards');
   assert.equal(c.frag.pieces, 10);
-  assert.equal(c.frag.behavior, undefined, 'absorb needs an attacker: dropped');
+  assert.equal(c.frag.behavior, undefined, 'drawn to a token needs a token: dropped without one');
   assert.equal(c.frag.tint, 'frozen');
   assert.equal(c.frag.seed, 5);
   assert.equal(c.frag.junk, undefined);
-  assert.ok(!('absorb' in FRAG_BEHAVIORS));
+  assert.equal(FRAG_BEHAVIORS.absorb, 'Drawn to a token');
 });
 
 test('cleanFrag always gives a seed so every screen cuts alike', () => {
@@ -441,4 +441,59 @@ test('lightOwnReach: a light a cutscene wrote scales from its own reach again, n
   assert.deepEqual(lightOwnReach({ bright: 14, dim: 28 }, kept), { bright: 10, dim: 20 });
   // Changed by hand since the write: that is its own reach now.
   assert.deepEqual(lightOwnReach({ bright: 30, dim: 60 }, kept), { bright: 30, dim: 60 });
+});
+
+import { FRAG_OVERLAYS, finisherPieces } from "../../../scripts/engines/cutscene/cutscene-model.mjs";
+test('cleanFrag keeps the token pieces fly into, the token the cut comes from, drift, fade and the overlay', () => {
+  const f = cleanFrag({ pattern: 'starburst', behavior: 'absorb', toward: 'W1', cutFrom: 'W2', drift: 0.4, fade: 900, fragmentFx: 'Ethereal', seed: 1 });
+  assert.equal(f.behavior, 'absorb');
+  assert.equal(f.toward, 'W1');
+  assert.equal(f.cutFrom, 'W2');
+  assert.equal(f.drift, 0.4);
+  assert.equal(f.fade, 900);
+  assert.equal(f.fragmentFx, 'Ethereal');
+  // The pieces go nowhere without a token to fly into; an overlay we do not offer is dropped; ids are strings.
+  assert.equal(cleanFrag({ behavior: 'absorb' }).behavior, undefined);
+  assert.equal(cleanFrag({ fragmentFx: 'Anything' }).fragmentFx, undefined);
+  assert.equal(cleanFrag({ toward: { x: 1 }, behavior: 'absorb' }).toward, undefined);
+  assert.equal(cleanFrag({ cutFrom: '' }).cutFrom, undefined);
+  assert.deepEqual(FRAG_OVERLAYS, ['Ethereal', 'Frozen Solid', 'Burn away', 'Derez']);
+});
+
+test('finisherPieces: every finisher that breaks into pieces, its settings and length, to start a clip from', () => {
+  const list = finisherPieces();
+  const soul = list.find((f) => f.id === 'soul-drain');
+  assert.equal(soul.name, 'Soul drain');
+  assert.equal(soul.d, 1.8);
+  assert.equal(soul.frag.behavior, 'absorb');
+  assert.equal(soul.frag.fragmentFx, 'Ethereal');
+  assert.equal(soul.frag.pattern, 'starburst');
+  assert.equal(soul.frag.seed, undefined, 'the clip keeps its own seed');
+  assert.ok(list.some((f) => f.id === 'claw-shred'));
+  assert.ok(!list.some((f) => f.id === 'launch'), 'a flung finisher has no pieces');
+  // Cut along the blow: from the attacker.
+  assert.equal(list.find((f) => f.frag.pattern === 'halves')?.frag.cutFrom, undefined, 'no token picked yet');
+});
+
+import { fragEdit } from "../../../scripts/engines/cutscene/cutscene-model.mjs";
+test('fragEdit: a finisher fills the clip; drawn-to and cut-from pick another token; fade in seconds', () => {
+  const clip = { type: 'frag', on: 'T1', d: 1, frag: { pattern: 'shards', seed: 7 } };
+  const ids = ['T1', 'T2', 'T3'];
+  const soul = fragEdit(clip, 'like', 'soul-drain', ids);
+  assert.equal(soul.d, 1.8);
+  assert.equal(soul.frag.seed, 7, 'keeps its own cut');
+  assert.equal(soul.frag.behavior, 'absorb');
+  assert.equal(soul.frag.toward, 'T2', 'the first token that is not the broken one');
+  assert.equal(soul.frag.fragmentFx, 'Ethereal');
+  assert.equal(fragEdit(clip, 'like', 'nope', ids), null);
+  assert.equal(fragEdit(clip, 'behavior', 'absorb', ids).frag.toward, 'T2');
+  assert.equal(fragEdit({ ...clip, frag: { ...clip.frag, toward: 'T3' } }, 'behavior', 'absorb', ids).frag.toward, 'T3');
+  assert.equal(fragEdit(clip, 'behavior', 'absorb', ['T1']).frag.behavior, undefined, 'no other token: nothing to fly into');
+  assert.equal(fragEdit(clip, 'cutby', 'token', ids).frag.cutFrom, 'T2');
+  assert.equal(fragEdit({ ...clip, frag: { ...clip.frag, cutFrom: 'T3' } }, 'cutby', 'angle', ids).frag.cutFrom, undefined);
+  assert.equal(fragEdit(clip, 'fade', 1.5, ids).frag.fade, 1500);
+  assert.equal(fragEdit({ ...clip, frag: { ...clip.frag, fragmentFx: 'Derez' } }, 'fragmentFx', '', ids).frag.fragmentFx, undefined);
+  assert.equal(fragEdit({ ...clip, frag: { pattern: 'shards', pieces: 9, seed: 1 } }, 'pattern', 'dust', ids).frag.pieces > 9, true, 'a new cut starts at its own count');
+  assert.equal(fragEdit(clip, 'like', 'soul-drain', ids).frag.seed, 7);
+  assert.equal(clip.frag.behavior, undefined, 'the clip itself is untouched');
 });

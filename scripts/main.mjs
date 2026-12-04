@@ -18198,7 +18198,9 @@ Hooks.once("ready", () => {
     (root.querySelector(".col.right")??root.querySelector(".right")??root).append(button);
   });
   // Cutscenes present and edit with Animater's own recipes, played locally for the editor's preview (shell/cutscene-*.mjs).
-  const cutsceneDeps = { findRecipe, playLocal: (recipe, context) => playTest(recipe, context, { preview: true }), world: cutsceneWorld };
+  // A pieces clip's overlay: the Tokenshade preset by name, as a finisher's (none while token filters are off here).
+  const cutsceneTokenshade = (name) => (allowsTokenFx(localQuality()) ? tokenFx.getPresets("tokenshade").find((p) => p.name === name) ?? tokenFx.getPresets("tokenshade-custom").find((p) => p.name === name) ?? null : null);
+  const cutsceneDeps = { findRecipe, playLocal: (recipe, context) => playTest(recipe, context, { preview: true }), world: cutsceneWorld, tokenshade: cutsceneTokenshade };
   initPresent(cutsceneDeps);
   initCutsceneQuick();
   initCutsceneEditor({ ...cutsceneDeps, listRecipes: () => recipes().map((r) => ({ id: r.id, name: r.name, group: r.group })), mediaLoader: mediaLibraryLoader });

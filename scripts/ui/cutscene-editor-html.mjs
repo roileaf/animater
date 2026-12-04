@@ -97,7 +97,7 @@
 
 import { FRAGMENT_PATTERNS, FRAGMENT_COUNTS, FRAGMENT_TINTS } from '../engines/fragments/fragments.mjs';
 import { fragmentsPreviewSVG } from './fragments-ui.mjs';
-import { FRAG_BEHAVIORS, PROP_DAMAGE } from '../engines/cutscene/cutscene-model.mjs';
+import { FRAG_BEHAVIORS, FRAG_OVERLAYS, finisherPieces, PROP_DAMAGE } from '../engines/cutscene/cutscene-model.mjs';
 import { WEATHERS } from '../engines/motion/sky-weather.mjs';
 import { WIND_FROM } from '../engines/motion/sky-light.mjs';
 
@@ -484,16 +484,28 @@ function fragInspector(s, c) {
   const live = Object.entries(s.tokens ?? {}).filter(([, t]) => !t.gone).sort((a, b) => String(a[1].name).localeCompare(String(b[1].name)));
   const opts = live.map(([id, t]) => `<option value="${esc(id)}"${c.on === id ? ' selected' : ''}>${esc(t.name || 'Token')}</option>`);
   if (!live.some(([id]) => id === c.on)) opts.unshift('<option value="" selected>A token that is gone</option>');
+  // The other tokens (never the broken one): whose blow the cut runs along, which one the pieces fly into.
+  const others = (field, cur) => `<select data-field="${field}" style="max-width:150px">${live.some(([id]) => id === cur) ? '' : '<option value="" selected>A token that is gone</option>'}${live.filter(([id]) => id !== c.on).map(([id, t]) => `<option value="${esc(id)}"${id === cur ? ' selected' : ''}>${esc(t.name || 'Token')}</option>`).join('')}</select>`;
+  const byToken = !!f.cutFrom;
+  const fade = Math.round((f.fade ?? 600) / 100) / 10;
   return `<h3>💥 ${esc(FRAGMENT_PATTERNS[pattern])}</h3><div class="fragprev">${fragmentsPreviewSVG({ ...f, pattern, cut: 'fixed' }, 0.6)}</div>`
+    + `<div class="row"><label>Like</label><select data-field="frag-like" style="max-width:150px"><option value="" selected>— a finisher —</option>${finisherPieces().map((q) => `<option value="${esc(q.id)}">${esc(q.name)}</option>`).join('')}</select></div>`
+    + '<div class="help">Fills everything below from that finisher\'s break. Change any of it after.</div>'
     + `<div class="row"><label>Breaks</label><select data-field="frag-on" style="max-width:150px">${opts.join('')}</select></div>`
     + `<div class="row"><label>Cut</label>${sel('frag-pattern', FRAGMENT_PATTERNS, pattern)}</div>`
+    + `<div class="row"><label>Cut along</label><span class="seg"><button data-act="frag-cutby" data-val="angle"${byToken ? '' : ' class="on"'}>An angle</button><button data-act="frag-cutby" data-val="token"${byToken ? ' class="on"' : ''}>From a token</button></span></div>`
+    + (byToken ? `<div class="row"><label>From</label>${others('frag-cutfrom', f.cutFrom)}</div><div class="help">The cut runs the way that token strikes: as if its blow did it.</div>`
+      : range('frag-angle', 'Cut angle', 0, 180, 5, f.angle ?? 0, '°'))
     + `<div class="row"><label>Pieces</label>${sel('frag-behavior', FRAG_BEHAVIORS, f.behavior ?? 'burst')}</div>`
+    + (f.behavior === 'absorb' ? `<div class="row"><label>Toward</label>${others('frag-toward', f.toward)}</div><div class="help">The pieces fly into that token, where it is when they arrive.</div>` : '')
     + `<div class="row"><label>Tint</label>${sel('frag-tint', FRAGMENT_TINTS, f.tint ?? 'none')}</div>`
+    + `<div class="row"><label>Overlay</label><select data-field="frag-fx" style="max-width:150px"><option value=""${f.fragmentFx ? '' : ' selected'}>None</option>${FRAG_OVERLAYS.map((k) => `<option value="${esc(k)}"${k === f.fragmentFx ? ' selected' : ''}>${esc(k)}</option>`).join('')}</select></div>`
     + (hi > lo ? range('frag-pieces', 'How many', lo, hi, 1, f.pieces ?? lo) : '')
-    + range('frag-angle', 'Cut angle', 0, 180, 5, f.angle ?? 0, '°')
     + range('frag-spread', 'Spread', 0, 3, 0.1, f.spread ?? 0.6)
     + range('frag-spin', 'Spin', 0, 720, 10, f.spin ?? 30, '°')
     + range('frag-fall', 'Fall', 0, 1, 0.05, f.fall ?? 0.3)
+    + range('frag-drift', 'Drift', 0, 1, 0.05, f.drift ?? 0)
+    + range('frag-fade', 'Fade', 0.1, 3, 0.1, fade, ' s')
     + '<div class="row"><button data-act="frag-reseed" title="Same settings, new pieces">🎲 Cut another way</button></div>'
     + '<div class="help">The token breaks at the clip\'s start and is gone to the end of the cutscene. The clip\'s length is how long the pieces fly.</div>'
     + whenRow(c);

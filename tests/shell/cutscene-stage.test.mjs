@@ -440,6 +440,20 @@ test('stageAt: a broken token is hidden to the end, pieces fly only during the c
   assert.ok(!late.objects.some((o) => o.type === 'frag'));
 });
 
+test('stageAt: pieces know where the token they fly into is at the end, and where the cut comes from at the break', () => {
+  const cs = { ...newCutscene('P'), length: 10, tokens: {
+    K: [{ id: 'k', t: 0, x: 100, y: 200, hidden: false }],
+    W: [{ id: 'w', t: 0, x: 500, y: 200, hidden: false }, { id: 'w2', t: 4, x: 500, y: 600, hidden: false }],
+    A: [{ id: 'a', t: 0, x: 100, y: 0, hidden: false }] },
+    clips: [{ id: 'f', type: 'frag', t: 2, d: 2, on: 'K', frag: { pattern: 'starburst', behavior: 'absorb', toward: 'W', cutFrom: 'A', seed: 1 } }] };
+  const piece = stageAt(cs, 3).objects.find((o) => o.id === 'f');
+  assert.deepEqual(piece.toward, { id: 'W', x: 500, y: 600 }, 'where it is when the pieces arrive');
+  assert.deepEqual(piece.cutFrom, { id: 'A', x: 100, y: 0 });
+  // A token with no keys of its own: the stage finds it on the map.
+  const loose = { ...cs, clips: [{ ...cs.clips[0], frag: { ...cs.clips[0].frag, toward: 'Z' } }] };
+  assert.deepEqual(stageAt(loose, 3).objects.find((o) => o.id === 'f').toward, { id: 'Z', x: null, y: null });
+});
+
 test('stageAt carries the world at that time', () => {
   const cs = { ...newCutscene('W'), clips: [{ id: 'p', type: 'prop', t: 1, d: 1, tile: 'T1', damage: 'cold' }], sun: [{ id: 's', t: 0, hour: 9, mode: 'glide' }] };
   const w = stageAt(cs, 2).world;

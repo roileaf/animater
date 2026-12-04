@@ -119,7 +119,7 @@ export function openCutsceneEditor(id, { fresh: makeNew = false } = {}) {
       history: undoRedo(HISTORY), gesture: null, drag: null, dragOff: null, rdown: null,
       saveTimer: null, savePending: false, saving: null, stageReleased: false, lastFire: 0, lastPan: null, missingSize: 0, hidden: false, inspPending: false, holdView: false,
       rev: 0, paintSig: null, painted: null, pendingWas: 0,
-      stage: createStage({ findRecipe: (n) => deps.findRecipe?.(n) ?? null, playLocal: (...a) => deps.playLocal?.(...a), world: deps.world, editing: true }),
+      stage: createStage({ findRecipe: (n) => deps.findRecipe?.(n) ?? null, playLocal: (...a) => deps.playLocal?.(...a), world: deps.world, tokenshade: (n) => deps.tokenshade?.(n) ?? null, editing: true }),
       offs: [], host: null, panels: null, canvasEdit: null, library: null,
       priorView: { x: canvas.stage.pivot.x, y: canvas.stage.pivot.y, scale: canvas.stage.scale.x },
     };
@@ -265,6 +265,8 @@ function present() {
 
 // ---- State for the panels ----
 const safeList = (fn) => { try { const v = fn(); return Array.isArray(v) ? v : []; } catch { return []; } };
+// The cutscene's tokens and the scene's (names, art; gone: in the cutscene, not on the map).
+const tokensNow = () => tokenInfo(ed.cs, placeables().map((tk) => ({ id: tk.id, name: tk.document?.name ?? tk.name, img: tk.document?.texture?.src })));
 function viewState() {
   const cs = ed.cs;
   return {
@@ -273,7 +275,7 @@ function viewState() {
     t: ed.t, playing: ed.playing, held: ed.held, view: ed.view, follow: ed.follow, sel: ed.sel, pps: ed.pps,
     canUndo: ed.history.canUndo, canRedo: ed.history.canRedo,
     lib: ed.lib,
-    tokens: tokenInfo(cs, placeables().map((tk) => ({ id: tk.id, name: tk.document?.name ?? tk.name, img: tk.document?.texture?.src }))),
+    tokens: tokensNow(),
     missing: ed.stage.missing,
     // The scene's props and lights a world clip can name (main.mjs lends them).
     props: safeList(() => deps.world?.props?.()),
@@ -652,7 +654,7 @@ function libraryAct(act, val) {
 // The inspector's buttons and every panel's fields live in cutscene-editor-inspector.mjs.
 const insp = inspectorPart({
   get state() { return ed; },
-  edit, select, render, endGesture, switchTo, hint, screenDims, isField, setTime: (t) => setTime(t),
+  edit, select, render, endGesture, switchTo, hint, screenDims, isField, setTime: (t) => setTime(t), tokens: () => tokensNow(),
   deleteSelection: () => deleteSelection(),
 });
 const { inspectorAct, onFocusIn, onFocusOut, onInput, onChange, selClip, tokenSpot } = insp;

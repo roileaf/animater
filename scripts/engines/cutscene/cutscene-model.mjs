@@ -3,6 +3,7 @@
 // runs under plain node and the same numbers drive the editor, the preview and what the players see.
 
 import { normalizeFragments, FRAGMENT_BEHAVIORS } from '../fragments/fragments.mjs';
+import { FINISHER_PRESETS } from '../finishers/finisher-presets.mjs';
 import { WEATHERS } from '../motion/sky-weather.mjs';
 import { WIND_FROM } from '../motion/sky-light.mjs';
 
@@ -31,19 +32,64 @@ const ANIMS = ['fade', 'type', 'pop'];
 const SOURCES = ['animater', 'jb2a', 'file'];
 
 // ---- Pieces: a token broken apart (the fragments engine), from its clip's start to the end of the cutscene ----
-// "Drawn to the attacker" needs an attacker, which a cutscene does not have.
-export const FRAG_BEHAVIORS = Object.fromEntries(Object.entries(FRAGMENT_BEHAVIORS).filter(([k]) => k !== 'absorb'));
-const FRAG_KEYS = ['pattern', 'pieces', 'spread', 'spin', 'fall', 'drift', 'angle', 'seed', 'behavior', 'tint'];
+// A finisher's "drawn to the attacker" is drawn to a token the clip names (toward) here: a cutscene has no attacker.
+export const FRAG_BEHAVIORS = { ...FRAGMENT_BEHAVIORS, absorb: 'Drawn to a token' };
+// The Tokenshade looks the finishers lay over their pieces, offered by name (fragmentFx).
+export const FRAG_OVERLAYS = ['Ethereal', 'Frozen Solid', 'Burn away', 'Derez'];
+const FRAG_KEYS = ['pattern', 'pieces', 'spread', 'spin', 'fall', 'drift', 'fade', 'angle', 'seed', 'behavior', 'tint', 'fragmentFx'];
+const tokenRef = (v) => (typeof v === 'string' && v && v.length <= 64 ? v : undefined);
 
-// The clip's pieces settings, safe: every knob the fragments engine knows except the finisher-only ones. The cut is
-// always the clip's own angle (no attack to cut along).
+// The clip's pieces settings, safe: every knob the fragments engine knows, plus the tokens a finisher's attacker stands
+// for: the one the pieces fly into (toward) and the one whose blow the cut runs along (cutFrom; else the clip's angle).
 export function cleanFrag(raw) {
-  const n = normalizeFragments({ ...(raw && typeof raw === 'object' ? raw : {}), cut: 'fixed' });
-  if (n.behavior === 'absorb') delete n.behavior;
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const n = normalizeFragments({ ...r, cut: 'fixed' });
   const out = {};
   for (const k of FRAG_KEYS) if (n[k] !== undefined) out[k] = n[k];
+  if (out.fragmentFx !== undefined && !FRAG_OVERLAYS.includes(out.fragmentFx)) delete out.fragmentFx;
+  const toward = tokenRef(r.toward), cutFrom = tokenRef(r.cutFrom);
+  if (out.behavior === 'absorb') { if (toward) out.toward = toward; else delete out.behavior; }
+  if (cutFrom) out.cutFrom = cutFrom;
   if (!Number.isInteger(out.seed)) out.seed = Math.floor(Math.random() * 1e9);
   return out;
+}
+
+// The finishers that break their target into pieces, to start a clip from ("Like"): each one's pieces settings (no
+// seed: the clip keeps its own) and how long the pieces fly, in seconds.
+export function finisherPieces() {
+  const out = [];
+  for (const [id, p] of Object.entries(FINISHER_PRESETS)) {
+    let stage = null;
+    try { stage = (p.build().stages ?? []).find((q) => q.kind === 'motion' && q.motion === 'fragments'); } catch { stage = null; }
+    if (!stage) continue;
+    const n = normalizeFragments({ ...stage, cut: 'fixed' }), frag = {};
+    for (const k of FRAG_KEYS) if (k !== 'seed' && n[k] !== undefined) frag[k] = n[k];
+    out.push({ id, name: p.name, d: Math.round((Number(stage.duration) || 1400) / 100) / 10, frag });
+  }
+  return out;
+}
+
+// One change to a pieces clip from its inspector, as { frag } (and d, for a finisher's own length), or null for none.
+// "like" fills it from a finisher (keeping its own cut); drawn to a token and cut from a token start on the first
+// token that is not the broken one (tokenIds: the cutscene's tokens in the inspector's order); fade comes in seconds.
+export function fragEdit(clip, key, value, tokenIds = []) {
+  const own = clip?.frag ?? {}, other = tokenIds.find((id) => id && id !== clip?.on);
+  if (key === 'like') {
+    const f = finisherPieces().find((q) => q.id === value);
+    if (!f) return null;
+    const toward = f.frag.behavior === 'absorb' ? own.toward ?? other : undefined;
+    return { frag: cleanFrag({ ...f.frag, seed: own.seed, cutFrom: own.cutFrom, toward }), d: f.d };
+  }
+  const next = { ...own };
+  if (key === 'cutby') { if (value === 'token') next.cutFrom = own.cutFrom ?? other; else delete next.cutFrom; }
+  else if (key === 'fade') next.fade = Math.round((Number(value) || 0) * 1000);
+  else if (key === 'fragmentFx' && !value) delete next.fragmentFx;
+  else {
+    next[key] = value;
+    if (key === 'pattern') delete next.pieces;
+    if (key === 'behavior' && value === 'absorb' && !next.toward) next.toward = other;
+  }
+  return { frag: cleanFrag(next) };
 }
 
 // The tokens broken by time t: a pieces clip that has started hides its token for the rest of the cutscene.

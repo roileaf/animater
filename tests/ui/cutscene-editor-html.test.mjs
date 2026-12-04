@@ -498,13 +498,34 @@ test('pieces: library tab of cuts, inspector knobs, timeline row', () => {
   const insp = inspectorHtml(s);
   for (const f of ['frag-on', 'frag-pattern', 'frag-behavior', 'frag-tint', 'frag-pieces', 'frag-angle', 'frag-spread', 'frag-spin', 'frag-fall']) assert.match(insp, new RegExp(`data-field="${f}"`));
   assert.match(insp, /data-act="frag-reseed"/);
-  assert.ok(!/value="absorb"/.test(insp));
+  assert.match(insp, /value="absorb">Drawn to a token/);
   assert.match(insp, /<svg class="an-fragments-preview"/);
   // halves has one fixed count: no "How many" slider
   assert.ok(!/frag-pieces/.test(inspectorHtml({ ...s, cs: { ...s.cs, clips: [{ ...clip, frag: { pattern: 'halves', seed: 3 } }] } })));
   const tl = timelineHtml({ ...s, pps: 80 });
   assert.match(tl, /data-row="frag"/);
   assert.match(tl, /Shards · Goblin/);
+});
+
+test('pieces: like a finisher, cut along a token, drawn to a token, overlay, drift and fade', () => {
+  const clip = { id: 'p1', type: 'frag', t: 1, d: 1.5, on: 'T1', frag: { pattern: 'shards', pieces: 7, seed: 3, drift: 0.4, fade: 900 } };
+  const s = { cs: { length: 10, cam: [], tokens: {}, clips: [clip], waits: [] }, sel: { kind: 'clip', id: 'p1' }, tokens: { T1: { name: 'Goblin' }, T2: { name: 'Wizard' } }, t: 1 };
+  const insp = inspectorHtml(s);
+  assert.match(insp, /data-field="frag-like"[\s\S]*value="soul-drain">Soul drain/);
+  assert.match(insp, /data-act="frag-cutby" data-val="angle" class="on"/);
+  assert.match(insp, /data-field="frag-angle"/);
+  assert.ok(!/data-field="frag-cutfrom"/.test(insp));
+  assert.ok(!/data-field="frag-toward"/.test(insp));
+  assert.match(insp, /data-field="frag-fx"[\s\S]*value="Frozen Solid"/);
+  assert.match(insp, /data-field="frag-drift"[^>]*value="0.4"/);
+  assert.match(insp, /data-field="frag-fade"[^>]*value="0.9"/, 'fade in seconds');
+  // Cut from the Wizard, pieces drawn into the Wizard: the token pickers show (never the broken token itself), the angle goes.
+  const by = inspectorHtml({ ...s, cs: { ...s.cs, clips: [{ ...clip, frag: { ...clip.frag, cutFrom: 'T2', behavior: 'absorb', toward: 'T2' } }] } });
+  assert.match(by, /data-act="frag-cutby" data-val="token" class="on"/);
+  assert.match(by, /data-field="frag-cutfrom"[^>]*>(?:(?!<\/select>)[\s\S])*value="T2" selected>Wizard/);
+  assert.match(by, /data-field="frag-toward"[^>]*>(?:(?!<\/select>)[\s\S])*value="T2" selected>Wizard/);
+  assert.ok(!/data-field="frag-toward"[^>]*>(?:(?!<\/select>)[\s\S])*value="T1"/.test(by));
+  assert.ok(!/data-field="frag-angle"/.test(by));
 });
 
 test('World tab: break a token, props & lights, time of day, weather', () => {

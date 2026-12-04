@@ -58,7 +58,12 @@ function objectOf(clip, t, camWidth, tokens, cs) {
   if (clip.type === 'frag') {
     // The pieces fly from where the token stood when it broke (null: its own spot, it has no keys).
     const from = tokenAt(cs, clip.on, clip.t);
-    return { id: clip.id, type: 'frag', on: clip.on, alpha: 1, p: Math.min(1, Math.max(0, (t - clip.t) / clip.d)), d: clip.d, frag: clip.frag, from: from ? { x: from.x, y: from.y } : null };
+    // The token the pieces fly into, where it is as they arrive; the one whose blow the cut runs along, as it breaks
+    // (x, y null: no keys of its own, found on the map).
+    const place = (id, at) => { if (!id) return null; const q = tokenAt(cs, id, at); return { id, x: q ? q.x : null, y: q ? q.y : null }; };
+    const toward = clip.frag?.behavior === 'absorb' ? place(clip.frag.toward, clip.t + clip.d) : null, cutFrom = place(clip.frag?.cutFrom, clip.t);
+    return { id: clip.id, type: 'frag', on: clip.on, alpha: 1, p: Math.min(1, Math.max(0, (t - clip.t) / clip.d)), d: clip.d, frag: clip.frag, from: from ? { x: from.x, y: from.y } : null,
+      ...(toward ? { toward } : {}), ...(cutFrom ? { cutFrom } : {}) };
   }
   if (clip.type === 'text') {
     const look = textLook(clip, t);
@@ -366,19 +371,30 @@ export function createStage(deps = {}) {
   // clip's progress every frame (so scrubbing back and forth replays it exactly).
   let pieceMaker = null;
   function paintPieces(entry, obj) {
-    const key = JSON.stringify([obj.frag, obj.d, obj.from]);
+    const key = JSON.stringify([obj.frag, obj.d, obj.from, obj.toward, obj.cutFrom]);
     if (entry.piecesKey !== key) {
       try { entry.pieces?.destroy(); } catch { /* already gone */ }
       entry.pieces = null;
       entry.piecesKey = key;
       const cv = canvas(), token = cv?.tokens?.get?.(obj.on);
       if (!token?.mesh || token.mesh.destroyed || !globalThis.PIXI) return;
-      pieceMaker ??= createFragmentRenderer({ PIXI: globalThis.PIXI, grid: () => canvas()?.grid?.size ?? 100 });
-      const doc = token.document ?? {};
-      const x = (obj.from ? obj.from.x : doc.x ?? token.position?.x ?? 0) + (token.w ?? 0) / 2;
-      const y = (obj.from ? obj.from.y : doc.y ?? token.position?.y ?? 0) + (token.h ?? 0) / 2;
-      const frag = { ...obj.frag, cut: 'fixed', duration: Math.round(obj.d * 1000) };
-      try { entry.pieces = pieceMaker.start(token, frag, ((frag.angle ?? 0) * Math.PI) / 180, { x, y }); }
+      // The overlay (fragmentFx) is a Tokenshade preset main.mjs looks up by name (deps.tokenshade).
+      pieceMaker ??= createFragmentRenderer({ PIXI: globalThis.PIXI, grid: () => canvas()?.grid?.size ?? 100, tokenshade: (name) => deps.tokenshade?.(name) ?? null });
+      const centreOf = (t, at) => {
+        const d = t?.document ?? {};
+        return { x: (at && at.x !== null ? at.x : d.x ?? t?.position?.x ?? 0) + (t?.w ?? 0) / 2, y: (at && at.y !== null ? at.y : d.y ?? t?.position?.y ?? 0) + (t?.h ?? 0) / 2 };
+      };
+      const { x, y } = centreOf(token, obj.from);
+      const grid = cv?.grid?.size ?? 100;
+      const { toward: _t, cutFrom: _c, ...own } = obj.frag ?? {};
+      const frag = { ...own, cut: 'fixed', duration: Math.round(obj.d * 1000) };
+      // Drawn to a token: where it is, in squares from the broken one (the engine's "towards").
+      const into = obj.toward ? cv?.tokens?.get?.(obj.toward.id) : null;
+      if (into) { const c = centreOf(into, obj.toward); frag.towards = { x: (c.x - x) / grid, y: (c.y - y) / grid }; }
+      // Cut along a token's blow: from it to the broken one.
+      const by = obj.cutFrom ? cv?.tokens?.get?.(obj.cutFrom.id) : null, bc = by ? centreOf(by, obj.cutFrom) : null;
+      const cutAngle = bc && (bc.x !== x || bc.y !== y) ? Math.atan2(y - bc.y, x - bc.x) : ((frag.angle ?? 0) * Math.PI) / 180;
+      try { entry.pieces = pieceMaker.start(token, frag, cutAngle, { x, y }); }
       catch (error) { console.warn('Animater | cutscene pieces', error?.message ?? error); entry.pieces = null; }
     }
     try { entry.pieces?.update(obj.p); } catch { /* the token went away */ }

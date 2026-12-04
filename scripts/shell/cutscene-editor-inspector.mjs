@@ -2,7 +2,7 @@
 // inspector's, the library search, the timeline zoom, the top bar's cutscene list and "Tokens stay"). Split out of
 // cutscene-editor.mjs, which owns the editor state and hands this part what it needs through `host`. Foundry and the
 // DOM are touched only inside functions, so this file imports under plain node.
-import { tokenAt, setTokenKey, removeKey, addClip, keyNear, cleanFrag, setSunKey, PROP_DAMAGE, LIGHT_TURNS, LIGHT_ANIMS } from "../engines/cutscene/cutscene-model.mjs";
+import { tokenAt, setTokenKey, removeKey, addClip, keyNear, cleanFrag, fragEdit, setSunKey, PROP_DAMAGE, LIGHT_TURNS, LIGHT_ANIMS } from "../engines/cutscene/cutscene-model.mjs";
 import { libAct, attachFx } from "./cutscene-editor-timeline.mjs";
 import { WEATHERS } from "../engines/motion/sky-weather.mjs";
 import { WIND_FROM } from "../engines/motion/sky-light.mjs";
@@ -11,7 +11,7 @@ const FRAME_ON_SQUARES = 6;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 // host: { state (the open editor, read live), edit, select, render, endGesture, deleteSelection, switchTo, hint,
-// screenDims, isField }.
+// screenDims, isField, tokens (the cutscene's and the scene's tokens: id -> { name, gone }) }.
 export function inspectorPart(host) {
   const E = () => host.state;
   const { edit, select, render, endGesture, deleteSelection, switchTo, hint, screenDims, isField, setTime } = host;
@@ -49,14 +49,18 @@ export function inspectorPart(host) {
     edit(() => { attachFx(c, id, centre); });
   }
 
-  // Pieces settings go through the engine's own clean-up, so the stage never sees a value it does not know. A new cut
-  // pattern starts at that pattern's own piece count.
-  const FRAG_FIELDS = { "frag-pattern": "pattern", "frag-behavior": "behavior", "frag-tint": "tint", "frag-pieces": "pieces", "frag-spread": "spread", "frag-spin": "spin", "frag-fall": "fall", "frag-angle": "angle" };
+  // Pieces settings go through the model's fragEdit (the engine's own clean-up), so the stage never sees a value it does
+  // not know. The cutscene's tokens in the inspector's order (by name) pick the token a new "drawn to" or "cut from"
+  // starts on.
+  const FRAG_FIELDS = { "frag-pattern": "pattern", "frag-behavior": "behavior", "frag-tint": "tint", "frag-pieces": "pieces", "frag-spread": "spread", "frag-spin": "spin", "frag-fall": "fall", "frag-angle": "angle",
+    "frag-drift": "drift", "frag-fade": "fade", "frag-fx": "fragmentFx", "frag-toward": "toward", "frag-cutfrom": "cutFrom", "frag-like": "like" };
+  const tokenOrder = () => Object.entries(host.tokens?.() ?? {}).filter(([, t]) => !t.gone).sort((a, b) => String(a[1].name).localeCompare(String(b[1].name))).map(([id]) => id);
   function setFrag(c, key, v) {
     if (c?.type !== "frag") return;
-    const next = { ...c.frag, [key]: v };
-    if (key === "pattern") delete next.pieces;
-    c.frag = cleanFrag(next);
+    const out = fragEdit(c, key, v, tokenOrder());
+    if (!out) return;
+    c.frag = out.frag;
+    if (out.d) c.d = out.d;
   }
 
   function inspectorAct(act, val) {
@@ -144,6 +148,7 @@ export function inspectorPart(host) {
         return true;
       }
       case "clip-delete": deleteSelection(); return true;
+      case "frag-cutby": edit(() => { const c = selClip(); setFrag(c, "cutby", val); }); return true;
       case "frag-reseed": edit(() => { const c = selClip(); if (c?.type === "frag") c.frag = cleanFrag({ ...c.frag, seed: undefined }); }); return true;
       default: return false;
     }
@@ -177,9 +182,9 @@ export function inspectorPart(host) {
       case "size": if (c && n > 0) edit(() => { c.size = n; }, el, { parts: ["top", "tl"] }); break;
       case "fx-scale":
       case "img-scale": if (c && n > 0) edit(() => { c.scale = n; }, el, { parts: ["top", "tl"] }); break;
-      case "frag-pieces": case "frag-spread": case "frag-spin": case "frag-fall": case "frag-angle":
+      case "frag-pieces": case "frag-spread": case "frag-spin": case "frag-fall": case "frag-angle": case "frag-drift": case "frag-fade":
         if (c && Number.isFinite(n)) edit(() => { setFrag(c, FRAG_FIELDS[field], n); }, el, { parts: ["top", "tl"] });
-        if (el.nextElementSibling) el.nextElementSibling.textContent = `${n}${field === "frag-angle" || field === "frag-spin" ? "°" : ""}`;
+        if (el.nextElementSibling) el.nextElementSibling.textContent = `${n}${field === "frag-angle" || field === "frag-spin" ? "°" : field === "frag-fade" ? " s" : ""}`;
         break;
       case "light-bright":
         if (c?.type === "light" && Number.isFinite(n)) edit(() => { c.bright = clamp(n, 10, 200); }, el, { parts: ["top", "tl"] });
@@ -231,7 +236,8 @@ export function inspectorPart(host) {
       case "wx-wind": if (c?.type === "wx") edit(() => { if (Object.hasOwn(WIND_FROM, v)) c.windFrom = v; else delete c.windFrom; }); break;
       case "light-light": if (c?.type === "light" && v) edit(() => { c.light = v; }); break;
       case "prop-damage": if (c?.type === "prop" && PROP_DAMAGE.includes(v)) edit(() => { c.damage = v; }); break;
-      case "frag-pattern": case "frag-behavior": case "frag-tint": if (c && v) edit(() => { setFrag(c, FRAG_FIELDS[field], v); }); break;
+      case "frag-pattern": case "frag-behavior": case "frag-tint": case "frag-toward": case "frag-cutfrom": case "frag-like": if (c && v) edit(() => { setFrag(c, FRAG_FIELDS[field], v); }); break;
+      case "frag-fx": if (c) edit(() => { setFrag(c, "fragmentFx", v); }); break;
       case "jb-look":
         if (c && v) {
           const label = (E().lib.jb2a ?? []).find((g) => g.key === c.key)?.files?.find((f) => f.file === v)?.label;
