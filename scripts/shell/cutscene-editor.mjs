@@ -24,6 +24,7 @@ import { libraryFactory } from "./cutscene-library.mjs";
 import { inspectorPart } from "./cutscene-editor-inspector.mjs";
 import { presentCutscene, presenting, loadCutscenes, saveCutscene, deleteCutscene, initPresent, stopPresenting } from "./cutscene-present.mjs";
 import { CUT_TOURS, CUT_TOUR_ID, tourCast, runCutsceneTour } from "../ui/cutscene-tour.mjs";
+import { PRACTICE_OPS } from "./cutscene-practice-scene.mjs";
 import { EDITOR_CSS, editorHtml, topBarHtml, libraryHtml, inspectorHtml, timelineHtml, esc } from "../ui/cutscene-editor-html.mjs";
 import {
   undoRedo, snapshotOf, restoreSnapshot, timeFromX, snapTime, dragClip, dragKey, dragWait, dragLength, playStep,
@@ -96,8 +97,9 @@ const isControl = (el) => !!el?.closest?.("input, textarea, select") || !!el?.is
 
 // ---- Open / close ----
 
-// { fresh: true } opens it on a new cutscene (the 🎬 list's "+ New cutscene").
-export function openCutsceneEditor(id, { fresh: makeNew = false } = {}) {
+// { fresh: true } opens it on a new cutscene (the 🎬 list's "+ New cutscene"); { practice } on a tour's practice
+// cutscene alone (never saved).
+export function openCutsceneEditor(id, { fresh: makeNew = false, practice = null } = {}) {
   const game = globalThis.game, canvas = cv(), doc = globalThis.document;
   if (!game?.user?.isGM || !canvas?.ready || !canvas.scene || !doc?.createElement || !canvas.app?.ticker) return false;
   if (ed) {
@@ -109,10 +111,10 @@ export function openCutsceneEditor(id, { fresh: makeNew = false } = {}) {
   }
   if (presenting()) { notify("warn", "A cutscene is playing: stop it first."); return false; }
   const scene = canvas.scene;
-  const all = loadCutscenes(scene);
-  let cs = (id && all[id]) || Object.values(all)[0];
+  const all = practice ? { [practice.id]: practice } : loadCutscenes(scene);
+  let cs = practice ?? ((id && all[id]) || Object.values(all)[0]);
   let fresh = false;
-  if (!cs || makeNew) { cs = newCutscene(`Cutscene ${Object.keys(all).length + 1}`); all[cs.id] = cs; fresh = true; }
+  if (!cs || (makeNew && !practice)) { cs = newCutscene(`Cutscene ${Object.keys(all).length + 1}`); all[cs.id] = cs; fresh = true; }
   try {
     ed = {
       scene, all, cs, t: 0, playing: false, held: false, view: "dir", follow: true, sel: null, pps: 80,
@@ -890,48 +892,53 @@ function mediaSize(file) {
   return null;
 }
 
-// ---- "Show me": a guided tour on a practice cutscene (../ui/cutscene-tour.mjs) ----
-// The practice is a fresh cutscene with its own undo, never saved (scheduleSave and flushSave skip its id). When the
-// tour ends (Finish, Stop, Esc, a real click elsewhere, an error, or the editor closing), the GM's own cutscene comes
-// back with its playhead, selection, library tab, view and undo steps. `run` is the tour (a test lends its own).
-// Returns the tour's promise, or null when it cannot start (one already running, or too few tokens on the scene).
+// ---- "Show me": a guided tour on a made-up scene (./cutscene-practice-scene.mjs, ../ui/cutscene-tour.mjs) ----
+// The tour never touches the GM's own scenes or tokens: it makes a temporary scene with two made-up tokens, shows it on
+// this screen only, and opens the editor there on a practice cutscene with its own undo, never saved (scheduleSave and
+// flushSave skip its id). When the tour ends (Finish, Stop, Esc, a real click elsewhere, an error, or the editor
+// closing), the GM's scene comes back with the editor on their cutscene, its playhead, selection, library tab, view and
+// undo steps, and the made-up scene is deleted. `run` is the tour and `ops` the scene work (a test lends its own).
+// Returns the tour's promise, or null when it cannot start (one already running).
+let touringNow = false;
 const liveTokens = () => placeables().filter((tk) => tk?.id && tk.visible !== false).map((tk) => ({ id: tk.id, name: tk.document?.name ?? tk.name }));
-export function startCutsceneTour(which, run = runCutsceneTour) {
-  const e = ed;
-  if (!e || e.touring || e.hidden) return null;
+export function startCutsceneTour(which, run = runCutsceneTour, ops = PRACTICE_OPS) {
+  const was = ed;
+  if (!was || was.touring || was.hidden || touringNow) return null;
+  touringNow = true;
   const tour = Object.hasOwn(CUT_TOURS, which) ? which : "first";
-  const cast = tourCast(liveTokens(), CUT_TOURS[tour].tokens);
-  if (!cast) { notify("warn", CUT_TOURS[tour].need); return null; }
-  flushSave(e);
+  flushSave(was);
   pause();
-  e.stage.stopSounds();
-  const saved = { id: e.cs.id, t: e.t, sel: e.sel, view: e.view, follow: e.follow, lib: e.lib, history: e.history };
-  const practice = newCutscene("Practice");
-  practice.id = CUT_TOUR_ID;
-  e.all[CUT_TOUR_ID] = practice;
-  Object.assign(e, { cs: practice, touring: true, tourMenu: false, tourStop: new AbortController(), t: 0, sel: null, view: "dir", follow: true, lib: { ...e.lib, tab: "fx" }, history: undoRedo(HISTORY), gesture: null, lastPan: null });
-  e.rev++;
+  was.stage.stopSounds();
+  was.tourMenu = false;
+  was.touring = true;
+  render("top");
+  const back = { scene: was.scene, id: was.cs.id, t: was.t, sel: was.sel, view: was.view, follow: was.follow, lib: was.lib, history: was.history };
+  return (async () => {
+    let scene = null;
+    try {
+      try { scene = await ops.make(); } catch (error) { notify("warn", "Could not make the practice scene for the tour."); throw error; }
+      closeCutsceneEditor();
+      if (!(await ops.go(scene))) throw new Error("the practice scene did not show");
+      const practice = newCutscene("Practice");
+      practice.id = CUT_TOUR_ID;
+      if (!openCutsceneEditor(null, { practice })) throw new Error("the editor did not open on the practice scene");
+      const cast = tourCast(liveTokens(), CUT_TOURS[tour].tokens);
+      if (!cast) throw new Error("the practice scene has no tokens");
+      await practiceTour(ed, tour, cast, run);
+    } catch (error) {
+      console.error("Animater | cutscene tour", error);
+    } finally {
+      await goBack(back, scene, ops);
+      touringNow = false;
+    }
+  })();
+}
+
+// The tour itself, in the editor open on the practice cutscene.
+function practiceTour(e, tour, cast, run) {
+  Object.assign(e, { touring: true, tourMenu: false, tourStop: new AbortController(), t: 0, sel: null, view: "dir", follow: true, lib: { ...e.lib, tab: "fx" }, history: undoRedo(HISTORY) });
   render();
   const quiet = () => { try { e.canvasEdit?.cancelGesture?.(); e.canvasEdit?.closeWords?.(false); } catch (error) { console.warn("Animater | cutscene tour", error); } };
-  let back = false;
-  const putBack = () => {
-    if (back) return;
-    back = true;
-    delete e.all[CUT_TOUR_ID];
-    e.touring = false;
-    e.tourStop = null;
-    if (ed !== e) return; // the editor closed under the tour
-    quiet();
-    pause();
-    e.stage.stopSounds();
-    clearTimeout(e.saveTimer);
-    e.savePending = false;
-    let cs = e.all[saved.id] ?? Object.values(e.all)[0];
-    if (!cs) { cs = newCutscene("Cutscene 1"); e.all[cs.id] = cs; scheduleSave(); }
-    Object.assign(e, { cs, t: Math.min(saved.t, cs.length), sel: saved.sel, view: saved.view, follow: saved.follow, lib: saved.lib, history: saved.history, gesture: null, lastPan: null });
-    e.rev++;
-    render();
-  };
   const host = {
     get root() { return e.panels?.root ?? null; },
     signal: e.tourStop.signal,
@@ -959,10 +966,29 @@ export function startCutsceneTour(which, run = runCutsceneTour) {
       render();
     },
   };
-  return Promise.resolve()
-    .then(() => run(host, tour, cast))
-    .catch((error) => console.error("Animater | cutscene tour", error))
-    .finally(putBack);
+  return Promise.resolve().then(() => run(host, tour, cast)).finally(() => { if (ed === e) quiet(); });
+}
+
+// Back to the GM's scene and their cutscene as they left it; the made-up scene is deleted. Each step runs even if one
+// throws.
+async function goBack(back, scene, ops) {
+  const step = async (what, fn) => { try { await fn(); } catch (error) { console.warn(`Animater | cutscene tour (${what})`, error); } };
+  if (ed?.cs?.id === CUT_TOUR_ID) await step("close", () => closeCutsceneEditor());
+  const home = ops.scene?.(back.scene?.id) ?? back.scene;
+  if (scene && cv()?.scene?.id !== home?.id) await step("scene", () => ops.go(home));
+  await step("editor", () => {
+    if (!ed) openCutsceneEditor(back.id);
+    const e = ed;
+    if (!e) return;
+    e.touring = false;
+    e.tourStop = null;
+    if (e.cs.id !== back.id && e.all[back.id]) switchTo(back.id);
+    if (e.cs.id === back.id) Object.assign(e, { t: Math.min(back.t, e.cs.length), sel: back.sel, history: back.history });
+    Object.assign(e, { view: back.view, follow: back.follow, lib: { ...back.lib, recipes: e.lib.recipes, jb2a: e.lib.jb2a ?? back.lib.jb2a, images: e.lib.images?.length ? e.lib.images : back.lib.images, sounds: e.lib.sounds?.length ? e.lib.sounds : back.lib.sounds }, lastPan: null });
+    e.rev++;
+    render();
+  });
+  if (scene) await step("drop", () => ops.drop(scene));
 }
 
 // ---- What the plug-ins (map editing, library) get ----

@@ -566,85 +566,119 @@ test('clipFromPayload: a finisher card dropped on a token plays it there, at its
   assert.equal(clipFromPayload('fin:nope', { t: 2, on: 'G' }), null);
 });
 
-// ---- The "Show me" tours: a practice cutscene that is never saved, and the GM's own put back ----
+// ---- The "Show me" tours: a made-up scene with made-up tokens, a practice cutscene that is never saved, and the GM's
+// own scene and cutscene put back ----
 import { startCutsceneTour } from '../../scripts/shell/cutscene-editor.mjs';
 const settle = (ms = 10) => new Promise((r) => setTimeout(r, ms));
-function tourRig(names = ['Goblin', 'Archer']) {
+const tok = (id, name, x) => ({ id, name, visible: true, w: 100, h: 100, document: { name, x, y: 0, texture: {} } });
+// The GM's scene s1 (Goblin, Archer) and fake practice-scene ops: making it, viewing a scene (the canvas then shows its
+// tokens), dropping it.
+function tourRig({ failMake = false } = {}) {
   const r = openRig();
   const writes = [];
-  globalThis.canvas.scene.update = async (data) => { writes.push(Object.keys(data)[0]); };
-  globalThis.canvas.tokens.placeables = names.map((name, i) => ({ id: `T${i}`, name, visible: true, w: 100, h: 100, document: { name, x: i * 100, y: 0, texture: {} } }));
-  return { ...r, writes };
+  const own = globalThis.canvas.scene;
+  // Saves land in the scene's flags, as Foundry's update would write them.
+  own.update = async (data) => { for (const [k, v] of Object.entries(data)) { writes.push(`s1:${k}`); const path = k.split('.'); let o = own; for (const part of path.slice(0, -1)) o = (o[part] ??= {}); o[path.at(-1)] = structuredClone(v); } };
+  const mine = [tok('T0', 'Goblin', 0), tok('T1', 'Archer', 100)];
+  globalThis.canvas.tokens.placeables = mine;
+  const practice = { id: 'p1', flags: {}, update: async (data) => { writes.push(`p1:${Object.keys(data)[0]}`); } };
+  const log = [];
+  const ops = {
+    make: async () => { log.push('make'); if (failMake) throw new Error('no'); return practice; },
+    go: async (scene) => {
+      log.push(`go:${scene.id}`);
+      globalThis.canvas.scene = scene;
+      globalThis.canvas.tokens.placeables = scene === practice ? [tok('P1', 'Brute', 1500), tok('P0', 'Aria', 1000)] : mine;
+      return true;
+    },
+    drop: async (scene) => { log.push(`drop:${scene.id}`); },
+    scene: (id) => (id === 's1' ? own : id === 'p1' ? practice : null),
+  };
+  return { ...r, writes, log, ops };
 }
 
-test('a tour runs on a practice cutscene that is never saved, then puts the GM\'s own cutscene back', async () => {
+test('a tour runs on a made-up scene with made-up tokens and a practice cutscene, then puts the GM back', async () => {
   const r = tourRig();
   try {
     r.open();
-    const api = r.api();
-    const mine = api.cs.id;
-    api.edit((cs) => { cs.waits.push(2); });
-    api.select({ kind: 'wait', t: 2 });
-    api.setTime(1.5);
-    api.state.lib.tab = 'sound';
+    const api = () => r.api();
+    const mine = api().cs.id;
+    api().edit((cs) => { cs.waits.push(2); });
+    api().select({ kind: 'wait', t: 2 });
+    api().setTime(1.5);
+    api().state.lib.tab = 'sound';
     let seen = null;
     const done = startCutsceneTour('finish', async (host, tour, cast) => {
-      seen = { tour, cast, id: api.cs.id, name: api.cs.name, undo: api.state.history.canUndo, t: api.state.t, sel: api.state.sel };
+      seen = { tour, cast, scene: globalThis.canvas.scene.id, id: api().cs.id, name: api().cs.name, list: Object.keys(api().state.all), undo: api().state.history.canUndo, t: api().state.t };
       const snap = host.snapshot();
-      api.edit((cs) => { cs.waits.push(4); });
+      api().edit((cs) => { cs.waits.push(4); });
       assert.equal(host.practice(), true);
       host.restore(snap);
-      assert.deepEqual(api.cs.waits, [], 'a step snapshot puts the practice back');
-      assert.equal(api.cs.id, 'tour-practice');
-      api.edit((cs) => { cs.waits.push(5); });
+      assert.deepEqual(api().cs.waits, [], 'a step snapshot puts the practice back');
+      api().edit((cs) => { cs.waits.push(5); });
       await settle(600); // past the editor's save delay
-    });
+    }, r.ops);
     assert.ok(done instanceof Promise);
     await done;
-    assert.deepEqual(seen.cast, { a: { id: 'T1', name: 'Archer' }, b: { id: 'T0', name: 'Goblin' } });
-    assert.equal(seen.tour, 'finish');
-    assert.deepEqual([seen.id, seen.name, seen.undo, seen.t, seen.sel], ['tour-practice', 'Practice', false, 0, null]);
-    assert.equal(r.writes.filter((k) => k.includes('tour-practice')).length, 0, 'the practice is never written');
-    assert.equal(api.cs.id, mine);
-    assert.deepEqual(api.cs.waits, [2]);
-    assert.equal(api.state.t, 1.5);
-    assert.deepEqual(api.state.sel, { kind: 'wait', t: 2 });
-    assert.equal(api.state.lib.tab, 'sound');
-    assert.equal(api.state.history.canUndo, true, 'the GM\'s own undo steps come back');
-    assert.equal(api.state.touring, false);
-    assert.equal(api.state.all['tour-practice'], undefined);
+    assert.deepEqual(seen.cast, { a: { id: 'P0', name: 'Aria' }, b: { id: 'P1', name: 'Brute' } });
+    assert.deepEqual([seen.tour, seen.scene, seen.id, seen.name, seen.undo, seen.t], ['finish', 'p1', 'tour-practice', 'Practice', false, 0]);
+    assert.deepEqual(seen.list, ['tour-practice'], 'only the practice in the list');
+    assert.deepEqual(r.log, ['make', 'go:p1', 'go:s1', 'drop:p1']);
+    assert.equal(r.writes.filter((k) => k.includes('tour-practice') || k.startsWith('p1')).length, 0, 'nothing written to the practice scene');
+    assert.equal(globalThis.canvas.scene.id, 's1');
+    assert.equal(api().cs.id, mine);
+    assert.deepEqual(api().cs.waits, [2]);
+    assert.equal(api().state.t, 1.5);
+    assert.deepEqual(api().state.sel, { kind: 'wait', t: 2 });
+    assert.equal(api().state.lib.tab, 'sound');
+    assert.equal(api().state.history.canUndo, true, 'the GM\'s own undo steps come back');
+    assert.equal(api().state.touring, false);
   } finally { r.done(); }
 });
 
-test('a tour needs its tokens on the scene, and only one runs at a time', async () => {
-  const r = tourRig(['Goblin']);
+test('a practice scene that cannot be made leaves the GM where they were, with a warning', async () => {
+  const r = tourRig({ failMake: true });
+  const err = console.error; console.error = () => {};
   try {
     r.open();
+    const mine = r.api().cs.id;
     let ran = 0;
-    assert.equal(startCutsceneTour('finish', async () => { ran++; }), null);
-    assert.match(r.warned.at(-1), /two tokens/i);
-    let release;
-    const done = startCutsceneTour('first', () => new Promise((ok) => { ran++; release = ok; }));
-    await settle();
-    assert.equal(startCutsceneTour('first', async () => { ran++; }), null);
+    await startCutsceneTour('first', async () => { ran++; }, r.ops);
+    assert.equal(ran, 0);
+    assert.match(r.warned.at(-1), /practice scene/i);
+    assert.equal(globalThis.canvas.scene.id, 's1');
+    assert.equal(r.api().cs.id, mine);
+    assert.equal(r.api().state.touring, false);
+  } finally { console.error = err; r.done(); }
+});
+
+test('only one tour runs at a time', async () => {
+  const r = tourRig();
+  try {
+    r.open();
+    let ran = 0, release;
+    const done = startCutsceneTour('first', () => new Promise((ok) => { ran++; release = ok; }), r.ops);
+    await settle(20);
+    assert.equal(startCutsceneTour('first', async () => { ran++; }, r.ops), null);
     release();
     await done;
     assert.equal(ran, 1);
   } finally { r.done(); }
 });
 
-test('closing the editor mid-tour stops the tour and saves nothing of the practice', async () => {
+test('closing the editor mid-tour stops the tour and still takes the GM back', async () => {
   const r = tourRig();
   try {
     r.open();
     let aborted = false;
-    const done = startCutsceneTour('first', (host) => new Promise((ok) => { host.signal.addEventListener('abort', () => { aborted = true; ok(); }); }));
-    await settle();
+    const done = startCutsceneTour('first', (host) => new Promise((ok) => { host.signal.addEventListener('abort', () => { aborted = true; ok(); }); }), r.ops);
+    await settle(20);
     r.api().edit((cs) => { cs.waits.push(3); });
     closeCutsceneEditor();
     await done;
-    await settle(50);
     assert.equal(aborted, true);
-    assert.equal(r.writes.filter((k) => k.includes('tour-practice')).length, 0);
+    assert.deepEqual(r.log, ['make', 'go:p1', 'go:s1', 'drop:p1']);
+    assert.equal(r.writes.filter((k) => k.includes('tour-practice') || k.startsWith('p1')).length, 0);
+    assert.equal(editorOpen(), true, 'back in the editor on the GM\'s scene');
   } finally { r.done(); }
 });

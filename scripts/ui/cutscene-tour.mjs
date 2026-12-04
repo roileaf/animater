@@ -1,8 +1,9 @@
-// "Show me" in the cutscene editor: two guided tours on a practice cutscene that is never saved (id tour-practice).
+// "Show me" in the cutscene editor: two guided tours on a made-up scene with made-up tokens (../shell/cutscene-practice-scene.mjs),
+// in a practice cutscene that is never saved (id tour-practice).
 // The engine is shared with Flash and the Finishers studio (./tour-engine.mjs); this file holds the steps and the
 // editor's own hand: scrubbing the timeline, dragging on the map, and dropping library cards onto the map or a timeline
-// row the way a real drag would. The editor (../shell/cutscene-editor.mjs startCutsceneTour) opens the practice, lends a host
-// and puts the GM's own cutscene back when the tour ends.
+// row the way a real drag would. The editor (../shell/cutscene-editor.mjs startCutsceneTour) makes the scene, opens the practice,
+// lends a host, and takes the GM back to their own scene and cutscene when the tour ends.
 //
 // Each step names the selectors it clicks (`targets`) and the library tab it runs on (`tab`):
 // tests/shell/cutscene-tour.test.mjs checks they are on screen in the editor's HTML, so a UI rename breaks a test.
@@ -11,11 +12,11 @@ import { runTour, wait, center, Interrupted } from "./tour-engine.mjs";
 export const CUT_TOUR_ID = "tour-practice";
 
 export const CUT_TOURS = Object.freeze({
-  first: { label: "A first cutscene", detail: "The camera frame, a token walking, an effect and words.", tokens: 1, need: "Put a token on this scene first: the tour moves it." },
-  finish: { label: "A finishing blow", detail: "Dusk, rain, and one token launching another.", tokens: 2, need: "This tour needs two tokens on the scene: one strikes, the other is finished." },
+  first: { label: "A first cutscene", detail: "The camera frame, a token walking, an effect and words.", tokens: 1 },
+  finish: { label: "A finishing blow", detail: "Dusk, rain, and one token launching another.", tokens: 2 },
 });
 
-// The tokens the tour uses: the scene's, by name (A, then B).
+// The tokens the tour uses: the practice scene's made-up ones, by name (A, then B).
 export function tourCast(live, need = 1) {
   const list = [...(live ?? [])].filter((t) => t?.id).sort((x, y) => String(x.name ?? "").localeCompare(String(y.name ?? "")));
   if (list.length < need || !list.length) return null;

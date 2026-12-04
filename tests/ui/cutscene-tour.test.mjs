@@ -12,7 +12,7 @@ test('two cutscene tours: a first cutscene and a finishing blow', () => {
   assert.deepEqual(Object.keys(CUT_TOURS), ['first', 'finish']);
   assert.equal(CUT_TOURS.first.tokens, 1);
   assert.equal(CUT_TOURS.finish.tokens, 2);
-  for (const t of Object.values(CUT_TOURS)) { assert.ok(t.label); assert.ok(t.detail); assert.ok(t.need); }
+  for (const t of Object.values(CUT_TOURS)) { assert.ok(t.label); assert.ok(t.detail); }
   assert.equal(CUT_TOUR_ID, 'tour-practice');
 });
 
