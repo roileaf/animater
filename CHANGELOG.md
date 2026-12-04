@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.19.1
+
+- **Cutscenes from a journal.** Write `@Cutscene[The ambush]` in a journal page (or `@Cutscene[The ambush]{Watch the ambush}` for your own words), or drag a cutscene by its grip from the 🎬 list into the journal editor, which writes a link that survives renaming. The GM sees a 🎬 link that shows the cutscene to everyone; players see just the words. A cutscene that belongs to another scene switches everyone to that scene first and plays once the players have it loaded (at most about 8 seconds; anyone later joins it where it is). A deleted cutscene's link shows struck out.
+- **Cutscene macros reach every scene.** `api.cutscene.present(nameOrId, { scene })` now finds a cutscene on any scene (this one first, or only the one named), switching scene as a journal link does, and `api.cutscene.link(nameOrId)` returns the journal link for it.
+
 ## 4.19.0
 
 - **Cutscenes.** A new 🎬 Cutscenes tool (the clapperboard, beside Moments) lays out a short scene on a timeline and plays it on every screen at once. It opens a list of the scene's cutscenes: **Show** plays one to everyone, the pencil opens it in the editor, and a cutscene dragged onto the hotbar becomes a one-click macro. The editor docks around the live map: drag a box on the map for the camera frame and drag its edge later on to glide it, drag tokens at a later moment to walk them, and drop effects (Animater's own or JB2A), words, pictures, videos and sounds from the library onto the map, onto a token or onto the timeline. Words and pictures can glide between moves, effects can ride on a token, and ⏸ Wait here holds the cutscene until you press Continue. **Director view** shows the whole map with the camera frame; **Player view** shows exactly what players will see. **Tokens stay where it ends** keeps every token where the cutscene left it. Everything has undo and redo.
