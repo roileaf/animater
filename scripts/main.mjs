@@ -18395,6 +18395,8 @@ Hooks.once("ready", () => {
       chimneyPuffs: () => chimneySmoke.size,
       // Shake dust down from the ceiling at a point, as a heavy step would (weight 4 Large – 8 Gargantuan).
       // Rats and bats now in this scene, and drips over an area (flat x, y pairs), whatever the scene says.
+      // One of the immersion menu's demos (IMMERSION_DEMOS) on this screen only: { note, undo }. The welcome tour calls undo after.
+      immersionDemo: (id) => immersionDemo(id),
       verminHere: (count = 10) => { const b = canvas.dimensions.sceneRect; const holes = ratHolesAt(ratWalls(), { grid: canvas.grid.size, lit: litForRats, count: 6 }); vermin.populate({ spots: ratSpots(), holes, count, lit: litForRats, grid: canvas.grid.size, bats: 3, area: { x: b.x, y: b.y, w: b.width, h: b.height } }); return vermin.count; },
       // A cavern feature in a box on this screen only ({ kind: "lava" | "mist" | "fungus-blue" | "crystals-rose" | "webs" ..., x, y, w, h }); none: clear.
       // The ceiling coming down here for everyone (GM; kept with the scene), or all the rubble cleared.

@@ -81,7 +81,7 @@ export function createRegionPanel({ flagsOf, save, edit, roof = { has: hasRoof, 
     };
     const more = (key, label, build) => {
       const on = mores.has(key), line = button('', 'an-rp-more', () => { if (on) mores.delete(key); else mores.add(key); draw(); });
-      line.setAttribute('aria-expanded', String(on)); line.append(icon(on ? 'fa-caret-down' : 'fa-caret-right'), element('span', '', label));
+      line.setAttribute('aria-expanded', String(on)); line.setAttribute('data-more', key); line.append(icon(on ? 'fa-caret-down' : 'fa-caret-right'), element('span', '', label));
       return on ? [line, ...build()] : [line];
     };
     const c = { doc, own, floor, kind, at: open_.at ?? null, act, toFloor, roofed: !!roof.has(doc), setRoof: setRoofNow, more, texture, season, fireSpreads, presets, weathers, close, edit, saving: () => saving > 0, brush, repairDecor, lifted, refreezeIce, cliffWalls, addCrossing, cliffView, markRocks };

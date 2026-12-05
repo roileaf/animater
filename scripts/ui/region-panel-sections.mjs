@@ -327,7 +327,7 @@ export const SECTIONS = {
       const set = (to) => { if (c.saving?.()) return; const next = Math.max(0, Math.min(most, to)); if (next !== n) act({ regionAnimals: { ...now, [k]: String(next) } }); };
       const b = button('', n ? 'an-rp-animal an-rp-on' : 'an-rp-animal', () => set(n + 1));
       b.addEventListener('contextmenu', (e) => { e.preventDefault(); set(n - 1); });
-      b.setAttribute('aria-label', `${label}: ${n}`); tip(b, `${n === 0 ? 'None' : n}. Click for one more, right-click for one fewer.`);
+      b.setAttribute('aria-label', `${label}: ${n}`); b.setAttribute('data-animal', k); tip(b, `${n === 0 ? 'None' : n}. Click for one more, right-click for one fewer.`);
       b.append(icon(ANIMAL_ICONS[k] ?? 'fa-paw'), element('span', '', label), element('div', 'an-rp-count', String(n)));
       return b;
     };
@@ -345,7 +345,7 @@ export const SECTIONS = {
     const named = KEEP_OUT.filter(([k]) => keeps(k)).map(([, label]) => label.toLowerCase());
     parts.push(...c.more('keep', `Keep out: ${named.length ? named.join(', ') : 'none'}`, () => {
       const chips = element('div', 'an-rp-chips');
-      for (const [k, label] of KEEP_OUT) { const on = keeps(k), b = button(label, on ? 'an-rp-on' : '', () => act({ keepOut: { ...kept, [k]: !on } })); b.setAttribute('aria-pressed', String(on)); chips.append(b); }
+      for (const [k, label] of KEEP_OUT) { const on = keeps(k), b = button(label, on ? 'an-rp-on' : '', () => act({ keepOut: { ...kept, [k]: !on } })); b.setAttribute('aria-pressed', String(on)); b.setAttribute('data-keep-out', k); chips.append(b); }
       return [tip(chips, 'The creatures picked never come in here: a sealed room, a shrine, a garden. High fliers go round it.')];
     }));
     return parts;
