@@ -58,7 +58,8 @@ test('workspaceAt borrows a workspace already open: never tracked, its workspace
   assert.equal(tracked.length, 0);
   assert.equal(borrowed.length, 1);
   assert.deepEqual(log, [], 'nothing redrawn during the tour');
-  borrowed[0]();
+  // The redraw runs while the window is still open (a closed one is left alone).
+  await withGlobals(p.over, async () => { borrowed[0](); });
   assert.deepEqual(log, ['workspace.render'], "the app's own render never runs");
   assert.ok(did.some(([n, sel]) => n === 'click' && /data-page="recipes"/.test(sel)));
   assert.ok(!did.some(([n, sel]) => n === 'click' && /data-tool|data-control/.test(sel)), 'it did not open it again');
@@ -92,8 +93,30 @@ test('workspaceAt on an open workspace borrows once however many steps visit it'
     await workspaceAt(hand, ctx, 'recipes');
   });
   assert.equal(borrowed.length, 1);
-  for (const f of borrowed) f();
+  await withGlobals(p.over, async () => { for (const f of borrowed) f(); });
   assert.deepEqual(log, ['workspace.render']);
+});
+
+test("workspaceAt saves the GM's studio before its page click closes it, and puts it back after", async () => {
+  const w = fakeWorkspace();
+  w.drafts.set('mine', { id: 'mine', name: 'GM draft' });
+  w.dirty.add('mine');
+  Object.assign(w, { page: 'recipes', studio: true, selected: 'mine' });
+  const app = { rendered: true, workspace: w };
+  const p = page({ present: [`${WORKSPACE} .an-root`], apps: new Map([['animater-workspace', app]]) });
+  const { hand } = fakeHand();
+  // A Recipes click while the studio is open closes it (workspace.mjs).
+  const click = hand.click;
+  hand.click = async (sel) => { if (/data-page/.test(sel)) w.studio = false; return click(sel); };
+  const borrowed = [];
+  const ctx = { track() {}, borrow: (f) => borrowed.push(f), hold() {} };
+  await withGlobals(p.over, async () => {
+    await workspaceAt(hand, ctx, 'recipes');
+    enterStudio(ctx, 'recipes', standIn());
+    assert.equal(borrowed.length, 1, 'one save for the whole play');
+    for (const f of borrowed) f();
+  });
+  assert.deepEqual([w.studio, w.selected, w.page, w.drafts.has('tour-practice'), w.dirty.has('mine')], [true, 'mine', 'recipes', false, true]);
 });
 
 test('workspaceAt tracks the workspace it opened even when .an-root came late, and gives null', async () => {

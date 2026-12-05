@@ -122,18 +122,36 @@ export async function sheetTab(hand, sheet) {
 
 // ---- the Animater workspace
 export const WORKSPACE = "#animater-workspace";
-const borrowedBy = new WeakMap();
+// The GM's own workspace as it was before this play first touched it (its page, studio, selection, drafts): saved once
+// per play, put back and redrawn once the tour has ended (ctx.borrow). Saved at the first touch of any kind, a page
+// click included: seen live, a chapter opening Recipes first closed the GM's studio (a Recipes click does that), and
+// the studio saved after it came back closed. Saved per play, not per window: a second chapter play must save the
+// GM's state as it is then. Chapters stay open and the GM may close the window meanwhile: only a workspace still on
+// screen is put back.
+const studioSaved = new WeakMap();
+function keepGmWorkspace(ctx, w) {
+  if (!w) return;
+  let saved = studioSaved.get(ctx);
+  if (!saved) studioSaved.set(ctx, saved = new WeakMap());
+  if (saved.has(w)) return;
+  // A workspace that can't be read as a studio is still redrawn.
+  let state = null;
+  try { state = studioState(w); } catch { /* redrawn only */ }
+  saved.set(w, state);
+  ctx.borrow?.(() => {
+    if (workspaceOf() !== w) return;
+    if (state) restoreStudio(w, state);
+    w.render?.();
+  });
+}
 // The workspace on one of its pages: its selector, or null if it never came. One the GM already had open is never
 // closed and never rendered again as an AnimaterApp (that rebuilds .an-root and loses their unsaved drafts): only its
-// workspace is redrawn, once the tour has ended (ctx.borrow). Otherwise it is opened from the Animater button, or from
+// workspace is put back and redrawn, once the tour has ended. Otherwise it is opened from the Animater button, or from
 // the open key when the button is hidden (showControlButton), and closes with the tour.
 export async function workspaceAt(hand, ctx, page) {
   const was = appById("animater-workspace");
   if (was?.rendered) {
-    // One redraw per workspace per tour (a ctx is one play), however many steps visit it.
-    let seen = borrowedBy.get(ctx);
-    if (!seen) borrowedBy.set(ctx, seen = new WeakSet());
-    if (!seen.has(was)) { seen.add(was); ctx.borrow?.(() => was.workspace?.render?.()); }
+    keepGmWorkspace(ctx, was.workspace);
   } else {
     await animaterControls(hand, "animater");
     if (here(tool("animater"))) await hand.click(tool("animater"));
@@ -149,22 +167,13 @@ export async function workspaceAt(hand, ctx, page) {
 // The workspace object of the open Animater window, else null.
 export const workspaceOf = () => appById("animater-workspace")?.workspace ?? null;
 // The studio showing a practice draft (id tour-practice, which the workspace never saves, duplicates or deletes) on
-// `page`. The GM's own studio (their drafts, page, selection) is saved the first time a chapter play enters it, and put
-// back once the tour has ended (ctx.borrow); a workspace the tour opened itself closes with the tour. The practice
-// draft is held for Back and Replay (ctx.hold). Null when no workspace is open.
-// Saved per play, not per window: a second chapter play must save the GM's state as it is then.
-const studioSaved = new WeakMap();
+// `page`. The GM's own studio (their drafts, page, selection) is kept as above (keepGmWorkspace); a workspace the tour
+// opened itself closes with the tour. The practice draft is held for Back and Replay (ctx.hold). Null when no
+// workspace is open.
 export function enterStudio(ctx, page, draft) {
   const w = workspaceOf();
   if (!w) return null;
-  let saved = studioSaved.get(ctx);
-  if (!saved) studioSaved.set(ctx, saved = new WeakMap());
-  if (!saved.has(w)) {
-    const state = studioState(w);
-    saved.set(w, state);
-    // Chapters stay open and the GM may close the window meanwhile: only a workspace still on screen is put back.
-    ctx.borrow?.(() => { if (workspaceOf() !== w) return; restoreStudio(w, state); w.render(); });
-  }
+  keepGmWorkspace(ctx, w);
   // Held before anything changes: after Stop it throws Interrupted and the GM's studio is left as the tour put it back.
   ctx.hold?.("studio", { snapshot: () => stepSnapshot(w), restore: (s) => restoreStep(w, s, page) });
   w.stopEditorPreview?.();
