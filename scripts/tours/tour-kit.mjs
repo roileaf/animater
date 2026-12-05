@@ -8,6 +8,7 @@ import { Interrupted } from "../ui/tour-engine.mjs";
 import { JB2A_MODULES } from "../engines/camera/lens-friend-hit.mjs";
 import { TOUR_PRACTICE_ID, studioState, restoreStudio, stepSnapshot, restoreStep } from "../ui/finisher-tour.mjs";
 import { PRACTICE_FLAG, PRACTICE_OWNER, PRACTICE_TOKENS } from "../shell/cutscene-practice-scene.mjs";
+import { rememberedChoices, restoreChoices } from "../ui/decor-brush-bar.mjs";
 import { hpPath, hpState } from "../systems/hp-state.mjs";
 import { defeatedStatusId } from "../engines/playback/defeated-look.mjs";
 
@@ -206,7 +207,9 @@ export const BRUSH_BAR = "#an-decor-brush";
 const barTracked = new WeakSet();
 export const closeBrushBar = () => here(`${BRUSH_BAR} .an-db-close`)?.click?.();
 export async function openBrushBar(hand, ctx) {
-  if (ctx && !barTracked.has(ctx)) { ctx.track?.({ close: closeBrushBar }); barTracked.add(ctx); }
+  // The bar's remembered choices (floor, wall material, kind...) are taken once per play, before the first bar opens, and put
+  // back by the same closer after the bar is closed (closing saves them again).
+  if (ctx && !barTracked.has(ctx)) { const choices = rememberedChoices(); ctx.track?.({ close: () => { closeBrushBar(); restoreChoices(choices); } }); barTracked.add(ctx); }
   if (here(BRUSH_BAR)) return BRUSH_BAR;
   await animaterControls(hand, "animaterDecorate");
   if (!here(tool("animaterDecorate"))) return null;

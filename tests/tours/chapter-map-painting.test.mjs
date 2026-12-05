@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chapterById } from '../../scripts/tours/chapters.mjs';
 import { MAP_PAINTING_STEPS } from '../../scripts/tours/chapter-map-painting.mjs';
+import { rememberedChoices, restoreChoices, setBrushCave, setBrushProp } from '../../scripts/ui/decor-brush-bar.mjs';
 import { fakeWorld, runTwice } from '../helpers/tour-world.mjs';
 import { fakeHand, fakeCanvas, assertCaptions, assertNoForbidden, withGlobals } from '../helpers/tour-chapter-checks.mjs';
 
@@ -141,6 +142,24 @@ test('the brush bar is handed to ctx.track and its close button puts it away', a
     assert.deepEqual(w.clicks.slice(before), [CLOSE]);
     assert.equal(w.bar(), false);
   } finally { w.restore(); }
+});
+
+test("the bar's remembered choices are put back when the tour stops, after the bar is closed", async () => {
+  const w = paintWorld();
+  const before = rememberedChoices();
+  try {
+    await MAP_PAINTING_STEPS[1].show(w.hand, w.ctx);
+    // The demo changes what the bar remembers (a step would click these in the real bar).
+    setBrushCave('crystals');
+    setBrushProp('oak', 'break', 'burnt');
+    assert.notDeepEqual(rememberedChoices(), before, 'the demo changed the choices');
+    // Stop: the closer closes the bar (which saves again) and then puts the choices back.
+    globalThis.document.querySelector(TOOL).click();
+    assert.equal(w.bar(), true);
+    for (const c of w.tracked.filter((t) => typeof t?.close === 'function')) await c.close();
+    assert.equal(w.bar(), false);
+    assert.deepEqual(rememberedChoices(), before);
+  } finally { restoreChoices(before); w.restore(); }
 });
 
 test('the closer is handed over before the button is pressed', async () => {
