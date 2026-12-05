@@ -1181,3 +1181,111 @@ test("mapSpan measures the widest open run and skips a row a fading window leave
     assert.deepEqual(mapSpan(1600), { start: 0, end: 1600 });
   });
 });
+
+// ---- batch 5: the map tools' gestures, squares, keys and the brush bar
+test('spot counts squares from the scene rectangle and onPractice checks the scene on screen', async () => {
+  const { spot, onPractice } = await import('../../scripts/tours/tour-kit.mjs');
+  const scene = { id: 'practice' };
+  await withGlobals({ canvas: { ready: true, scene, dimensions: { sceneRect: { x: 300, y: 200, width: 3000, height: 1800 } } } }, async () => {
+    assert.deepEqual(spot(0, 0), { x: 350, y: 250 });
+    assert.deepEqual(spot(4, 3), { x: 750, y: 550 });
+    assert.equal(onPractice({ scene }), true);
+    assert.equal(onPractice({ scene: { id: 'other' } }), false);
+    assert.equal(onPractice({}), false);
+  });
+  await withGlobals({ canvas: { ready: false, scene } }, async () => { assert.equal(onPractice({ scene }), false); });
+});
+
+test('gesture dispatches down, moves and up on the canvas view at the points given', async () => {
+  const { gesture } = await import('../../scripts/tours/tour-kit.mjs');
+  const { events, over } = mapWorld();
+  await withGlobals(over, async () => {
+    const { hand, did } = fakeHand();
+    await gesture(hand, [{ x: 100, y: 100 }, { x: 500, y: 300 }, { x: 500, y: 500 }], { shiftKey: true });
+    const onView = events.filter(([where]) => where === 'view');
+    assert.equal(onView.length, events.length, 'everything goes to the view');
+    const types = onView.map(([, t]) => t);
+    assert.equal(types.filter((t) => t === 'pointerdown').length, 1);
+    assert.equal(types.at(-1), 'pointerup');
+    assert.equal(types.filter((t) => t === 'pointermove').length, 1 + 16, 'a hover first, then 8 per leg');
+    const down = onView.find(([, t]) => t === 'pointerdown')[2];
+    assert.deepEqual([down.clientX, down.clientY, down.button, down.shiftKey], [60, 70, 0, true]);
+    const up = onView.at(-1)[2];
+    assert.deepEqual([up.clientX, up.clientY], [260, 270]);
+    assert.ok(did.some(([n]) => n === 'moveTo'), 'the hand goes there');
+  });
+});
+
+test('gesture with one point is a click, and a stop mid-drag still lets go on the view', async () => {
+  const { gesture } = await import('../../scripts/tours/tour-kit.mjs');
+  const { events, over } = mapWorld();
+  await withGlobals(over, async () => {
+    const { hand } = fakeHand();
+    await gesture(hand, [{ x: 100, y: 100 }]);
+    assert.deepEqual(events.filter(([, t]) => t !== 'pointermove').map(([w, t]) => [w, t]), [['view', 'pointerdown'], ['view', 'pointerup']]);
+    events.length = 0;
+    let n = 0;
+    hand.pause = async () => { if (++n === 3) throw new Stopped(); };
+    await assert.rejects(gesture(hand, [{ x: 100, y: 100 }, { x: 500, y: 300 }]), Stopped);
+    assert.deepEqual(events.at(-1).slice(0, 2), ['view', 'pointerup']);
+  });
+  // No canvas: nothing happens.
+  await withGlobals({ canvas: undefined }, async () => { const { hand, did } = fakeHand(); await gesture(hand, [{ x: 1, y: 1 }]); assert.equal(did.length, 0); });
+});
+
+test('keyTo sends a keydown to window and wheelAt a wheel on the view', async () => {
+  const { keyTo, wheelAt } = await import('../../scripts/tours/tour-kit.mjs');
+  const { events, over } = mapWorld();
+  await withGlobals(over, async () => {
+    keyTo('Enter');
+    assert.deepEqual(events[0].slice(0, 2), ['window', 'keydown']);
+    assert.equal(events[0][2].key, 'Enter');
+    assert.throws(() => keyTo('Escape'), /Stop/, "Escape is the tour engine's Stop");
+    const { hand } = fakeHand();
+    await wheelAt(hand, { x: 100, y: 100 }, -100);
+    const wheel = events.find(([, t]) => t === 'wheel');
+    assert.deepEqual([wheel[0], wheel[2].deltaY, wheel[2].clientX], ['view', -100, 60]);
+  });
+});
+
+test('showTools turns on only hidden tools and redraws the controls once', async () => {
+  const { showTools } = await import('../../scripts/tours/tour-kit.mjs');
+  const values = { mapMaking: false, toolDecorate: false, toolWeather: true };
+  const renders = [], sets = [];
+  const ctx = { set: async (k, v) => { sets.push([k, v]); values[k] = v; } };
+  const game = { settings: { get: (ns, k) => values[k], set: () => { throw new Error('a tour never writes a setting'); } } };
+  const ui = { controls: { render: async (options) => { renders.push(options); } } };
+  await withGlobals({ game, ui, document: { querySelector: () => null, querySelectorAll: () => [] } }, async () => {
+    await showTools(ctx, ['mapMaking', 'toolDecorate', 'toolWeather']);
+    assert.deepEqual(sets, [['mapMaking', true], ['toolDecorate', true]]);
+    assert.deepEqual(renders, [{ reset: true }]);
+    await showTools(ctx, ['mapMaking', 'toolDecorate']);
+    assert.equal(renders.length, 1, 'nothing hidden: no redraw');
+  });
+});
+
+test('openBrushBar hands a closer to ctx.track before the press, once per play, and presses only when the bar is not there', async () => {
+  const { openBrushBar } = await import('../../scripts/tours/tour-kit.mjs');
+  const clicks = [];
+  let barOn = false;
+  const el = (sel) => ({ click() { clicks.push(sel); if (sel === '#an-decor-brush .an-db-close') barOn = false; }, scrollIntoView() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 4, height: 4 }) });
+  const document = { querySelector: (s) => (s === '#an-decor-brush' || s.startsWith('#an-decor-brush ') ? (barOn ? el(s) : null) : el(s)), querySelectorAll: () => [] };
+  const tracked = [];
+  const ctx = { track: (x) => { tracked.push(x); return x; } };
+  await withGlobals({ document }, async () => {
+    const { hand, did } = fakeHand();
+    hand.click = async (sel) => { did.push(['click', sel]); if (sel === '[data-tool="animaterDecorate"]') { assert.equal(tracked.length, 1, 'tracked before the press'); barOn = true; } };
+    assert.equal(await openBrushBar(hand, ctx), '#an-decor-brush');
+    assert.ok(did.some(([n, s]) => n === 'click' && s === '[data-tool="animaterDecorate"]'));
+    // Open already: not pressed again (a second press puts the brush away), not tracked again.
+    assert.equal(await openBrushBar(hand, ctx), '#an-decor-brush');
+    assert.equal(did.filter(([n, s]) => n === 'click' && s === '[data-tool="animaterDecorate"]').length, 1);
+    assert.equal(tracked.length, 1);
+    // Stop: the closer presses the bar's own close button (which puts the brush away).
+    tracked[0].close();
+    assert.deepEqual(clicks, ['#an-decor-brush .an-db-close']);
+    assert.equal(barOn, false);
+    tracked[0].close();
+    assert.equal(clicks.length, 1, 'nothing to close: nothing pressed');
+  });
+});

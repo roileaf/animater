@@ -285,15 +285,16 @@ export function openBrushBar({ onClose = () => {}, onChange = () => {}, onTab = 
     const iconBtn = (icon, title, on, fn) => { const b = el('button', 'an-mp-icon'); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.innerHTML = `<i class="${icon}"></i>`; b.disabled = !on; b.addEventListener('click', fn); return b; };
     undoEl = iconBtn('fa-solid fa-rotate-left', 'Undo (Ctrl+Z)', status.undo, () => onUndo());
     redoEl = iconBtn('fa-solid fa-rotate-right', 'Redo (Ctrl+Shift+Z)', status.redo, () => onRedo());
+    undoEl.dataset.undo = '1'; redoEl.dataset.redo = '1';
     head.append(undoEl, redoEl);
     const close = el('button', 'an-db-close an-mp-icon'); close.type = 'button'; close.setAttribute('aria-label', 'Close'); close.title = 'Close (Esc)'; close.innerHTML = '<i class="fa-solid fa-xmark"></i>'; close.addEventListener('click', () => { api.close(); onClose(); }); head.append(close);
     const body = el('div', walls ? 'an-mp-body an-mp-onwalls' : 'an-mp-body');
-    const slider = (label, bounds, key, step, unit = '', fmt = (v) => `${v}${unit}`) => { const box = el('label', 'an-db-range'), s = el('input'), shown = el('b', '', fmt(remembered[key])); s.type = 'range'; s.min = String(bounds.min); s.max = String(bounds.max); s.step = String(step); s.value = String(remembered[key]); s.addEventListener('input', () => { remembered[key] = Number(s.value); shown.textContent = fmt(Number(s.value)); onChange(); });
+    const slider = (label, bounds, key, step, unit = '', fmt = (v) => `${v}${unit}`) => { const box = el('label', 'an-db-range'), s = el('input'), shown = el('b', '', fmt(remembered[key])); s.type = 'range'; s.dataset.slider = key; s.min = String(bounds.min); s.max = String(bounds.max); s.step = String(step); s.value = String(remembered[key]); s.addEventListener('input', () => { remembered[key] = Number(s.value); shown.textContent = fmt(Number(s.value)); onChange(); });
       // The wheel over a slider moves it a step.
       s.addEventListener('wheel', (e) => { e.preventDefault(); const v = Math.min(bounds.max, Math.max(bounds.min, Number(s.value) + (e.deltaY < 0 ? step : -step))); s.value = String(Math.round(v * 100) / 100); s.dispatchEvent(new Event('input')); }, { passive: false });
       box.append(el('span', '', label), s, shown); return box; };
-    const choice = (label, options, value, save) => { const box = el('label', 'an-db-prop'), input = el('select'); for (const [v, l] of options) { const o = el('option', '', l); o.value = v; o.selected = v === value; input.append(o); } input.addEventListener('change', () => { save(input.value); draw(); onChange(); }); box.append(el('span', '', label), input); return box; };
-    const tick = (label, key, tip) => { const box = el('label', 'an-mp-tick'), input = el('input'); input.type = 'checkbox'; input.checked = remembered[key] === true; input.addEventListener('change', () => { remembered[key] = input.checked; onChange(); }); box.title = tip; box.append(input, el('span', '', label)); return box; };
+    const choice = (label, options, value, save) => { const box = el('label', 'an-db-prop'), input = el('select'); input.dataset.choice = label; for (const [v, l] of options) { const o = el('option', '', l); o.value = v; o.selected = v === value; input.append(o); } input.addEventListener('change', () => { save(input.value); draw(); onChange(); }); box.append(el('span', '', label), input); return box; };
+    const tick = (label, key, tip) => { const box = el('label', 'an-mp-tick'), input = el('input'); input.type = 'checkbox'; input.dataset.tick = key; input.checked = remembered[key] === true; input.addEventListener('change', () => { remembered[key] = input.checked; onChange(); }); box.title = tip; box.append(input, el('span', '', label)); return box; };
     // A colour to paint the stuff in, or None for the colour it comes in. The swatch shows what is chosen; the
     // colour is mixed into the material when it is painted, so it is still stone, still slate, still thatch.
     const tintPick = (label, key, tip) => {
@@ -577,7 +578,7 @@ export function openBrushBar({ onClose = () => {}, onChange = () => {}, onTab = 
           : "What the next thing lifted is made of, so that it breaks like a breakable prop: wood, clay and glass from blows, blasts and shoves, stone and metal only from great force. Won't: it does not break, unless the region it stands in has Decorations can break on. Contents and the rest are in its Tile configuration. Needs the scene's Breakable props on.";
         row.append(breaks);
       } else {
-      const where = el('select', 'an-mp-place'); where.setAttribute('aria-label', 'Place');
+      const where = el('select', 'an-mp-place'); where.setAttribute('aria-label', 'Place'); where.dataset.place = '1';
       for (const [key, label] of BRUSH_PLACES) { const o = el('option', '', label); o.value = key; o.selected = remembered.where === key; where.append(o); }
       where.addEventListener('change', () => { remembered.where = where.value; draw(); onChange(); });
       const search = el('input', 'an-db-search'); search.type = 'search'; search.placeholder = 'Search kinds…'; search.value = query; search.setAttribute('aria-label', 'Search kinds');
@@ -613,8 +614,8 @@ export function openBrushBar({ onClose = () => {}, onChange = () => {}, onTab = 
       extra.append(slider('Decoration size', BRUSH_SCALE, 'scale', 0.1), slider('Decoration height', BRUSH_TALL, 'tall', 0.1));
       // Rotation: shown in degrees once turned; Random sets every decoration its own way again.
       const turnBox = el('div', 'an-db-range an-db-turn'), deg = remembered.turn === null ? null : Math.round(((remembered.turn * 180) / Math.PI % 360 + 360) % 360);
-      const rot = el('button', remembered.turn === null ? 'an-db-on' : '', 'Random'); rot.type = 'button'; rot.addEventListener('click', () => { remembered.turn = null; draw(); onChange(); });
-      const turnLeft = el('button', '', '⟲'), turnRight = el('button', '', '⟳'); for (const [b, dir] of [[turnLeft, -1], [turnRight, 1]]) { b.type = 'button'; b.addEventListener('click', () => { api.turnBy(dir); onChange(); }); }
+      const rot = el('button', remembered.turn === null ? 'an-db-on' : '', 'Random'); rot.type = 'button'; rot.dataset.turn = 'random'; rot.addEventListener('click', () => { remembered.turn = null; draw(); onChange(); });
+      const turnLeft = el('button', '', '⟲'), turnRight = el('button', '', '⟳'); for (const [b, dir] of [[turnLeft, -1], [turnRight, 1]]) { b.type = 'button'; b.dataset.turn = dir < 0 ? 'left' : 'right'; b.addEventListener('click', () => { api.turnBy(dir); onChange(); }); }
       turnBox.append(el('span', '', 'Rotation'), turnLeft, el('span', 'an-db-deg', deg === null ? '—' : `${deg}°`), turnRight, rot); extra.append(turnBox);
       // How the kind picked breaks (when it can): the tile's Breakable prop options that apply to it, saved on each one it lays.
       const kind = brushChoices().kinds[0];
@@ -624,12 +625,12 @@ export function openBrushBar({ onClose = () => {}, onChange = () => {}, onTab = 
         if (r.type === 'select') { input = el('select'); for (const [v, l] of r.options) { const o = el('option', '', l); o.value = v; o.selected = v === r.value; input.append(o); } }
         else { input = el('input'); input.type = 'number'; input.min = String(r.min); input.max = String(r.max); input.step = '1'; input.value = String(r.value); }
         input.addEventListener('change', () => { setBrushProp(kind, r.key, r.type === 'number' ? Math.min(r.max, Math.max(r.min, Math.round(Number(input.value) || r.value))) : input.value); draw(); onChange(); });
-        box.append(el('span', '', r.label), input); extra.append(box);
+        input.dataset.prop = r.key; box.append(el('span', '', r.label), input); extra.append(box);
       }
       }
     }
     // More: the choices most strokes don't need.
-    const more = el('button', 'an-mp-more', remembered.more ? 'Less ▴' : 'More ▾'); more.type = 'button'; more.setAttribute('aria-expanded', String(!!remembered.more));
+    const more = el('button', 'an-mp-more', remembered.more ? 'Less ▴' : 'More ▾'); more.type = 'button'; more.dataset.more = '1'; more.setAttribute('aria-expanded', String(!!remembered.more));
     more.addEventListener('click', () => { remembered.more = !remembered.more; draw(); });
     // (Only where there is more: a tool with nothing behind it shows no such button.)
     if (extra.children?.length === 0) more.hidden = true; else row.append(more);

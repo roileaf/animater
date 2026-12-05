@@ -112,6 +112,16 @@ export async function lookAt(ctx, p, { ms = 600, scale: zoom = null } = {}) {
   try { await canvas.animatePan(target); } catch (err) { if (err instanceof Interrupted) throw err; }
   return target;
 }
+// Whether this screen shows the practice scene, drawn: anything that acts on the scene on screen (a tool button, the
+// brush, a gesture on the map) runs only then.
+export const onPractice = (ctx) => !!globalThis.canvas?.ready && !!ctx?.scene && globalThis.canvas?.scene?.id === ctx.scene.id;
+// The centre of square (col, row) of the scene, counted from the scene rectangle's corner (past the padding).
+export function spot(col, row) {
+  const canvas = globalThis.canvas, rect = canvas?.dimensions?.sceneRect ?? { x: 0, y: 0 }, size = canvas?.dimensions?.size ?? 100;
+  return { x: rect.x + (col + 0.5) * size, y: rect.y + (row + 0.5) * size };
+}
+// The camera on square (col, row) at `scale`, in the middle of the open map (lookAt).
+export const frame = (ctx, col, row, scale = 0.8) => lookAt(ctx, spot(col, row), { scale, ms: 400 });
 // A setting changed through ctx.set, and the window showing it as its own save would (every copy of the control, and
 // the row's extras folding with its switch).
 export async function quietly(ctx, key, value) {
@@ -175,11 +185,36 @@ export async function controlsGroup(hand, name, waitTool) {
 export function animaterControls(hand, waitTool = "animaterWeather") { return controlsGroup(hand, "animater", waitTool); }
 // A control button the GM hid ("Show the ... button") shown for the demo, through the layer (their choice comes back
 // when the tour ends), and the controls drawn again so it is there.
-export async function showTool(ctx, key) {
-  if (read(key) !== false) return;
-  await quietly(ctx, key, true);
+export const showTool = (ctx, key) => showTools(ctx, [key]);
+// The same for several switches a button needs (its own "Show the ... button" and a family switch such as mapMaking):
+// each that reads false turned on, and the controls drawn again once when any changed.
+export async function showTools(ctx, keys) {
+  let changed = false;
+  for (const key of keys) {
+    if (read(key) !== false) continue;
+    await quietly(ctx, key, true);
+    changed = true;
+  }
+  if (!changed) return;
   try { await globalThis.ui?.controls?.render?.({ reset: true }); } catch { /* no controls */ }
 }
+// The Map painting bar (ui/decor-brush-bar.mjs) opened from its button in the Animater controls: its selector, else
+// null. The runner gets a closer once per play, before the press: the bar's own close button, which puts the brush away
+// (left open after a Stop, the brush would paint on the GM's own scene). The button is pressed only while no bar is
+// there: pressed again it puts the brush away.
+export const BRUSH_BAR = "#an-decor-brush";
+const barTracked = new WeakSet();
+export const closeBrushBar = () => here(`${BRUSH_BAR} .an-db-close`)?.click?.();
+export async function openBrushBar(hand, ctx) {
+  if (ctx && !barTracked.has(ctx)) { ctx.track?.({ close: closeBrushBar }); barTracked.add(ctx); }
+  if (here(BRUSH_BAR)) return BRUSH_BAR;
+  await animaterControls(hand, "animaterDecorate");
+  if (!here(tool("animaterDecorate"))) return null;
+  await hand.click(tool("animaterDecorate"));
+  return (await waitFor(hand, BRUSH_BAR, 20)) ? BRUSH_BAR : null;
+}
+// Whether this play opened the brush bar (a closer is with the runner).
+export const brushBarOurs = (ctx) => barTracked.has(ctx);
 // The practice scene's darkness (0 day to 1 night).
 export const dark = (ctx, level) => ctx?.scene?.update?.({ "environment.darknessLevel": level });
 const appById = (id) => globalThis.foundry?.applications?.instances?.get?.(id);
@@ -780,4 +815,55 @@ export async function dragOnMap(hand, from, to, ms = 1200) {
 export function scrollOnMap(p, deltaY) {
   const at = atPoint(p);
   if (at) viewOf()?.dispatchEvent?.(mapEvent("wheel", { ...at, deltaY }));
+}
+// The same with the hand over the spot first, and a moment after.
+export async function wheelAt(hand, p, deltaY) {
+  const s = toScreen(p);
+  if (!s || !viewOf()) return;
+  await hand.moveTo(s, 400);
+  scrollOnMap(p, deltaY);
+  await hand.pause(300);
+}
+// A press and a stroke on the map through `points` (scene coordinates), every event on the canvas view itself: the
+// map painting brush takes a press only when its target is the view, and while Select or a path holds the pointer it
+// reads only the moves over the view (shell/map-painting.mjs down/move/up; up and move listen on window in the capture
+// phase, which a dispatch on the view passes through). A hover over the first point, the press, 8 moves along each leg
+// with the hand following, then the release; one point is a click. Next, Back or Stop mid-stroke (Interrupted out of a
+// pause) still lets go where it got to, so no stroke is left held. Modifiers as the brush reads them (Shift rubs out or
+// keeps to the grid, Ctrl mixes).
+export async function gesture(hand, points, { button = 0, shiftKey = false, ctrlKey = false, ms = 900 } = {}) {
+  const view = viewOf();
+  if (!view || !points?.length) return;
+  const screen = points.map(toScreen);
+  if (screen.some((s) => !s)) return;
+  const fields = (s) => ({ button, buttons: button === 2 ? 2 : 1, pointerId: 1, clientX: s.x, clientY: s.y, shiftKey, ctrlKey });
+  const [a] = screen;
+  await hand.moveTo(a, 500);
+  view.dispatchEvent?.(mapEvent("pointermove", { ...fields(a), buttons: 0 }));
+  view.dispatchEvent?.(mapEvent("pointerdown", fields(a)));
+  let at = a;
+  hand.setDown?.(true);
+  try {
+    if (screen.length === 1) await hand.pause(120);
+    for (let i = 1; i < screen.length; i++) {
+      const from = screen[i - 1], to = screen[i];
+      for (let k = 1; k <= 8; k++) {
+        at = { x: from.x + ((to.x - from.x) * k) / 8, y: from.y + ((to.y - from.y) * k) / 8 };
+        hand.place?.(at, ms / 8);
+        view.dispatchEvent?.(mapEvent("pointermove", fields(at)));
+        await hand.pause(ms / 8);
+      }
+    }
+  } finally {
+    hand.setDown?.(false);
+    view.dispatchEvent?.(mapEvent("pointerup", { ...fields(at), buttons: 0 }));
+  }
+}
+// A key pressed on the page (the brush's keys: Enter lays a path, 1 to 6 change its tools). Never Escape: the tour engine
+// takes that as Stop.
+export function keyTo(key, opts = {}) {
+  if (key === "Escape") throw new Error("keyTo never sends Escape: the tour reads it as Stop");
+  const Key = globalThis.KeyboardEvent;
+  const e = Key ? new Key("keydown", { key, bubbles: true, cancelable: true, ...opts }) : Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), { key, ...opts });
+  globalThis.window?.dispatchEvent?.(e);
 }

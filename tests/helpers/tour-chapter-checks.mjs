@@ -71,6 +71,19 @@ export function assertNoForbidden(did) {
   }
 }
 
+// A drawn canvas for the map chapters' gestures: its view records what is dispatched on it, screen and scene
+// coordinates are the same, and the scene rectangle is the practice scene's (30 x 18 squares past a 0.1 padding). The
+// caller sets `scene`.
+export function fakeCanvas() {
+  return {
+    ready: true, scene: undefined,
+    app: { view: { dispatched: [], dispatchEvent(e) { this.dispatched.push(e); return true; } } },
+    dimensions: { sceneRect: { x: 300, y: 200, width: 3000, height: 1800 } },
+    clientCoordinatesFromCanvas: (p) => p,
+    animatePan: async () => {},
+  };
+}
+
 // A page root that has nothing on it.
 const fakeRoot = { querySelector: () => null, querySelectorAll: () => [] };
 // The Animater workspace object as the studio steps see it: drafts, dirty flags, a page and a render counter.
