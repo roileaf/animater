@@ -1308,3 +1308,44 @@ test('dialogOpen finds a rendered dialog by its window title, tracks it and give
     assert.deepEqual(tracked, [app]);
   });
 });
+
+// ---- batch 5 Task 4: a hand-less gesture (a closer's cancel), and the breakables room and props
+test('gesture without a hand still dispatches its press on the view (a closer cancelling an aim)', async () => {
+  const { gesture } = await import('../../scripts/tours/tour-kit.mjs');
+  const { events, over } = mapWorld();
+  await withGlobals(over, async () => {
+    await gesture(null, [{ x: 100, y: 100 }], { button: 2 });
+    const down = events.find(([, t]) => t === 'pointerdown');
+    assert.deepEqual([down[0], down[2].button, down[2].buttons], ['view', 2, 2]);
+    assert.equal(events.at(-1)[1], 'pointerup');
+  });
+});
+
+test('practiceRoom makes its walls once per key, with the door, the glass window and the breakable wall on square corners', async () => {
+  const { practiceRoom, practiceProp, PRACTICE_ROOM } = await import('../../scripts/tours/tour-kit.mjs');
+  const w = fakeWorld();
+  try {
+    w.scene.tiles = [];
+    const make = w.scene.createEmbeddedDocuments;
+    w.scene.createEmbeddedDocuments = async (type, data) => { const docs = await make.call(w.scene, type, data); if (type === 'Tile') w.scene.tiles.push(...docs); return docs; };
+    globalThis.canvas.dimensions = { sceneRect: { x: 300, y: 200, width: 3000, height: 1800 }, size: 100 };
+    const a = await practiceRoom(w.ctx), b = await practiceRoom(w.ctx);
+    for (const key of ['room-n', 'room-e', 'room-s', 'room-w', 'door', 'window']) assert.equal(a[key], b[key], `${key} made once`);
+    const count = (tag) => w.scene.walls.filter((d) => d.flags.animater.tourPiece === tag).length;
+    assert.deepEqual(['room-n', 'room-e', 'room-s', 'room-w', 'door', 'window'].map(count), [1, 2, 2, 1, 1, 1]);
+    assert.equal(a.door.door, 1);
+    assert.equal(a.door.flags.animater.breakWall.material, 'wood');
+    assert.deepEqual(a.window.flags.animater.breakWall, { window: 'yes', windowMaterial: 'glass' });
+    assert.deepEqual(a['room-w'].flags.animater.breakWall, { wall: 'yes', wallMaterial: 'wood' });
+    const { left, top, right } = PRACTICE_ROOM;
+    assert.deepEqual(a['room-n'].c, [300 + left * 100, 200 + top * 100, 300 + right * 100, 200 + top * 100]);
+    for (const d of w.scene.walls) for (const v of d.c) assert.equal(v % 100, 0, 'on the square edges');
+    // Clear of Aria (square 7, 6) and Brute (square 12, 6) by two squares.
+    assert.ok(left - 13 >= 2, 'two squares clear of Brute');
+    const p1 = await practiceProp(w.ctx, 'statue', [left + 6, top + 4], { material: 'stone', style: 'topple' }, [1, 2], { src: 'icons/svg/statue.svg' });
+    const p2 = await practiceProp(w.ctx, 'statue', [left + 6, top + 4], { material: 'stone', style: 'topple' }, [1, 2]);
+    assert.equal(p1, p2, 'a prop made once by its key');
+    assert.deepEqual([p1.x, p1.y, p1.width, p1.height, p1.texture.src], [300 + (left + 6) * 100, 200 + (top + 4) * 100, 100, 200, 'icons/svg/statue.svg']);
+    assert.deepEqual(p1.flags.animater.prop, { material: 'stone', style: 'topple' });
+  } finally { w.restore(); }
+});

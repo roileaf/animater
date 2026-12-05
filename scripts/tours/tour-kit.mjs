@@ -596,6 +596,46 @@ export async function room(ctx, tag, { x, y, w, h }, { door = false, window = nu
     : [];
   return { walls, region };
 }
+// The breakables room (chapter 26, and the fire chapter after it), in squares counted from the scene rectangle: 8 across
+// and 6 down, two squares and more clear of Aria (square 7, 6) and Brute (square 12, 6). The door is the square of the
+// south wall from `door`, the glass window the square of the east wall from `window`.
+export const PRACTICE_ROOM = Object.freeze({ left: 16, top: 3, right: 24, bottom: 9, door: 20, window: 6 });
+// A square's top left corner, in scene pixels.
+function corner(col, row) {
+  const p = spot(col, row), half = (globalThis.canvas?.dimensions?.size ?? 100) / 2;
+  return [p.x - half, p.y - half];
+}
+// The room's walls on the square edges, each made once by its key (Back and Replay find them again): `room-n`, `room-e`
+// and `room-s` plain (the east and south ones in two pieces round their opening), `window` a breakable glass pane (light
+// and sight pass), `door` a wooden door, `room-w` a breakable wooden wall. { key: wall } (the original, not the piece a
+// breach split off it).
+export async function practiceRoom(ctx) {
+  const { left, top, right, bottom, door, window: pane } = PRACTICE_ROOM;
+  const [x0, y0] = corner(left, top), [x1, y1] = corner(right, bottom);
+  const [xd0] = corner(door, bottom), [xd1] = corner(door + 1, bottom), [, yw0] = corner(right, pane), [, yw1] = corner(right, pane + 1);
+  const breaks = (own) => ({ flags: { [ID]: { breakWall: own } } });
+  const parts = [
+    ["room-n", [{ c: [x0, y0, x1, y0] }]],
+    ["room-e", [{ c: [x1, y0, x1, yw0] }, { c: [x1, yw1, x1, y1] }]],
+    ["window", [{ c: [x1, yw0, x1, yw1], light: 0, sight: 0, move: 20, sound: 20, ...breaks({ window: "yes", windowMaterial: "glass" }) }]],
+    ["room-s", [{ c: [x1, y1, xd1, y1] }, { c: [xd0, y1, x0, y1] }]],
+    ["door", [{ c: [xd0, y1, xd1, y1], door: 1, ...breaks({ material: "wood" }) }]],
+    ["room-w", [{ c: [x0, y1, x0, y0], ...breaks({ wall: "yes", wallMaterial: "wood" }) }]],
+  ];
+  const walls = {};
+  for (const [key, data] of parts) {
+    const docs = await piece(ctx, "Wall", key, data);
+    walls[key] = docs.find((d) => !d?.flags?.[ID]?.breakWall?.breachOf) ?? docs[0] ?? null;
+  }
+  return walls;
+}
+// A prop tile on the practice scene, made once by its key: `square` [col, row] its top left, `size` [w, h] in squares,
+// `prop` its flags.animater.prop (the material always set: the picture's file name only guesses).
+export async function practiceProp(ctx, key, [col, row], prop, [w, h] = [1, 1], { src = "icons/svg/barrel.svg" } = {}) {
+  const [x, y] = corner(col, row), size = globalThis.canvas?.dimensions?.size ?? 100;
+  const [doc = null] = await piece(ctx, "Tile", key, [{ texture: { src }, x, y, width: w * size, height: h * size, flags: { [ID]: { prop } } }]);
+  return doc;
+}
 // A practice token walked so its centre lands on `to` (scene pixels), then a look. Only a token of the practice scene,
 // found by name: one on the GM's own scene is never moved.
 export async function walkTo(hand, ctx, name, to, ms = 1200) {
@@ -851,7 +891,7 @@ export async function wheelAt(hand, p, deltaY) {
 // phase, which a dispatch on the view passes through). A hover over the first point, the press, 8 moves along each leg
 // with the hand following, then the release; one point is a click. Next, Back or Stop mid-stroke (Interrupted out of a
 // pause) still lets go where it got to, so no stroke is left held. Modifiers as the brush reads them (Shift rubs out or
-// keeps to the grid, Ctrl mixes).
+// keeps to the grid, Ctrl mixes). With no hand (a closer cancelling an aim with a right press) the events go out at once.
 export async function gesture(hand, points, { button = 0, shiftKey = false, ctrlKey = false, ms = 900 } = {}) {
   const view = viewOf();
   if (!view || !points?.length) return;
@@ -859,24 +899,24 @@ export async function gesture(hand, points, { button = 0, shiftKey = false, ctrl
   if (screen.some((s) => !s)) return;
   const fields = (s) => ({ button, buttons: button === 2 ? 2 : 1, pointerId: 1, clientX: s.x, clientY: s.y, shiftKey, ctrlKey });
   const [a] = screen;
-  await hand.moveTo(a, 500);
+  await hand?.moveTo?.(a, 500);
   view.dispatchEvent?.(mapEvent("pointermove", { ...fields(a), buttons: 0 }));
   view.dispatchEvent?.(mapEvent("pointerdown", fields(a)));
   let at = a;
-  hand.setDown?.(true);
+  hand?.setDown?.(true);
   try {
-    if (screen.length === 1) await hand.pause(120);
+    if (screen.length === 1) await hand?.pause?.(120);
     for (let i = 1; i < screen.length; i++) {
       const from = screen[i - 1], to = screen[i];
       for (let k = 1; k <= 8; k++) {
         at = { x: from.x + ((to.x - from.x) * k) / 8, y: from.y + ((to.y - from.y) * k) / 8 };
-        hand.place?.(at, ms / 8);
+        hand?.place?.(at, ms / 8);
         view.dispatchEvent?.(mapEvent("pointermove", fields(at)));
-        await hand.pause(ms / 8);
+        await hand?.pause?.(ms / 8);
       }
     }
   } finally {
-    hand.setDown?.(false);
+    hand?.setDown?.(false);
     view.dispatchEvent?.(mapEvent("pointerup", { ...fields(at), buttons: 0 }));
   }
 }
