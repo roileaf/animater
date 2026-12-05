@@ -35,3 +35,13 @@ export function optionStep(tab, row, field, demo, { stage, explainOnly = false, 
     },
   };
 }
+// A chapter's own option-step builder: optionStep on one settings tab with the chapter's stage. `locals` names a row's
+// screen switch where the chapter keeps its own list of them (a map chapter's LOCAL); it is turned on, when off, before
+// the demo, as optionStep turns on the row's own. An explain-only step turns nothing on.
+export function optionFor({ tab, locals = {}, stage } = {}) {
+  return (row, field, demo, { explainOnly = false, when } = {}) => optionStep(tab, row, field, async (hand, ctx) => {
+    const local = explainOnly ? null : locals[row];
+    if (local && read(local) === false) await quietly(ctx, local, true);
+    await demo(hand, ctx);
+  }, { stage, explainOnly, when });
+}

@@ -35,6 +35,7 @@ import { BUILD_MAP_STEPS } from "./chapter-build-map.mjs";
 import { DECORATIONS_STEPS } from "./chapter-decorations.mjs";
 import { BREAKABLES_STEPS } from "./chapter-breakables.mjs";
 import { FIRE_SMOKE_ICE_STEPS } from "./chapter-fire-smoke-ice.mjs";
+import { GROUND_MARKS_STEPS } from "./chapter-ground-marks.mjs";
 
 // The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
 export const SURFACES = Object.freeze([
@@ -157,7 +158,7 @@ export const CHAPTERS = Object.freeze([
   chapter("ground-marks", "map", "Ground marks and tracks", "fa-solid fa-shoe-prints", 6, {
     rows: ["groundMarks", "elementReactions", "marksChangeFloor", "movementFeel", "movementGmPerception", "quietSneaking", "heardSteps", "oldTracks", "regionSteps"],
     tools: ["toolClearGroundMarks"],
-  }),
+  }, GROUND_MARKS_STEPS),
   chapter("animals", "map", "Animals and town life", "fa-solid fa-paw", 5, {
     rows: ["vermin", "verminSounds", "doorBurst", "wildlifeLocal", "wildlifeSounds", "firefliesLocal", "dawnChorusLocal", "carrionLocal", "giantsScare", "townLife", "tavernMurmur"],
     tools: ["toolAnimals"], regionSections: ["animals"], surfaces: ["scene.life", "panel.animals", "hud.animal", "wall.burst"],
