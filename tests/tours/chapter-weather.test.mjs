@@ -114,6 +114,24 @@ test('the Weather panels a setup step opens are handed to the runner, to close w
   } finally { Object.assign(globalThis, saved); for (const k of ['document', 'foundry']) if (saved[k] === undefined) delete globalThis[k]; }
 });
 
+test('a setup step clicks the Animater controls again when its tools never came (a click lost to a redraw)', async () => {
+  const saved = { game: globalThis.game, document: globalThis.document, foundry: globalThis.foundry };
+  let controlClicks = 0;
+  // The tools show only after the second click on the control, as on a scene just loaded.
+  globalThis.document = { querySelector: (sel) => (sel === '[data-tool="animaterWeather"]' ? (controlClicks >= 2 ? {} : null) : {}), querySelectorAll: () => [] };
+  globalThis.game = { settings: { get: () => 1, set: async () => { throw new Error('direct'); } }, modules: { get: () => null } };
+  globalThis.foundry = { applications: { instances: new Map() } };
+  const ctx = { scene: { regions: [{ name: 'Animater practice grove' }], flags: {} }, set: async () => {}, clock: () => {}, openSettings: async () => null, track: (a) => a };
+  try {
+    const { hand, did } = fakeHand();
+    const click = hand.click;
+    hand.click = async (sel) => { if (sel === '[data-control="animater"]') controlClicks++; return click(sel); };
+    await WEATHER_STEPS.find((s) => s.kind === 'setup').show(hand, ctx);
+    assert.equal(controlClicks, 2);
+    assert.ok(did.some(([name, sel]) => name === 'click' && sel === '[data-tool="animaterWeather"]'), 'then it clicks the Weather tool');
+  } finally { Object.assign(globalThis, saved); for (const k of ['document', 'foundry']) if (saved[k] === undefined) delete globalThis[k]; }
+});
+
 // Every hint registered in main.mjs (registerSetting's hint, and skyPair's fourth argument).
 const MAIN = readFileSync(new URL('../../scripts/main.mjs', import.meta.url), 'utf8');
 const HINTS = [...MAIN.matchAll(/hint: "((?:[^"\\]|\\.){30,})"/g), ...MAIN.matchAll(/skyPair\("\w+", "\w+", "[^"]*", "((?:[^"\\]|\\.){30,})"/g)].map((m) => m[1].slice(0, 30).toLowerCase());

@@ -158,8 +158,13 @@ const option = (row, field, demo, { clock = {}, explainOnly = false } = {}) => (
 
 // ---- the Animater controls' buttons and the windows they open
 const tool = (name) => `[data-tool="${name}"]`;
+// The controls redraw after the click, and on a scene just loaded the first click can be lost to a redraw already under
+// way (seen live: the tools never came and the step showed nothing), so the tools are waited for and the click tried twice.
 async function animaterControls(hand) {
-  if (here('[data-control="animater"]') && !here(tool("animaterWeather"))) await hand.click('[data-control="animater"]');
+  for (let tries = 0; tries < 2 && here('[data-control="animater"]') && !here(tool("animaterWeather")); tries++) {
+    await hand.click('[data-control="animater"]');
+    await waitFor(hand, tool("animaterWeather"), 20);
+  }
 }
 const closeApp = async (id) => { try { await globalThis.foundry?.applications?.instances?.get?.(id)?.close?.(); } catch { /* closed */ } };
 const PANEL = `#${ID}-weather`, ALL_PANEL = `#${ID}-all-weather`;
