@@ -309,7 +309,7 @@ const SETUP = [
       }
     });
   }),
-  studioStep("The Type list turns a stage into a related kind, like an aura or a template.", async (hand) => {
+  studioStep("The Type list turns a stage into a related kind on its track, like a template.", async (hand) => {
     if (!(await selectBar(hand, 2))) return;
     const kind = inspector('select[data-field="kind"]');
     // The list holds only kinds on the clip's own track: an impact's target track offers an aura only when it plays
