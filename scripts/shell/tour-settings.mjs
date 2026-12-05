@@ -26,17 +26,37 @@ function announce(namespace, key, value) {
   catch (err) { console.warn(`Animater | tour: updateSetting for ${full} failed`, err); }
 }
 
-function replay() {
-  const keys = [...layer.values()];
-  layer.clear();
-  if (!active) return;
-  for (const { namespace, key } of keys) {
+// Announce the real (saved) value of each key, read through the original get.
+function announceReal(entries) {
+  for (const { namespace, key } of entries) {
     let real;
     try { real = active.get.call(active.settings, namespace, key); }
     catch (err) { console.warn(`Animater | tour: reading ${namespace}.${key} failed`, err); continue; }
     announce(namespace, key, real);
   }
+}
+
+function replay() {
+  const keys = [...layer.values()];
+  layer.clear();
+  if (!active) return;
+  announceReal(keys);
   active.invalidate?.();
+}
+
+// Put the layer back to exactly `writes` (a tourWrites() snapshot): a key the snapshot does not hold goes back to its
+// real value (announced like the end of a tour), and each given write is layered and announced again.
+export function resetTourWrites(writes = []) {
+  if (!isTouring()) return;
+  const keep = new Map(writes.map((w) => [`${w.namespace}.${w.key}`, w]));
+  const dropped = [...layer.entries()].filter(([full]) => !keep.has(full)).map(([, entry]) => entry);
+  for (const { namespace, key } of dropped) layer.delete(`${namespace}.${key}`);
+  if (active) announceReal(dropped);
+  for (const [full, { namespace, key, value }] of keep) {
+    layer.set(full, { namespace, key, value });
+    if (active) announce(namespace, key, value);
+  }
+  active?.invalidate?.();
 }
 
 export function installTourSettings(game, { invalidate } = {}) {

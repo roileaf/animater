@@ -4,6 +4,7 @@ import { playChapter, chapterSteps, openSettingsTab } from '../../scripts/shell/
 import { runTour } from '../../scripts/ui/tour-engine.mjs';
 import { isTouring, onTourChange, endTour } from '../../scripts/shell/tour-session.mjs';
 import { tourClock } from '../../scripts/shell/tour-clock.mjs';
+import { installTourSettings } from '../../scripts/shell/tour-settings.mjs';
 import { installFakeDOM } from '../helpers/fake-dom.mjs';
 
 const settle = (ms = 20) => new Promise((r) => setTimeout(r, ms));
@@ -122,8 +123,58 @@ test('a practice scene that cannot be made or shown ends cleanly with a warning'
     w.ops.go = async (scene) => { w.log.push(`go ${scene?.id}`); return scene?.id === 'old'; };
     assert.equal(await playChapter('ch1', w.ops, { find: find(chapter), run }), 'stopped');
     assert.equal(isTouring(), false);
-    assert.equal(w.warned.length, 1);
+    assert.deepEqual(w.warned, ["Animater: the tour's practice scene could not be shown, so the chapter stopped."]);
     assert.deepEqual(w.log.slice(-3), ['end', 'go old', 'drop prac']);
+  } finally { w.restore(); }
+});
+
+test('the warning names the cause: the scene not made, or something else', async () => {
+  const chapter = chapterOf([{ kind: 'show', say: 'One', show: async () => {} }]);
+  let w = world();
+  try {
+    w.ops.make = async () => { throw new Error('no scene'); };
+    await playChapter('ch1', w.ops, { find: find(chapter), run });
+    assert.deepEqual(w.warned, ["Animater: the tour's practice scene could not be made, so the chapter stopped."]);
+  } finally { w.restore(); }
+  w = world();
+  try {
+    assert.equal(await playChapter('ch1', w.ops, { find: find(chapter), run: async () => { throw new Error('engine'); } }), 'stopped');
+    assert.deepEqual(w.warned, ['Animater: something went wrong in this tour chapter, so it stopped.']);
+  } finally { w.restore(); }
+});
+
+test('with no scene on the canvas at the start, the active scene is shown again before the practice scene goes', async () => {
+  const chapter = chapterOf([{ kind: 'show', say: 'One', show: async () => {} }]);
+  const w = world();
+  try {
+    w.canvas.scene = null;
+    globalThis.game.scenes.active = globalThis.game.scenes.get('old');
+    const result = playChapter('ch1', w.ops, { find: find(chapter), run });
+    await settle();
+    w.button('stop').click();
+    await result;
+    assert.deepEqual(w.log.slice(-2), ['go old', 'drop prac']);
+  } finally { w.restore(); }
+});
+
+test('Back puts a setting first written by a later step back to its real value', async () => {
+  const chapter = chapterOf([
+    { kind: 'show', say: 'One', show: async () => {} },
+    { kind: 'show', say: 'Two', show: async (hand, ctx) => { await ctx.set('quality', 'low'); } },
+  ]);
+  const w = world();
+  try {
+    installTourSettings(globalThis.game, { invalidate: () => {} });
+    w.store.set('animater.quality', 'high');
+    const result = playChapter('ch1', w.ops, { find: find(chapter), run });
+    await settle();
+    w.button('next').click(); await settle();
+    assert.equal(globalThis.game.settings.get('animater', 'quality'), 'low', 'step two set it in the tour');
+    w.button('back').click(); await settle();
+    assert.equal(globalThis.game.settings.get('animater', 'quality'), 'high', 'back at step one it reads the real value');
+    w.button('stop').click();
+    await result;
+    assert.equal(w.store.get('animater.quality'), 'high', 'never saved');
   } finally { w.restore(); }
 });
 

@@ -24,6 +24,12 @@ export function setTourClock(values = {}) {
   changed();
 }
 export function clearTourClock() { held = {}; changed(); }
+// Replace everything the tour has set with `values` (a tourClock() snapshot, or null for nothing), redrawing once.
+export function replaceTourClock(values) {
+  held = {};
+  for (const key of ["hour", "season", "weather"]) if (values?.[key] !== null && values?.[key] !== undefined) held[key] = values[key];
+  changed();
+}
 // What the tour has set ({ hour?, season?, weather? }), or null outside a tour or when nothing is set.
 export function tourClock() {
   if (!isTouring() || !Object.keys(held).length) return null;

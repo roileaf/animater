@@ -6,8 +6,8 @@ import { ID } from "../core/model.mjs";
 import { beginTour, endTour, isTouring } from "./tour-session.mjs";
 import { PRACTICE_OPS, clearPracticeScenes } from "./cutscene-practice-scene.mjs";
 import { makePractice, clearPracticeDocs } from "./practice-docs.mjs";
-import { tourWrites } from "./tour-settings.mjs";
-import { setTourClock, clearTourClock, tourClock } from "./tour-clock.mjs";
+import { tourWrites, resetTourWrites } from "./tour-settings.mjs";
+import { setTourClock, replaceTourClock, tourClock } from "./tour-clock.mjs";
 import { runTour } from "../ui/tour-engine.mjs";
 import { chapterById } from "../tours/chapters.mjs";
 import { markWatched } from "../ui/welcome-tour.mjs";
@@ -57,12 +57,15 @@ export async function playChapter(id, ops = PRACTICE_OPS, { find = chapterById, 
   const game = globalThis.game;
   await attempt("clearing old practice scenes", () => clearPracticeScenes());
   await attempt("clearing old practice documents", () => clearPracticeDocs());
-  const beforeId = globalThis.canvas?.scene?.id ?? null;
-  let practice = null, result = "stopped";
+  // The scene to come back to: the one on this screen, else the active one.
+  const beforeId = globalThis.canvas?.scene?.id ?? game.scenes?.active?.id ?? null;
+  let practice = null, result = "stopped", stage = "make";
   beginTour(game.user.id);
   try {
     practice = await ops.make();
+    stage = "go";
     if (!(await ops.go(practice))) throw new Error("the practice scene could not be shown");
+    stage = "play";
     const ctx = {
       scene: practice,
       set: (key, value, namespace = ID) => game.settings.set(namespace, key, value),
@@ -75,16 +78,18 @@ export async function playChapter(id, ops = PRACTICE_OPS, { find = chapterById, 
       steps: chapterSteps(chapter, game.settings.settings, ctx),
       snapshot: () => ({ writes: tourWrites(), clock: tourClock() }),
       restore: (snap) => {
-        for (const { namespace, key, value } of snap?.writes ?? []) void game.settings.set(namespace, key, value);
-        clearTourClock();
-        if (snap?.clock) setTourClock(snap.clock);
+        resetTourWrites(snap?.writes ?? []);
+        replaceTourClock(snap?.clock ?? null);
       },
       cleanup: closeOpened,
       lead: 700,
     }) === "finished" ? "finished" : "stopped";
   } catch (err) {
     console.warn("Animater | tour: the chapter could not play", err);
-    warn("Animater: the tour's practice scene could not be opened, so the chapter stopped.");
+    warn({
+      make: "Animater: the tour's practice scene could not be made, so the chapter stopped.",
+      go: "Animater: the tour's practice scene could not be shown, so the chapter stopped.",
+    }[stage] ?? "Animater: something went wrong in this tour chapter, so it stopped.");
     result = "stopped";
     await closeOpened();
   } finally {

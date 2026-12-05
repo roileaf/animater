@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { beginTour, endTour } from '../../scripts/shell/tour-session.mjs';
-import { installTourSettings, tourValue, tourWrites } from '../../scripts/shell/tour-settings.mjs';
+import { installTourSettings, tourValue, tourWrites, resetTourWrites } from '../../scripts/shell/tour-settings.mjs';
 
 // A fake game.settings: real storage, a registry with onChange handlers, and a hook log.
 function fakeWorld() {
@@ -115,5 +115,28 @@ test('installTourSettings twice wraps once', async () => {
   await w.game.settings.set('animater', 'quality', 'low');
   assert.equal(w.changes.length, 1, 'onChange ran once');
   assert.equal(w.hooks.length, 1, 'updateSetting fired once');
+  endTour();
+});
+
+test('resetTourWrites puts the layer back to a snapshot: a dropped key reads and announces its real value', async () => {
+  const w = fakeWorld();
+  beginTour('gm1');
+  await w.game.settings.set('calendaria', 'showMini', false);
+  const snap = tourWrites();
+  await w.game.settings.set('animater', 'quality', 'low');
+  await w.game.settings.set('calendaria', 'showMini', 'later');
+  w.changes.length = 0; w.hooks.length = 0;
+  const before = w.invalidations();
+  resetTourWrites(snap);
+  assert.equal(w.game.settings.get('animater', 'quality'), 'high', 'the key first set after the snapshot reads its real value');
+  assert.equal(w.game.settings.get('calendaria', 'showMini'), false, 'a snapshot key gets its snapshot value back');
+  assert.deepEqual(tourWrites(), snap);
+  assert.deepEqual(w.changes, [['animater.quality', 'high']]);
+  assert.deepEqual(w.hooks, [
+    ['updateSetting', { key: 'animater.quality', value: 'high', tour: true }, { value: 'high' }, {}, 'gm1'],
+    ['updateSetting', { key: 'calendaria.showMini', value: false, tour: true }, { value: false }, {}, 'gm1'],
+  ]);
+  assert.equal(w.invalidations(), before + 1, 'invalidated once');
+  assert.equal(w.store.get('animater.quality'), 'high', 'nothing saved');
   endTour();
 });
