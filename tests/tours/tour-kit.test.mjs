@@ -80,6 +80,46 @@ test('workspaceAt falls back to the open keybinding when the Animater button is 
   assert.ok(!did.some(([n, sel]) => n === 'click' && sel === '[data-tool="animater"]'));
 });
 
+test('workspaceAt on an open workspace borrows once however many steps visit it', async () => {
+  const log = [];
+  const app = { rendered: true, workspace: { render() { log.push('workspace.render'); } } };
+  const p = page({ present: [`${WORKSPACE} .an-root`], apps: new Map([['animater-workspace', app]]) });
+  const { hand } = fakeHand();
+  const borrowed = [];
+  const ctx = { track() {}, borrow: (f) => borrowed.push(f) };
+  await withGlobals(p.over, async () => {
+    await workspaceAt(hand, ctx, 'animations');
+    await workspaceAt(hand, ctx, 'recipes');
+  });
+  assert.equal(borrowed.length, 1);
+  for (const f of borrowed) f();
+  assert.deepEqual(log, ['workspace.render']);
+});
+
+test('workspaceAt tracks the workspace it opened even when .an-root came late, and gives null', async () => {
+  const app = { id: 'animater-workspace', rendered: true, close() {} };
+  const apps = new Map();
+  const p = page({ present: ['[data-control="animater"]', '[data-tool="animater"]'], apps });
+  const { hand } = fakeHand();
+  const click = hand.click;
+  hand.click = async (sel) => { if (sel === '[data-tool="animater"]') apps.set('animater-workspace', app); return click(sel); };
+  const tracked = [];
+  await withGlobals(p.over, async () => {
+    assert.equal(await workspaceAt(hand, { track: (a) => tracked.push(a), borrow() {} }, 'animations'), null);
+  });
+  assert.deepEqual(tracked, [app]);
+});
+
+test('workspaceAt on an open workspace after Stop propagates Interrupted', async () => {
+  const stopped = new Error('Interrupted');
+  const app = { rendered: true, workspace: { render() {} } };
+  const p = page({ present: [`${WORKSPACE} .an-root`], apps: new Map([['animater-workspace', app]]) });
+  const { hand } = fakeHand();
+  await withGlobals(p.over, async () => {
+    await assert.rejects(workspaceAt(hand, { borrow() { throw stopped; } }, 'animations'), (e) => e === stopped);
+  });
+});
+
 test('appOpen tracks the app by id', async () => {
   const app = { id: 'animater-x', close() {} };
   const p = page({ present: ['#animater-x'], apps: new Map([['animater-x', app]]) });

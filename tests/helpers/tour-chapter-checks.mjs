@@ -16,9 +16,9 @@ export function fakeHand() {
 const MAIN = readFileSync(new URL('../../scripts/main.mjs', import.meta.url), 'utf8');
 const unescape = (s) => s.replace(/\\(.)/g, '$1');
 export const HINTS = [
-  ...MAIN.matchAll(/hint:\s*"((?:[^"\\]|\\.){30,})"/g),
-  ...MAIN.matchAll(/hint:\s*'((?:[^'\\]|\\.){30,})'/g),
-  ...MAIN.matchAll(/skyPair\("\w+", "\w+", "[^"]*", "((?:[^"\\]|\\.){30,})"/g),
+  ...MAIN.matchAll(/hint:\s*"((?:[^"\\]|\\.)+)"/g),
+  ...MAIN.matchAll(/hint:\s*'((?:[^'\\]|\\.)+)'/g),
+  ...MAIN.matchAll(/skyPair\("\w+", "\w+", "[^"]*", "((?:[^"\\]|\\.)+)"/g),
 ].map((m) => unescape(m[1]).slice(0, 30).toLowerCase());
 
 const rowKey = (row) => row.world ?? row.local ?? row.menu ?? row.id;

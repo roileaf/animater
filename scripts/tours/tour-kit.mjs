@@ -103,6 +103,7 @@ export async function sheetTab(hand, sheet) {
 
 // ---- the Animater workspace
 export const WORKSPACE = "#animater-workspace";
+const borrowedBy = new WeakMap();
 // The workspace on one of its pages: its selector, or null if it never came. One the GM already had open is never
 // closed and never rendered again as an AnimaterApp (that rebuilds .an-root and loses their unsaved drafts): only its
 // workspace is redrawn, once the tour has ended (ctx.borrow). Otherwise it is opened from the Animater button, or from
@@ -110,13 +111,18 @@ export const WORKSPACE = "#animater-workspace";
 export async function workspaceAt(hand, ctx, page) {
   const was = appById("animater-workspace");
   if (was?.rendered) {
-    ctx.borrow?.(() => was.workspace?.render?.());
+    // One redraw per workspace per tour (a ctx is one play), however many steps visit it.
+    let seen = borrowedBy.get(ctx);
+    if (!seen) borrowedBy.set(ctx, seen = new WeakSet());
+    if (!seen.has(was)) { seen.add(was); ctx.borrow?.(() => was.workspace?.render?.()); }
   } else {
     await animaterControls(hand, "animater");
     if (here(tool("animater"))) await hand.click(tool("animater"));
     else { try { globalThis.game?.keybindings?.actions?.get?.("animater.open")?.onDown?.({}); } catch { /* not there */ } }
-    if (!(await waitFor(hand, `${WORKSPACE} .an-root`))) return null;
+    const came = await waitFor(hand, `${WORKSPACE} .an-root`);
+    // Tracked even when it came late, so it still closes with the tour.
     ctx.track?.(appById("animater-workspace"));
+    if (!came) return null;
   }
   await hand.click(`${WORKSPACE} [data-action="page"][data-page="${page}"]`);
   return WORKSPACE;
