@@ -14332,12 +14332,19 @@ Hooks.on("createChatMessage", (message) => { void propSafe("door attack", () => 
 // The GM's Shift+right-click on a door control: the door smashes, from the GM's one controlled token, else half a square
 // off its left-hand side. False when the door cannot break, so Foundry's own lock toggle goes ahead.
 function smashDoor(wall) {
+  const asked = smashDoorRequest(wall);
+  if (!asked) return false;
+  void asked.catch((e) => runtime?.trace("props", `smash: ${e?.message ?? e}`));
+  return true;
+}
+// The smash itself: null when the wall cannot break, else requestWallBreak's answer (true once it broke, for the GM).
+// The wall sheet's Break door button waits on it; Shift+right-click does not.
+function smashDoorRequest(wall) {
   const doc = wall?.document ?? wall, scene = doc?.parent;
-  if (doc?.documentName !== "Wall" || !scene || !wallTraits(wallView(doc), scene).kind) return false;
+  if (doc?.documentName !== "Wall" || !scene || !wallTraits(wallView(doc), scene).kind) return null;
   const grid = propGrid(scene), mine = canvas?.tokens?.controlled ?? [], t = mine.length === 1 ? mine[0].document : null;
   const from = smashFrom(wallView(doc), t ? { x: t.x, y: t.y, w: t.width * grid, h: t.height * grid } : null, grid);
-  void requestWallBreak(doc, { kind: "smash" }, { from }).catch((e) => runtime?.trace("props", `smash: ${e?.message ?? e}`));
-  return true;
+  return requestWallBreak(doc, { kind: "smash" }, { from });
 }
 Hooks.once("setup", () => {
   try {
@@ -17095,7 +17102,7 @@ Hooks.on("renderWallConfig", (app, html) => {
   const doc = app.document ?? app.object, sceneOn = doc?.parent?.flags?.[ID]?.breakableProps === true;
   const set = document.createElement("fieldset");
   const windowWall = windowLike(doc);
-  set.innerHTML = wallBreakFieldsHTML({ door: wallFormDoor(doc), own: doc?.flags?.[ID]?.breakWall, windowKind: doc?.flags?.[ID]?.window, sceneOn, system: game.system.id, windowWall });
+  set.innerHTML = wallBreakFieldsHTML({ door: wallFormDoor(doc), own: doc?.flags?.[ID]?.breakWall, windowKind: doc?.flags?.[ID]?.window, sceneOn, system: game.system.id, windowWall, isGM: game.user?.isGM === true });
   const fieldset = set.firstElementChild;
   appendWallSection(root, fieldset);
   // Put this one back (GM only). The sheet closes afterwards: what it is showing — broken, its HP, the Repair button
@@ -17111,6 +17118,18 @@ Hooks.on("renderWallConfig", (app, html) => {
       else { repair.disabled = false; ui.notifications?.info("This one has nothing to put back."); }
     });
   }
+  // Break door (GM only, drawn only for a GM): the GM's own smash (smashDoorRequest), so the break, its wreck and sound
+  // reach every screen the way any broken door does. The sheet closes behind it, as it does behind Repair.
+  const breakNow = fieldset.querySelector('[data-action="animater-break-door"]');
+  breakNow?.addEventListener("click", async (event) => {
+    event.preventDefault();
+    if (game.user?.isGM !== true) return;
+    breakNow.disabled = true;
+    const asked = smashDoorRequest(doc);
+    const done = asked ? await asked.catch((e) => { runtime?.trace("props", `break door: ${e?.message ?? e}`); return false; }) : false;
+    if (done) await app.close?.();
+    else { breakNow.disabled = false; ui.notifications?.info("This door cannot break here."); }
+  });
   const select = root.querySelector('select[name="door"]'), group = fieldset.querySelector('[data-group="door"]');
   const windowGroup = fieldset.querySelector('[data-group="window"]'), wallGroup = fieldset.querySelector('[data-group="wall"]');
   // A plain wall's hint lines (what breaches it, its Table 11-4 stats) follow its Material select.

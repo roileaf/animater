@@ -96,6 +96,14 @@ function wallRepairField({ own = {} } = {}) {
   return `<div class="form-group"><label>Repair</label><div class="form-fields"><button type="button" data-action="animater-repair-wall"><i class="fa-solid fa-hammer"></i> Put this one back</button></div><p class="hint">${line} Puts this door, window or wall back as it was — whole, closed, its HP restored, and a breach closed up with the piece it was split into — and leaves everything else on the scene exactly where it is.</p></div>`;
 }
 
+// Break this door now (GM only): no roll and no attack, down the same path as the GM's Shift+right-click smash, so the
+// wreck, the sound and the wall's new state are a won roll's. Only where pressing it can do something: a door the scene
+// lets break, that is not set to Never and is not broken already.
+function doorBreakNowField({ own = {}, sceneOn = false, isGM = false, disabled = false } = {}) {
+  if (!isGM || !sceneOn || own.door === "never" || own.broken) return "";
+  return `<div class="form-group"><label>Break</label><div class="form-fields"><button type="button" data-action="animater-break-door"${disabled ? " disabled" : ""}><i class="fa-solid fa-burst"></i> Break door</button></div><p class="hint">Breaks this door now, with no roll, exactly as a roll that broke it would. Repair puts it back.</p></div>`;
+}
+
 // The lock on a door or a window: its quality, and the GM's own DC over the top of it. Both live in the same place
 // for either kind, because a wall is one or the other and never both.
 function lockFields({ own, system, disabled, kind }) {
@@ -198,7 +206,7 @@ function wallGroupHTML({ own, sceneOn, system, show }) {
 // field carries each material's automatic DC in data-dc-*, so the wall config hook can follow the Material select).
 // windowWall: the wall is a window here (wall-break-bulk isWindowWall), so its wall group stays hidden: the wall group is
 // for plain walls (door type None). Its fields are their own (breakWall.wall, breakWall.wallMaterial), so no merge.
-export function wallBreakFieldsHTML({ door, own = {}, sceneOn = false, system, windowKind, windowWall = false } = {}) {
+export function wallBreakFieldsHTML({ door, own = {}, sceneOn = false, system, windowKind, windowWall = false, isGM = false } = {}) {
   const isDoor = door === 1 || door === 2, off = (hidden) => (hidden ? " disabled" : ""), isWall = !isDoor && !windowWall;
   const mat = wallMaterialOf(own.material, "door");
   const pane = wallMaterialOf(["glass", "none"].includes(own.windowMaterial) ? own.windowMaterial : own.material, "window");
@@ -213,6 +221,7 @@ export function wallBreakFieldsHTML({ door, own = {}, sceneOn = false, system, w
       ${forceDCField({ own, mat, system, disabled: !isDoor })}
       ${doorStatFields({ own, mat, system, disabled: !isDoor })}
       ${lockFields({ own, system, disabled: !isDoor, kind: "door" })}
+      ${doorBreakNowField({ own, sceneOn, isGM, disabled: !isDoor })}
     </div>
     <div data-group="window"${isDoor ? " hidden" : ""}>
       <div class="form-group"><label>Window</label><div class="form-fields"><select name="flags.${ID}.breakWall.window"${off(isDoor)}>${options([["", `Automatic (${GLASS_PANES.includes(windowKind) ? "yes: a glass window" : "no"})`], ["yes", "Yes"], ["no", "No"]], own.window === true ? "yes" : own.window === false ? "no" : ["yes", "no"].includes(own.window) ? own.window : "")}</select></div><p class="hint">${sceneOn ? "This scene has Breakable props on." : "Needs Breakable props on in the scene."} Whether this wall is a window that can break. Automatic: yes when its Animater window (below) is glass, leaded, mosaic, rose or frosted. When it breaks it opens: a glass window becomes an open one, shutters stand open. Repair puts it back.</p></div>

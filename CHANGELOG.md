@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.19.2
+
+- **Break door, from the door's own sheet.** A breakable door's Wall Configuration now has a **Break door** button (GM only) under its Breakable settings. It breaks the door at once, with no roll or attack, and every screen sees the same wreck, hears the same crash and gets the same opened wall as when a roll breaks it. Repair puts it back. The button shows only on a door that can break: the scene has Breakable props on, the door is not set to Never, and it is not already broken.
+
 ## 4.19.1
 
 - **Cutscenes from a journal.** Write `@Cutscene[The ambush]` in a journal page (or `@Cutscene[The ambush]{Watch the ambush}` for your own words), or drag a cutscene by its grip from the 🎬 list into the journal editor, which writes a link that survives renaming. The GM sees a 🎬 link that shows the cutscene to everyone; players see just the words. A cutscene that belongs to another scene switches everyone to that scene first and plays once the players have it loaded (at most about 8 seconds; anyone later joins it where it is). A deleted cutscene's link shows struck out.

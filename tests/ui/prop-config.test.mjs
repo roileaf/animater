@@ -260,3 +260,21 @@ test("a lock takes as many ways in as the GM says", () => {
 test("door fieldset: no attack stats outside PF2e", () => {
   for (const sys of ["dnd5e", "sf2e", "daggerheart", "draw-steel", undefined]) assert.doesNotMatch(wallBreakFieldsHTML({ door: 1, system: sys }), /breakWall\.(ac|hardness|maxHp|bt)"/);
 });
+
+test("a GM's door carries Break door, and only where pressing it can break something", () => {
+  const button = (o = {}) => wallBreakFieldsHTML({ door: 1, system: "pf2e", own: {}, sceneOn: true, isGM: true, ...o }).includes('data-action="animater-break-door"');
+  assert.equal(button(), true, "an intact door on a scene with Breakable props");
+  assert.equal(button({ door: 2 }), true, "a secret door too");
+  assert.equal(button({ isGM: false }), false, "a player never sees it");
+  assert.equal(button({ isGM: undefined }), false, "nor does anyone the caller did not name a GM");
+  assert.equal(button({ sceneOn: false }), false, "a scene without Breakable props has nothing to break with");
+  assert.equal(button({ own: { door: "never" } }), false, "a door set to Never stays whole");
+  assert.equal(button({ own: { broken: { seed: 1 } } }), false, "a broken door is offered Repair instead");
+  assert.equal(button({ own: { hp: 3 } }), true, "a damaged door still standing can still be broken");
+  // It lives in the door group, so a window's or a wall's form never shows it, and it is disabled with the group.
+  const html = wallBreakFieldsHTML({ door: 1, system: "pf2e", own: {}, sceneOn: true, isGM: true });
+  const group = html.slice(html.indexOf('data-group="door"'), html.indexOf('data-group="window"'));
+  assert.match(group, /data-action="animater-break-door"/);
+  assert.match(wallBreakFieldsHTML({ door: 0, system: "pf2e", own: {}, sceneOn: true, isGM: true }), /data-action="animater-break-door" disabled/);
+  assert.match(html, /Break door/);
+});
