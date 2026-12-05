@@ -206,10 +206,17 @@ export async function showTools(ctx, keys) {
 export const BRUSH_BAR = "#an-decor-brush";
 const barTracked = new WeakSet();
 export const closeBrushBar = () => here(`${BRUSH_BAR} .an-db-close`)?.click?.();
+// The closer handed to the runner once per play, before anything opens the bar (its button, or a region panel's own brush):
+// the bar's remembered choices (floor, wall material, kind...) are taken then, before the first bar opens, and put back by
+// the same closer after the bar is closed (closing saves them again).
+export function trackBrushBar(ctx) {
+  if (!ctx || barTracked.has(ctx)) return;
+  const choices = rememberedChoices();
+  ctx.track?.({ close: () => { closeBrushBar(); restoreChoices(choices); } });
+  barTracked.add(ctx);
+}
 export async function openBrushBar(hand, ctx) {
-  // The bar's remembered choices (floor, wall material, kind...) are taken once per play, before the first bar opens, and put
-  // back by the same closer after the bar is closed (closing saves them again).
-  if (ctx && !barTracked.has(ctx)) { const choices = rememberedChoices(); ctx.track?.({ close: () => { closeBrushBar(); restoreChoices(choices); } }); barTracked.add(ctx); }
+  trackBrushBar(ctx);
   if (here(BRUSH_BAR)) return BRUSH_BAR;
   await animaterControls(hand, "animaterDecorate");
   if (!here(tool("animaterDecorate"))) return null;
@@ -873,11 +880,12 @@ export async function gesture(hand, points, { button = 0, shiftKey = false, ctrl
     view.dispatchEvent?.(mapEvent("pointerup", { ...fields(at), buttons: 0 }));
   }
 }
-// A key pressed on the page (the brush's keys: Enter lays a path, 1 to 6 change its tools). Never Escape: the tour engine
-// takes that as Stop.
-export function keyTo(key, opts = {}) {
+// A key pressed on the page (the brush's keys: Enter lays a path, 1 to 6 change its tools), or on `target` (a field's own
+// keys, such as Enter in the brush bar's search, which listens on the field). Never Escape: the tour engine takes that as
+// Stop.
+export function keyTo(key, opts = {}, target = globalThis.window) {
   if (key === "Escape") throw new Error("keyTo never sends Escape: the tour reads it as Stop");
   const Key = globalThis.KeyboardEvent;
   const e = Key ? new Key("keydown", { key, bubbles: true, cancelable: true, ...opts }) : Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), { key, ...opts });
-  globalThis.window?.dispatchEvent?.(e);
+  target?.dispatchEvent?.(e);
 }

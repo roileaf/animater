@@ -151,7 +151,7 @@ const decorSection = (c) => {
   parts.push(row('Kinds', chips, 'Which kinds this region scatters. Click one to leave it out, or to bring it back.', true));
   // This region's own brush: drag lays the kind picked from its ticked ones, Shift-drag rubs out what stands there, the
   // scattered ones too, one spot at a time.
-  if (c.brush) { const brush = element('div', 'an-rp-buttons'); brush.append(tip(button('Paint or rub out here', '', () => c.brush(doc)), 'Opens the Decorations brush on this region only. Drag on the map to paint one of its ticked kinds; Shift-drag to rub out single decorations, scattered ones too. Ctrl+Z takes a stroke back. Esc or right-click to stop.')); parts.push(brush); }
+  if (c.brush) { const brush = element('div', 'an-rp-buttons'), paint = button('Paint or rub out here', '', () => c.brush(doc)); paint.setAttribute('data-decor-brush', ''); brush.append(tip(paint, 'Opens the Decorations brush on this region only. Drag on the map to paint one of its ticked kinds; Shift-drag to rub out single decorations, scattered ones too. Ctrl+Z takes a stroke back. Esc or right-click to stop.')); parts.push(brush); }
   }
   if (lifted) parts.push(element('div', 'an-rp-note', `${lifted} ${lifted === 1 ? 'thing lifted from the map stands' : 'things lifted from the map stand'} here: Decorations can break covers ${lifted === 1 ? 'it' : 'them'} too.`));
   parts.push(toggle('Decorations can break', decor?.canBreak === true, (now) => act({ decor: { canBreak: now } }), (lifted ? 'A thing lifted from the map breaks as wood unless Material says otherwise, a bush or a tree by burning; one given a material of its own (the brush\'s Breaks, or its Tile configuration) keeps it, and the scene\'s Repair mends it. ' : '') + 'Crates, barrels, crystals, bushes, ferns, spiky plants, reeds, cobwebs, stalagmites and rock columns here break like breakable props, and so do town and dungeon things: sacks, urns, carts, fences, benches, tables, market stalls, braziers, candles, street lamps, gravestones, coffins and more, and indoor and water things: bookshelves, beds, desks, chests, thrones, statues, altars, potted plants, rugs, bathtubs, rowboats, mooring posts and cattails. They break from area damage, missed swings beside the target, shoves and blasts. Needs the scene\'s Breakable props on.'));
@@ -163,7 +163,8 @@ const decorSection = (c) => {
   // (A lifted thing is a tile: the scene's own Repair mends it, so a region with nothing else has no button.)
   if (c.repairDecor && ((on && decor.canBreak === true) || own.decorBroken?.length > 0)) {
     const buttons = element('div', 'an-rp-buttons');
-    buttons.append(tip(button('Repair decorations', '', () => c.repairDecor(doc)), 'Put back every broken decoration in this region.'));
+    const mend = button('Repair decorations', '', () => c.repairDecor(doc)); mend.setAttribute('data-decor-repair', '');
+    buttons.append(tip(mend, 'Put back every broken decoration in this region.'));
     parts.push(buttons);
   }
   return parts;
