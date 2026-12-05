@@ -8,7 +8,7 @@
 import { ID } from "../core/model.mjs";
 import { starterRecipes } from "../core/presets.mjs";
 import { tourSequence } from "../shell/tour-local.mjs";
-import { doc, here, waitFor, point, settingsAside, offAndOn, tool, animaterControls, workspaceAt, WORKSPACE, hover, toScreen } from "./tour-kit.mjs";
+import { doc, read, here, waitFor, point, settingsAside, quietly, offAndOn, tool, animaterControls, workspaceAt, WORKSPACE, hover, toScreen } from "./tour-kit.mjs";
 
 const api = () => globalThis.game?.modules?.get?.(ID)?.api;
 const appById = (id) => globalThis.foundry?.applications?.instances?.get?.(id);
@@ -26,16 +26,19 @@ function aim(ctx) {
   return { aria, brute };
 }
 // A stand-in for a lasting Animater play, so the hover tooltip has something to explain: a glow on the token, played
-// on this screen only and tagged as Animater's. Nothing without Sequencer.
-async function glowOn(token, ms) {
+// on this screen only and tagged as Animater's, then a moment for it to appear. Nothing without Sequencer. Its play()
+// is not awaited: Sequencer resolves it only once every section has settled, which for an effect is its end.
+async function glowOn(hand, token, ms) {
   const Sequence = globalThis.Sequence;
   if (!Sequence || !token?.object) return;
   try {
-    await tourSequence(new Sequence({ moduleName: ID })).effect().file("icons/svg/aura.svg").attachTo(token.object).scaleToObject(1.6)
+    const playing = tourSequence(new Sequence({ moduleName: ID })).effect().file("icons/svg/aura.svg").attachTo(token.object).scaleToObject(1.6)
       .duration(ms).fadeIn(300).fadeOut(300).locally(true)
       .addOverride(async (_, data) => ({ ...data, animaterRecipe: { name: "Practice glow", by: globalThis.game?.user?.id } }))
       .play();
-  } catch { /* the demo goes on without it */ }
+    void Promise.resolve(playing).catch(() => { /* the demo goes on without it */ });
+  } catch { return; /* the demo goes on without it */ }
+  await hand.pause(400);
 }
 // Shift as the document hears it, without bubbling, so Foundry's window listener never sees it.
 function shift(type) {
@@ -99,18 +102,29 @@ const SETUP = [
   }),
   step("setup", "Hover a creature to see what Animater plays on it, and why; hold Shift for its looks panel.", async (hand, ctx) => {
     const { aria } = pair(ctx);
-    await glowOn(aria, 7000);
+    // The tooltip is a setting of this screen's: on for the demo, through the tour's layer.
+    if (read("hoverExplain") === false) await quietly(ctx, "hoverExplain", true);
+    await glowOn(hand, aria, 7000);
     const at = aria?.object?.center && toScreen(aria.object.center);
     if (at) await hand.moveTo(at, 700);
-    hover(aria, true);
-    await hand.pause(2200);
-    shift("keydown");
-    await hand.pause(2000);
-    shift("keyup");
-    hover(aria, false);
+    // Next, Back or Stop during a pause interrupts the step: the Shift is let go and the hover ends all the same, so
+    // neither the tooltip nor the looks panel sits over the next step.
+    let held = false;
+    try {
+      hover(aria, true);
+      await hand.pause(2200);
+      shift("keydown");
+      held = true;
+      await hand.pause(2000);
+    } finally {
+      if (held) shift("keyup");
+      hover(aria, false);
+    }
   }),
   step("setup", "Activity lists every automatic play on this screen: what played, what didn't, and the fix.", async (hand, ctx) => {
     if (!(await workspaceAt(hand, ctx, "activity"))) return;
+    // The page renders after the click: waited for, so a slow render doesn't leave the filters unfound.
+    if (!(await waitFor(hand, `${WORKSPACE} [data-activity="now"]`))) return;
     await point(hand, `${WORKSPACE} [data-activity="now"]`);
     await point(hand, `${WORKSPACE} [data-activity="history"]`);
     const filter = (f) => `${WORKSPACE} [data-action="activity-filter"][data-filter="${f}"]`;
@@ -127,10 +141,11 @@ const OPTIONS = [
     gmWorkspace(ctx);
     await settingsAside(ctx, "interface");
     const { aria } = pair(ctx);
-    await glowOn(aria, 8000);
-    hover(aria, true);
-    await offAndOn(hand, ctx, "hoverExplain", { off: 1800, on: 2200 });
-    hover(aria, false);
+    await glowOn(hand, aria, 8000);
+    try {
+      hover(aria, true);
+      await offAndOn(hand, ctx, "hoverExplain", { off: 1800, on: 2200 });
+    } finally { hover(aria, false); }
   } },
 ];
 

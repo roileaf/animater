@@ -127,6 +127,84 @@ test("the item sheet's Animation button is only pointed at when the GM's own wor
   assert.equal(w.borrowed.length, 1, 'borrowed once');
 });
 
+// The runner's interruption (Next, Back or Stop during a pause).
+class Interrupted extends Error {}
+const hoverStep = WHAT_ANIMATER_IS_STEPS.find((s) => s.kind === 'setup' && /Hover/.test(s.say));
+const activityStep = WHAT_ANIMATER_IS_STEPS.find((s) => s.kind === 'setup' && /Activity/.test(s.say));
+const optionStep = WHAT_ANIMATER_IS_STEPS.find((s) => s.kind === 'option');
+
+// A hand whose pause of `ms` throws Interrupted; the hover hook calls are recorded.
+function interrupting(w, ms) {
+  const hovers = [];
+  w.over.Hooks = { callAll: (name, obj, on) => { if (name === 'hoverToken') hovers.push(on); } };
+  const { hand } = fakeHand();
+  const pause = hand.pause;
+  hand.pause = async (t) => { if (t === ms) throw new Interrupted(); return pause(t); };
+  return { hand, hovers };
+}
+
+test('stopped while Shift is held, the hover step lets go of Shift and ends the hover', async () => {
+  const w = world();
+  const { hand, hovers } = interrupting(w, 2000);
+  await withGlobals(w.over, async () => {
+    await assert.rejects(hoverStep.show(hand, w.ctx), Interrupted);
+  });
+  assert.deepEqual(w.events.filter((e) => e instanceof FakeKey).map((e) => e.type), ['keydown', 'keyup']);
+  assert.deepEqual(hovers, [true, false]);
+});
+
+test('stopped before Shift, the hover step ends the hover and sends no stray keyup', async () => {
+  const w = world();
+  const { hand, hovers } = interrupting(w, 2200);
+  await withGlobals(w.over, async () => {
+    await assert.rejects(hoverStep.show(hand, w.ctx), Interrupted);
+  });
+  assert.equal(w.events.filter((e) => e instanceof FakeKey).length, 0);
+  assert.deepEqual(hovers, [true, false]);
+});
+
+test('stopped mid option step, the hover still ends', async () => {
+  const w = world();
+  const { hand, hovers } = interrupting(w, 1800);
+  await withGlobals(w.over, async () => {
+    await assert.rejects(optionStep.show(hand, w.ctx), Interrupted);
+  });
+  assert.deepEqual(hovers, [true, false]);
+});
+
+test('the hover step turns Explain on hover on through ctx when the GM has it off', async () => {
+  const w = world();
+  await w.ctx.set('hoverExplain', false);
+  w.sets.length = 0;
+  const order = [];
+  w.over.Hooks = { callAll: (name) => { if (name === 'hoverToken') order.push('hover'); } };
+  const set = w.ctx.set;
+  w.ctx.set = async (k, v) => { order.push(`set ${k}=${v}`); return set(k, v); };
+  const { hand } = fakeHand();
+  await withGlobals(w.over, () => hoverStep.show(hand, w.ctx));
+  assert.deepEqual(order.slice(0, 2), ['set hoverExplain=true', 'hover']);
+  assert.equal(w.direct.length, 0);
+});
+
+test('the Activity step waits for the page and clicks no filter when it never renders', async () => {
+  const w = world();
+  w.over.document = { ...w.over.document, querySelector: (sel) => (/data-activity="now"/.test(sel) ? null : {}) };
+  const { hand, did } = fakeHand();
+  await withGlobals(w.over, () => activityStep.show(hand, w.ctx));
+  assert.ok(!did.some(([n, sel]) => n === 'click' && /activity-filter/.test(sel)));
+  assert.ok(did.filter(([n]) => n === 'pause').length >= 30, 'it waited for the page');
+});
+
+test("the glow's play() is not awaited (Sequencer resolves it at the effect's end)", async () => {
+  class Seq {
+    effect() { const fx = new Proxy({}, { get: (_, name) => (name === 'play' ? () => new Promise(() => {}) : () => fx) }); return fx; }
+  }
+  const w = world({ sequence: Seq });
+  const { hand } = fakeHand();
+  const done = await withGlobals(w.over, () => Promise.race([hoverStep.show(hand, w.ctx).then(() => 'done'), new Promise((r) => setTimeout(() => r('hung'), 500))]));
+  assert.equal(done, 'done');
+});
+
 test('captions', () => {
   assertCaptions(WHAT_ANIMATER_IS_STEPS);
 });
