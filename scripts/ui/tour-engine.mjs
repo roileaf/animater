@@ -11,7 +11,9 @@ export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export const center = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
 export class Interrupted extends Error {}
 
-export async function runTour({ root, steps, snapshot, restore, cleanup = () => {}, surface = () => ({}), lead = 700, signal = null }) {
+// `stayOpen` (the welcome tour): only Stop ends it, so the GM can click around and try things beside it; Esc and
+// clicks outside the caption go to Foundry as usual.
+export async function runTour({ root, steps, snapshot, restore, cleanup = () => {}, surface = () => ({}), lead = 700, signal = null, stayOpen = false }) {
   const cursor = document.createElement("div"), caption = document.createElement("div");
   cursor.className = "an-tour-cursor";
   cursor.innerHTML = `<svg viewBox="0 0 24 24" width="26" height="26"><path d="M4 2l15 11-6.5 1.2 3.8 6.8-2.6 1.4-3.8-6.9L5 20z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
@@ -26,8 +28,10 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
   // Foundry's KeyboardManager listens on window in the bubble phase, and its "dismiss" binding
   // closes the window. This capture listener on window runs before it, so Esc only ends the tour.
   const onKey = (e) => { if (e.key !== "Escape") return; e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation?.(); end(); };
-  window.addEventListener("pointerdown", onPointer, { capture: true });
-  window.addEventListener("keydown", onKey, { capture: true });
+  if (!stayOpen) {
+    window.addEventListener("pointerdown", onPointer, { capture: true });
+    window.addEventListener("keydown", onKey, { capture: true });
+  }
   if (signal?.aborted) end(); else signal?.addEventListener?.("abort", end, { once: true });
 
   // ---- the virtual hand (each demonstration has a run number; Back/Next/Replay/Stop interrupt it)

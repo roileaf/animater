@@ -59,6 +59,23 @@ const run = (options) => runTour({ ...options, lead: 0 });
 const chapterOf = (steps) => ({ id: 'ch1', title: 'Chapter', steps });
 const find = (chapter) => (id) => (id === chapter.id ? chapter : undefined);
 
+test('a chapter stays open while the GM clicks around: it runs the engine with stayOpen', async () => {
+  const chapter = chapterOf([{ kind: 'show', say: 'One', show: async () => {} }]);
+  const w = world();
+  let asked;
+  try {
+    const result = playChapter('ch1', w.ops, { find: find(chapter), run: (options) => { asked = options.stayOpen; return run(options); } });
+    await settle();
+    w.dom.fire('pointerdown', { isTrusted: true, target: {} });
+    w.dom.fire('keydown', { key: 'Escape' });
+    await settle();
+    assert.equal(asked, true);
+    assert.equal(isTouring(), true, 'a click outside the caption and Esc leave it running');
+    w.button('stop').click();
+    assert.equal(await result, 'stopped');
+  } finally { w.restore(); }
+});
+
 test('a finished chapter is marked watched; a stopped one is not', async () => {
   const chapter = chapterOf([{ kind: 'show', say: 'One', show: async () => {} }, { kind: 'show', say: 'Two', show: async () => {} }]);
   let w = world();

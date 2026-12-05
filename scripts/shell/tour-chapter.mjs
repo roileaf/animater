@@ -109,6 +109,8 @@ export async function playChapter(id, ops = PRACTICE_OPS, { find = chapterById, 
     };
     result = await run({
       root: document.body,
+      stayOpen: true, // only Stop ends a chapter: the GM may try things beside it
+
       steps: chapterSteps(chapter, game.settings.settings, ctx, game.settings.menus),
       snapshot: () => ({ writes: tourWrites(), clock: tourClock() }),
       restore: (snap) => {

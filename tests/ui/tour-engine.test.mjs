@@ -90,6 +90,21 @@ test("Esc or a real click outside the caption ends it; other keys and synthetic 
   } finally { u.dom.restore(); }
 });
 
+test("stayOpen: Esc and real clicks outside the caption leave it running; only Stop ends it", async () => {
+  const t = start([{ say: "One", show: async () => {} }], { stayOpen: true });
+  try {
+    await settle();
+    assert.equal(t.dom.listeners.length, 0, "no outside-click or Esc listener");
+    t.dom.fire("keydown", { key: "Escape" });
+    t.dom.fire("pointerdown", { isTrusted: true, target: {} });
+    await settle();
+    assert.equal(t.cleaned.length, 0, "still running");
+    t.button("stop").click();
+    assert.equal(await t.done, "stopped");
+    assert.equal(t.cleaned.length, 1);
+  } finally { t.dom.restore(); }
+});
+
 // Foundry's KeyboardManager listens for keydown on window in the bubble phase; its core
 // "dismiss" binding would close the Animater window (and the restored drafts with it). The tour's
 // listener is a window capture listener, so it runs first, and it swallows the Esc.
