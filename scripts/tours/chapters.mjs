@@ -7,6 +7,7 @@
 import { WHAT_ANIMATER_IS_STEPS } from "./chapter-what-animater-is.mjs";
 import { SETUP_STEPS } from "./chapter-setup.mjs";
 import { IMMERSION_STEPS } from "./chapter-immersion.mjs";
+import { FIND_SETTINGS_STEPS } from "./chapter-find-settings.mjs";
 import { WEATHER_STEPS } from "./chapter-weather.mjs";
 
 // The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
@@ -41,7 +42,7 @@ export const CHAPTERS = Object.freeze([
   chapter("immersion", "start", "Choose your immersion", "fa-solid fa-sliders", 6, {
     rows: ["immersionMenu", "immersionForPlayers"], surfaces: ["menu.immersion"],
   }, IMMERSION_STEPS),
-  chapter("find-settings", "start", "Finding any setting", "fa-solid fa-magnifying-glass", 3),
+  chapter("find-settings", "start", "Finding any setting", "fa-solid fa-magnifying-glass", 3, {}, FIND_SETTINGS_STEPS),
 
   // Spells and attacks
   chapter("catalogs", "spells", "Catalogs: spells and attacks animate themselves", "fa-solid fa-wand-magic-sparkles", 6, {

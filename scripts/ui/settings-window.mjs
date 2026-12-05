@@ -464,7 +464,7 @@ export function settingsWindowHTML(model, { active } = {}) {
   const panels = model.tabs.map((t) => `<section class="an-set-panel${t.id === current ? " active" : ""}" data-panel="${esc(t.id)}"><header class="an-set-panel-head"><h3>${esc(t.label)}</h3>${resetTab(t)}</header>${inner(t)}</section>`).join("");
   const note = model.isGM ? "Everyone: the whole world (GM only). My screen: what you see on this device." : "These settings change only what you see and hear on this device.";
   return `<div class="an-root an-settings">
-<header class="an-set-top"><input type="search" class="an-set-search" placeholder="Search Animater settings" aria-label="Search Animater settings"><p class="an-set-note">${esc(note)}</p></header>
+<header class="an-set-top"><input type="search" class="an-set-search" data-settings-search placeholder="Search Animater settings" aria-label="Search Animater settings"><p class="an-set-note">${esc(note)}</p></header>
 <div class="an-set-body"><nav class="an-set-nav" lang="en">${nav}</nav><div class="an-set-panels">${panels}<p class="an-set-empty" hidden>No setting matches.</p></div></div>
 <footer class="form-footer an-set-foot"><button type="button" data-reset-all><i class="fa-solid fa-rotate-left"></i> Reset to defaults&hellip;</button>${model.isGM ? '<button type="button" data-action="tours"><i class="fa-solid fa-graduation-cap"></i> Tours</button>' : ""}</footer>
 </div>`;

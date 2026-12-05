@@ -38,8 +38,9 @@ test("chapters without steps are soon and are skipped by next", () => {
   assert.equal(hubModel(CHAPTERS, { watched: [] }).next, "what-animater-is", "Start here comes first once written");
   assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is"] }).next, "setup", "Start here in order");
   assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup"] }).next, "immersion", "Start here in order");
-  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion"] }).next, "weather", "the unwritten ones are skipped");
-  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion", "weather"] }).next, null);
+  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion"] }).next, "find-settings", "Start here in order");
+  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion", "find-settings"] }).next, "weather", "the unwritten ones are skipped");
+  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion", "find-settings", "weather"] }).next, null);
   assert.equal(hubModel(CHAPTERS, {}).total, 37);
 });
 
@@ -75,6 +76,16 @@ test("the ready hook opens the hub only for a GM with autoOpen and Start here un
   assert.equal(shouldAutoOpen(gm, none, allSoon), false, "no written Start here chapter: nothing to offer");
   assert.equal(shouldAutoOpen(gm, none, CHAPTERS), true, "a written Start here chapter is offered");
   assert.equal(shouldAutoOpen(gm, undefined, sample), true, "no stored progress is a fresh GM");
+});
+
+test("the hub opens until all of Start here is watched", () => {
+  const gm = { isGM: true };
+  const START = CHAPTERS.filter((c) => c.group === "start");
+  assert.equal(START.length, 4);
+  for (const c of START) assert.ok(c.steps?.length > 0, `${c.id} is written`);
+  assert.equal(shouldAutoOpen(gm, { watched: START.slice(0, 3).map((c) => c.id), autoOpen: true }, CHAPTERS), true, "one still to watch");
+  assert.equal(shouldAutoOpen(gm, { watched: START.map((c) => c.id), autoOpen: true }, CHAPTERS), false, "all four watched");
+  assert.equal(shouldAutoOpen(gm, { watched: [], autoOpen: false }, CHAPTERS), false, "turned off");
 });
 
 test("normalizeProgress tolerates a missing or damaged setting", () => {
