@@ -138,6 +138,38 @@ test('an error thrown inside a step still ends the tour, drops docs and returns 
   } finally { w.restore(); }
 });
 
+test("the practice scene's ground state on this screen goes with it; other scenes' stay", async () => {
+  const chapter = chapterOf([{ kind: 'show', say: 'One', show: async () => {} }]);
+  const w = world();
+  const items = new Map([['animater.ground.w1.prac', '{"wet":0}'], ['animater.ground.w1.old', '{"wet":1}']]);
+  const savedLs = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { value: { removeItem: (k) => items.delete(k) }, configurable: true, writable: true });
+  globalThis.game.world = { id: 'w1' };
+  try {
+    const result = playChapter('ch1', w.ops, { find: find(chapter), run });
+    await settle();
+    w.button('stop').click();
+    assert.equal(await result, 'stopped');
+    assert.deepEqual([...items.keys()], ['animater.ground.w1.old']);
+  } finally {
+    if (savedLs) Object.defineProperty(globalThis, 'localStorage', savedLs); else delete globalThis.localStorage;
+    w.restore();
+  }
+});
+
+test('the tour turns the windows\' playback tuck off through its layer', async () => {
+  const chapter = chapterOf([{ kind: 'show', say: 'One', show: async () => {} }]);
+  const w = world();
+  globalThis.game.settings.settings.set('animater.tuckDuringPlayback', { name: 'Tuck' });
+  try {
+    const result = playChapter('ch1', w.ops, { find: find(chapter), run });
+    await settle();
+    assert.equal(w.store.get('animater.tuckDuringPlayback'), false);
+    w.button('stop').click();
+    await result;
+  } finally { w.restore(); }
+});
+
 test('a practice scene that cannot be made or shown ends cleanly with a warning', async () => {
   const chapter = chapterOf([{ kind: 'show', say: 'One', show: async () => {} }]);
   let w = world();

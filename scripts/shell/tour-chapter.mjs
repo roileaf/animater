@@ -191,6 +191,8 @@ export async function playChapter(id, ops = PRACTICE_OPS, { find = chapterById, 
     const before = beforeId ? ops.scene(beforeId) : null;
     if (before && before.id !== practice?.id) await attempt("returning to the scene", () => ops.go(before));
     if (practice) await attempt("deleting the practice scene", () => ops.drop(practice));
+    // The weather's ground state is kept per scene on this screen: the practice scene's goes with it.
+    if (practice?.id) await attempt("forgetting the practice ground", () => globalThis.localStorage?.removeItem?.(`${ID}.ground.${game.world?.id}.${practice.id}`));
   }
   // Only once the tour is over: the tour's settings layer would swallow the write.
   if (result === "finished") await attempt("marking the chapter watched", () => markWatched(id));
