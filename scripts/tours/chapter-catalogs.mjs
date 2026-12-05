@@ -14,7 +14,7 @@ import { QUALITY_CHOICES } from "../core/quality.mjs";
 import { PRESETS, LIBRARY } from "../engines/tokenshade/presets.mjs";
 import { SETTINGS_TABS } from "../ui/settings-window.mjs";
 import { catalogNavigation, dndSettingKey, sfSettingKey, dhSettingKey, dsSettingKey } from "../catalogs/shared/catalog-system.mjs";
-import { read, here, waitFor, point, settingsAside, quietly, setting, offAndOn, values, workspaceAt, WORKSPACE, catalogUi, standIn, previewRecipe, hasJb2a, hasSequencer, onCanvas, aim, creature } from "./tour-kit.mjs";
+import { doc, read, here, waitFor, point, settingsAside, quietly, setting, offAndOn, values, workspaceAt, workspaceOf, WORKSPACE, catalogUi, standIn, previewRecipe, hasJb2a, hasSequencer, onCanvas, aim, creature } from "./tour-kit.mjs";
 
 const api = () => globalThis.game?.modules?.get?.(ID)?.api;
 const appById = (id) => globalThis.foundry?.applications?.instances?.get?.(id);
@@ -69,6 +69,51 @@ async function fireball(hand, u = ui()) {
   if (await waitFor(hand, act(u.select), 10)) await hand.click(act(u.select));
 }
 const selectedId = () => here(act(ui().select, ".is-selected"))?.dataset?.id ?? here(act(ui().select))?.dataset?.id ?? null;
+
+// ---- putting back what a step changed when Back, Replay or Stop cuts it short (Interrupted out of a pause; Next only
+// comes once a step is done). The hand is gone by then (every hand call throws), so nothing here uses it.
+// Whether this play is still on: once it has stopped, every ctx call throws.
+function live(ctx) {
+  try { ctx.hold?.("catalogs-live", null); return true; } catch { return false; }
+}
+// The catalog switches write settings through the tour's layer, and Back and Replay put the layer back to the step's
+// snapshot before the cut-short step wakes (tour-engine go: restore, then the old pause throws); Stop drops the layer.
+// Clicking a switch back here would undo it twice, so the workspace is only redrawn from the settings as they now are.
+async function settles(ctx, fn) {
+  let done = false;
+  try { await fn(); done = true; } finally {
+    if (!done && live(ctx)) { try { workspaceOf()?.render?.(); } catch { /* closed */ } }
+  }
+}
+// A switch pressed, a look, and pressed again.
+async function twice(hand, sel, ms = 900) {
+  if (!here(sel)) return;
+  await hand.click(sel);
+  await hand.pause(ms);
+  if (await waitFor(hand, sel, 10)) await hand.click(sel);
+}
+// What the window shows but no setting holds (the left-out view, the weapon mode): put back however the step ends.
+async function keepView(keys, fn) {
+  const w = workspaceOf(), was = w ? Object.fromEntries(keys.map((k) => [k, w[k]])) : null;
+  try { return await fn(); } finally {
+    if (w && workspaceOf() === w && keys.some((k) => w[k] !== was[k])) {
+      Object.assign(w, was);
+      try { w.render?.(); } catch { /* closed */ }
+    }
+  }
+}
+// A field's value put back as the window's own input would (a search or a filter).
+function setValue(sel, value) {
+  const el = here(sel);
+  if (!el || value === undefined || el.value === value) return;
+  el.value = value;
+  for (const type of ["input", "change"]) el.dispatchEvent?.(new Event(type, { bubbles: true }));
+}
+// The GM's own workspace keeps its search: put back however the step ends.
+async function keepSearch(ctx, fn) {
+  const sel = ws(ui().search), was = gmWorkspace(ctx) ? here(sel)?.value : undefined;
+  try { return await fn(); } finally { setValue(sel, was); }
+}
 
 // ---- the practice scene
 // A practice wall between Aria and Brute (12.5 squares across), made once.
@@ -138,12 +183,14 @@ const SHOW = [
   step("show", "Aria casts at Brute and the spell catalog animates it, with no recipe made.", async (hand, ctx) => {
     aim(ctx);
     if (!(await catalogAt(hand, ctx, "spells"))) return;
-    await fireball(hand);
-    // The workspace tucks itself away while the cast plays; the GM's other windows are hidden.
-    await onCanvas(async () => {
-      await hand.click(act("preview"));
-      await hand.pause(3000);
-    }, { keep: [appById("animater-workspace")].filter(Boolean) });
+    await keepSearch(ctx, async () => {
+      await fireball(hand);
+      // The workspace tucks itself away while the cast plays; the GM's other windows are hidden.
+      await onCanvas(async () => {
+        await hand.click(act("preview"));
+        await hand.pause(3000);
+      }, { keep: [appById("animater-workspace")].filter(Boolean) });
+    });
   }, { when: (env) => env.jb2a && env.sequencer }),
   step("show", "Catalog animations take their art from JB2A, played by Sequencer; turn both on in Manage Modules. Here a stand-in plays the same way.", async (hand, ctx) => {
     aim(ctx);
@@ -153,9 +200,11 @@ const SHOW = [
       await hand.pause(2400);
     });
     if (!(await catalogAt(hand, ctx, "spells"))) return;
-    await fireball(hand);
-    await hand.click(act("recipe-preview"));
-    await hand.pause(1800);
+    await keepSearch(ctx, async () => {
+      await fireball(hand);
+      await hand.click(act("recipe-preview"));
+      await hand.pause(1800);
+    });
   }, { when: (env) => !(env.jb2a && env.sequencer) }),
 ];
 
@@ -163,37 +212,29 @@ const SETUP = [
   step("setup", "Plug & play turns a whole catalog on, or pauses it.", async (hand, ctx) => {
     if (!(await spells(hand, ctx))) return;
     await point(hand, ws("[data-plug-mode]"));
-    await hand.click(act(ui().auto));
-    await hand.pause(1200);
-    await hand.click(act(ui().auto));
+    await settles(ctx, () => twice(hand, act(ui().auto), 1200));
   }),
   step("setup", "Leave one out with ⊘; the ones left out gather under their own filter.", async (hand, ctx) => {
     if (!(await spells(hand, ctx))) return;
     const u = ui();
-    // ⊘ shows on the cards only while the whole catalog plays: turned on for the look, and paused again after.
-    const wasAll = !!here(ws('[data-plug-mode="all"]'));
-    if (!wasAll) { await hand.click(act(u.auto)); await hand.pause(600); }
-    const id = selectedId();
-    const leave = id ? act(u.exclude, `[data-id="${id}"]`) : null;
-    if (leave && (await waitFor(hand, leave, 10))) {
-      await hand.click(leave);
-      if (await waitFor(hand, act("catalog-left-out"), 10)) {
-        await hand.click(act("catalog-left-out"));
-        await hand.pause(1400);
-        await hand.click(act("catalog-left-out"));
+    await settles(ctx, () => keepView(["leftOutView"], async () => {
+      // ⊘ shows on the cards only while the whole catalog plays: turned on for the look, and paused again after.
+      const wasAll = !!here(ws('[data-plug-mode="all"]'));
+      if (!wasAll) { await hand.click(act(u.auto)); await hand.pause(600); }
+      const id = selectedId();
+      const leave = id ? act(u.exclude, `[data-id="${id}"]`) : null;
+      if (leave && (await waitFor(hand, leave, 10))) {
+        await hand.click(leave);
+        if (await waitFor(hand, act("catalog-left-out"), 10)) await twice(hand, act("catalog-left-out"), 1400);
+        // The same ⊘ puts it back.
+        if (await waitFor(hand, leave, 10)) await hand.click(leave);
       }
-      // The same ⊘ puts it back.
-      if (await waitFor(hand, leave, 10)) await hand.click(leave);
-    }
-    if (!wasAll) { await hand.click(act(u.auto)); await hand.pause(600); }
-    // Paused, a card's ✓ picks just that one: on, and off again.
-    const pick = id ? act(u.include, `[data-id="${id}"]`) : null;
-    if (pick && (await waitFor(hand, pick, 10))) {
-      await hand.click(pick);
-      await hand.pause(1000);
-      if (here(pick)) await hand.click(pick);
-    }
-    if (u.pause && here(act(u.pause))) await point(hand, act(u.pause));
+      if (!wasAll) { await hand.click(act(u.auto)); await hand.pause(600); }
+      // Paused, a card's ✓ picks just that one: on, and off again.
+      const pick = id ? act(u.include, `[data-id="${id}"]`) : null;
+      if (pick && (await waitFor(hand, pick, 10))) await twice(hand, pick, 1000);
+      if (u.pause && here(act(u.pause))) await point(hand, act(u.pause));
+    }));
   }),
   step("setup", "Filters and search narrow the list.", async (hand, ctx) => {
     if (!(await spells(hand, ctx))) return;
@@ -201,23 +242,30 @@ const SETUP = [
     if (!el) return;
     const attr = el.hasAttribute?.("data-catalog-filter") ? "data-catalog-filter" : "data-dnd-filter";
     const sel = ws(`select[${attr}="${el.getAttribute?.(attr)}"]`);
-    const first = el.options?.[0]?.value ?? "";
-    const value = el.options?.[1]?.value;
+    // Back to what it showed before (every entry, or the GM's own filter), however the step ends.
+    const was = el.value ?? (pf2e() ? "" : el.options?.[0]?.value ?? "");
+    const value = [...(el.options ?? [])].map((o) => o.value).find((v, i) => i > 0 && v !== was);
     if (value === undefined) return;
-    await hand.choose(sel, value);
-    await hand.pause(1500);
-    // Back to every entry: the PF2e filters' "all" is their first choice, as is the D&D catalog's.
-    await hand.choose(sel, pf2e() ? "" : first);
+    try {
+      await hand.choose(sel, value);
+      await hand.pause(1500);
+      await hand.choose(sel, was);
+    } finally { setValue(sel, was); }
   }),
   step("setup", "Each entry previews in the window, or on the map with your token selected.", async (hand, ctx) => {
     if (!(await spells(hand, ctx))) return;
-    await hand.click(act("recipe-preview"));
-    await hand.pause(1500);
-    if (here(act("audition-sound"))) await hand.click(act("audition-sound"));
-    await point(hand, act("preview"));
-    await point(hand, act(ui().use));
-    // Play animation plays for everyone: pointed at, never pressed.
-    await point(hand, act("play"));
+    try {
+      await hand.click(act("recipe-preview"));
+      await hand.pause(1500);
+      if (here(act("audition-sound"))) await hand.click(act("audition-sound"));
+      await point(hand, act("preview"));
+      await point(hand, act(ui().use));
+      // Play animation plays for everyone: pointed at, never pressed.
+      await point(hand, act("play"));
+    } finally {
+      // A cue Listen started stops with the step.
+      for (const audio of doc()?.querySelectorAll?.(`${WORKSPACE} audio`) ?? []) { try { audio.pause?.(); } catch { /* gone */ } }
+    }
   }),
   step("setup", "Customize copies the entry into the Studio as your own recipe.", async (hand, ctx) => {
     if (!(await spells(hand, ctx))) return;
@@ -230,58 +278,43 @@ const SETUP = [
   step("setup", "Token motion and sounds have their own switches, and a volume.", async (hand, ctx) => {
     if (!(await spells(hand, ctx))) return;
     const u = ui();
-    for (const name of [u.motion, u.sound]) {
-      if (!here(act(name))) continue;
-      await hand.click(act(name));
+    await settles(ctx, async () => {
+      for (const name of [u.motion, u.sound]) await twice(hand, act(name));
+      const volume = ws(u.volume), was = here(volume)?.value;
+      if (was === undefined) return;
+      await hand.choose(volume, "40");
       await hand.pause(900);
-      await hand.click(act(name));
-    }
-    const volume = ws(u.volume), was = here(volume)?.value;
-    if (was === undefined) return;
-    await hand.choose(volume, "40");
-    await hand.pause(900);
-    await hand.choose(volume, String(was));
+      await hand.choose(volume, String(was));
+    });
   }),
   step("setup", "Weapons play as melee, ranged or thrown.", async (hand, ctx) => {
     if (!(await catalogAt(hand, ctx, "weapons"))) return;
     const mode = (m) => act("weapon-mode", `[data-mode="${m}"]`);
     // The PF2e weapon catalog's own controls; other systems' weapons page has none.
     if (!pf2e()) { await point(hand, act(cardAction("weapons"), ".is-selected")); return; }
-    for (const m of ["thrown", "ranged", "melee"]) if (here(mode(m))) { await hand.click(mode(m)); await hand.pause(700); }
-    if (here(act("weapon-surface"))) {
-      await hand.click(act("weapon-surface"));
-      await hand.pause(900);
-      await hand.click(act("weapon-surface"));
-    }
+    await settles(ctx, () => keepView(["weaponMode"], async () => {
+      for (const m of ["thrown", "ranged", "melee"]) if (here(mode(m))) { await hand.click(mode(m)); await hand.pause(700); }
+      await twice(hand, act("weapon-surface"));
+    }));
   }, { when: (env) => catalogNavigation({ systemId: env.systemId }).some(([p]) => p === "weapons") }),
   step("setup", "Conditions choose their look, how long it lasts, and can be flagged for a new look.", async (hand, ctx) => {
     if (!(await catalogAt(hand, ctx, "conditions"))) return;
     if (!here(act(cardAction("conditions"), ".is-selected"))) await hand.click(act(cardAction("conditions")));
-    if (here(act("condition-looks"))) {
-      await hand.click(act("condition-looks"));
-      await hand.pause(900);
-      await hand.click(act("condition-looks"));
-    }
     const fade = pf2e() ? "state-fade" : "dnd-fade";
-    for (const choice of ["once", "turn", "lasting"]) {
-      const sel = act(fade, `[data-choice="${choice}"]`);
-      if (here(sel)) { await hand.click(sel); await hand.pause(700); }
-    }
-    if (pf2e() && here(act("state-flag"))) {
-      await hand.click(act("state-flag"));
-      await hand.pause(900);
-      if (await waitFor(hand, act("state-flag"), 10)) await hand.click(act("state-flag"));
-    }
+    const choice = (c) => act(fade, `[data-choice="${c}"]`);
+    await settles(ctx, async () => {
+      await twice(hand, act("condition-looks"));
+      // Each choice in turn, then the one it had.
+      const was = here(act(fade, '[aria-pressed="true"]'))?.dataset?.choice ?? "lasting";
+      for (const c of ["once", "turn", "lasting"]) if (here(choice(c))) { await hand.click(choice(c)); await hand.pause(700); }
+      if (was !== "lasting" && here(choice(was))) await hand.click(choice(was));
+      if (pf2e()) await twice(hand, act("state-flag"));
+    });
     if (pf2e()) await point(hand, ws('[data-action="page"][data-page="flagged"]'));
   }),
   step("setup", "NPC abilities animate too; Customize starts a recipe for every creature with that ability.", async (hand, ctx) => {
     if (!(await catalogAt(hand, ctx, "npc-abilities"))) return;
-    const abilities = act("npc-setting", '[data-setting="abilities"]');
-    if (here(abilities)) {
-      await hand.click(abilities);
-      await hand.pause(900);
-      await hand.click(abilities);
-    }
+    await settles(ctx, () => twice(hand, act("npc-setting", '[data-setting="abilities"]')));
     await hand.click(act("select-npc-ability"));
     if (!(await waitFor(hand, act("npc-customize"), 10))) return;
     // An unsaved draft: in the GM's own workspace it would stay among their drafts, so it is only pointed at there.
@@ -348,9 +381,12 @@ const OPTIONS = [
     await each(hand, ctx, "shockwaveReach", [1, 4], lookAfter(hand, blast, 2400));
   }),
   impacts("weaponScale", null, async (hand, ctx) => {
-    const melee = act("weapon-mode", '[data-mode="melee"]');
-    if (pf2e() && here(melee)) await hand.click(melee);
-    await each(hand, ctx, "weaponScale", [0.5, 3], () => weaponHit(hand));
+    // Melee for the look, and the weapon mode put back however it ends.
+    await keepView(["weaponMode"], async () => {
+      const melee = act("weapon-mode", '[data-mode="melee"]');
+      if (pf2e() && here(melee)) await hand.click(melee);
+      await each(hand, ctx, "weaponScale", [0.5, 3], () => weaponHit(hand));
+    });
   }, { workspace: "weapons" }),
   // Needs a Strike with a runed weapon.
   impacts("weaponRuneFlourishes", null, (hand, ctx) => offAndOn(hand, ctx, "weaponRuneFlourishes", { off: 900, on: 900 }), { explainOnly: true }),

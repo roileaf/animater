@@ -39,7 +39,7 @@ test('explain-only rows are exactly the ones that need a real cast, roll or worl
 
 // A world for the chapter: every element is on screen unless `missing` says otherwise, and the workspace opens from
 // the Animater button.
-function world({ systemId = 'pf2e', jb2a = true, sequencer = true, fxmaster = false, gmWorkspace = false, missing = () => false } = {}) {
+function world({ systemId = 'pf2e', jb2a = true, sequencer = true, fxmaster = false, gmWorkspace = false, missing = () => false, workspace = null, audio = [] } = {}) {
   const sets = [], docs = [], made = [], previews = [], tracked = [], statuses = [], deleted = [];
   let loads = 0, refreshes = 0;
   const values = new Map([['weaponScale', 1.5], ['newCreatureArrival', 'summons'], ['lastingMode', 'world'], ['areaLoopMode', 'loop'], ['quality', 'balanced'], ['stuckShotsLocal', false]]);
@@ -64,16 +64,23 @@ function world({ systemId = 'pf2e', jb2a = true, sequencer = true, fxmaster = fa
     actors: { find: (fn) => actors.find(fn) },
     keybindings: { actions: new Map() },
   };
-  const el = (sel) => ({
-    sel, dataset: { id: 'entry-1' }, value: '100', checked: false, disabled: false, type: 'button',
-    options: [{ value: '' }, { value: '1' }],
-    getAttribute: (name) => (name === 'data-catalog-filter' ? 'rank' : name === 'data-dnd-filter' ? 'level' : null),
-    hasAttribute: (name) => name === 'data-catalog-filter' || name === 'data-dnd-filter',
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }), scrollIntoView() {}, closest: () => null,
-  });
-  const document = { querySelector: (sel) => (missing(sel) ? null : el(sel)), querySelectorAll: () => [], dispatchEvent: () => true };
+  // One element per selector, so a value set on it (a search, a filter) can be read back, with the events it got.
+  const elements = new Map();
+  const el = (sel) => {
+    if (!elements.has(sel)) elements.set(sel, {
+      sel, dataset: { id: 'entry-1' }, value: '100', checked: false, disabled: false, type: 'button', events: [],
+      options: [{ value: '' }, { value: '1' }],
+      getAttribute: (name) => (name === 'data-catalog-filter' ? 'rank' : name === 'data-dnd-filter' ? 'level' : null),
+      hasAttribute: (name) => name === 'data-catalog-filter' || name === 'data-dnd-filter',
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }), scrollIntoView() {}, closest: () => null,
+      dispatchEvent(e) { this.events.push(e.type); return true; },
+    });
+    return elements.get(sel);
+  };
+  const document = { querySelector: (sel) => (missing(sel) ? null : el(sel)), querySelectorAll: (sel) => (/ audio$/.test(sel) ? audio : []), dispatchEvent: () => true };
   const instances = new Map();
-  if (gmWorkspace) instances.set('animater-workspace', { id: 'animater-workspace', rendered: true, hasFrame: true, workspace: { render() {} } });
+  if (gmWorkspace) instances.set('animater-workspace', { id: 'animater-workspace', rendered: true, hasFrame: true, workspace: workspace ?? { render() {} } });
+  else if (workspace) instances.set('animater-workspace', { id: 'animater-workspace', rendered: false, hasFrame: true, workspace });
   const scene = {
     id: 'practice', tokens: [], walls: [], regions: [], flags: {},
     createEmbeddedDocuments: async (type, data) => {
@@ -115,7 +122,7 @@ function world({ systemId = 'pf2e', jb2a = true, sequencer = true, fxmaster = fa
     Hooks: { callAll() {} },
     ui: { notifications: { info() {}, warn() {} } },
   };
-  return { game, document, ctx, over, sets, docs, made, previews, tracked, statuses, deleted, get loads() { return loads; }, get refreshes() { return refreshes; } };
+  return { game, document, ctx, over, elements, el, sets, docs, made, previews, tracked, statuses, deleted, get loads() { return loads; }, get refreshes() { return refreshes; } };
 }
 
 test('its steps run on a fake hand and ctx and only write through ctx', async () => {
@@ -206,6 +213,129 @@ test('a missing workspace ends the steps quietly', async () => {
   const { did, direct } = await withGlobals(w.over, () => runAll(CATALOGS_STEPS, { game: w.game, ctx: w.ctx, document: w.document }));
   assert.equal(direct.length, 0);
   assert.ok(!did.some(([n, sel]) => ['click', 'choose', 'type'].includes(n) && /#animater-workspace .*data-action="(select-|copy-|catalog-|weapon-|state-|npc-)/.test(sel)), 'nothing clicked inside a workspace that is not there');
+});
+
+// ---- Back, Replay and Stop cut a step short: Interrupted out of a pause, and every later hand call throws too.
+class Interrupted extends Error {}
+const bySay = (re) => CATALOGS_STEPS.find((s) => re.test(s.say ?? ''));
+const fakeWs = (more = {}) => ({ renders: 0, render() { this.renders++; }, leftOutView: null, weaponMode: 'ranged', drafts: new Map(), dirty: new Set(), ...more });
+// The step run with a hand that throws at the pause of `ms` and from then on; `onClick` plays the window's response.
+async function cut(w, step, ms, { onClick = () => {}, onType = () => {} } = {}) {
+  const { hand, did } = fakeHand();
+  let dead = false;
+  const guard = (fn) => async (...args) => { if (dead) throw new Interrupted(); return fn(...args); };
+  const { pause, click, type, choose } = hand;
+  hand.pause = guard(async (n) => { await pause(n); if (n === ms) { dead = true; throw new Interrupted(); } });
+  hand.click = guard(async (sel) => { await click(sel); onClick(sel); });
+  hand.type = guard(async (sel, v) => { await type(sel, v); onType(sel, v); });
+  hand.choose = guard(async (sel, v) => { await choose(sel, v); w.el(sel).value = v; });
+  hand.moveTo = guard(hand.moveTo);
+  hand.press = guard(hand.press);
+  const settings = w.game.settings, direct = [];
+  settings.set = async (...a) => { direct.push(a); };
+  await withGlobals({ ...w.over, game: w.game, document: w.document }, () => assert.rejects(step.show(hand, w.ctx), Interrupted));
+  delete settings.set;
+  return { did, direct };
+}
+const clicksOf = (did, re) => did.filter(([n, s]) => n === 'click' && re.test(s));
+
+test('a cut-short Plug & play is redrawn from the settings Back put back, not clicked back twice', async () => {
+  const ws = fakeWs();
+  const w = world({ workspace: ws });
+  const { did, direct } = await cut(w, bySay(/^Plug & play/), 1200);
+  assert.equal(clicksOf(did, /data-action="catalog-auto"/).length, 1, 'pressed once, never pressed back by a dead hand');
+  assert.ok(ws.renders >= 1, 'the workspace is redrawn from the restored settings');
+  assert.equal(direct.length, 0);
+});
+
+test('after Stop, a cut-short step leaves the window to the tour end', async () => {
+  const ws = fakeWs();
+  const w = world({ workspace: ws });
+  w.ctx.hold = () => { throw new Interrupted(); };
+  await cut(w, bySay(/^Token motion and sounds/), 900);
+  assert.equal(ws.renders, 0, 'no redraw once the play has stopped');
+});
+
+test('the left-out view and the catalog switches are put back when the ⊘ step is cut short', async () => {
+  const ws = fakeWs({ page: 'spells' });
+  const w = world({ workspace: ws, missing: (sel) => /data-plug-mode="all"/.test(sel) });
+  const { did } = await cut(w, bySay(/Leave one out/), 1400, { onClick: (sel) => { if (/catalog-left-out/.test(sel)) ws.leftOutView = 'spells'; } });
+  assert.equal(clicksOf(did, /catalog-left-out/).length, 1);
+  assert.equal(ws.leftOutView, null, 'the left-out view is off again');
+  assert.ok(ws.renders >= 1);
+});
+
+test('a cut-short filter goes back to what it showed', async () => {
+  const w = world({ workspace: fakeWs() });
+  const sel = '#animater-workspace select[data-catalog-filter="rank"]';
+  w.el('#animater-workspace select[data-catalog-filter]').value = '';
+  w.el(sel).value = '';
+  await cut(w, bySay(/^Filters and search/), 1500);
+  assert.equal(w.el(sel).value, '', 'the rank filter is back to every rank');
+  assert.deepEqual(w.el(sel).events.slice(-2), ['input', 'change'], 'as the window hears its own input');
+});
+
+test("the GM's own search and filter are kept", async () => {
+  const ws = fakeWs();
+  const w = world({ gmWorkspace: true, workspace: ws, jb2a: false, sequencer: false });
+  const search = '#animater-workspace input[data-search="spells"]';
+  w.el(search).value = 'heal';
+  await cut(w, bySay(/take their art from JB2A/), 1800, { onType: (sel, v) => { w.el(sel).value = v; } });
+  assert.equal(w.el(search).value, 'heal', 'the search is put back after a cut-short step');
+  const filter = '#animater-workspace select[data-catalog-filter="rank"]';
+  w.el('#animater-workspace select[data-catalog-filter]').value = '1';
+  w.el(filter).value = '1';
+  w.el(filter).options = [{ value: '' }, { value: '1' }, { value: '2' }];
+  w.el('#animater-workspace select[data-catalog-filter]').options = w.el(filter).options;
+  const { did } = fakeHand();
+  await withGlobals({ ...w.over, game: w.game, document: w.document }, async () => {
+    const { hand } = fakeHand();
+    hand.choose = async (sel, v) => { did.push(['choose', sel, v]); w.el(sel).value = v; };
+    await bySay(/^Filters and search/).show(hand, w.ctx);
+  });
+  assert.deepEqual(did.map(([, , v]) => v), ['2', '1'], 'another rank, then the GM\'s own');
+  assert.equal(w.el(filter).value, '1');
+});
+
+test('the weapon mode is put back, cut short or not', async () => {
+  const ws = fakeWs();
+  const w = world({ workspace: ws });
+  await cut(w, bySay(/^Weapons play as/), 700, { onClick: (sel) => { const m = /data-mode="(\w+)"/.exec(sel); if (m) ws.weaponMode = m[1]; } });
+  assert.equal(ws.weaponMode, 'ranged');
+  const ws2 = fakeWs();
+  const w2 = world({ workspace: ws2 });
+  const step = CATALOGS_STEPS.find((s) => s.row === 'weaponScale');
+  await withGlobals({ ...w2.over, game: w2.game, document: w2.document }, async () => {
+    const { hand } = fakeHand();
+    const click = hand.click;
+    hand.click = async (sel) => { await click(sel); const m = /data-mode="(\w+)"/.exec(sel); if (m) ws2.weaponMode = m[1]; };
+    await step.show(hand, w2.ctx);
+  });
+  assert.equal(ws2.weaponMode, 'ranged', 'weaponScale puts the mode back after its melee look');
+});
+
+test('a cut-short condition step and its Lasting choice are redrawn, and a finished one ends on the choice it had', async () => {
+  const ws = fakeWs();
+  const w = world({ workspace: ws });
+  w.el('#animater-workspace [data-action="state-fade"][aria-pressed="true"]').dataset = { choice: 'turn' };
+  const { did } = await cut(w, bySay(/^Conditions choose/), 700);
+  assert.equal(clicksOf(did, /state-fade/).length, 1);
+  assert.ok(ws.renders >= 1);
+  const w2 = world({ workspace: fakeWs() });
+  w2.el('#animater-workspace [data-action="state-fade"][aria-pressed="true"]').dataset = { choice: 'turn' };
+  const { hand, did: did2 } = fakeHand();
+  await withGlobals({ ...w2.over, game: w2.game, document: w2.document }, () => bySay(/^Conditions choose/).show(hand, w2.ctx));
+  const fades = clicksOf(did2, /state-fade/).map(([, s]) => /data-choice="(\w+)"/.exec(s)[1]);
+  assert.deepEqual(fades, ['once', 'turn', 'lasting', 'turn']);
+  assert.equal(clicksOf(did2, /state-flag/).length, 2, 'flagged, then unflagged');
+});
+
+test('a Listen cue stops with the step', async () => {
+  const paused = [];
+  const audio = [{ pause() { paused.push(1); } }];
+  const w = world({ workspace: fakeWs(), audio });
+  await cut(w, bySay(/^Each entry previews/), 1500);
+  assert.equal(paused.length, 1);
 });
 
 test('captions', () => {
