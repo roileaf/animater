@@ -3,6 +3,8 @@
 // settings row, control tool, region panel section and sheet or tool surface belongs to exactly one chapter).
 // A chapter without `steps` is "coming soon". `steps` are { kind: "show" | "setup" | "option", say?, row?, field?,
 // explainOnly?, show(hand, ctx) }: an option step with a `row` takes its caption from that setting's registration.
+// Each written chapter's steps live in a file of their own (chapter-<id>.mjs).
+import { WEATHER_STEPS } from "./chapter-weather.mjs";
 
 // The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
 export const SURFACES = Object.freeze([
@@ -22,8 +24,8 @@ export const SURFACES = Object.freeze([
   "panel.floorRegions", "panel.blast", "panel.flames", "panel.region",
 ]);
 
-const chapter = (id, group, title, icon, minutes, claims = {}) => Object.freeze({
-  id, group, title, icon, minutes,
+const chapter = (id, group, title, icon, minutes, claims = {}, steps = null) => Object.freeze({
+  id, group, title, icon, minutes, ...(steps ? { steps } : {}),
   claims: Object.freeze(Object.fromEntries(Object.entries(claims).map(([k, v]) => [k, Object.freeze([...v])]))),
 });
 
@@ -97,7 +99,7 @@ export const CHAPTERS = Object.freeze([
     rows: ["weatherOnMap", "weatherClouds", "weatherLight", "lightningFlashes", "weatherSounds", "localGusts", "treeSway", "fallingLeaves", "morningMist", "wetGround", "snowCover",
       "tileSnow", "seasonGround", "rainbows"],
     tools: ["toolWeather", "toolClouds"], regionSections: ["air"], surfaces: ["scene.weather", "panel.weather"],
-  }),
+  }, WEATHER_STEPS),
   chapter("water", "map", "Water", "fa-solid fa-water", 5, {
     rows: ["coast", "movingWater", "waterMirror", "rainRings", "frozenWater", "waterfalls", "riverSounds", "shipRocking"],
     regionSections: ["water", "drips"], surfaces: ["tile.waves"],

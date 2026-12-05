@@ -35,7 +35,8 @@ test("chapters without steps are soon and are skipped by next", () => {
   const m = hubModel(sample, { watched: ["s1", "s2"] });
   assert.deepEqual(m.start.map((c) => c.soon), [false, false, true, true]);
   assert.equal(m.next, "sp1", "s3 and s4 come first but are not written");
-  assert.equal(hubModel(CHAPTERS, { watched: [] }).next, null, "the real chapters have no steps yet");
+  assert.equal(hubModel(CHAPTERS, { watched: [] }).next, "weather", "Weather is the first real chapter written");
+  assert.equal(hubModel(CHAPTERS, { watched: ["weather"] }).next, null);
   assert.equal(hubModel(CHAPTERS, {}).total, 37);
 });
 

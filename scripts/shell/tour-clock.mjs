@@ -1,7 +1,10 @@
-// The time of day, season and weather a tour shows on this screen: kept here, read by the sun, the season and the
-// weather mix-in in main.mjs, and dropped when the tour ends. Nothing is written to the world calendar.
+// The time of day, season, weather and ground a tour shows on this screen: kept here, read by the sun, the season, the
+// weather mix-in and the sky in main.mjs, and dropped when the tour ends. Nothing is written to the world calendar.
 import { isTouring, onTourChange } from "./tour-session.mjs";
 
+// The ground (`{ wet, snow }`, 0-1 each) stands in for what the game clock would have soaked or snowed on it, so a
+// chapter can show wet ground or lying snow at once.
+const KEYS = ["hour", "season", "weather", "ground"];
 let held = {};
 const listeners = new Set();
 // Nothing else redraws the sun, sky and weather when the tour clock moves: main.mjs listens here and redraws them.
@@ -16,7 +19,7 @@ export function onTourClockChange(fn) {
 }
 
 export function setTourClock(values = {}) {
-  for (const key of ["hour", "season", "weather"]) {
+  for (const key of KEYS) {
     if (!(key in values)) continue;
     if (values[key] === null || values[key] === undefined) delete held[key];
     else held[key] = values[key];
@@ -27,10 +30,10 @@ export function clearTourClock() { held = {}; changed(); }
 // Replace everything the tour has set with `values` (a tourClock() snapshot, or null for nothing), redrawing once.
 export function replaceTourClock(values) {
   held = {};
-  for (const key of ["hour", "season", "weather"]) if (values?.[key] !== null && values?.[key] !== undefined) held[key] = values[key];
+  for (const key of KEYS) if (values?.[key] !== null && values?.[key] !== undefined) held[key] = values[key];
   changed();
 }
-// What the tour has set ({ hour?, season?, weather? }), or null outside a tour or when nothing is set.
+// What the tour has set ({ hour?, season?, weather?, ground? }), or null outside a tour or when nothing is set.
 export function tourClock() {
   if (!isTouring() || !Object.keys(held).length) return null;
   return { ...held };

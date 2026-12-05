@@ -8449,7 +8449,8 @@ const lookSky = () => {
     const groundIn = noneHere ? { rain: 0, snow: 0, temperature: 15, air: 15, sun: fall?.light ?? 0 } : tuneFalling(groundInputs({ calendaria, scene: weatherWordOf(canvas?.scene) ?? "", temperature: weather.temperature, sun: fall?.light ?? 0 }), tune);
     const groundNow = groundOf().update({ now: Number(game.time?.worldTime) || 0, ...groundIn });
     if (blastMelts.length) { blastMelts = meltsFilled(blastMelts, Number(game.time?.worldTime) || 0, groundOf().snowRate(groundIn)); blastMeltsAt = 0; if (!blastMelts.length) surfaceLight.melt([]); }
-    const ground = noneHere ? { ...groundNow, wet: 0, snow: 0, ice: 0 } : groundNow;
+    // (A tour shows wet ground or lying snow at once, on this screen: shell/tour-clock.mjs.)
+    const ground = noneHere ? { ...groundNow, wet: 0, snow: 0, ice: 0 } : { ...groundNow, ...tourClock()?.ground };
     const fog = /fog|mist/i.test(`${calendaria?.id ?? ""} ${weatherWordOf(canvas?.scene) ?? ""}`);
     const sceneOwn = sceneWeatherId(weatherWordOf(canvas?.scene));
     // The weather Animater draws now (a preview's, the scene's own, else Calendaria's), and what it asks of the rest.

@@ -1,0 +1,90 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { chapterById } from '../../scripts/tours/chapters.mjs';
+import { WEATHER_STEPS } from '../../scripts/tours/chapter-weather.mjs';
+import { SETTINGS_TABS } from '../../scripts/ui/settings-window.mjs';
+
+const TAB = SETTINGS_TABS.find((t) => t.id === 'weather');
+const rowKey = (row) => row.world ?? row.local ?? row.menu ?? row.id;
+// The option steps the chapter must hold, in SETTINGS_TABS order: each row, then its extras.
+const EXPECTED = TAB.rows.flatMap((row) => [[rowKey(row), undefined], ...(row.extras ?? []).map((extra) => [rowKey(row), extra])]);
+
+test('the weather chapter claims and covers every Weather & seasons row and extra', () => {
+  const chapter = chapterById('weather');
+  assert.equal(chapter.steps, WEATHER_STEPS);
+  assert.deepEqual([...chapter.claims.rows], TAB.rows.map(rowKey));
+  const options = WEATHER_STEPS.filter((s) => s.kind === 'option');
+  assert.deepEqual(options.map((s) => [s.row, s.field]), EXPECTED, 'one option step per row and extra, in the settings window order');
+  // Show first, then set up, then every option.
+  const kinds = WEATHER_STEPS.map((s) => s.kind);
+  assert.equal(kinds[0], 'show');
+  assert.ok(kinds.includes('setup'));
+  assert.deepEqual(kinds.slice(kinds.indexOf('option')), options.map(() => 'option'), 'the options come last');
+  for (const step of WEATHER_STEPS) assert.equal(typeof step.show, 'function');
+});
+
+// A hand that records what it was asked to do and never touches a page.
+function fakeHand() {
+  const did = [];
+  const rec = (name) => async (...args) => { did.push([name, ...args]); return null; };
+  return { did, hand: { check() {}, place() {}, setDown() {}, pause: rec('pause'), moveTo: rec('moveTo'), press: rec('press'), click: rec('click'), drag: rec('drag'), find: rec('find'), choose: rec('choose'), tick: rec('tick'), type: rec('type'), scrubLabel: rec('scrubLabel') } };
+}
+
+test('its steps run on a fake hand and ctx without throwing and only ever write through ctx.set', async () => {
+  const direct = [];
+  const values = new Map([['weatherFade', 10], ['cloudDarkness', 0.5], ['lightningFlashStrength', 1], ['weatherVolume', 100], ['wetMinutes', 5], ['dryHours', 3], ['thawHours', 34]]);
+  const bursts = [];
+  const savedGame = globalThis.game;
+  globalThis.game = {
+    user: { id: 'gm1', isGM: true },
+    settings: { get: (ns, key) => values.get(key) ?? true, set: async (...args) => { direct.push(args); } },
+    modules: { get: () => ({ api: { weatherBurst: (asked) => { bursts.push(asked); return asked; } } }) },
+  };
+  const made = [];
+  const scene = {
+    id: 'prac', regions: [], flags: {},
+    createEmbeddedDocuments: async (type, data) => { const docs = data.map((d, i) => ({ id: `r${made.length + i}`, ...d })); made.push(...docs.map((d) => [type, d])); scene.regions.push(...docs); return docs; },
+    update: async () => scene,
+  };
+  const sets = [], clocks = [], opened = [];
+  const ctx = {
+    scene,
+    set: async (key, value) => { sets.push([key, value]); values.set(key, value); return value; },
+    clock: (v) => { clocks.push(v); },
+    doc: async () => null,
+    openSettings: async (tab) => { opened.push(tab); return { setPosition() {} }; },
+  };
+  try {
+    const { hand, did } = fakeHand();
+    for (const step of WEATHER_STEPS) await step.show(hand, ctx);
+    // Back and Replay run a step again: the practice regions are made once.
+    for (const step of WEATHER_STEPS) await step.show(hand, ctx);
+    assert.equal(direct.length, 0, 'no step calls game.settings.set itself');
+    for (const [row, field] of EXPECTED) assert.ok(sets.some(([key]) => key === (field ?? row)), `the ${field ?? row} step sets ${field ?? row} through ctx.set`);
+    assert.ok(opened.length && opened.every((tab) => tab === 'weather'), 'option steps open the Weather & seasons tab');
+    assert.ok(clocks.some((c) => c.weather?.id === 'rain'), 'rain is shown through the tour clock');
+    assert.ok(clocks.some((c) => c.ground && c.ground.wet > 0.5), 'the ground gets wet through the tour clock');
+    assert.ok(bursts.length && bursts.every((b) => b.here === true), 'a weather burst stays on this screen');
+    assert.ok(did.some(([name]) => name === 'click'), 'the setup steps work the real interface');
+    assert.equal(made.length, 2, 'two practice regions, made once each');
+    assert.ok(made.every(([type]) => type === 'Region'));
+  } finally {
+    globalThis.game = savedGame;
+  }
+});
+
+// Every hint registered in main.mjs (registerSetting's hint, and skyPair's fourth argument).
+const MAIN = readFileSync(new URL('../../scripts/main.mjs', import.meta.url), 'utf8');
+const HINTS = [...MAIN.matchAll(/hint: "((?:[^"\\]|\\.){30,})"/g), ...MAIN.matchAll(/skyPair\("\w+", "\w+", "[^"]*", "((?:[^"\\]|\\.){30,})"/g)].map((m) => m[1].slice(0, 30).toLowerCase());
+
+test("no step's say repeats a setting hint", () => {
+  assert.ok(HINTS.length > 100, 'the hints were read');
+  for (const step of WEATHER_STEPS) {
+    if (step.kind === 'option') { assert.equal(step.say, undefined, `${step.row}${step.field ? `.${step.field}` : ''} takes its caption from the registration`); continue; }
+    assert.ok(step.say, 'a show or setup step says something');
+    const plain = step.say.replace(/<[^>]+>/g, '');
+    assert.ok((plain.match(/[.!?](\s|$)/g) ?? []).length <= 2, `one or two sentences: ${plain}`);
+    for (const hint of HINTS) assert.ok(!plain.toLowerCase().includes(hint), `"${plain}" repeats a hint`);
+  }
+});

@@ -72,3 +72,14 @@ test('replaceTourClock swaps the whole clock with one redraw', () => {
   off();
   endTour();
 });
+
+test('the tour clock holds the ground too: how wet it is and how much snow lies, on this screen only', () => {
+  beginTour('gm1');
+  setTourClock({ weather: { id: 'rain' }, ground: { wet: 0.8, snow: 0 } });
+  assert.deepEqual(tourClock(), { weather: { id: 'rain' }, ground: { wet: 0.8, snow: 0 } });
+  replaceTourClock({ ground: { wet: 0, snow: 1 } });
+  assert.deepEqual(tourClock(), { ground: { wet: 0, snow: 1 } });
+  setTourClock({ ground: null });
+  assert.equal(tourClock(), null);
+  endTour();
+});
