@@ -129,7 +129,7 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
     caption.querySelector('[data-tour="next"]').onclick = () => { if (index === steps.length - 1) return end("finished"); void go(index + 1); };
     caption.querySelector('[data-tour="stop"]').onclick = end;
     // Next waits until the step has been shown, so a step is never left half done.
-    try { await wait(lead); if (id === run) await steps[i].show(make(id, steps[i])); } catch (error) { if (!(error instanceof Interrupted)) end(); }
+    try { await wait(lead); if (id === run) await steps[i].show(make(id, steps[i])); } catch (error) { if (!(error instanceof Interrupted)) { console.warn(`Animater | tour: step ${i + 1} failed, the guide stops`, error); end(); } }
     if (id === run) { const next = caption.querySelector('[data-tour="next"]'); if (next) { next.disabled = false; next.removeAttribute("title"); } }
   };
   void go(0);

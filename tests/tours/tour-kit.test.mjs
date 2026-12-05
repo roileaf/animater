@@ -1,7 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { waitFor, quietly, offAndOn, values, workspaceAt, appOpen, WORKSPACE, onCanvas, clickOnMap, dragOnMap, scrollOnMap, trackDialog, creature, previewRecipe, catalogUi, enterStudio, standIn, pair, aim } from '../../scripts/tours/tour-kit.mjs';
+import { waitFor, quietly, offAndOn, values, workspaceAt, appOpen, WORKSPACE, onCanvas, clickOnMap, dragOnMap, scrollOnMap, trackDialog, creature, previewRecipe, catalogUi, enterStudio, standIn, pair, aim, statusList } from '../../scripts/tours/tour-kit.mjs';
 import { fakeHand, withGlobals, fakeWorkspace } from '../helpers/tour-chapter-checks.mjs';
+
+test("statusList reads PF2e's status effects object as well as core's array", async () => {
+  const frightened = { id: 'frightened' }, blinded = { id: 'blinded' };
+  await withGlobals({ CONFIG: { statusEffects: { blinded, frightened } } }, () => {
+    assert.deepEqual(statusList(), [blinded, frightened]);
+  });
+  await withGlobals({ CONFIG: { statusEffects: [frightened] } }, () => {
+    assert.deepEqual(statusList(), [frightened]);
+  });
+  await withGlobals({ CONFIG: {} }, () => { assert.deepEqual(statusList(), []); });
+});
 
 test('waitFor gives null after its tries', async () => {
   await withGlobals({ document: { querySelector: () => null } }, async () => {

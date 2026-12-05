@@ -150,6 +150,10 @@ export async function playChapter(id, ops = PRACTICE_OPS, { find = chapterById, 
       hold: alive((key, holder) => { if (holder) holds.set(key, holder); else holds.delete(key); }),
       env,
     };
+    // The tour moves windows out of a demo's way itself (onCanvas): a preview's own tuck (minimize, then maximize when it
+    // ends) raced a cut step's Stop in a live run and left the GM's workspace folded to its title bar. Off on this screen
+    // for the tour, through the layer.
+    if (game.settings.settings?.has?.(`${ID}.tuckDuringPlayback`)) await attempt("keeping windows up", () => ctx.set("tuckDuringPlayback", false));
     result = await run({
       root: document.body,
       stayOpen: true, // only Stop ends a chapter: the GM may try things beside it

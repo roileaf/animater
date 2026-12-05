@@ -21,7 +21,7 @@ import { SETTINGS_TABS } from "../ui/settings-window.mjs";
 import { CLEAR, RAIN } from "./chapter-weather.mjs";
 import { fullQuality, conditionsOn } from "./chapter-catalogs.mjs";
 import { Interrupted } from "../ui/tour-engine.mjs";
-import { doc, read, here, waitFor, point, settingsAside, quietly, setting, offAndOn, values, workspaceAt, workspaceOf, WORKSPACE, standIn, previewRecipe, onCanvas, aim, pair, creature, hoverEl } from "./tour-kit.mjs";
+import { doc, read, here, waitFor, point, settingsAside, quietly, setting, offAndOn, values, workspaceAt, workspaceOf, WORKSPACE, standIn, previewRecipe, onCanvas, aim, pair, creature, hoverEl, statusList } from "./tour-kit.mjs";
 
 const ws = (sel) => `${WORKSPACE} ${sel}`;
 const act = (name, more = "") => ws(`[data-action="${name}"]${more}`);
@@ -383,7 +383,7 @@ const LOOK_GROUND = "Animater practice look ground";
 const TOUR_LIGHT = "tourLight";
 const tokenNamed = (ctx, name) => [...(ctx.scene?.tokens ?? [])].find((t) => t.name === name) ?? null;
 const statusId = () => {
-  const list = globalThis.CONFIG?.statusEffects ?? [];
+  const list = statusList();
   return list.find((s) => s?.id === "frightened")?.id ?? list[0]?.id ?? null;
 };
 const hasStatus = (actor, id) => !!id && (actor?.statuses?.has?.(id) === true);

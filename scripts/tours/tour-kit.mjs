@@ -166,6 +166,11 @@ export async function workspaceAt(hand, ctx, page) {
 }
 // The workspace object of the open Animater window, else null.
 export const workspaceOf = () => appById("animater-workspace")?.workspace ?? null;
+// The system's status effects as a list: core keeps an array, PF2e an object keyed by id (a live run's .find threw there).
+export function statusList() {
+  const all = globalThis.CONFIG?.statusEffects;
+  return Array.isArray(all) ? all : Object.values(all ?? {});
+}
 // The studio showing a practice draft (id tour-practice, which the workspace never saves, duplicates or deletes) on
 // `page`. The GM's own studio (their drafts, page, selection) is kept as above (keepGmWorkspace); a workspace the tour
 // opened itself closes with the tour. The practice draft is held for Back and Replay (ctx.hold). Null when no

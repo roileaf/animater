@@ -14,7 +14,7 @@ import { QUALITY_CHOICES } from "../core/quality.mjs";
 import { PRESETS, LIBRARY } from "../engines/tokenshade/presets.mjs";
 import { SETTINGS_TABS } from "../ui/settings-window.mjs";
 import { catalogNavigation, dndSettingKey, sfSettingKey, dhSettingKey, dsSettingKey } from "../catalogs/shared/catalog-system.mjs";
-import { doc, read, here, waitFor, point, settingsAside, quietly, setting, offAndOn, values, workspaceAt, workspaceOf, WORKSPACE, catalogUi, standIn, previewRecipe, hasJb2a, hasSequencer, onCanvas, aim, creature } from "./tour-kit.mjs";
+import { doc, read, here, waitFor, point, settingsAside, quietly, setting, offAndOn, values, workspaceAt, workspaceOf, WORKSPACE, catalogUi, standIn, previewRecipe, hasJb2a, hasSequencer, onCanvas, aim, creature, statusList } from "./tour-kit.mjs";
 
 const api = () => globalThis.game?.modules?.get?.(ID)?.api;
 const appById = (id) => globalThis.foundry?.applications?.instances?.get?.(id);
@@ -425,7 +425,7 @@ const OPTIONS = [
     await conditionsOn(ctx);
     const scout = await creature(ctx, { name: "Practice scout", x: 15, y: 11 });
     const actor = scout?.actor;
-    const statuses = globalThis.CONFIG?.statusEffects ?? [];
+    const statuses = statusList();
     const status = statuses.find((s) => s?.id === "frightened")?.id ?? statuses[0]?.id;
     let on = false;
     try {
