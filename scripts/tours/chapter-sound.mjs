@@ -81,12 +81,13 @@ async function room(ctx, closed) {
   if (change.length) await safe("the practice room", () => ctx.scene.updateEmbeddedDocuments("Wall", change));
 }
 // Brute put on a square without a step: Animater's own teleport option (main.mjs feelSkip) makes no footsteps for the
-// move, and with no animation the skip lasts only 400 ms, so a short pause clears it before he walks.
-const QUIET_MOVE = Object.freeze({ animate: false, animation: { duration: 0 }, animater: { teleport: true } });
+// move, and with no animation the skip lasts only 400 ms, so a short pause clears it before he walks. A fresh options
+// object each time: Foundry writes into it (a frozen one threw "Cannot add property parent" in a live run).
+const quietMove = () => ({ animate: false, animation: { duration: 0 }, animater: { teleport: true } });
 async function place(hand, ctx, square) {
   const b = brute(ctx);
   if (!b || (b.x === square.x * 100 && b.y === square.y * 100)) return;
-  await safe("Brute's place", () => b.update({ x: square.x * 100, y: square.y * 100 }, QUIET_MOVE));
+  await safe("Brute's place", () => b.update({ x: square.x * 100, y: square.y * 100 }, quietMove()));
   await hand.pause(500);
 }
 const HOME = PRACTICE_TOKENS.find((t) => t.name === "Brute");
