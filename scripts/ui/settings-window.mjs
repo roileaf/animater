@@ -6,6 +6,7 @@
 
 import { canDistort } from "../engines/distortion/distortion-host.mjs";
 import { canShake } from "../engines/camera/camera-shake.mjs";
+import { openWelcomeTour } from "./welcome-tour.mjs";
 
 const PF2E = (env) => env.systemId === "pf2e";
 const TWOE = (env) => ["pf2e", "sf2e"].includes(env.systemId);
@@ -465,7 +466,7 @@ export function settingsWindowHTML(model, { active } = {}) {
   return `<div class="an-root an-settings">
 <header class="an-set-top"><input type="search" class="an-set-search" placeholder="Search Animater settings" aria-label="Search Animater settings"><p class="an-set-note">${esc(note)}</p></header>
 <div class="an-set-body"><nav class="an-set-nav" lang="en">${nav}</nav><div class="an-set-panels">${panels}<p class="an-set-empty" hidden>No setting matches.</p></div></div>
-<footer class="form-footer an-set-foot"><button type="button" data-reset-all><i class="fa-solid fa-rotate-left"></i> Reset to defaults&hellip;</button></footer>
+<footer class="form-footer an-set-foot"><button type="button" data-reset-all><i class="fa-solid fa-rotate-left"></i> Reset to defaults&hellip;</button><button type="button" data-action="tours"><i class="fa-solid fa-graduation-cap"></i> Tours</button></footer>
 </div>`;
 }
 // The reset's question: which settings go back to their defaults. Only a GM is offered the world's.
@@ -489,6 +490,8 @@ export function settingsWindow(ApplicationV2, {
     yes: { label: "Reset", icon: "fa-solid fa-rotate-left", callback: (_event, button) => ({ world: !!button.form?.elements.world?.checked, client: !!button.form?.elements.client?.checked }) },
   }),
   saveFile = (text, name) => globalThis.foundry?.utils?.saveDataToFile?.(text, "application/json", name),
+  // The Tours button: the welcome hub.
+  openTours = openWelcomeTour,
 } = {}) {
   return class AnimaterSettings extends ApplicationV2 {
     static DEFAULT_OPTIONS = {
@@ -517,6 +520,7 @@ export function settingsWindow(ApplicationV2, {
         if (!preview(b.dataset.preview)) globalThis.ui?.notifications?.info("Animater: open a scene to preview this.");
       }));
       root.querySelector("[data-reset-all]")?.addEventListener("click", () => void this.reset());
+      root.querySelector('[data-action="tours"]')?.addEventListener("click", () => openTours());
       root.querySelectorAll("[data-reset-tab]").forEach((b) => b.addEventListener("click", () => void this.reset(b.dataset.resetTab)));
       // The window's element outlives each render: one listener for every control, added once.
       if (!this._wired) { this._wired = true; root.addEventListener("change", (event) => void this.save(event.target?.closest?.("[data-setting]"))); }

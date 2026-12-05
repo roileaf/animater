@@ -182,6 +182,8 @@ import { installTourLocal, tourSequence } from "./shell/tour-local.mjs";
 import { actingGM, actingGMId } from "./shell/tour-acting.mjs";
 import { isTouring } from "./shell/tour-session.mjs";
 import { tourClock, mixCalendarWeather } from "./shell/tour-clock.mjs";
+import { openWelcomeTour, shouldAutoOpen } from "./ui/welcome-tour.mjs";
+import { CHAPTERS } from "./tours/chapters.mjs";
 const soundPeaks = new Map();
 // What "choose your immersion" is showing (ui/immersion-setup.mjs): values that count on this screen while it is open, never saved.
 const settingPreview = new Map();
@@ -192,6 +194,11 @@ const hotSettings = frameSettings({ get: key => (settingPreview.has(key) ? setti
 Hooks.once("init", () => installTourSettings(game, { invalidate: () => hotSettings.invalidate() }));
 // While a tour runs, Animater sockets, Sequencer effects and chat stay on this screen (shell/tour-local.mjs).
 Hooks.once("init", () => installTourLocal(game, Hooks));
+// The welcome hub opens by itself for a GM who has not seen Start here (ui/welcome-tour.mjs).
+Hooks.once("ready", () => {
+  try { if (shouldAutoOpen(game.user, game.settings.get(ID, "tourProgress"), CHAPTERS)) openWelcomeTour(); }
+  catch (error) { console.warn("Animater | welcome hub did not open", error); }
+});
 const hotSetting = key => hotSettings.get(key);
 // Any setting written (this world's, this screen's, by Animater or another module): read afresh.
 for (const hook of ["updateSetting", "createSetting", "deleteSetting", "clientSettingChanged"]) Hooks.on(hook, () => hotSettings.invalidate());
@@ -15505,6 +15512,8 @@ Hooks.once("init", () => {
   game.settings.registerMenu(ID,'settingsWindow',{name:'Animater settings',label:'Animater settings',icon:'fa-solid fa-sliders',
     hint:'All of Animater\'s settings by topic, with a search. Each feature\'s switch for everyone (GM) sits beside its own switch for your screen.',
     type:settingsWindow(ApplicationV2,{id:ID,preview:(key)=>key==="killCam"?previewKillCam():false}),restricted:false});
+  // Which welcome tour chapters this user has watched, and whether the hub opens at login (ui/welcome-tour.mjs).
+  registerSetting('tourProgress',{scope:'user',config:false,type:Object,default:{watched:[],autoOpen:true}});
   // The hit sounds engine: one menu (Hit sounds) holds its world switch and each device's mix (ui/hit-sounds-settings.mjs).
   game.settings.registerMenu(ID,'hitSoundsMenu',{name:'Hit sounds',label:'Hit sounds',icon:'fa-solid fa-volume-high',
     hint:'Weapon hits that sound like what they land on, and how you hear them: on or off, volume, blood, echo, and hearing hits where they happen.',
