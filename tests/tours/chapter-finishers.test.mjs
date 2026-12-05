@@ -38,7 +38,8 @@ function world({ gmWorkspace = false, missing = () => false, combater = false } 
   w.root = document;
   const instances = new Map([['animater-workspace', { id: 'animater-workspace', rendered: gmWorkspace, hasFrame: true, workspace: w }]]);
   const previews = [], tracked = [], borrowed = [], held = [], sets = [], direct = [];
-  const api = { preview: async (r) => { previews.push(r); } };
+  const order = [];
+  const api = { preview: async (r) => { previews.push(r); }, loadCatalogs: async () => { order.push('loadCatalogs'); } };
   const game = {
     user: { id: 'gm1', isGM: true },
     system: { id: 'pf2e', documentTypes: { Actor: { npc: {} } } },
@@ -56,7 +57,7 @@ function world({ gmWorkspace = false, missing = () => false, combater = false } 
     hold: (key, holder) => { held.push([key, holder]); },
   };
   const over = { foundry: { applications: { instances } }, canvas: { clientCoordinatesFromCanvas: (p) => p }, Hooks: { callAll() {} }, PointerEvent: FakePointer, ui: {}, game, document };
-  return { w, game, document, ctx, over, el, elements, previews, tracked, borrowed, held, sets, direct };
+  return { w, game, document, ctx, over, el, elements, previews, tracked, borrowed, held, sets, direct, order };
 }
 // A hand whose clicks act as the workspace would: a preset opens a new draft, Save keeps it (in the layered recipes
 // setting, here a list) and drops the draft.
@@ -65,8 +66,11 @@ function studioHand(x) {
   const { click } = hand;
   let n = 0;
   x.saved = [];
+  // The studio's surface, with the ruler scrub recorded instead of played out in real time.
+  Object.assign(hand, recipeSurface(hand), { scrubTo: async (ms) => { did.push(['scrubTo', ms]); } });
   hand.click = async (sel) => {
     await click(sel);
+    x.order?.push(sel);
     if (/data-action="new-finisher"\]\[data-preset\]/.test(sel)) {
       const id = `preset-${++n}`;
       x.w.drafts.set(id, { id, name: 'Launch', finisher: {}, stages: [] });
@@ -207,6 +211,49 @@ test("the studio's play left running by the last Show me step stops when the pag
   await runSteps(x, FINISHERS_STEPS.filter((s) => !s.reused).slice(1, 2), 1);
   assert.equal(stopped, 1);
   assert.equal(x.w.studioPlaying, false);
+});
+
+test('the catalog step loads the catalogs once, before the save and the weapons page', async () => {
+  const x = world();
+  const link = FINISHERS_STEPS.at(-1);
+  assert.match(link.say, /^A catalog entry/);
+  await runSteps(x, [link], 2);
+  assert.equal(x.order.filter((o) => o === 'loadCatalogs').length, 1, 'once a play');
+  const at = (re) => x.order.findIndex((o) => re.test(o));
+  assert.equal(x.order[0], 'loadCatalogs');
+  assert.ok(at(/data-action="save"\]$/) > 0 && at(/data-page="weapons"\]/) > at(/data-action="save"\]$/), 'loaded before the save, saved before the weapons page');
+});
+
+test('a Back across the tours with the window moved keeps each tour its own draft', async () => {
+  const x = world();
+  const reused = FINISHERS_STEPS.filter((s) => s.reused);
+  // Flying built up to its last step, held there; then shattering entered.
+  await runSteps(x, reused.slice(0, 7), 1);
+  x.w.recipe().stages[0].label = 'built';
+  const [, holder] = x.held.findLast(([key]) => key === 'studio');
+  const beforeLast = holder.snapshot();
+  await runSteps(x, [reused[7], reused[8]], 1);
+  assert.equal(x.w.recipe().name, practiceFinisher('shattering').name);
+  // Back to flying's last step puts its draft back; the GM moves the window before it plays again.
+  holder.restore(beforeLast);
+  Object.assign(x.w, { page: 'recipes', studio: false });
+  await runSteps(x, [reused[7]], 1);
+  assert.equal(x.w.recipe().name, practiceFinisher('flying').name);
+  assert.equal(x.w.recipe().stages[0].label, 'built', 'the flying draft as Back left it, not a fresh one');
+  // A shattering step finding the flying draft starts its own.
+  Object.assign(x.w, { page: 'recipes', studio: false });
+  await runSteps(x, [reused[9]], 1);
+  assert.equal(x.w.recipe().name, practiceFinisher('shattering').name);
+});
+
+test('a Back into the page steps with no Show me step played yet opens the shattering practice', async () => {
+  const x = world();
+  const settings = FINISHERS_STEPS.find((s) => /^In its settings/.test(s.say));
+  const did = await runSteps(x, [settings], 1);
+  assert.equal(x.w.selected, 'tour-practice');
+  assert.equal(x.w.page, 'finishers');
+  assert.equal(x.w.recipe().name, practiceFinisher('shattering').name);
+  assert.ok(chose(did, /select\[data-field="finisher\.ending"\]/).length === 1);
 });
 
 test('a missing workspace ends the steps quietly', async () => {

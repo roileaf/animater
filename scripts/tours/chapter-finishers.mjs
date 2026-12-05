@@ -9,7 +9,7 @@
 // at once through game.settings.set, which the tour layers: Back and Replay put them back with the layer, and the
 // layer drops them when the tour ends. A preset draft a step opened goes again; the weapon a step selected is put back.
 import { BY_DAMAGE_TYPE } from "../engines/finishers/finisher-presets.mjs";
-import { FINISHER_ENDINGS } from "../core/model.mjs";
+import { ID, FINISHER_ENDINGS } from "../core/model.mjs";
 import { TOUR_PRACTICE_ID, finisherSteps, practiceFinisher } from "../ui/finisher-tour.mjs";
 import { FINISHER_PRESET_GROUPS } from "../ui/finisher-ui.mjs";
 import { here, waitFor, point, workspaceAt, workspaceOf, WORKSPACE, enterStudio, previewRecipe, onCanvas, aim } from "./tour-kit.mjs";
@@ -44,17 +44,22 @@ const inPractice = () => {
   const w = workspaceOf();
   return w?.selected === TOUR_PRACTICE_ID && w.page === "finishers" && (w.isStudio?.() ?? !!w.studio) && !!w.drafts?.has?.(TOUR_PRACTICE_ID);
 };
-// Which Show me tour this play's practice draft was entered for.
+// Which Show me tour this play's practice draft was last entered for (the page steps go on with it).
 const entered = new WeakMap();
+// The practice draft of the window when it is `which` tour's (told by its name: no step renames it), else null.
+const draftOf = (w, which) => {
+  const draft = w.drafts?.get?.(TOUR_PRACTICE_ID);
+  return draft?.name === practiceFinisher(which).name ? draft : null;
+};
 // The practice finisher open in the studio on Finishers: entered afresh (`fresh`, the first step of a Show me tour),
 // else kept while it is still on screen, so the steps build on each other. Entered again when the GM or a step took the
-// window elsewhere, with the draft as it was when the tour's own is still there.
+// window elsewhere, with the draft as it was when it is still this tour's (a Back across the tours finds the other one).
 async function practice(hand, ctx, which, { fresh = false } = {}) {
   if (fresh || !inPractice()) {
     if (!(await workspaceAt(hand, ctx, "finishers"))) return null;
     const w = workspaceOf();
     if (!w) return null;
-    const kept = !fresh && entered.get(ctx) === which ? w.drafts?.get?.(TOUR_PRACTICE_ID) : null;
+    const kept = fresh ? null : draftOf(w, which);
     if (!enterStudio(ctx, "finishers", kept ?? practiceFinisher(which))) return null;
     entered.set(ctx, which);
   }
@@ -141,6 +146,14 @@ function weaponBack(ctx, w) {
   try { w.render?.(); } catch { /* closed */ }
 }
 
+// The catalogs loaded once a play (as the Catalogs chapter does); a failure leaves the pages with what they have.
+const loaded = new WeakSet();
+async function loadCatalogs(ctx) {
+  if (loaded.has(ctx)) return;
+  loaded.add(ctx);
+  try { await globalThis.game?.modules?.get?.(ID)?.api?.loadCatalogs?.(); } catch { /* the pages show what they have */ }
+}
+
 const SHOW = [
   step("show", "A finisher moves the beaten token for real: flung, cut down, broken apart.", async (hand, ctx) => {
     aim(ctx);
@@ -205,6 +218,8 @@ const PAGE = [
   }, { when: (env) => env.modules?.has?.("pf2e-combater") === true }),
   // PF2e's catalogs (spells, feats, weapons) carry the Finisher dropdown.
   step("setup", "A catalog entry can play a finisher on its kills.", async (hand, ctx, live) => {
+    // The catalogs loaded first (once a play): a first visit would find the weapons page empty after the save.
+    await loadCatalogs(ctx);
     if (!(await finishersList(hand, ctx))) return;
     let id = null, w = null;
     try {
