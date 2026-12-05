@@ -57,6 +57,16 @@ test('animater socket sends are dropped while touring and pass after', () => {
   assert.equal(sent.length, 1);
 });
 
+test('a boss-entrance play about the practice scene is muted while touring', () => {
+  const { game, sent } = world({ viewing: REAL });
+  const before = mutedSends();
+  beginTour('gm1');
+  game.socket.emit('module.animater', { type: 'boss-entrance', action: 'play', sceneId: PRACTICE.id });
+  endTour();
+  assert.equal(sent.length, 0, 'not sent');
+  assert.equal(mutedSends(), before + 1);
+});
+
 test("other modules' socket channels are untouched", () => {
   const { game, sent } = world();
   beginTour('gm1');
