@@ -178,6 +178,7 @@ import { createOldTracks, trackMode, trackHours, stepsAlong, pruneTracks } from 
 import { LOCK_TOOLS, listedClientSettings, organizeConfigCategory, syncConfigFields } from "./ui/settings-config-listing.mjs";
 import { peakOf } from "./engines/sound/hit-timing.mjs";
 import { installTourSettings } from "./shell/tour-settings.mjs";
+import { installTourLocal, tourSequence } from "./shell/tour-local.mjs";
 const soundPeaks = new Map();
 // What "choose your immersion" is showing (ui/immersion-setup.mjs): values that count on this screen while it is open, never saved.
 const settingPreview = new Map();
@@ -186,6 +187,8 @@ const regionsHere = () => viewedRegions(canvas?.scene?.regions);
 const hotSettings = frameSettings({ get: key => (settingPreview.has(key) ? settingPreview.get(key) : game.settings.get(ID, key)) });
 // While a tour runs, settings writes stay on this screen (shell/tour-settings.mjs); settingPreview still wins over them.
 Hooks.once("init", () => installTourSettings(game, { invalidate: () => hotSettings.invalidate() }));
+// While a tour runs, Animater sockets, Sequencer effects and chat stay on this screen (shell/tour-local.mjs).
+Hooks.once("init", () => installTourLocal(game, Hooks));
 const hotSetting = key => hotSettings.get(key);
 // Any setting written (this world's, this screen's, by Animater or another module): read afresh.
 for (const hook of ["updateSetting", "createSetting", "deleteSetting", "clientSettingChanged"]) Hooks.on(hook, () => hotSettings.invalidate());
@@ -17983,7 +17986,7 @@ Hooks.once("ready", () => {
         randomId: foundry.utils.randomID,
       });
     },
-    sequence: () => new Sequence({ moduleName: ID }),
+    sequence: () => tourSequence(new Sequence({ moduleName: ID })),
     // push false ends it on this screen only (a player's Activity Stop).
     endEffects: (filters, push) => Sequencer.EffectManager.endEffects(filters, push),
     effectRunning: (name) => (Sequencer.EffectManager.getEffects?.({ name })?.length ?? 1) > 0,
@@ -18097,7 +18100,7 @@ Hooks.once("ready", () => {
       visibility: () => ({ isGM: game.user.isGM }),
       gridSize: () => canvas.grid?.size ?? 100,
       gridDistance: () => canvas.scene?.grid?.distance ?? 5,
-      sequence: () => new Sequence({ moduleName: ID }),
+      sequence: () => tourSequence(new Sequence({ moduleName: ID })),
       end: (name) => Sequencer.EffectManager.endEffects({ name }, false),
       alive: (name) => Sequencer.EffectManager.getEffects({ name }).length > 0,
       // Condition looks are how the state shows at all, so they play down to Low quality; other filters need Full.
