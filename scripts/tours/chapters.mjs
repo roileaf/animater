@@ -24,6 +24,7 @@ import { MOVEMENT_LIFE_STEPS } from "./chapter-movement-life.mjs";
 import { SOUND_STEPS } from "./chapter-sound.mjs";
 import { CARRIERS_STEPS } from "./chapter-carriers.mjs";
 import { SCENE_SETUP_STEPS } from "./chapter-scene-setup.mjs";
+import { SUN_SHADOWS_STEPS } from "./chapter-sun-shadows.mjs";
 
 // The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
 export const SURFACES = Object.freeze([
@@ -111,7 +112,7 @@ export const CHAPTERS = Object.freeze([
     rows: ["groundShadows", "shadowsOverTokens", "shadowShapes", "lightShadows", "wallShadows", "windowLight", "canopyLight", "roofLight", "cloudShadows", "surfaceGlints", "heatShimmer",
       "windowGlow", "sunMenu", "sunColor"],
     surfaces: ["menu.sun", "scene.sun", "tile.sunlight", "wall.shadow"],
-  }),
+  }, SUN_SHADOWS_STEPS),
   chapter("fire-lamplight", "map", "Fire and lamplight", "fa-solid fa-fire-flame-curved", 4, {
     rows: ["lightFlames", "windFlames"], tools: ["toolFlames"], surfaces: ["light.flames", "wall.window", "panel.flames"],
   }),

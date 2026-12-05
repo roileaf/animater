@@ -9,21 +9,10 @@
 import { ID } from "../core/model.mjs";
 import { freshDecor } from "../engines/motion/decor-regions.mjs";
 import { tuneTouched } from "../engines/motion/weather-tune.mjs";
-import { read, here, waitFor, point, settingsAside, quietly, setting, offAndOn, values, tool, animaterControls, closeApp, appOpen, sheetTab, practiceRegion } from "./tour-kit.mjs";
+import { read, here, waitFor, point, settingsAside, quietly, setting, offAndOn, values, tool, animaterControls, closeApp, appOpen, sheetTab, practiceRegion, CLEAR, RAIN, STORM, SNOW, OVERCAST, WINDY, BREEZE, WARM } from "./tour-kit.mjs";
 
-// ---- the weathers the demos show, as Calendaria hands them over (sky-weather.mjs reads these)
-const sky = (id, label, { rain = null, wind = 1, from = 300, degrees = 15 } = {}) => Object.freeze({
-  id, label, temperature: degrees, wind: { speed: wind, direction: from },
-  ...(rain ? { precipitation: { type: rain[0], intensity: rain[1] } } : {}),
-});
-export const CLEAR = sky("clear", "Clear", { degrees: 18 });
-export const RAIN = sky("rain", "Rain", { rain: ["rain", 0.8], wind: 2, degrees: 12 });
-const STORM = sky("thunderstorm", "Thunderstorm", { rain: ["rain", 1], wind: 4, from: 270, degrees: 14 });
-const SNOW = sky("snow", "Snow", { rain: ["snow", 0.8], wind: 1, from: 0, degrees: -4 });
-const OVERCAST = sky("overcast", "Overcast", { wind: 3, degrees: 10 });
-const WINDY = sky("windy", "Windy", { wind: 5, from: 270, degrees: 14 });
-const BREEZE = sky("partly-cloudy", "Partly Cloudy", { wind: 2, degrees: 14 });
-const WARM = sky("clear", "Clear", { degrees: 8 });
+// The weathers the demos show live in tour-kit; the creature chapters still take these two from here.
+export { CLEAR, RAIN };
 
 // The demos' weather eases in this fast (seconds); "Weather changes take" would otherwise fade each one over ten.
 const QUICK_FADE = 1;

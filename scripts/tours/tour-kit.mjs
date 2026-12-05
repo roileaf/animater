@@ -485,6 +485,63 @@ export async function piece(ctx, type, tag, data) {
   const tagged = data.map((d) => ({ ...d, flags: { ...d.flags, [ID]: { ...d.flags?.[ID], tourPiece: tag } } }));
   return (await scene.createEmbeddedDocuments?.(type, tagged)) ?? [];
 }
+// A room of practice walls round the box { x, y, w, h }, made once by its tag: `door` puts a door in the middle of the
+// south wall, `window: "glass"` a glass pane (stops movement, lets light and sight through: a window to the sun's
+// shafts and the room's glow) in the middle of the east wall, and `roof` lays a region over it that keeps the weather
+// out (a roof, to the sun's window light and the night's window glow). Returns { walls, region } (region null without
+// a roof).
+export async function room(ctx, tag, { x, y, w, h }, { door = false, window = null, roof = false } = {}) {
+  const [x1, y1] = [x + w, y + h];
+  // A side from a to b along one axis, with an opening of `gap` in its middle made of `fill` (a door or a pane).
+  const side = (a, b, gap, fill) => {
+    if (!gap) return [{ c: [...a, ...b] }];
+    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], along = a[0] === b[0] ? [0, 1] : [1, 0], dir = Math.sign((b[0] - a[0]) + (b[1] - a[1]));
+    const p = mid.map((v, i) => v - along[i] * dir * gap / 2), q = mid.map((v, i) => v + along[i] * dir * gap / 2);
+    return [{ c: [...a, ...p] }, { c: [...p, ...q], ...fill }, { c: [...q, ...b] }];
+  };
+  const walls = await piece(ctx, "Wall", tag, [
+    ...side([x, y], [x1, y]),
+    ...side([x1, y], [x1, y1], window === "glass" ? Math.min(100, h / 3) : 0, { light: 0, sight: 0, move: 20, sound: 20 }),
+    ...side([x1, y1], [x, y1], door ? Math.min(100, w / 3) : 0, { door: 1 }),
+    ...side([x, y1], [x, y]),
+  ]);
+  const [region = null] = roof
+    ? await piece(ctx, "Region", `${tag}-roof`, [{ name: "Practice roof", shapes: [{ type: "rectangle", x, y, width: w, height: h }], behaviors: [{ name: "Roof", type: "suppressWeather" }] }])
+    : [];
+  return { walls, region };
+}
+// A practice token walked so its centre lands on `to` (scene pixels), then a look. Only a token of the practice scene,
+// found by name: one on the GM's own scene is never moved.
+export async function walkTo(hand, ctx, name, to, ms = 1200) {
+  const doc = tokenNamed(ctx, name);
+  if (!doc || !to) return null;
+  const grid = ctx.scene?.grid?.size ?? 100;
+  await doc.update({ x: to.x - ((doc.width ?? 1) * grid) / 2, y: to.y - ((doc.height ?? 1) * grid) / 2 });
+  await hand.pause(ms);
+  return doc;
+}
+// [min, max] from a number setting's registered range, else the fallback.
+export function ends(key, fallback) {
+  const range = globalThis.game?.settings?.settings?.get?.(`${ID}.${key}`)?.range;
+  return Number.isFinite(range?.min) && Number.isFinite(range?.max) ? [range.min, range.max] : fallback;
+}
+// Whether a module is active in this world.
+export const active = (id) => globalThis.game?.modules?.get?.(id)?.active === true;
+
+// ---- the weathers the demos show, as Calendaria hands them over (sky-weather.mjs reads these)
+export const sky = (id, label, { rain = null, wind = 1, from = 300, degrees = 15 } = {}) => Object.freeze({
+  id, label, temperature: degrees, wind: { speed: wind, direction: from },
+  ...(rain ? { precipitation: { type: rain[0], intensity: rain[1] } } : {}),
+});
+export const CLEAR = sky("clear", "Clear", { degrees: 18 });
+export const RAIN = sky("rain", "Rain", { rain: ["rain", 0.8], wind: 2, degrees: 12 });
+export const STORM = sky("thunderstorm", "Thunderstorm", { rain: ["rain", 1], wind: 4, from: 270, degrees: 14 });
+export const SNOW = sky("snow", "Snow", { rain: ["snow", 0.8], wind: 1, from: 0, degrees: -4 });
+export const OVERCAST = sky("overcast", "Overcast", { wind: 3, degrees: 10 });
+export const WINDY = sky("windy", "Windy", { wind: 5, from: 270, degrees: 14 });
+export const BREEZE = sky("partly-cloudy", "Partly Cloudy", { wind: 2, degrees: 14 });
+export const WARM = sky("clear", "Clear", { degrees: 8 });
+
 // A document's own sheet (a scene, wall, light, tile, region or journal sheet) opened with `options`, handed to the
 // runner at once (so one that comes late still closes with the tour), and on its `tab` when one is named: its root
 // selector, else null when it never came.

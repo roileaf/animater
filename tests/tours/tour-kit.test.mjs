@@ -822,3 +822,80 @@ test('openSheet tracks the sheet and clicks the named tab', async () => {
     assert.ok(!did.some(([n]) => n === 'click'), 'no click into a sheet that is not there');
   });
 });
+
+test('room makes four walls, a door, a glass window and a roof region once', async () => {
+  const { room } = await import('../../scripts/tours/tour-kit.mjs');
+  const w = fakeWorld();
+  try {
+    const box = { x: 1700, y: 400, w: 600, h: 400 };
+    const first = await room(w.ctx, 'house', box, { door: true, window: 'glass', roof: true });
+    const walls = first.walls;
+    assert.ok(walls.every((d) => d.flags.animater.tourPiece === 'house'));
+    // The four sides, end to end: every segment lies on the box's edge and together they go all the way round.
+    const onEdge = ([x0, y0, x1, y1]) => (x0 === x1 && (x0 === 1700 || x0 === 2300)) || (y0 === y1 && (y0 === 400 || y0 === 800));
+    assert.ok(walls.every((d) => onEdge(d.c)), 'every wall on the box');
+    const length = walls.reduce((n, { c: [x0, y0, x1, y1] }) => n + Math.hypot(x1 - x0, y1 - y0), 0);
+    assert.equal(length, 2 * (600 + 400), 'the four sides closed all the way round');
+    const doors = walls.filter((d) => d.door === 1);
+    assert.equal(doors.length, 1, 'one door');
+    assert.ok(doors[0].c[1] === 800 && doors[0].c[3] === 800, 'on the south wall');
+    const glass = walls.filter((d) => d.light === 0 && d.move > 0);
+    assert.equal(glass.length, 1, 'one glass window');
+    assert.ok(glass[0].c[0] === 2300 && glass[0].c[2] === 2300, 'on the east wall');
+    assert.equal(first.region.behaviors[0].type, 'suppressWeather', 'the roof keeps the weather out');
+    assert.deepEqual(first.region.shapes[0], { type: 'rectangle', x: 1700, y: 400, width: 600, height: 400 });
+    // Again, as Back or Replay: the same ones, nothing more made.
+    const count = w.made.length;
+    const again = await room(w.ctx, 'house', box, { door: true, window: 'glass', roof: true });
+    assert.deepEqual(again.walls, walls);
+    assert.equal(again.region, first.region);
+    assert.equal(w.made.length, count, 'made once');
+    // No door, window or roof: four plain walls and no region.
+    const plain = await room(w.ctx, 'shed', { x: 0, y: 0, w: 100, h: 100 });
+    assert.equal(plain.walls.length, 4);
+    assert.ok(plain.walls.every((d) => d.door === undefined && d.light === undefined));
+    assert.equal(plain.region, null);
+  } finally { w.restore(); }
+});
+
+test('walk moves only practice tokens', async () => {
+  // walkTo: tour-kit's walk(doc, dx, dy) was taken already (the creature chapters' square-by-square step).
+  const { walkTo } = await import('../../scripts/tours/tour-kit.mjs');
+  const w = fakeWorld();
+  try {
+    const { hand, did } = fakeHand();
+    // Aria's centre goes to (750, 850): her corner to (700, 800).
+    await walkTo(hand, w.ctx, 'Aria', { x: 750, y: 850 }, 900);
+    assert.deepEqual([w.aria.x, w.aria.y], [700, 800]);
+    assert.deepEqual([w.brute.x, w.brute.y], [1500, 800], 'Brute stays');
+    assert.ok(did.some(([n, ms]) => n === 'pause' && ms === 900), 'then a look');
+    // A name not on the practice scene moves nothing (a token of the GM's own scene is never found).
+    const real = { name: 'Hero', x: 0, y: 0, async update() { throw new Error('a tour never moves a real token'); } };
+    globalThis.canvas.tokens.placeables = [{ document: real }];
+    await walkTo(hand, w.ctx, 'Hero', { x: 50, y: 50 });
+    assert.deepEqual([real.x, real.y], [0, 0]);
+    assert.deepEqual(w.world, []);
+  } finally { w.restore(); }
+});
+
+test("ends reads a setting's registered range, and active a module's state", async () => {
+  const { ends, active } = await import('../../scripts/tours/tour-kit.mjs');
+  const registered = new Map([['animater.sunColorStrength', { range: { min: 0.1, max: 1, step: 0.05 } }]]);
+  const game = { settings: { settings: registered }, modules: new Map([['calendaria', { active: true }], ['off', { active: false }]]) };
+  await withGlobals({ game }, async () => {
+    assert.deepEqual(ends('sunColorStrength', [0, 9]), [0.1, 1]);
+    assert.deepEqual(ends('nothing', [0, 9]), [0, 9], 'the fallback for a setting with no range');
+    assert.equal(active('calendaria'), true);
+    assert.equal(active('off'), false);
+    assert.equal(active('missing'), false);
+  });
+});
+
+test('sky and the demo weathers live in the kit, the weather chapter importing them back', async () => {
+  const kit = await import('../../scripts/tours/tour-kit.mjs');
+  const weather = await import('../../scripts/tours/chapter-weather.mjs');
+  for (const name of ['CLEAR', 'RAIN', 'STORM', 'SNOW', 'OVERCAST', 'WINDY', 'BREEZE', 'WARM']) assert.ok(kit[name]?.id && Object.isFrozen(kit[name]), name);
+  assert.deepEqual(kit.sky('x', 'X', { rain: ['snow', 0.5] }), { id: 'x', label: 'X', temperature: 15, wind: { speed: 1, direction: 300 }, precipitation: { type: 'snow', intensity: 0.5 } });
+  assert.equal(weather.CLEAR, kit.CLEAR, 'the weather chapter hands on the same ones');
+  assert.equal(weather.RAIN, kit.RAIN);
+});
