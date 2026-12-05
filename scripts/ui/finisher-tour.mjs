@@ -18,8 +18,8 @@ export const FINISHER_TOURS = Object.freeze({
 // The studio's markup the tours use (studio.mjs, workspace.mjs, keyframe-ui.mjs, fragments-ui.mjs,
 // finisher-ui.mjs). Compound selectors only, each matching one element.
 export const SEL = Object.freeze({
-  settings: ".an-st-settings",
-  settingsOpen: "button.an-st-trigger",
+  settings: "[data-st-settings]",
+  settingsOpen: "button[data-st-settings-open]",
   settingsClose: 'button[aria-label="Close recipe settings"]',
   on: 'select[data-field="finisher.on"]',
   ending: 'select[data-field="finisher.ending"]',
