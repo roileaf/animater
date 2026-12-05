@@ -118,10 +118,11 @@ test('its steps run twice, advancing fire only through fireRoundHere on the prac
       const p = d.config ? { x: d.x, y: d.y } : { x: d.x + 50, y: d.y + 50 };
       for (const t of [w.aria, w.brute]) assert.ok(Math.hypot(p.x - (t.x + 50), p.y - (t.y + 50)) >= 200, `${d.flags.animater.tourPiece} two squares clear of ${t.name}`);
     }
-    // What the steps show: Fire spreads off then on, the burn time 1 then 6, the door open, the hearth smoking, the
-    // grass burning, the keg, the ice and its thaw.
+    // What the steps show: Fire spreads off then on, the burn time the default then 8 (the engine only lengthens a burn),
+    // the door open, the hearth smoking, the grass burning, the keg, the ice and its thaw.
     assert.ok(rounds.some(([, f]) => f.fireSpreads === false) && rounds.some(([, f]) => f.fireSpreads === true));
-    assert.ok(rounds.some(([, f]) => f.fireBurnRounds === 1) && rounds.some(([, f]) => f.fireBurnRounds === 6));
+    assert.ok(rounds.some(([, f]) => f.fireBurnRounds === null) && rounds.some(([, f]) => f.fireBurnRounds === 8));
+    assert.ok(!rounds.some(([, f]) => Number(f.fireBurnRounds) > 0 && Number(f.fireBurnRounds) <= 3), 'no burn time the engine treats as the default');
     for (const [, f] of rounds) assert.deepEqual([f.breakableProps, f.smokeFills, f.coldFreezes], [true, true, true]);
     const [door] = w.tagged(w.scene.walls, 'door');
     assert.ok(w.scene.walls.length >= 6, 'the room');

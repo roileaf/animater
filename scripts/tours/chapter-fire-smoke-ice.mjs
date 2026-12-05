@@ -151,13 +151,15 @@ const SETUP = [
     await rounds(hand, ctx, 3);
   })),
   step("setup", "<b>Fires burn for</b> sets how many rounds before what burns is charred.", (hand, ctx, { props }) => onField(async () => {
-    await sceneFlags(ctx, { fireBurnRounds: 1 });
+    // The engine only lengthens a burn (burnRoundsOf: below the 3-round default counts as the default), so the short
+    // run is the default, charred by round 4, and the long one still burns at round 4.
+    await sceneFlags(ctx, { fireBurnRounds: null });
     await light(hand, ctx, props.crate1);
-    await rounds(hand, ctx, 2);
+    await rounds(hand, ctx, 4);
     await mend(ctx);
-    await sceneFlags(ctx, { fireBurnRounds: 6 });
+    await sceneFlags(ctx, { fireBurnRounds: 8 });
     await light(hand, ctx, props.crate1);
-    await rounds(hand, ctx, 3);
+    await rounds(hand, ctx, 4);
   })),
   step("setup", "Smoke fills a closed room, then drains out of an open door.", (hand, ctx, { walls, props }) => onField(async () => {
     await light(hand, ctx, props.crate2);
