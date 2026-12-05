@@ -17,6 +17,7 @@ import { FINISHERS_STEPS } from "./chapter-finishers.mjs";
 import { FLASH_SCREENS_STEPS } from "./chapter-flash-screens.mjs";
 import { CUTSCENES_STEPS } from "./chapter-cutscenes.mjs";
 import { PLAYERS_ANIMATIONS_STEPS } from "./chapter-players-animations.mjs";
+import { COMBAT_DRAMA_STEPS } from "./chapter-combat-drama.mjs";
 
 // The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
 export const SURFACES = Object.freeze([
@@ -29,7 +30,7 @@ export const SURFACES = Object.freeze([
   "hud.tokenshade", "hud.carrier", "hud.boss", "hud.propBreak", "hud.animal",
   "door.rightClick", "hover.explain",
   "workspace.activity", "workspace.setup", "workspace.assets", "workspace.recipes", "workspace.finishers", "workspace.flash",
-  "workspace.tokenshade", "workspace.showcase", "workspace.catalogs", "workspace.players",
+  "workspace.tokenshade", "workspace.showcase", "workspace.damageShowcase", "workspace.catalogs", "workspace.players",
   "menu.hitSounds", "menu.bloodColours", "menu.sun", "menu.immersion",
   "editor.cutscene",
   "panel.weather", "panel.animals", "panel.moments", "panel.boss", "panel.mapPainting", "panel.buildMap",
@@ -74,7 +75,8 @@ export const CHAPTERS = Object.freeze([
   chapter("combat-drama", "creatures", "Combat drama", "fa-solid fa-bolt", 6, {
     rows: ["damageReactions", "saveReactions", "dramaticDeaths", "woundedLooks", "defeatedLook", "bossPresence", "killCam", "momentum", "heroPointGlow", "inspirationGlow", "hopeGlow",
       "victoryGlow", "lensBlood", "lensEffects", "interfaceBleed", "hidePrivateResults", "flashTrackerMenus", "waitForDice", "daggerheartDualityAccent"],
-  }),
+    surfaces: ["workspace.damageShowcase"],
+  }, COMBAT_DRAMA_STEPS),
   chapter("boss-entrance", "creatures", "Boss entrance", "fa-solid fa-crown", 4, {
     tools: ["toolBossEntrance"], surfaces: ["hud.boss", "panel.boss", "workspace.showcase"],
   }),
