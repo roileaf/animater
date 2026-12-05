@@ -5,8 +5,8 @@
 // Aria gets a practice NPC actor (ctx.doc): idle life, breathing, hover and breath vapour only take a creature. Brute
 // stays actorless, so his footstep weight comes from his token's width (a 3x3 Brute steps as a Huge one). Every stage
 // puts both back (tour-kit resetPracticeTokens: size, flying, light and the tour's token flags; here also the torch
-// animation the light step gives Brute), clears the practice scene's cold, and closes Brute's sheet without saving.
-// Only the light step submits his sheet (the practice token's own). Settings go through ctx.set; option steps carry no
+// animation the light step gives Aria), clears the practice scene's cold, and closes both sheets without saving. Only
+// the breath and light step submits a sheet: Aria's own (a practice token), whose actor breathes so her breath shows. Settings go through ctx.set; option steps carry no
 // `say` (their caption is the setting's own).
 import { Interrupted } from "../ui/tour-engine.mjs";
 import { ID } from "../core/model.mjs";
@@ -45,12 +45,14 @@ async function chooseIf(hand, sel, value) {
   await hand.choose(sel, value);
   return true;
 }
-// A setting a demo changed, put back through the layer when Next, Back or Stop cut it short (never clicked back).
+// A setting a demo changed, put back through the layer when Next, Back or Stop cut it short (never clicked back), and
+// only while no later run of the play has begun: a late put-back after Back or Replay would undo what the new run set.
 async function keeping(ctx, key, fn) {
   const was = read(key);
+  const mine = current.get(ctx);
   let done = false;
   try { await fn(was); done = true; } finally {
-    if (!done && was !== undefined) { try { await quietly(ctx, key, was); } catch { /* stopped: the layer restores it */ } }
+    if (!done && was !== undefined && (mine?.() ?? true)) { try { await quietly(ctx, key, was); } catch { /* stopped: the layer restores it */ } }
   }
 }
 // Off with a look, then on with a look, then back to what it was if it wasn't on.
@@ -95,20 +97,20 @@ async function coldOff(ctx) {
   const Gone = globalThis.foundry?.data?.operators?.ForcedDeletion;
   await ctx.scene.update(Gone ? { [`flags.${ID}.cold`]: new Gone() } : { [`flags.${ID}.-=cold`]: null });
 }
-// Brute's sheet closed without saving (closing a token's sheet never submits it).
-async function closeSheet(ctx) {
-  const sheet = brute(ctx)?.sheet;
+// A practice token's sheet closed without saving (closing a token's sheet never submits it).
+async function closeSheet(token) {
+  const sheet = token?.sheet;
   if (sheet?.rendered) { try { await sheet.close?.(); } catch { /* closed */ } }
 }
 // Every step starts from the same field: both tokens back on one square, walking, unlit and without tour flags, Aria
-// with a practice NPC actor, the scene not cold and Brute's sheet closed.
+// with a practice NPC actor, the scene not cold and both sheets closed.
 async function stage(hand, ctx) {
   current.set(ctx, begin(ctx));
-  await closeSheet(ctx);
+  await closeSheet(brute(ctx));
+  await closeSheet(aria(ctx));
   await resetPracticeTokens(ctx);
-  // The torch the light step gives him (resetPracticeTokens puts back only dim and bright).
-  const b = brute(ctx);
-  if (b?.light?.animation?.type) await b.update({ "light.animation.type": null });
+  // The torch the light step gives Aria (resetPracticeTokens puts back only dim and bright).
+  for (const t of [aria(ctx), brute(ctx)]) if (t?.light?.animation?.type) await t.update({ "light.animation.type": null });
   await practiceCreature(ctx, "Aria");
   await coldOff(ctx);
 }
@@ -182,7 +184,7 @@ const SETUP = [
         // Cut short, the preview stops (only while no later step has begun).
         if (!done && (mine?.() ?? true)) { try { here(stop)?.click?.(); } catch { /* gone */ } }
       }
-      await closeSheet(ctx);
+      await closeSheet(b);
     } },
   { kind: "setup", say: "Its voice is picked there too.",
     show: async (hand, ctx) => {
@@ -195,20 +197,22 @@ const SETUP = [
       if (!(await waitFor(hand, voice, 10))) return;
       await revealTab(hand, root, `select${FLAG("voice")}`);
       await hand.choose(voice, "brute");
-      // A take of the cry on this screen only.
+      // A take of the cry on this screen only: a short one-shot (AudioHelper.play) the sheet keeps no handle to, so there
+      // is nothing to stop if the step is cut short.
       if (await clickIf(hand, `${root} button[data-animater-voice-preview="hurt"]`, 5)) await hand.pause(1500);
       if (await clickIf(hand, `${root} button[data-animater-voice-preview="death"]`, 5)) await hand.pause(1800);
-      await closeSheet(ctx);
+      await closeSheet(b);
     } },
   { kind: "setup", say: "Where its breath shows in the cold, whether it casts a shadow, and how it holds its light.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
-      const b = brute(ctx);
-      if (!b) return;
+      // Aria's sheet: her practice actor breathes, so the breath she is given shows in the cold.
+      const a = aria(ctx);
+      if (!a) return;
       // The light fields show only for a token with a light, with held torches on.
-      await b.update({ light: { dim: 4, bright: 2, animation: { type: "torch" } } });
+      await a.update({ light: { dim: 4, bright: 2, animation: { type: "torch" } } });
       await quietly(ctx, "heldTorches", true);
-      const root = await tokenSheet(hand, ctx, b, "appearance");
+      const root = await tokenSheet(hand, ctx, a, "appearance");
       if (!root) return;
       const breath = `${root} select${FLAG("breathFrom")}`, shadow = `${root} input${FLAG("noShadow")}`;
       if (await waitFor(hand, breath, 10)) {
@@ -226,7 +230,7 @@ const SETUP = [
       await clickIf(hand, `${root} button[type="submit"]`, 5);
       await coldOn(ctx);
       await onField(() => hand.pause(3000));
-      await closeSheet(ctx);
+      await closeSheet(a);
     } },
 ];
 
