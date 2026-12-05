@@ -412,7 +412,7 @@ const SETUP = [
     });
   }),
   // ---- part B. Steps 12 to 15 share one motion stage: added here, deleted at the end of fragments.
-  studioStep("Token motion moves the token itself: 27 motions, from a hop to a spin.", async (hand) => {
+  studioStep("Token motion moves the token itself: 27 motions, from a leap to a spin.", async (hand) => {
     if (!(await motionStage(hand))) return;
     // The motion list has no hop: its Arcing leap is the hop.
     if (!(await chooseIf(hand, MOTION, "leap"))) return;
@@ -466,7 +466,7 @@ const SETUP = [
     if (!(await settingsOpen(hand))) return;
     const teleport = recipeField("teleport", "select");
     if (!(await chooseNth(hand, teleport, 1, "source"))) return;
-    if (await waitFor(hand, recipeField("teleportRange", "input"), 10)) await hand.choose(recipeField("teleportRange", "input"), "6");
+    if (await waitFor(hand, recipeField("teleportRange", "input"), 10)) await hand.choose(recipeField("teleportRange", "input"), "30");
     await chooseNth(hand, recipeField("teleportStyle", "select"), 1, "blue");
     await hand.pause(900);
     if (await waitFor(hand, teleport, 10)) await hand.choose(teleport, "none");

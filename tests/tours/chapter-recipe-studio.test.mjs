@@ -249,7 +249,7 @@ test('part B covers motion, path, fragments, settings and playback', async () =>
   assert.ok(clicks(did, /\[data-menu="clip"\] \[data-action="studio-del-stage"\]/).length >= 1, 'the motion stage goes again');
   assert.ok(chose(/data-field="trigger"/).includes('use'), 'the second trigger');
   assert.deepEqual(chose(/select\[data-field="teleport"\]/).slice(0, 2), ['source', 'none'], 'teleport on, then off again');
-  assert.ok(chose(/data-field="teleportRange"/).includes('6'));
+  assert.ok(chose(/data-field="teleportRange"/).includes('30'));
   assert.ok(chose(/data-field="teleportStyle"/).length >= 1);
   assert.ok(x.el('#animater-workspace .an-card[data-action="select"][data-id="tour-practice"]').events.includes('contextmenu'), 'the card menu opens on a right-click');
   assert.ok(x.el('#animater-workspace [data-menu="recipe"]').removed, 'and goes again');
