@@ -275,6 +275,7 @@ const OPTIONS = [
   opt("roomAcoustics", null, async (hand, ctx) => {
     await heard(ctx);
     await room(ctx, true);
+    await ensure(ctx, "footstepAcoustics");
     await offOn(hand, ctx, "roomAcoustics", () => freshSteps(hand, ctx));
   }),
   // Brute walks behind the wall.
