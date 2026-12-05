@@ -109,3 +109,40 @@ test('tourSequence leaves the sequence untouched outside a tour', () => {
   seq.effect();
   assert.deepEqual(seq.locals, []);
 });
+
+// A section that behaves like Sequencer's: locally(on) adds or removes this user; forUsers(list) adds each id.
+function sequencerLikeSequence() {
+  const section = () => ({
+    _users: [],
+    locally(on = true) {
+      const me = globalThis.game.userId;
+      if (on) { if (!this._users.includes(me)) this._users.push(me); } else this._users = this._users.filter((u) => u !== me);
+      return this;
+    },
+    forUsers(list) {
+      for (const id of [list].flat()) if (!this._users.includes(id)) this._users.push(id);
+      return this;
+    },
+  });
+  return { effect: section, sound: section };
+}
+
+test('forUsers cannot widen a toured section past this screen', () => {
+  globalThis.game = { userId: 'gm1', user: { id: 'gm1' } };
+  for (const kind of ['sound', 'effect']) {
+    beginTour('gm1');
+    const seq = tourSequence(sequencerLikeSequence());
+    const section = seq[kind]();
+    assert.equal(section.forUsers(['p1', 'p2']), section, `${kind}: forUsers still chains`);
+    assert.equal(section.locally(false), section, `${kind}: locally still chains`);
+    endTour();
+    assert.deepEqual(section._users, ['gm1'], kind);
+  }
+});
+
+test("outside a tour forUsers works as Sequencer's", () => {
+  globalThis.game = { userId: 'gm1', user: { id: 'gm1' } };
+  const seq = tourSequence(sequencerLikeSequence());
+  const section = seq.sound().forUsers(['p1']);
+  assert.deepEqual(section._users, ['p1']);
+});

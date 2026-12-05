@@ -11612,7 +11612,7 @@ function teleportHost({ local = false } = {}) {
     // every client; the streak only while the world has trails on. `look.below` (the recipe's Below tokens): under
     // the tokens, on the ground under the mover.
     effect: (asset, point, size, tint, data = null, look = null) => {
-      const effect = new Sequence({ moduleName: ID }).effect().file(asset).atLocation(point).size(size);
+      const effect = tourSequence(new Sequence({ moduleName: ID })).effect().file(asset).atLocation(point).size(size);
       if (tint) effect.tint(tint);
       if (look?.below) onGroundBelow(effect, look.token ?? null);
       const { animaterTrail, ...rest } = data ?? {};
@@ -18013,9 +18013,9 @@ Hooks.once("ready", () => {
     },
     sequence: () => tourSequence(new Sequence({ moduleName: ID })),
     // push false ends it on this screen only (a player's Activity Stop).
-    endEffects: (filters, push) => Sequencer.EffectManager.endEffects(filters, push),
+    endEffects: (filters, push) => Sequencer.EffectManager.endEffects(filters, push && !isTouring()),
     effectRunning: (name) => (Sequencer.EffectManager.getEffects?.({ name })?.length ?? 1) > 0,
-    endSounds: (filters) => Sequencer.SoundManager.endSounds(filters),
+    endSounds: (filters) => Sequencer.SoundManager.endSounds(filters, !isTouring()),
     // Sequencer synchronizes playback and loads media on each receiving client.
     // Waiting for every client here can stall the rolling user's animation.
     preloadSounds: files => Sequencer.Preloader.preload(files,false),

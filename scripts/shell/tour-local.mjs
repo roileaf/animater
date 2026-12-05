@@ -33,6 +33,18 @@ export function installTourLocal(game, Hooks) {
   });
 }
 
+// While a tour runs, keep a section on this screen. Sequencer's locally(true) only adds this user to the section's
+// users, and forUsers adds more, so playback limiting a sound or layer to its listeners (forUsers) would send it to
+// players again; forUsers becomes a no-op and locally(false) is ignored.
+function keepLocal(section) {
+  if (!section || typeof section.locally !== "function") return section;
+  const locally = section.locally;
+  locally.call(section, true);
+  section.locally = function (on = true) { if (on) locally.call(this, true); return this; };
+  section.forUsers = function () { return this; };
+  return section;
+}
+
 // A Sequencer sequence whose effects and sounds stay on this screen while a tour runs.
 export function tourSequence(seq) {
   if (!isTouring() || !seq) return seq;
@@ -41,8 +53,7 @@ export function tourSequence(seq) {
     if (typeof add !== "function") continue;
     seq[name] = function (...args) {
       const section = add.apply(this, args);
-      if (isTouring()) section?.locally?.(true);
-      return section;
+      return isTouring() ? keepLocal(section) : section;
     };
   }
   return seq;
