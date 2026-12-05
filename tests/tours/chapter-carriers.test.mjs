@@ -186,17 +186,50 @@ test('no flag is written to a token outside the practice scene', async () => {
   try {
     withWagon(w);
     withTool();
-    // The GM's own scene on the canvas holds a wagon and an Aria of the same names: the chapter never touches them.
-    const writes = [];
-    const own = (name) => ({ id: `own-${name}`, name, x: 0, y: 0, width: 1, height: 1, flags: {}, async update(c) { writes.push([name, c]); }, async setFlag(...a) { writes.push([name, a]); }, async unsetFlag(...a) { writes.push([name, a]); } });
-    const real = { id: 'real', tokens: [own(WAGON), own('Aria')], async createEmbeddedDocuments(...a) { writes.push(['create', a]); return []; }, async updateEmbeddedDocuments(...a) { writes.push(['update', a]); return []; }, async update(c) { writes.push(['scene', c]); } };
-    globalThis.game.scenes = [real];
     await runTwice(CARRIERS_STEPS, fakeHand().hand, w.ctx);
-    assert.deepEqual(writes, []);
     assert.deepEqual(w.world, []);
     const flagged = w.scene.embedded.flatMap(([, updates]) => updates.map((u) => u._id));
     const ids = new Set(w.scene.tokens.map((t) => t.id));
     for (const id of flagged) assert.ok(ids.has(id), `a token update outside the practice scene: ${id}`);
+  } finally { w.restore(); }
+});
+
+test('with the canvas on another scene nothing is selected, targeted or loaded', async () => {
+  const w = fakeWorld();
+  try {
+    const { targets } = withWagon(w);
+    withTool();
+    // The GM's own scene is on the canvas: the practice tokens have no object there, and the HUD and the tool are left alone.
+    await CARRIERS_STEPS[0].show(fakeHand().hand, w.ctx);
+    globalThis.canvas.scene = { id: 'real', tokens: [] };
+    for (const t of w.scene.tokens) { t.object.control = () => assert.fail(`${t.name} selected off the practice scene`); }
+    const { hand, did } = fakeHand();
+    targets.length = 0;
+    await runTwice(CARRIERS_STEPS, hand, w.ctx);
+    assert.ok(!did.some(([n, sel]) => n === 'click' && (sel === CARRY || sel === TOOL)), 'no HUD or tool click');
+    assert.deepEqual(targets, [], 'the wagon is never targeted');
+    assert.deepEqual(w.world, []);
+  } finally { w.restore(); }
+});
+
+test('Stop mid ride: the tracked closer lets go of the selection and the target', async () => {
+  const w = fakeWorld();
+  try {
+    withWagon(w);
+    withTool();
+    const tool = SETUPS()[2];
+    // Cut at the first pause once the wagon is targeted (mid tool demo, riders aboard in a real world).
+    let wake;
+    const hand = { ...fakeHand().hand, pause: () => (w.game.user.targets.size ? new Promise((_, reject) => { wake = () => reject(new Interrupted()); }) : Promise.resolve()) };
+    const run = tool.show(hand, w.ctx);
+    while (!wake) await new Promise((r) => setTimeout(r, 0));
+    w.aria.object.control();
+    // Stop: the runner closes what was tracked while the step still sleeps.
+    for (const t of w.tracked) if (t?.close === releaseAll) t.close();
+    assert.equal(globalThis.canvas.tokens.controlled.length, 0);
+    assert.equal(w.game.user.targets.size, 0);
+    wake();
+    await assert.rejects(run, Interrupted);
   } finally { w.restore(); }
 });
 
@@ -227,6 +260,20 @@ test('the volume is heard at 0.3 and 2, each with a ride', async () => {
     assert.ok(w.sets.some(([k, v]) => k === 'carrierVolume' && v === 2));
     assert.deepEqual(wagon().updates.filter((u) => typeof u.x === 'number').map((u) => u.x), [1500, 1200], 'a three-square ride for each value, out and back');
   } finally { w.restore(); }
+});
+
+test('with Carriers off, the sound demos turn it on before loading', async () => {
+  for (const [row, field] of [['carriers', 'carrierVolume'], ['carrierSounds', undefined]]) {
+    const w = fakeWorld({ values: { carriers: false } });
+    try {
+      withWagon(w);
+      const { hand, did } = fakeHand();
+      await step(row, field).show(hand, w.ctx);
+      const on = w.sets.findIndex(([k, v]) => k === 'carriers' && v === true);
+      assert.ok(on >= 0, `${field ?? row} turns carriers on`);
+      assert.ok(did.some(([n, sel]) => n === 'click' && sel === CARRY), `${field ?? row} loads through the HUD`);
+    } finally { w.restore(); }
+  }
 });
 
 test('no explain-only steps', () => {

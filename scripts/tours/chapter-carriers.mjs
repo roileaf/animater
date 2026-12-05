@@ -83,9 +83,10 @@ const onField = (fn) => onCanvas(fn, { keep: keepers() });
 async function ensure(ctx, key, value = true) {
   if (read(key) !== value) await quietly(ctx, key, value);
 }
-// The wagon's rumble heard on this screen: Animater's sounds and carrier sounds on, for everyone and here.
+// The wagon's rumble heard on this screen: carriers on (without them the HUD has no people button and nothing loads),
+// Animater's sounds and carrier sounds on, for everyone and here.
 async function heard(ctx) {
-  for (const key of ["animaterSounds", "animaterSoundsLocal", "carrierSounds", "carrierSoundsLocal"]) await ensure(ctx, key);
+  for (const key of ["carriers", "animaterSounds", "animaterSoundsLocal", "carrierSounds", "carrierSoundsLocal"]) await ensure(ctx, key);
 }
 
 // ---- the chapter's turns: Back and Replay start the next run while a cut-short one still sleeps in a pause; a run is
