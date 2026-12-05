@@ -20,6 +20,7 @@ import { PLAYERS_ANIMATIONS_STEPS } from "./chapter-players-animations.mjs";
 import { COMBAT_DRAMA_STEPS } from "./chapter-combat-drama.mjs";
 import { BOSS_ENTRANCE_STEPS } from "./chapter-boss-entrance.mjs";
 import { BLOOD_STEPS } from "./chapter-blood.mjs";
+import { MOVEMENT_LIFE_STEPS } from "./chapter-movement-life.mjs";
 
 // The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
 export const SURFACES = Object.freeze([
@@ -89,7 +90,7 @@ export const CHAPTERS = Object.freeze([
   chapter("movement-life", "creatures", "Movement and creature life", "fa-solid fa-person-running", 5, {
     rows: ["motionPriority", "afterimages", "idleLife", "idleBreathing", "idleHover", "cameraShake"],
     surfaces: ["token.movementSounds", "token.voice", "token.breath", "token.light"],
-  }),
+  }, MOVEMENT_LIFE_STEPS),
   chapter("sound", "creatures", "Sound", "fa-solid fa-volume-high", 5, {
     rows: ["animaterSounds", "volumes", "roomAcoustics", "muffleWalls", "footstepSounds", "footstepAcoustics", "footstepRange", "footstepsOutsideCombat", "creatureIdleSounds",
       "creatureVoices", "creatureVoiceFolder", "hitSoundsMenu"],
