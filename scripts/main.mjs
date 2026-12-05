@@ -181,6 +181,7 @@ import { installTourSettings } from "./shell/tour-settings.mjs";
 import { installTourLocal, tourSequence } from "./shell/tour-local.mjs";
 import { actingGM, actingGMId, tourSpares } from "./shell/tour-acting.mjs";
 import { isTouring, onTourChange } from "./shell/tour-session.mjs";
+import { afterTour, holdNotice } from "./shell/tour-hold.mjs";
 import { tourClock, mixCalendarWeather, onTourClockChange } from "./shell/tour-clock.mjs";
 import { openWelcomeTour, shouldAutoOpen } from "./ui/welcome-tour.mjs";
 import { CHAPTERS } from "./tours/chapters.mjs";
@@ -14883,6 +14884,7 @@ const immersionMenuWindow = () => immersionWindow(foundry.applications.api.Appli
 const settingLocks = () => { try { return game.modules.get("bbmm")?.active && game.settings.get("bbmm", "enableUserSettingSync") !== false ? game.settings.get("bbmm", "userSettingSync") ?? {} : {}; } catch { return {}; } };
 // Once for each feature, on first load after it arrives: the GM (the active one) for the table; each player for their screen only if the GM asks for that, and not for what the GM has locked.
 async function offerImmersion() {
+  if (isTouring()) return void afterTour(() => offerImmersion().catch((e) => console.warn("Animater immersion:", e.message)));
   if (!canvas?.ready) return void Hooks.once("canvasReady", () => { setTimeout(() => void offerImmersion().catch((e) => console.warn("Animater immersion:", e.message)), 1500); });
   if (game.user.isGM && !actingGM(null, { noGM: true })) return;
   if (!game.user.isGM && hotSetting("immersionForPlayers") !== true) return;
@@ -14903,6 +14905,7 @@ async function welcome() {
   await game.settings.set(ID, "welcomed", true);
   if (catalogsOn().on > 0) return;
   const yes = await foundry.applications.api.DialogV2.confirm({
+    id: `${ID}-welcome`,
     window: { title: "Animater: welcome" },
     content: `<p><b>Turn on every built-in animation?</b></p><p>${(() => { const t = catalogListText({ systemId: game.system.id }); return t.charAt(0).toUpperCase() + t.slice(1); })()} then animate automatically when used: no setup. You can pause any catalog, leave out single entries or customize them later in Animater.</p>`,
     yes: { label: "Turn them all on" }, no: { label: "Not now" },
@@ -17620,7 +17623,7 @@ Hooks.once("ready", () => {
     },
   });
   void loadDndBooks();
-  setTimeout(() => void welcome().catch((e) => console.warn("Animater welcome:", e.message)).then(offerImmersion).catch((e) => console.warn("Animater immersion:", e.message)), 1500);
+  setTimeout(() => afterTour(() => welcome().catch((e) => console.warn("Animater welcome:", e.message)).then(offerImmersion).catch((e) => console.warn("Animater immersion:", e.message))), 1500);
   // Item sheets: a shortcut to the item's animation (the GM on any item; a player on their own items,
   // unless player animations are off). AppV1 sheets get a header button; AppV2 sheets (D&D 5e) an entry in the header's menu.
   {
@@ -17637,7 +17640,7 @@ Hooks.once("ready", () => {
   }
   syncQuality();
   const env = environment();
-  if (game.user.isGM && env.ready && !env.jb2a) ui.notifications.warn(`Animater: ${JB2A_MISSING}`, { permanent: true });
+  if (game.user.isGM && env.ready && !env.jb2a) holdNotice(() => ui.notifications.warn(`Animater: ${JB2A_MISSING}`, { permanent: true }));
   // Afterimages show at Full, Light and Balanced, unless this client turned them off.
   const afterimages = createAfterimages({ makeSprite: (texture) => new globalThis.PIXI.Sprite(texture), place: placeUnder,
     enabled: () => hotSetting("afterimagesLocal") !== false && qualityRank(localQuality()) >= 2 });
