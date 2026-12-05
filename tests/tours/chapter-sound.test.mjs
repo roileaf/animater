@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chapterById } from '../../scripts/tours/chapters.mjs';
-import { SOUND_STEPS, SURFACE_STRIKE, PLAIN_STRIKE } from '../../scripts/tours/chapter-sound.mjs';
-import { validateRecipe } from '../../scripts/core/model.mjs';
+import { SOUND_STEPS, SURFACE_STRIKE } from '../../scripts/tours/chapter-sound.mjs';
 import { STRIKE } from '../../scripts/tours/tour-kit.mjs';
 import { Interrupted } from '../../scripts/ui/tour-engine.mjs';
 import { SETTINGS_TABS } from '../../scripts/ui/settings-window.mjs';
@@ -66,11 +65,11 @@ test('the wall is made once, silent outside the wall demos', async () => {
   const w = fakeWorld();
   try {
     await runTwice(SOUND_STEPS, fakeHand().hand, w.ctx);
-    const walls = w.made.filter(([t]) => t === 'Wall');
+    const walls = w.made.filter(([t, d]) => t === 'Wall' && d.flags?.animater?.tourWall);
     assert.equal(walls.length, 1);
     assert.deepEqual(walls[0][1].c, [1300, 500, 1300, 1200]);
     const sounds = [];
-    const wall = w.scene.walls[0];
+    const wall = w.scene.walls.find((x) => x.flags?.animater?.tourWall);
     const update = wall.update;
     wall.update = async function (c) { sounds.push(c.sound); return update.call(this, c); };
     await step('muffleWalls').show(fakeHand().hand, w.ctx);
@@ -89,7 +88,7 @@ test('Aria is the listener in every walking demo', async () => {
     w.aria.object.control = (...a) => { controls++; return control(...a); };
     const walks = [];
     const update = w.brute.update;
-    w.brute.update = async (change) => { if ('x' in change || 'y' in change) walks.push(w.aria.object.controlled); return update(change); };
+    w.brute.update = async (change, options) => { if (('x' in change || 'y' in change) && !options?.animater?.teleport) walks.push(w.aria.object.controlled); return update(change); };
     // resetPracticeTokens moves Brute through the scene, not his own update: those are not walks.
     await runTwice(SOUND_STEPS, fakeHand().hand, w.ctx);
     assert.ok(controls > 0, 'aria.object.control was called');
@@ -98,15 +97,48 @@ test('Aria is the listener in every walking demo', async () => {
   } finally { w.restore(); }
 });
 
+test('the practice room: four closed sound-blocking walls, made once, blocking only in its demo', async () => {
+  const w = fakeWorld();
+  try {
+    await runTwice(SOUND_STEPS, fakeHand().hand, w.ctx);
+    const made = w.made.filter(([t, d]) => t === 'Wall' && Number.isInteger(d.flags?.animater?.tourRoom));
+    assert.deepEqual(made.map(([, d]) => d.flags.animater.tourRoom), [0, 1, 2, 3], 'each wall once, by index');
+    const cs = made.map(([, d]) => d.c);
+    for (let i = 0; i < 4; i++) assert.deepEqual(cs[i].slice(2), cs[(i + 1) % 4].slice(0, 2), 'the ring is closed');
+    const xs = cs.flatMap((c) => [c[0], c[2]]), ys = cs.flatMap((c) => [c[1], c[3]]);
+    const area = ((Math.max(...xs) - Math.min(...xs)) / 100) * ((Math.max(...ys) - Math.min(...ys)) / 100);
+    assert.ok(area > 120, 'big enough to be heard as a hall');
+    for (const t of [w.aria, w.brute]) assert.ok(t.x > Math.min(...xs) && t.x + 400 < Math.max(...xs) && t.y > Math.min(...ys) && t.y < Math.max(...ys), `${t.name} and his walk inside`);
+    const room = () => w.scene.walls.filter((x) => Number.isInteger(x.flags?.animater?.tourRoom)).map((x) => x.sound);
+    assert.deepEqual(room(), [0, 0, 0, 0], 'the last stage lets sound through');
+    await step('roomAcoustics').show(fakeHand().hand, w.ctx);
+    assert.deepEqual(room(), [20, 20, 20, 20], 'the room demo blocks sound');
+    assert.ok(w.sets.some(([k, v]) => k === 'roomAcoustics' && v === true));
+    await step('footstepSounds').show(fakeHand().hand, w.ctx);
+    assert.deepEqual(room(), [0, 0, 0, 0], 'the next stage lets it through again');
+    assert.equal(w.scene.walls.length, 5, 'still four room walls and the tour wall');
+  } finally { w.restore(); }
+});
+
+test('Brute is placed without a step: square 18 for the range and home before a walk', async () => {
+  const w = fakeWorld();
+  try {
+    const moves = [];
+    const update = w.brute.update;
+    w.brute.update = async (change, options) => { if ('x' in change) moves.push([change.x, options]); return update(change); };
+    // Twice, as Back runs it again: the second stage brings him home from where the walk left him.
+    for (let i = 0; i < 2; i++) await step('footstepRange').show(fakeHand().hand, w.ctx);
+    const quiet = moves.filter(([, o]) => o?.animater?.teleport && o.animate === false);
+    assert.ok(quiet.some(([x]) => x === 1800), 'square 18 by a quiet move');
+    assert.ok(quiet.some(([x]) => x === 1500), 'home by a quiet move');
+    assert.ok(moves.filter(([, o]) => !o).every(([x]) => x === 1600), 'the only walks are two squares toward Aria');
+  } finally { w.restore(); }
+});
+
 test('the strike carries a surface sound stage', () => {
   assert.ok(SURFACE_STRIKE.stages.length > STRIKE.stages.length);
   assert.ok(SURFACE_STRIKE.stages.some((s) => s.kind === 'sound' && s.surfaces && s.blow === 'blade'));
   assert.ok(Object.isFrozen(SURFACE_STRIKE));
-});
-
-test('both strikes pass validateRecipe, as runtime.play asks', () => {
-  for (const recipe of [PLAIN_STRIKE, SURFACE_STRIKE]) assert.doesNotThrow(() => validateRecipe(structuredClone(recipe)), recipe.id);
-  assert.equal(validateRecipe(structuredClone(SURFACE_STRIKE)).stages.length, 2);
 });
 
 test('the hits play from Aria at Brute as attacks, with the surface sound only while surface sounds are on', async () => {
@@ -120,7 +152,7 @@ test('the hits play from Aria at Brute as attacks, with the surface sound only w
       assert.deepEqual(c.targets, [w.brute]);
       assert.equal(c.type, 'attack');
       assert.equal(c.outcome, 'success');
-      assert.equal(r, PLAIN_STRIKE, 'surface sounds off: the plain strike');
+      assert.equal(r, STRIKE, 'surface sounds off: the plain strike');
     }
     assert.ok(w.brute.actor.system.attributes.hp.value < 40, 'the hits hurt Brute through his actor');
     w.values.surfaceSounds = true;

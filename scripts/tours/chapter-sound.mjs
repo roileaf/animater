@@ -6,7 +6,8 @@
 // so "Footsteps outside combat" applies to every walk. Brute gets a practice NPC actor (ctx.doc) so a hit can hurt him
 // through the real updateActor path (his cry plays on this screen only). Every stage puts both tokens back
 // (resetPracticeTokens drops the voice the voices step gives Brute), heals him, puts the practice scene's acoustics back
-// to "From the walls", lets sound through the tour's wall and drops the rain. Settings go through ctx.set, the rain
+// to "From the walls", lets sound through the tour's wall and the practice room's walls, and drops the rain. Brute is
+// put back on his square without a step (a slide back would sound as footsteps). Settings go through ctx.set, the rain
 // through ctx.clock, the acoustics only on ctx.scene; option steps carry no `say` (their caption is the setting's own).
 import { ID } from "../core/model.mjs";
 import { Interrupted } from "../ui/tour-engine.mjs";
@@ -18,6 +19,7 @@ import {
   practiceCreature, practiceToken, setHp, restoreCreatures, resetPracticeTokens, selectOnly, walk, playHere, STRIKE, practiceWall,
 } from "./tour-kit.mjs";
 import { optionStep } from "./tour-options.mjs";
+import { PRACTICE_TOKENS } from "../shell/cutscene-practice-scene.mjs";
 
 const TAB = "sound";
 const MENU = `${SETTINGS} [data-menu="hitSoundsMenu"]`;
@@ -30,19 +32,13 @@ const WALL = [1300, 500, 1300, 1200];
 const SENSE = () => ({ NONE: 0, NORMAL: 20, ...globalThis.CONST?.EDGE_SENSE_TYPES });
 const quiet = (what, error) => console.warn(`Animater | tour: a Sound step went on without ${what}`, error);
 
-// The tour's strike with core art on its hit: validateRecipe (runtime.play) refuses an impact stage with no art, so
-// tour-kit's STRIKE as it is would never play.
-const frozenStages = (stages) => Object.freeze(stages.map((s) => Object.freeze({ ...s, assets: Object.freeze([...(s.assets ?? [])]) })));
-export const PLAIN_STRIKE = Object.freeze({
-  ...STRIKE, id: "animater-tour-strike-plain",
-  stages: frozenStages(STRIKE.stages.map((s) => (s.kind === "impact" && !s.assets.length ? { ...s, assets: ["icons/svg/explosion.svg"] } : s))),
-});
 // The strike with a slashing blow's surface cue (engines/sound/surface-sounds.mjs): the hit sounds like what it lands
 // on. Built as the runtime builds a wall's cue (bundled recordings, so no sound catalog is needed): the strike has no
 // sound stage of its own, which withSurfaceSounds needs before it adds one.
+const frozenStages = (stages) => Object.freeze(stages.map((s) => Object.freeze({ ...s, assets: Object.freeze([...(s.assets ?? [])]) })));
 export const SURFACE_STRIKE = Object.freeze({
-  ...PLAIN_STRIKE, id: "animater-tour-strike-surface", name: "Strike with its surface sound",
-  stages: frozenStages(addSurfaceSounds(null, PLAIN_STRIKE.stages, { sounds: {}, blow: blowOfDamage("slashing"), anchor: PLAIN_STRIKE.stages[0] })),
+  ...STRIKE, id: "animater-tour-strike-surface", name: "Strike with its surface sound",
+  stages: frozenStages(addSurfaceSounds(null, STRIKE.stages, { sounds: {}, blow: blowOfDamage("slashing"), anchor: STRIKE.stages[0] })),
 });
 
 // Something optional that may not be there (another system, no canvas): Next, Back and Stop (Interrupted) still end
@@ -128,6 +124,31 @@ async function wall(ctx, blocks) {
     : [...(ctx.scene?.walls ?? [])].find((w) => w.flags?.[ID]?.tourWall === true);
   if (found && found.sound !== want) await safe("the practice wall", () => found.update({ sound: want }));
 }
+// The room the room acoustics demo plays in: a closed ring of four practice walls around Aria and Brute's walks, 15 by
+// 9 squares (over 120 squares and closed on every side, so the room classifier hears a hall). Each wall is found again
+// by its index (Back and Replay), made only when missing, and blocks sound only during that demo.
+const ROOM = Object.freeze([[700, 400, 2200, 400], [2200, 400, 2200, 1300], [2200, 1300, 700, 1300], [700, 1300, 700, 400]]);
+const roomWalls = (ctx) => [...(ctx.scene?.walls ?? [])].filter((w) => Number.isInteger(w.flags?.[ID]?.tourRoom));
+async function room(ctx, closed) {
+  const want = closed ? SENSE().NORMAL : SENSE().NONE;
+  if (closed) {
+    const have = new Set(roomWalls(ctx).map((w) => w.flags[ID].tourRoom));
+    const missing = ROOM.map((c, i) => ({ c, sound: want, flags: { [ID]: { tourRoom: i } } })).filter((d) => !have.has(d.flags[ID].tourRoom));
+    if (missing.length) await safe("the practice room", () => ctx.scene.createEmbeddedDocuments("Wall", missing));
+  }
+  const change = roomWalls(ctx).filter((w) => w.sound !== want).map((w) => ({ _id: w.id, sound: want }));
+  if (change.length) await safe("the practice room", () => ctx.scene.updateEmbeddedDocuments("Wall", change));
+}
+// Brute put on a square without a step: Animater's own teleport option (main.mjs feelSkip) makes no footsteps for the
+// move, and with no animation the skip lasts only 400 ms, so a short pause clears it before he walks.
+const QUIET_MOVE = Object.freeze({ animate: false, animation: { duration: 0 }, animater: { teleport: true } });
+async function place(hand, ctx, square) {
+  const b = brute(ctx);
+  if (!b || (b.x === square.x * 100 && b.y === square.y * 100)) return;
+  await safe("Brute's place", () => b.update({ x: square.x * 100, y: square.y * 100 }, QUIET_MOVE));
+  await hand.pause(500);
+}
+const HOME = PRACTICE_TOKENS.find((t) => t.name === "Brute");
 // The rain the volumes demo shows, dropped by the next stage (a step cut short by Next never puts it back itself).
 const rained = new WeakSet();
 function rain(ctx, on) {
@@ -139,11 +160,14 @@ function rain(ctx, on) {
 // health, the scene's acoustics from the walls, sound through the wall, no rain, and Aria selected as the listener.
 async function stage(hand, ctx) {
   current.set(ctx, begin(ctx));
+  // Home first without a step, so resetPracticeTokens has no slide back to sound.
+  await place(hand, ctx, HOME);
   await resetPracticeTokens(ctx);
   await practiceCreature(ctx, "Brute");
   await restoreCreatures(ctx);
   await acoustics(ctx, "");
   await wall(ctx, false);
+  await room(ctx, false);
   if (rained.has(ctx)) rain(ctx, false);
   selectOnly(aria(ctx));
 }
@@ -156,9 +180,9 @@ async function steps(hand, ctx, squares = 3, ms = 2500) {
     await hand.pause(ms);
   });
 }
-// Brute back on his square, then walking.
+// Brute back on his square without a step, then walking.
 async function freshSteps(hand, ctx, squares = 3, ms = 2500) {
-  await resetPracticeTokens(ctx);
+  await place(hand, ctx, HOME);
   await steps(hand, ctx, squares, ms);
 }
 // Brute's health as a share of his maximum, else null.
@@ -169,7 +193,7 @@ function shareOf(actor) {
 }
 // The strike as an attack would play it: its surface cue only while weapon surface sounds are on (main.mjs drops it
 // otherwise).
-const strike = () => (read("surfaceSounds") === false ? PLAIN_STRIKE : SURFACE_STRIKE);
+const strike = () => (read("surfaceSounds") === false ? STRIKE : SURFACE_STRIKE);
 // Aria's slashing hit on Brute, 15% of his health off through updateActor (his hurt cry); one that would drop him heals
 // him first. `more` are windows the look keeps on screen.
 async function hit(hand, ctx, ms = 2000, ...more) {
@@ -247,9 +271,10 @@ const OPTIONS = [
     rain(ctx, true);
     await each(hand, ctx, "weatherVolume", [20, 100], () => onField(() => hand.pause(2800)));
   }),
-  // Rooms from the walls: the scene's acoustics left to them.
+  // Rooms from the walls: the scene's acoustics left to them, Brute walking in the practice room.
   opt("roomAcoustics", null, async (hand, ctx) => {
     await heard(ctx);
+    await room(ctx, true);
     await offOn(hand, ctx, "roomAcoustics", () => freshSteps(hand, ctx));
   }),
   // Brute walks behind the wall.
@@ -275,9 +300,7 @@ const OPTIONS = [
   opt("footstepRange", null, async (hand, ctx) => {
     await heard(ctx);
     await each(hand, ctx, "footstepRange", ["close", "veryFar"], async () => {
-      await resetPracticeTokens(ctx);
-      const b = brute(ctx);
-      if (b) await safe("Brute's place", () => b.update({ x: 1800 }));
+      await place(hand, ctx, { x: 18, y: HOME.y });
       await steps(hand, ctx, -2);
     });
   }),
