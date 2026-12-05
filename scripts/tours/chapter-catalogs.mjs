@@ -79,11 +79,26 @@ function live(ctx) {
 // The catalog switches write settings through the tour's layer, and Back and Replay put the layer back to the step's
 // snapshot before the cut-short step wakes (tour-engine go: restore, then the old pause throws); Stop drops the layer.
 // Clicking a switch back here would undo it twice, so the workspace is only redrawn from the settings as they now are.
+// Back and Replay start the next run (after the engine's 700 ms lead) while the cut-short one still sleeps in a pause of
+// up to 3 s: a run counts as stale once a later step of the same play has begun, and its late redraw is skipped.
+const turns = new WeakMap();
+const nextTurn = (ctx) => { const n = (turns.get(ctx) ?? 0) + 1; turns.set(ctx, n); return n; };
 async function settles(ctx, fn) {
+  const mine = turns.get(ctx);
   let done = false;
   try { await fn(); done = true; } finally {
-    if (!done && live(ctx)) { try { workspaceOf()?.render?.(); } catch { /* closed */ } }
+    if (!done && turns.get(ctx) === mine && live(ctx)) { try { workspaceOf()?.render?.(); } catch { /* closed */ } }
   }
+}
+// What a window showed before the chapter touched it, captured once per play (the first capture wins). A cut-short run's
+// finally lands late, after the next run has begun and changed the same thing, so every restore goes to this one value
+// and a late one is harmless.
+const baselines = new WeakMap();
+function baseline(ctx, key, value) {
+  let seen = baselines.get(ctx);
+  if (!seen) baselines.set(ctx, seen = new Map());
+  if (!seen.has(key) && value !== undefined) seen.set(key, value);
+  return seen.get(key);
 }
 // A switch pressed, a look, and pressed again.
 async function twice(hand, sel, ms = 900) {
@@ -93,10 +108,10 @@ async function twice(hand, sel, ms = 900) {
   if (await waitFor(hand, sel, 10)) await hand.click(sel);
 }
 // What the window shows but no setting holds (the left-out view, the weapon mode): put back however the step ends.
-async function keepView(keys, fn) {
-  const w = workspaceOf(), was = w ? Object.fromEntries(keys.map((k) => [k, w[k]])) : null;
+async function keepView(ctx, keys, fn) {
+  const w = workspaceOf(), was = w ? Object.fromEntries(keys.map((k) => [k, baseline(ctx, `view:${k}`, w[k] ?? null)])) : null;
   try { return await fn(); } finally {
-    if (w && workspaceOf() === w && keys.some((k) => w[k] !== was[k])) {
+    if (w && workspaceOf() === w && keys.some((k) => (w[k] ?? null) !== was[k])) {
       Object.assign(w, was);
       try { w.render?.(); } catch { /* closed */ }
     }
@@ -111,7 +126,7 @@ function setValue(sel, value) {
 }
 // The GM's own workspace keeps its search: put back however the step ends.
 async function keepSearch(ctx, fn) {
-  const sel = ws(ui().search), was = gmWorkspace(ctx) ? here(sel)?.value : undefined;
+  const sel = ws(ui().search), was = gmWorkspace(ctx) ? baseline(ctx, `search:${sel}`, here(sel)?.value) : undefined;
   try { return await fn(); } finally { setValue(sel, was); }
 }
 
@@ -163,6 +178,7 @@ const option = (row, field, demo, { tab, explainOnly = false, workspace = null }
   kind: "option", row, ...(field ? { field } : {}), ...(explainOnly ? { explainOnly: true } : {}),
   show: async (hand, ctx) => {
     gmWorkspace(ctx);
+    nextTurn(ctx);
     const settings = await settingsAside(ctx, tab);
     aim(ctx);
     const local = localOf(row);
@@ -177,7 +193,7 @@ const impacts = (row, field, demo, more = {}) => option(row, field, demo, { tab:
 const automation = (row, field, demo, more = {}) => option(row, field, demo, { tab: "automation", ...more });
 
 // ---- the chapter
-const step = (kind, say, run, more = {}) => ({ kind, say, ...more, show: async (hand, ctx) => { gmWorkspace(ctx); await run(hand, ctx); } });
+const step = (kind, say, run, more = {}) => ({ kind, say, ...more, show: async (hand, ctx) => { gmWorkspace(ctx); nextTurn(ctx); await run(hand, ctx); } });
 
 const SHOW = [
   step("show", "Aria casts at Brute and the spell catalog animates it, with no recipe made.", async (hand, ctx) => {
@@ -217,7 +233,7 @@ const SETUP = [
   step("setup", "Leave one out with ⊘; the ones left out gather under their own filter.", async (hand, ctx) => {
     if (!(await spells(hand, ctx))) return;
     const u = ui();
-    await settles(ctx, () => keepView(["leftOutView"], async () => {
+    await settles(ctx, () => keepView(ctx, ["leftOutView"], async () => {
       // ⊘ shows on the cards only while the whole catalog plays: turned on for the look, and paused again after.
       const wasAll = !!here(ws('[data-plug-mode="all"]'));
       if (!wasAll) { await hand.click(act(u.auto)); await hand.pause(600); }
@@ -243,7 +259,7 @@ const SETUP = [
     const attr = el.hasAttribute?.("data-catalog-filter") ? "data-catalog-filter" : "data-dnd-filter";
     const sel = ws(`select[${attr}="${el.getAttribute?.(attr)}"]`);
     // Back to what it showed before (every entry, or the GM's own filter), however the step ends.
-    const was = el.value ?? (pf2e() ? "" : el.options?.[0]?.value ?? "");
+    const was = baseline(ctx, `filter:${sel}`, el.value ?? (pf2e() ? "" : el.options?.[0]?.value ?? ""));
     const value = [...(el.options ?? [])].map((o) => o.value).find((v, i) => i > 0 && v !== was);
     if (value === undefined) return;
     try {
@@ -292,7 +308,7 @@ const SETUP = [
     const mode = (m) => act("weapon-mode", `[data-mode="${m}"]`);
     // The PF2e weapon catalog's own controls; other systems' weapons page has none.
     if (!pf2e()) { await point(hand, act(cardAction("weapons"), ".is-selected")); return; }
-    await settles(ctx, () => keepView(["weaponMode"], async () => {
+    await settles(ctx, () => keepView(ctx, ["weaponMode"], async () => {
       for (const m of ["thrown", "ranged", "melee"]) if (here(mode(m))) { await hand.click(mode(m)); await hand.pause(700); }
       await twice(hand, act("weapon-surface"));
     }));
@@ -382,7 +398,7 @@ const OPTIONS = [
   }),
   impacts("weaponScale", null, async (hand, ctx) => {
     // Melee for the look, and the weapon mode put back however it ends.
-    await keepView(["weaponMode"], async () => {
+    await keepView(ctx, ["weaponMode"], async () => {
       const melee = act("weapon-mode", '[data-mode="melee"]');
       if (pf2e() && here(melee)) await hand.click(melee);
       await each(hand, ctx, "weaponScale", [0.5, 3], () => weaponHit(hand));

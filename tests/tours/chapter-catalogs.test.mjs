@@ -338,6 +338,95 @@ test('a Listen cue stops with the step', async () => {
   assert.equal(paused.length, 1);
 });
 
+// ---- Replay while the cut-short run still sleeps: the engine starts the new run after its lead, and the old run's
+// finally only lands when its pause wakes, in the middle of the new one.
+// A hand whose pause of `ms` waits until released: release(true) wakes it with Interrupted (and kills the hand),
+// release(false) lets it go on.
+function heldHand(ms, onClick = () => {}, onChoose = () => {}) {
+  const { hand, did } = fakeHand();
+  let dead = false, wake, reached;
+  const at = new Promise((r) => { reached = r; });
+  const guard = (fn) => async (...args) => { if (dead) throw new Interrupted(); return fn(...args); };
+  const { pause, click, choose } = hand;
+  hand.pause = guard(async (n) => {
+    await pause(n);
+    if (n !== ms || wake) return;
+    const cut = await new Promise((r) => { wake = r; reached(); });
+    if (cut) { dead = true; throw new Interrupted(); }
+  });
+  hand.click = guard(async (sel) => { await click(sel); onClick(sel); });
+  hand.choose = guard(async (sel, v) => { await choose(sel, v); onChoose(sel, v); });
+  hand.moveTo = guard(hand.moveTo);
+  hand.press = guard(hand.press);
+  return { hand, did, at, release: (cut) => wake(cut) };
+}
+
+test('Replay over a sleeping run: weapon mode and filter both end on the one baseline, and the stale redraw is skipped', async () => {
+  // The weapon mode.
+  const ws = fakeWs();
+  const w = world({ workspace: ws });
+  const mode = (sel) => { const m = /data-mode="(\w+)"/.exec(sel); if (m) ws.weaponMode = m[1]; };
+  const step = bySay(/^Weapons play as/);
+  await withGlobals({ ...w.over, game: w.game, document: w.document }, async () => {
+    const old = heldHand(700, mode);
+    const first = step.show(old.hand, w.ctx).catch((e) => e);
+    await old.at;
+    assert.equal(ws.weaponMode, 'thrown', 'the old run changed it and sleeps');
+    const replay = heldHand(900, mode);
+    const second = step.show(replay.hand, w.ctx);
+    await replay.at;
+    old.release(true);
+    assert.ok((await first) instanceof Interrupted);
+    assert.equal(ws.weaponMode, 'ranged', 'the late finally puts the baseline back mid-replay');
+    ws.weaponMode = 'melee';
+    replay.release(false);
+    await second;
+  });
+  assert.equal(ws.weaponMode, 'ranged', 'the replay ends on the same baseline, not on what the old run left');
+
+  // The filter.
+  const w2 = world({ workspace: fakeWs() });
+  const general = '#animater-workspace select[data-catalog-filter]', sel = '#animater-workspace select[data-catalog-filter="rank"]';
+  w2.el(general).value = '';
+  w2.el(sel).value = '';
+  const set = (s, v) => { w2.el(s).value = v; w2.el(general).value = v; };
+  const filter = bySay(/^Filters and search/);
+  await withGlobals({ ...w2.over, game: w2.game, document: w2.document }, async () => {
+    const old = heldHand(1500, () => {}, set);
+    const first = filter.show(old.hand, w2.ctx).catch((e) => e);
+    await old.at;
+    assert.equal(w2.el(sel).value, '1');
+    const replay = heldHand(1500, () => {}, set);
+    const second = filter.show(replay.hand, w2.ctx);
+    await replay.at;
+    old.release(true);
+    await first;
+    set(sel, '1');
+    replay.release(false);
+    await second;
+    assert.deepEqual(replay.did.filter(([n]) => n === 'choose').map(([, , v]) => v), ['1', ''], 'the replay chose against the baseline, not the old run\'s rank');
+  });
+  assert.equal(w2.el(sel).value, '', 'every rank again');
+
+  // The stale redraw.
+  const ws3 = fakeWs();
+  const w3 = world({ workspace: ws3 });
+  const plug = bySay(/^Plug & play/);
+  await withGlobals({ ...w3.over, game: w3.game, document: w3.document }, async () => {
+    const old = heldHand(1200);
+    const first = plug.show(old.hand, w3.ctx).catch((e) => e);
+    await old.at;
+    const replay = heldHand(1200);
+    const second = plug.show(replay.hand, w3.ctx);
+    await replay.at;
+    old.release(true);
+    await first;
+    replay.release(false);
+    await second;
+  });
+  assert.equal(ws3.renders, 0, 'the stale run does not redraw over the replay');
+});
+
 test('captions', () => {
   assertCaptions(CATALOGS_STEPS);
 });
