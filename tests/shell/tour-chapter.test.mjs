@@ -388,6 +388,8 @@ test('an option step with neither a setting nor a menu registration takes its ca
   const registry = new Map([['animater.buttons', { name: 'Registered', hint: 'Wins.' }]]);
   const [reg] = chapterSteps(chapterOf([{ kind: 'option', row: 'buttons', caption }]), registry);
   assert.equal(reg.say, '<b>Registered</b> — Wins.');
+  const [broken] = chapterSteps(chapterOf([{ kind: 'option', row: 'buttons', caption: () => { throw new Error('not loaded'); }, say: 'plain' }]), new Map());
+  assert.equal(broken.say, 'plain', 'a caption() that throws falls back to the step\'s own words');
 });
 
 test('a step whose module is not active says what turns it on and plays nothing', async () => {

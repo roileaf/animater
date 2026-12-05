@@ -24,7 +24,9 @@ export function chapterSteps(chapter, settingsRegistry, ctx = {}, menus = null, 
   return (chapter?.steps ?? []).map((step) => {
     const key = step.kind === "option" ? step.field ?? step.row : null;
     const full = `${ID}.${key}`;
-    const reg = (key ? settingsRegistry?.get?.(full) ?? menus?.get?.(full) : null) ?? step.caption?.() ?? null;
+    // A caption() that throws (a list not loaded yet) falls back to the step's own words, not a chapter that won't start.
+    const own = () => { try { return step.caption?.() ?? null; } catch { return null; } };
+    const reg = (key ? settingsRegistry?.get?.(full) ?? menus?.get?.(full) : null) ?? own();
     let say = reg ? `<b>${esc(reg.name)}</b> — ${esc(reg.hint)}` : step.say ?? "";
     if (step.needs && !step.needs(active)) {
       if (step.without) say += ` <em>${esc(step.without)}</em>`;

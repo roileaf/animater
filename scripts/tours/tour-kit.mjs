@@ -150,21 +150,40 @@ export async function workspaceAt(hand, ctx, page) {
 // before had opened sat over the token, and the hover demo played unseen.
 // Only framed windows: the registry also holds Foundry's own frameless interface (sidebar, hotbar, controls). Their
 // animations are given a moment, not awaited: seen live, a minimize in a background tab never finished and held the step.
-const SETTLE_MS = 700;
-const settle = (fn) => Promise.race([Promise.resolve().then(fn).catch(() => {}), new Promise((r) => setTimeout(r, SETTLE_MS))]);
+// Interrupted steps overlap: the step before ends (its finally) while the next one's demo has begun, and Foundry's
+// minimize and maximize don't guard against each other (seen live: a minimize mid-maximize read the collapsed size as
+// the window's own and the window came back 52px tall). So a window minimized here is held by count, one hold per demo
+// running, and comes back only when the last lets go; its minimize and maximize run one after another, never at once.
+const SETTLE_MS = 1200;
+const capped = (p) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise((r) => setTimeout(r, SETTLE_MS))]);
+const held = new Map(), busy = new Map();
+const queue = (app, fn) => {
+  const next = capped(busy.get(app)).then(fn).catch(() => {});
+  busy.set(app, next);
+  void next.then(() => { if (busy.get(app) === next) busy.delete(app); });
+  return capped(next);
+};
 // Older windows (a system's item sheet, seen live with PF2e's) live in ui.windows and keep the flag as _minimized.
 const isMin = (a) => a.minimized ?? a._minimized ?? false;
 export async function onCanvas(fn, { keep = [] } = {}) {
   const v2 = [...(globalThis.foundry?.applications?.instances?.values?.() ?? [])]
     .filter((a) => a?.rendered && a.hasFrame !== false && a.options?.window?.minimizable !== false);
   const v1 = Object.values(globalThis.ui?.windows ?? {}).filter((a) => a?.rendered && a.options?.minimizable !== false && a.options?.popOut !== false);
-  const apps = [...new Set([...v2, ...v1])].filter((a) => !isMin(a) && typeof a.minimize === "function" && !keep.includes(a));
+  // A window another demo holds is minimized by this module, not by the GM: held again.
+  const apps = [...new Set([...v2, ...v1])].filter((a) => (held.has(a) || !isMin(a)) && typeof a.minimize === "function" && !keep.includes(a));
+  for (const a of apps) held.set(a, (held.get(a) ?? 0) + 1);
   try {
-    await settle(() => Promise.all(apps.map((a) => settle(() => a.minimize()))));
+    await capped(Promise.all(apps.map((a) => queue(a, () => { if (held.has(a) && !isMin(a)) return a.minimize(); }))));
     return await fn();
   } finally {
-    const back = apps.filter((a) => a.rendered && isMin(a));
-    await settle(() => Promise.all(back.map((a) => settle(() => a.maximize()))));
+    const back = [];
+    for (const a of apps) {
+      const left = (held.get(a) ?? 1) - 1;
+      if (left > 0) { held.set(a, left); continue; }
+      held.delete(a);
+      back.push(queue(a, () => { if (!held.has(a) && a.rendered && isMin(a)) return a.maximize(); }));
+    }
+    await capped(Promise.all(back));
   }
 }
 export const hover =(token, on) => { if (token?.object) globalThis.Hooks?.callAll?.("hoverToken", token.object, on); };
@@ -216,12 +235,22 @@ export async function dragOnMap(hand, from, to, ms = 1200) {
   await hand.press();
   viewOf()?.dispatchEvent?.(mapEvent("pointerdown", { clientX: a.x, clientY: a.y, button: 0 }));
   const steps = 20;
-  for (let i = 1; i <= steps; i++) {
-    const k = i / steps;
-    globalThis.window?.dispatchEvent?.(mapEvent("pointermove", { clientX: a.x + (b.x - a.x) * k, clientY: a.y + (b.y - a.y) * k, button: 0 }));
-    await hand.pause(ms / steps);
+  // The hand follows the drag, held down; Next, Back or Stop mid-drag (Interrupted out of a pause) still lets go where
+  // it got to, so no aim is left hanging on the pointer.
+  let at = a;
+  hand.setDown?.(true);
+  try {
+    for (let i = 1; i <= steps; i++) {
+      const k = i / steps;
+      at = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+      hand.place?.(at, ms / steps);
+      globalThis.window?.dispatchEvent?.(mapEvent("pointermove", { clientX: at.x, clientY: at.y, button: 0 }));
+      await hand.pause(ms / steps);
+    }
+  } finally {
+    hand.setDown?.(false);
+    globalThis.window?.dispatchEvent?.(mapEvent("pointerup", { clientX: at.x, clientY: at.y, button: 0 }));
   }
-  globalThis.window?.dispatchEvent?.(mapEvent("pointerup", { clientX: b.x, clientY: b.y, button: 0 }));
 }
 // A wheel turn over the map (the aim ring's size).
 export function scrollOnMap(p, deltaY) {

@@ -251,6 +251,19 @@ test('dragOnMap ends with pointerup on window at the target', async () => {
   });
 });
 
+test('dragOnMap stopped mid-drag still lets go on window where it got to', async () => {
+  const { events, over } = mapWorld();
+  await withGlobals(over, async () => {
+    const { hand } = fakeHand();
+    let n = 0;
+    hand.pause = async () => { if (++n === 5) throw new Interrupted(); };
+    await assert.rejects(dragOnMap(hand, { x: 100, y: 100 }, { x: 500, y: 300 }), Interrupted);
+    const up = events.at(-1);
+    assert.deepEqual([up[0], up[1]], ['window', 'pointerup']);
+    assert.equal(events.filter(([, t]) => t === 'pointermove').length, 5);
+  });
+});
+
 test('scrollOnMap dispatches a wheel event on the view', async () => {
   const { events, over } = mapWorld();
   await withGlobals(over, async () => {
@@ -275,11 +288,46 @@ test("trackDialog hands the dialog's application to ctx.track", async () => {
   });
 });
 
+test('onCanvas demos that overlap (a step interrupted while the next began) keep the window down until the last lets go', async () => {
+  const log = [];
+  const work = win(log, 'workspace');
+  await withGlobals({ foundry: { applications: { instances: new Map([['a', work]]) } } }, async () => {
+    let endFirst;
+    const first = onCanvas(() => new Promise((r) => { endFirst = r; }));
+    await new Promise((r) => setTimeout(r, 10));
+    let endSecond;
+    const second = onCanvas(() => new Promise((r) => { endSecond = r; }));
+    await new Promise((r) => setTimeout(r, 10));
+    endFirst(); await first;
+    assert.equal(work.minimized, true, 'still down: the second demo holds it');
+    endSecond(); await second;
+  });
+  assert.deepEqual(log, ['min workspace', 'max workspace']);
+});
+
+test('onCanvas runs a window\'s minimize only after its maximize has finished', async () => {
+  const log = [];
+  let finishMax;
+  const work = { rendered: true, minimized: false,
+    async minimize() { log.push(`min from ${this.minimized ? 'down' : 'up'}`); this.minimized = true; },
+    maximize() { this.minimized = false; log.push('max start'); return new Promise((r) => { finishMax = () => { log.push('max end'); r(); }; }); } };
+  await withGlobals({ foundry: { applications: { instances: new Map([['a', work]]) } } }, async () => {
+    await onCanvas(async () => {});
+    const again = onCanvas(async () => {});
+    await new Promise((r) => setTimeout(r, 20));
+    finishMax();
+    await again;
+    finishMax();
+  });
+  assert.deepEqual(log.slice(0, 5), ['min from up', 'max start', 'max end', 'min from up', 'max start']);
+});
+
 test('onCanvas does not wait on a minimize that never finishes', async () => {
   const stuck = { rendered: true, minimized: false, minimize: () => new Promise(() => {}), maximize: () => new Promise(() => {}) };
   await withGlobals({ foundry: { applications: { instances: new Map([['a', stuck]]) } } }, async () => {
     const t0 = Date.now();
     assert.equal(await onCanvas(async () => 'played'), 'played');
-    assert.ok(Date.now() - t0 < 2000, 'went on within the settle time');
+    // At most one settle going down and one coming back.
+    assert.ok(Date.now() - t0 < 3500, 'went on within the settle time');
   });
 });
