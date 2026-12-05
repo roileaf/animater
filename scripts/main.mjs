@@ -179,6 +179,8 @@ import { LOCK_TOOLS, listedClientSettings, organizeConfigCategory, syncConfigFie
 import { peakOf } from "./engines/sound/hit-timing.mjs";
 import { installTourSettings } from "./shell/tour-settings.mjs";
 import { installTourLocal, tourSequence } from "./shell/tour-local.mjs";
+import { actingGM, actingGMId } from "./shell/tour-acting.mjs";
+import { isTouring } from "./shell/tour-session.mjs";
 const soundPeaks = new Map();
 // What "choose your immersion" is showing (ui/immersion-setup.mjs): values that count on this screen while it is open, never saved.
 const settingPreview = new Map();
@@ -1803,7 +1805,7 @@ Hooks.once("init", () => {
 // whole scene one hue, rooms too: turned on (and at each start while it is on), the GM's client turns Calendaria's off.
 const quietCalendarWeatherHue = async () => {
   try {
-    if (!game.user?.isGM || !(game.users.activeGM?.isSelf ?? true) || !game.modules.get("calendaria")?.active || hotSetting("weatherLight") === false || calendariaChosen()) return;
+    if (!game.user?.isGM || !actingGM(null, { noGM: true }) || !game.modules.get("calendaria")?.active || hotSetting("weatherLight") === false || calendariaChosen()) return;
     if (game.settings.get("calendaria", "ambienceSync") !== true) return;
     await game.settings.set("calendaria", "ambienceSync", false);
     ui.notifications?.info("Animater: Calendaria\u2019s \u201cSync Scene Ambience with Weather\u201d is turned off, as Animater\u2019s weather light now lights the outdoors.");
@@ -3445,7 +3447,7 @@ const cliffWallsSoon = (mine = false) => { clearTimeout(cliffWallsTimer); cliffW
 const climbsHere = (r, p, grid) => { if (r.kind !== "ladder" && r.kind !== "rope") return false; const vx = r.b.x - r.a.x, vy = r.b.y - r.a.y, len2 = vx * vx + vy * vy; if (!len2) return false; const t = ((p.x - r.a.x) * vx + (p.y - r.a.y) * vy) / len2, off = Math.abs((p.x - r.a.x) * vy - (p.y - r.a.y) * vx) / Math.sqrt(len2); return off <= r.w / 2 + grid * 0.1 && t > -6 && t < 7; };
 const VISIONER = "pf2e-visioner";
 const syncCliffWalls = async (mine = false) => {
-  if (!canvas?.ready || !game.user?.isGM || !(mine || leadGM())) return;
+  if (!canvas?.ready || !game.user?.isGM || !(mine || leadGM(canvas.scene))) return;
   const scene = canvas.scene, want = new Map(), have = new Map();
   // (With PF2e Visioner on, each clifftop wall is also its ledge, at the top's height over the level's floor: creatures either side
   // get its cover by how much the edge hides. Only the rims, not the face's foot. Roi: "if visioner is turned on we should mark
@@ -4344,7 +4346,7 @@ const unloadCarrier = async (doc, where = doc) => {
 Hooks.on("updateToken", (doc, change, options) => {
   // One GM client does the moving. With two of them open (which is Roi's ordinary setup) both used to write the same
   // passengers at the same moment, each with its own idea of the list, and each telling him about it.
-  if (options?.animater?.carrying || carrierSaving.has(doc.id) || !leadGM()) return;
+  if (options?.animater?.carrying || carrierSaving.has(doc.id) || !leadGM(doc)) return;
   if (!("x" in change || "y" in change || "elevation" in change) || !carrierHere(doc).length) return;
   // Where it is going, read from the change: Foundry 14 brings this hook round before the document has moved, and a
   // token in the middle of a move still reports the place it set out from — read off the document, the party rode a
@@ -4354,7 +4356,7 @@ Hooks.on("updateToken", (doc, change, options) => {
   setTimeout(() => { void rideCarrier(doc, to); }, 0);
 });
 Hooks.on("deleteToken", (doc, options) => {
-  if (options?.animater?.carrying || !leadGM() || !aboardOf(doc).length) return;
+  if (options?.animater?.carrying || !leadGM(doc) || !aboardOf(doc).length) return;
   void unloadCarrier(doc, { x: doc.x, y: doc.y, elevation: doc.elevation });
 });
 Hooks.on("renderTokenHUD", (hud, html) => {
@@ -4874,7 +4876,7 @@ Hooks.on("canvasTearDown", () => { dropAllCarrierRigs(); });
 // more can be put back on their feet instead of standing hidden and stacked for ever. One wrongly made visible is a
 // click to put right; one left hidden is never found at all, so that is the way this errs.
 const orphanRiders = async (scene) => {
-  if (!leadGM() || !scene?.tokens) return;
+  if (!leadGM(scene) || !scene?.tokens) return;
   const claimed = new Set();
   for (const t of scene.tokens) for (const p of aboardOf(t)) claimed.add(p.id);
   const lost = scene.tokens.filter((t) => t.flags?.[ID]?.[CARRIER_RIDING] && !claimed.has(t.id));
@@ -4889,7 +4891,7 @@ Hooks.on("canvasReady", () => { try { void orphanRiders(canvas?.scene); } catch 
 // or reacted to, which is a quiet way to break an encounter — so the GM is told once, at the top of it.
 Hooks.on("combatStart", (combat) => {
   try {
-    if (!leadGM() || !carriersOn()) return;
+    if (!leadGM(combat?.scene) || !carriersOn()) return;
     const scene = combat?.scene ?? canvas?.scene, stowed = [...(scene?.tokens ?? [])].filter((t) => stowOf(t) && aboardOf(t).length);
     const many = stowed.reduce((n, t) => n + aboardOf(t).length, 0);
     if (many) ui.notifications?.warn(`Animater: ${many} ${many === 1 ? "is" : "are"} stowed out of sight aboard ${stowed.map((t) => t.name).join(", ")} — nothing can see or target them.`);
@@ -4915,7 +4917,7 @@ const CARRIER_OFF_MESSAGE = "carrier-off";
 // Asked of the active GM: put this player's own token down off the carrier, where they dragged it. The id Foundry's
 // server attaches is the one that counts; the message's own word for who sent it could be anybody's.
 async function receiveCarrierOff(data, senderId) {
-  if (data?.type !== CARRIER_OFF_MESSAGE || !game.users.activeGM?.isSelf || !carriersOn()) return;
+  if (data?.type !== CARRIER_OFF_MESSAGE || !actingGM(data.uuid) || !carriersOn()) return;
   const user = senderId ? game.users.get(senderId) : null, doc = await fromUuid(String(data.uuid ?? ""));
   if (!user || user.isGM || !doc || doc.documentName !== "Token" || !Number.isFinite(data.x) || !Number.isFinite(data.y)) return;
   if (!doc.testUserPermission(user, "OWNER")) return;
@@ -4929,7 +4931,7 @@ async function receiveCarrierOff(data, senderId) {
 // does is keep the ones already aboard honest: a passenger pulled clear of the carrier steps out where it was
 // dropped, and one moved about on the deck simply takes its new seat.
 Hooks.on("updateToken", (doc, change, options) => {
-  if (options?.animater?.carrying || !leadGM() || !carriersOn()) return;
+  if (options?.animater?.carrying || !leadGM(doc) || !carriersOn()) return;
   if (!("x" in change || "y" in change)) return;
   // v14 brings this round before the document has moved, so the place it is going to is in the change, not on the token:
   // reading doc.x here asked whether it had been dropped on the carrier it just came from.
@@ -4996,7 +4998,7 @@ const liftedIn = (region) => { const out = []; for (const d of region?.parent?.t
 const syncLiftedProps = async () => {
   try {
     const scene = canvas?.scene;
-    if (!canvas?.ready || !scene || game.users?.activeGM?.id !== game.user?.id) return;
+    if (!canvas?.ready || !scene || actingGMId(scene) !== game.user?.id) return;
     const things = scene.tiles.filter((d) => d.flags?.[ID]?.lifted === true); if (!things.length) return;
     const regions = scene.regions.filter((r) => r.flags?.[ID]?.decor?.canBreak === true), updates = [];
     for (const d of things) {
@@ -5584,7 +5586,7 @@ const playDoorBurst = (wall, kind) => {
 };
 Hooks.on("updateWall", (wall, change) => {
   try {
-    const own = wall?.flags?.[ID] ?? {}, set = change?.flags?.[ID] ?? {}, gm = game.users?.activeGM?.isSelf === true;
+    const own = wall?.flags?.[ID] ?? {}, set = change?.flags?.[ID] ?? {}, gm = actingGM(wall);
     // Set again in its configuration: a door set to go once is ready to go again.
     if (gm && own.burstFired && ("doorBurst" in set || "doorBurstWhen" in set)) { void wall.update({ [`flags.${ID}.burstFired`]: false }); return; }
     if (change?.ds !== 1) return;
@@ -5871,7 +5873,7 @@ const bossPlay = (call) => {
   bossAsked = call;
   try { played = bossPresence.play(call); } catch (error) { console.warn("Animater | boss moment failed", error); } finally { bossAsked = null; }
   // It stays down across a redraw or reload: the active GM marks the token fallen, whether or not this screen showed it.
-  if (call.kind === "defeat" && game.users.activeGM?.isSelf) { const doc = game.scenes?.get(call.sceneId)?.tokens?.get(call.tokenId); if (doc && bossTrulyFallen(doc)) void Promise.resolve(doc.setFlag(ID, "bossFallen", call.killKind)).catch((e) => console.warn("Animater boss fallen:", e?.message ?? e)); }
+  if (call.kind === "defeat" && actingGM(call.sceneId)) { const doc = game.scenes?.get(call.sceneId)?.tokens?.get(call.tokenId); if (doc && bossTrulyFallen(doc)) void Promise.resolve(doc.setFlag(ID, "bossFallen", call.killKind)).catch((e) => console.warn("Animater boss fallen:", e?.message ?? e)); }
   if (!played) return false;
   // A breath it let out just before would hang where the unseen boss appears: gone at once.
   try { breathVapor.clearFrom(call.tokenId); } catch { /* no vapor here */ }
@@ -5946,7 +5948,7 @@ Hooks.on("updateActor", (actor) => {
     if (hpState(actor, game.system.id)?.down !== false) return;
     for (const t of tokens) {
       if (bossDowned.delete(t.id)) bossPresence.release(t.id);
-      if (t.document?.flags?.[ID]?.bossFallen && game.users.activeGM?.isSelf) void Promise.resolve(t.document.unsetFlag(ID, "bossFallen")).catch((e) => console.warn("Animater boss fallen:", e?.message ?? e));
+      if (t.document?.flags?.[ID]?.bossFallen && actingGM(t)) void Promise.resolve(t.document.unsetFlag(ID, "bossFallen")).catch((e) => console.warn("Animater boss fallen:", e?.message ?? e));
     }
   } catch { /* never break an actor update */ }
 });
@@ -6545,7 +6547,7 @@ const mapMakingSeen = () => (game.scenes?.contents ?? []).some((scene) => [...(s
 // Decided once per world, by the first GM in, and never again: the switch is the GM's from then on. A world that has
 // built a map keeps the tools; any other starts without them, and is told once where they went.
 Hooks.once("ready", async () => {
-  if (!game.user?.isGM || game.users?.activeGM?.isSelf !== true) return;
+  if (!game.user?.isGM || !actingGM()) return;
   try {
     if (game.settings.get(ID, "mapMakingAsked") === true) return;
     const built = mapMakingSeen(), scenes = (game.scenes?.contents ?? []).length;
@@ -6788,7 +6790,7 @@ Hooks.once("ready", installFoulAir);
 // A world made before the heroic starter recipes gets them once, beside what the GM has (the active GM writes it).
 Hooks.once("ready", async () => {
   try {
-    if (!game.users.activeGM?.isSelf || game.settings.get(ID, "heroicStartersAdded")) return;
+    if (!actingGM() || game.settings.get(ID, "heroicStartersAdded")) return;
     const saved = game.settings.get(ID, "recipes")?.recipes ?? [], have = new Set(saved.map((r) => r.id));
     const add = starterRecipes().filter((r) => r.trigger === "heroic" && !have.has(r.id));
     if (add.length && saved.length + add.length <= 200) await game.settings.set(ID, "recipes", { schema: 1, recipes: [...saved, ...add] });
@@ -6853,7 +6855,7 @@ Hooks.on("updateScene", (scene, change) => { if (scene?.id === canvas?.scene?.id
 for (const hook of ["createRegion", "updateRegion", "deleteRegion"]) Hooks.on(hook, (first, changes, options) => { if (!quietSave(first, changes, options)) dressBlood(); });
 const saveKeptBlood = () => {
   const scene = canvas?.scene;
-  if (!scene || !bloodKeptForever() || !floorBloodOn() || game.users?.activeGM?.id !== game.user?.id) return;
+  if (!scene || !bloodKeptForever() || !floorBloodOn() || actingGMId(scene) !== game.user?.id) return;
   const list = [...bloodLoaded, ...floorBlood.snapshot()].slice(-BLOOD_KEPT_MOST).map(packMark), key = `${list.length}:${list.at(-1)?.join() ?? ""}`;
   if (key === bloodSavedKey) return;
   bloodSavedKey = key;
@@ -8244,12 +8246,12 @@ const seasonNow = () => {
 // The ground's rain, snow and ice over time (ambient-life.mjs createGroundWeather), kept in the scene (the GM writes it,
 // so every screen finds the same river frozen) and on this screen too, for a reload in between.
 let groundWeather = null, groundScene = null;
-const leadGM = () => game.user?.isGM && (game.users.activeGM?.isSelf ?? true);
+const leadGM = (doc) => game.user?.isGM && actingGM(doc, { noGM: true });
 const groundWrites = new Map();
 let groundWriteTimer = null;
 // The GM writes the scenes' ground now and then (only when it moved), all in one update.
 const writeGroundSoon = (sceneId, state) => {
-  if (!leadGM() || !sceneId) return;
+  if (!leadGM(sceneId) || !sceneId) return;
   const was = game.scenes.get(sceneId)?.flags?.[ID]?.ground;
   if (!groundMoved(was, state)) return;
   groundWrites.set(sceneId, state);
@@ -8349,13 +8351,13 @@ let stormDarkTimer = null, stormDarkWanted = 0;
 const stormDarkNext = (scene) => stormDarkStep({ darkness: scene.environment?.darknessLevel, kept: scene.flags?.[ID]?.stormDark ?? null, target: stormDarkWanted });
 const stormDarkSoon = (gloom) => {
   const scene = canvas?.scene;
-  if (!scene || !leadGM()) return;
+  if (!scene || !leadGM(scene)) return;
   const on = hotSetting("stormSceneDarkness") === true && scene.flags?.[ID]?.stormDarkOff !== true && scene.environment?.darknessLock !== true;
   stormDarkWanted = on ? stormDarkTarget(gloom) : 0;
   if (stormDarkTimer || !stormDarkNext(scene)) return;
   stormDarkTimer = setTimeout(() => {
     stormDarkTimer = null;
-    if (canvas?.scene?.id !== scene.id || !leadGM()) return;
+    if (canvas?.scene?.id !== scene.id || !leadGM(scene)) return;
     const next = stormDarkNext(scene);
     if (next) void scene.update({ environment: { darknessLevel: next.darkness }, flags: { [ID]: { stormDark: next.kept } } }, { animaterStorm: true, animateDarkness: 4000 }).catch(() => { /* tried again at the next look */ });
   }, 1500);
@@ -9348,7 +9350,7 @@ Hooks.on("canvasReady", () => { airKnown.clear(); airAmounts = new Map(); });
 // Walls smashed before broken walls kept stopping Foundry's light (wall-break.mjs HOLE_LIGHT): the lead GM sets them so once,
 // on the scene shown, so the lamplight going out of them fades as Animater's spill does.
 Hooks.on("canvasReady", () => {
-  if (!game.user?.isGM || !leadGM()) return;
+  if (!game.user?.isGM || !leadGM(canvas?.scene)) return;
   const updates = (canvas.scene?.walls ?? []).filter((w) => w.flags?.[ID]?.breakWall?.broken && Number(w.light) === 0).map((w) => ({ _id: w.id, light: HOLE_LIGHT }));
   if (updates.length) void canvas.scene.updateEmbeddedDocuments("Wall", updates).catch((err) => console.warn("Animater | broken walls' light", err));
 });
@@ -9920,7 +9922,7 @@ const saveHolesSoon = () => {
   clearTimeout(holeSaveTimer);
   holeSaveTimer = setTimeout(() => {
     const scene = canvas?.scene, add = holeQueue; holeQueue = [];
-    if (!scene || !add.length || game.users?.activeGM?.id !== game.user?.id) return;
+    if (!scene || !add.length || actingGMId(scene) !== game.user?.id) return;
     const saved = sceneHoles(), keys = new Set(saved.map((h) => h.key ?? holeKey(h)));
     const list = [...saved, ...add.filter((h) => !keys.has(h.key))].slice(-BURROW_HOLES_MOST);
     void scene.update({ flags: { [ID]: { [BURROW_HOLES]: list } } }, { render: false }).catch((error) => console.warn("Animater | saving burrow holes", error));
@@ -9933,7 +9935,7 @@ const keepBurrowHole = (spec, token) => {
     variant: spec.variant ?? 0, exit: spec.exit === true, alpha: spec.alpha, level: bloodLevelOf(token?.id) };
   localHoles.push(h);
   showKeptHoles();
-  if (game.users?.activeGM?.id === game.user?.id) { holeQueue.push(h); saveHolesSoon(); }
+  if (actingGMId(canvas?.scene) === game.user?.id) { holeQueue.push(h); saveHolesSoon(); }
   return true;
 };
 Hooks.on("canvasReady", () => { localHoles = []; holeQueue = []; showKeptHoles(); });
@@ -11654,7 +11656,7 @@ async function teleport(spot, timing) {
 // player owns the caster, and only a token on the caster's scene.
 // `senderId` is the id Foundry's server attaches to the relayed event; data.userId could be forged.
 async function receiveTeleport(data, senderId) {
-  if (data?.type !== "teleport" || !game.users.activeGM?.isSelf) return;
+  if (data?.type !== "teleport" || !actingGM(data.uuid)) return;
   const user = senderId ? game.users.get(senderId) : null, doc = await fromUuid(String(data.uuid ?? ""));
   const caster = await fromUuid(String(data.casterUuid ?? ""));
   if (!user || !doc || doc.documentName !== "Token" || !Number.isFinite(data.x) || !Number.isFinite(data.y)) return;
@@ -11686,7 +11688,7 @@ function keepsMoveRules(spot, { mover, source, squares, pull, degrees = 90 }) {
 async function pickMove(who, request) {
   const { mover } = request, doc = mover?.document ?? mover;
   const player = who === "target" ? game.users.find((u) => u.active && !u.isGM && doc?.testUserPermission?.(u, "OWNER")) : null;
-  const asked = who === "target" ? player ?? game.users.activeGM : game.user;
+  const asked = who === "target" ? player ?? (actingGM(doc) ? game.user : game.users.activeGM) : game.user;
   if (!asked || asked.isSelf) return keepsMoveRules(await pickMoveSpot(request), request);
   const id = foundry.utils.randomID();
   const picked = new Promise((resolve) => { movePicks.set(id, { resolve, from: asked.id }); setTimeout(() => { if (movePicks.delete(id)) resolve(null); }, ASK_TIMEOUT); });
@@ -11726,7 +11728,7 @@ async function commitDisplace(token, data, attacker = null) {
   game.socket.emit(`module.${ID}`, { type: "displace-commit", sender: clientId, userId: game.user.id, uuid: token.document.uuid, attackerUuid: attacker?.document?.uuid, ...data });
 }
 async function receiveDisplace(data, senderId) {
-  if (data?.type !== "displace-commit" || !game.users.activeGM?.isSelf) return;
+  if (data?.type !== "displace-commit" || !actingGM(data.uuid)) return;
   const user = senderId ? game.users.get(senderId) : null, doc = await fromUuid(String(data.uuid ?? ""));
   if (!user || doc?.documentName !== "Token") return;
   // A move stays within the longest landing (a keyframed path's) of where the token stands, and on the scene.
@@ -11839,7 +11841,7 @@ async function requestPropBreak(tile, cause, { from, extra } = {}) {
   const clean = cleanCause(cause), grid = propGrid(scene), view = propTileView(doc), walls = scene.walls?.contents ?? [];
   const lights = sceneLights(scene);
   const note = breakNoteFor({ tile: view, walls, grid, cause: clean, seed: Math.floor(Math.random() * 0x7fffffff), from: from ?? clean.at, scene, extra: extra ?? {} });
-  if (gm.isSelf) return applyPropBreak(scene, doc, clean, note, game.user);
+  if (actingGM(scene)) return applyPropBreak(scene, doc, clean, note, game.user);
   // Checked here first, then again by the GM. A plain miss waits for the GM's roll; anything else shows at once.
   const here = validBreakRequest({ cause: clean, note }, { tile: view, walls, scene, grid, sender: game.user, lights, ...await propPlace(clean, scene, grid), ...areaPlace(clean, game.user), roll: 0 });
   if (!here.ok) return false;
@@ -11853,7 +11855,7 @@ async function requestPropBreak(tile, cause, { from, extra } = {}) {
   return true;
 }
 async function applyPropBreak(scene, doc, cause, rawNote, user) {
-  if (!game.users.activeGM?.isSelf || !scene || !doc || propWriting.has(doc.id)) return false;
+  if (!actingGM(scene) || !scene || !doc || propWriting.has(doc.id)) return false;
   propWriting.add(doc.id);
   try {
     const grid = propGrid(scene), walls = scene.walls?.contents ?? [];
@@ -11924,14 +11926,14 @@ function blastPlace(cause, scene) {
 // No token damage and nothing in chat: the GM can see the burst, and what it does to the creatures in it is theirs
 // to rule. Roi, of the whispers this used to post: "remove the gm whisper chat messages for such stuff".
 async function runBlast(scene, doc, note) {
-  if (!game.users.activeGM?.isSelf || !scene || !doc) return;
+  if (!actingGM(scene) || !scene || !doc) return;
   const grid = propGrid(scene), r = tileRect(doc), centre = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   const burst = note?.burst ?? propTraits(propTileView(doc), grid, scene).burst, levels = [...(doc.levels ?? [])];
   return runBlastAt(scene, { centre, burst, levels, sourceId: doc.id });
 }
 // A blast from wherever it went off: a keg tile, or a decoration (its view id is the source the targets' checks read).
 async function runBlastAt(scene, { centre, burst, levels, sourceId }) {
-  if (!game.users.activeGM?.isSelf || !scene) return;
+  if (!actingGM(scene) || !scene) return;
   const grid = propGrid(scene);
   const cause = { kind: "blast", sourceId }, look = { ...cause, damageType: "fire" }; // the wreck's look is scorched
   const targets = blastTargets({ centre, burst, grid, tiles: scene.tiles.contents.map(propTileView), walls: (scene.walls?.contents ?? []).map(wallView), scene, levels, sourceId });
@@ -11964,7 +11966,7 @@ async function runBlastAt(scene, { centre, burst, levels, sourceId }) {
 // keg it breaks runs its own blast from there. No whisper and no damage: the GM can see what it caught, and what it
 // does to the creatures in it is theirs to rule.
 async function breakWithBlast(scene, { centre, radius, damageType }) {
-  if (!game.users.activeGM?.isSelf || !scene || !damageType || !(radius > 0) || !propsOn(scene)) return;
+  if (!actingGM(scene) || !scene || !damageType || !(radius > 0) || !propsOn(scene)) return;
   const grid = propGrid(scene), levels = canvas?.level?.id ? [canvas.level.id] : [];
   const tiles = tilesOnLevel(scene.tiles.contents.map(propTileView), levels);
   const decorSeen = propSafe("blast decorations", () => decorViews(scene, levels)) ?? [];
@@ -12020,7 +12022,7 @@ async function deletePropFires(scene, ids) {
 // Puts a fire light out after ms (replacing any timer it already has), if this GM is still the active one then.
 function timePropFire(scene, id, tileId, ms) {
   clearTimeout(propFires.get(id)?.timer);
-  propFires.set(id, { tileId, timer: setTimeout(() => { propFires.delete(id); if (game.users.activeGM?.isSelf) void deletePropFires(scene, [id]); }, Math.max(0, ms)) });
+  propFires.set(id, { tileId, timer: setTimeout(() => { propFires.delete(id); if (actingGM(scene)) void deletePropFires(scene, [id]); }, Math.max(0, ms)) });
 }
 // A fire light is never asked for at a place that is not one: a light with a bad x or y is refused by the document and
 // would be asked for again every round for as long as the thing burns, which fills the console and lights nothing.
@@ -12048,8 +12050,8 @@ async function lightPropFire(scene, doc) {
   if (light) timePropFire(scene, light.id, doc.id, BURN_MS);
 }
 function sweepPropFires(scenes) {
-  if (!game.users.activeGM?.isSelf) return;
   for (const scene of scenes) {
+    if (!actingGM(scene)) continue;
     try {
       const { deleteNow, later } = fireTimers(sceneLights(scene), fireNow());
       if (deleteNow.length) void deletePropFires(scene, deleteNow);
@@ -12063,11 +12065,11 @@ Hooks.on("canvasReady", () => { if (canvas?.scene) sweepPropFires([canvas.scene]
 // A handover: the GM who becomes the active one (another GM left, or this one was made GM) takes over every scene's fires.
 let propFireGm = false;
 const propFireHandover = () => setTimeout(() => {
-  const now = !!game.users?.activeGM?.isSelf, was = propFireGm;
+  const now = actingGM(), was = propFireGm;
   propFireGm = now;
   if (now && !was) sweepPropFires(game.scenes?.contents ?? []);
 }, 0);
-Hooks.once("ready", () => { propFireGm = !!game.users?.activeGM?.isSelf; });
+Hooks.once("ready", () => { propFireGm = actingGM(); });
 Hooks.on("userConnected", propFireHandover);
 Hooks.on("updateUser", (user, changes) => { if ("role" in (changes ?? {})) propFireHandover(); });
 // Fire that spreads (engines/props/fire-spread.mjs and fire-rounds.mjs): with Breakable props and Fire spreads on, a
@@ -12182,7 +12184,7 @@ function fireSpillsOf(scene, lights) {
 // squares), so the smoke round that follows on the same tick has the sources without gathering them all over again.
 // Every early return is "nothing is burning": [], and the smoke there only thins.
 async function fireRound(scene) {
-  if (!game.users.activeGM?.isSelf || !propsOn(scene)) return [];
+  if (!actingGM(scene) || !propsOn(scene)) return [];
   const lights = sceneLights(scene), spills = fireSpillsOf(scene, lights);
   if (!fireAwake({ tiles: scene.tiles?.contents ?? [], regions: scene.regions?.contents ?? [], spills: spills.length })) return [];
   const grid = propGrid(scene), regions = fireRegionsOf(scene, grid);
@@ -12295,9 +12297,9 @@ const { smokeRooms, smokeShapeOf, smokeRound, smokeRegionNow, afterFireRound, cl
 // The ticker: every scene with both switches on, each keeping its own count, on the active GM alone. Then any scene
 // still carrying smoke whose switches have since gone off, to take it away.
 async function fireRoundsNow() {
-  if (!game.users?.activeGM?.isSelf) return;
+  if (!actingGM() && !isTouring()) return;
   const now = fireNow();
-  for (const scene of fireScenesOf(game.scenes?.contents ?? [], { activeGM: true })) {
+  for (const scene of fireScenesOf(game.scenes?.contents ?? [], { activeGM: actingGM })) {
     if (fireRunning.has(scene.id)) continue;
     const combat = fireCombatOf(scene), last = fireLast.get(scene.id) ?? null;
     // Not followed yet (this screen just loaded, or just became the active GM, or the scene was only now switched
@@ -12318,7 +12320,7 @@ async function fireRoundsNow() {
   // fireScenesOf passes it by and nothing else would ever take the cells, the geometry, the concealment region or
   // the clients' sight-blocking fence off it. Its round clears it (on === false), and once clear it is not listed
   // again. Run on every tick rather than on the scene's round, because this is the GM having asked for it to stop.
-  for (const scene of smokeLeftovers(game.scenes?.contents ?? [], { activeGM: true })) {
+  for (const scene of smokeLeftovers(game.scenes?.contents ?? [], { activeGM: actingGM })) {
     if (fireRunning.has(scene.id)) continue;
     fireRunning.add(scene.id);
     try { await smokeRound(scene, []); } catch (e) { smokeThrew(scene, "smoke left behind", e); }
@@ -12337,9 +12339,9 @@ Hooks.on("updateCombat", (combat, changes) => { if ("round" in (changes ?? {})) 
 // drawn cloud is dropped so it builds again from what is left rather than hanging in the air it held before the jump.
 const smokeAgeBy = async (seconds) => {
   const rounds = Number(seconds) / (FIRE_PERIOD / 1000);
-  if (!(rounds > 0) || game.users?.activeGM?.isSelf !== true) return;
+  if (!(rounds > 0) || (!actingGM() && !isTouring())) return;
   for (const scene of game.scenes ?? []) {
-    if (!smokeHeldBy(scene)) continue;
+    if (!smokeHeldBy(scene) || !actingGM(scene)) continue;
     const step = smokeAfterRounds(smokeCellsOf(scene), rounds);
     if (!step) continue;
     // Nothing left standing: take the lot off the scene, cells, geometry and concealment alike, as Repair does.
@@ -12453,7 +12455,7 @@ Hooks.on("canvasTearDown", () => { clearTimeout(fireLooksTimer); fireLooks.clear
 Hooks.on("updateRegion", (doc, changes) => {
   if (!("shapes" in (changes ?? {})) && !("levels" in (changes ?? {}))) return;
   fireGrass.delete(doc.id);
-  if (!game.users?.activeGM?.isSelf || !Object.keys(fireCellsOf(doc)).length) return;
+  if (!actingGM(doc) || !Object.keys(fireCellsOf(doc)).length) return;
   void doc.update({ "flags.animater.-=fireCells": null }, { animater: { propFire: true } })
     .catch((e) => runtime?.trace("props", `moved grass fire not dropped: ${e?.message ?? e}`));
 });
@@ -12487,7 +12489,7 @@ function grassCatchOf(scene, area) {
   return areaCellsLit({ regions: tilesOnLevel(regions, area.levels), inArea, fireSpreads: true, kind: "area", damageType: "fire", burnRounds: scene.flags?.[ID]?.fireBurnRounds });
 }
 async function applyGrassCatch(scene, cause, user) {
-  if (!game.users.activeGM?.isSelf || !scene || !propsOn(scene) || scene.flags?.[ID]?.fireSpreads !== true) return false;
+  if (!actingGM(scene) || !scene || !propsOn(scene) || scene.flags?.[ID]?.fireSpreads !== true) return false;
   // messageId: the damage roll, for a spell whose item names no damage type (the GM reads the types off it itself).
   const full = { kind: "area", damageType: "fire", areaUuid: cause?.areaUuid, ...(typeof cause?.messageId === "string" ? { messageId: cause.messageId } : {}) };
   const { area, now } = areaPlace(full, user);
@@ -12510,12 +12512,12 @@ function askGrassCatch(area, messageId) {
   const scene = area?.scene, gm = game.users.activeGM;
   if (!scene || !gm) return false;
   const cause = { areaUuid: area.templateId, ...(typeof messageId === "string" ? { messageId } : {}) };
-  if (gm.isSelf) { void applyGrassCatch(scene, cause, game.user).catch((e) => runtime?.trace("props", `grass fire: ${e?.message ?? e}`)); return true; }
+  if (actingGM(scene)) { void applyGrassCatch(scene, cause, game.user).catch((e) => runtime?.trace("props", `grass fire: ${e?.message ?? e}`)); return true; }
   game.socket.emit(`module.${ID}`, { type: GRASS_FIRE_MESSAGE, sender: clientId, sceneId: scene.id, cause });
   return true;
 }
 async function receiveGrassCatch(data, senderId) {
-  if (data?.type !== GRASS_FIRE_MESSAGE || !game.users.activeGM?.isSelf) return;
+  if (data?.type !== GRASS_FIRE_MESSAGE || !actingGM(data.sceneId)) return;
   const user = senderId ? game.users.get(senderId) : null, scene = game.scenes.get(String(data.sceneId ?? ""));
   if (!user || !scene || typeof data.cause?.areaUuid !== "string") return;
   await applyGrassCatch(scene, { areaUuid: data.cause.areaUuid, messageId: typeof data.cause.messageId === "string" ? data.cause.messageId : undefined }, user);
@@ -12591,7 +12593,7 @@ async function meltIceWrite(scene, area) {
   return true;
 }
 async function applyIceMelt(scene, cause, user) {
-  if (!game.users.activeGM?.isSelf || !scene) return false;
+  if (!actingGM(scene) || !scene) return false;
   // messageId: the damage roll, for a spell whose item names no damage type (the GM reads the types off it itself).
   const full = { kind: "area", damageType: "fire", areaUuid: cause?.areaUuid, ...(typeof cause?.messageId === "string" ? { messageId: cause.messageId } : {}) };
   const { area, now } = areaPlace(full, user);
@@ -12605,12 +12607,12 @@ function askIceMelt(area, messageId) {
   const scene = area?.scene, gm = game.users.activeGM;
   if (!scene || !gm) return false;
   const cause = { areaUuid: area.templateId, ...(typeof messageId === "string" ? { messageId } : {}) };
-  if (gm.isSelf) { void applyIceMelt(scene, cause, game.user).catch((e) => runtime?.trace?.("thin ice", `melt: ${e?.message ?? e}`)); return true; }
+  if (actingGM(scene)) { void applyIceMelt(scene, cause, game.user).catch((e) => runtime?.trace?.("thin ice", `melt: ${e?.message ?? e}`)); return true; }
   game.socket.emit(`module.${ID}`, { type: ICE_MELT_MESSAGE, sender: clientId, sceneId: scene.id, cause });
   return true;
 }
 async function receiveIceMelt(data, senderId) {
-  if (data?.type !== ICE_MELT_MESSAGE || !game.users.activeGM?.isSelf) return;
+  if (data?.type !== ICE_MELT_MESSAGE || !actingGM(data.sceneId)) return;
   const user = senderId ? game.users.get(senderId) : null, scene = game.scenes.get(String(data.sceneId ?? ""));
   if (!user || !scene || typeof data.cause?.areaUuid !== "string") return;
   await applyIceMelt(scene, { areaUuid: data.cause.areaUuid, messageId: typeof data.cause.messageId === "string" ? data.cause.messageId : undefined }, user);
@@ -12683,7 +12685,7 @@ async function freezeIceWrite(scene, area) {
   return true;
 }
 async function applyIceFreeze(scene, cause, user) {
-  if (!game.users.activeGM?.isSelf || !scene) return false;
+  if (!actingGM(scene) || !scene) return false;
   const full = { kind: "area", damageType: "cold", areaUuid: cause?.areaUuid, ...(typeof cause?.messageId === "string" ? { messageId: cause.messageId } : {}) };
   const { area, now } = areaPlace(full, user);
   const refused = areaRefusal(area ? { ...area, testPoint: () => true } : area, { cause: full, sceneId: scene.id, sender: user, point: { x: 0, y: 0 }, levels: area?.levels, now });
@@ -12696,12 +12698,12 @@ function askIceFreeze(area, messageId) {
   const scene = area?.scene, gm = game.users.activeGM;
   if (!scene || !gm) return false;
   const cause = { areaUuid: area.templateId, ...(typeof messageId === "string" ? { messageId } : {}) };
-  if (gm.isSelf) { void applyIceFreeze(scene, cause, game.user).catch((e) => runtime?.trace?.("thin ice", `freeze: ${e?.message ?? e}`)); return true; }
+  if (actingGM(scene)) { void applyIceFreeze(scene, cause, game.user).catch((e) => runtime?.trace?.("thin ice", `freeze: ${e?.message ?? e}`)); return true; }
   game.socket.emit(`module.${ID}`, { type: ICE_FREEZE_MESSAGE, sender: clientId, sceneId: scene.id, cause });
   return true;
 }
 async function receiveIceFreeze(data, senderId) {
-  if (data?.type !== ICE_FREEZE_MESSAGE || !game.users.activeGM?.isSelf) return;
+  if (data?.type !== ICE_FREEZE_MESSAGE || !actingGM(data.sceneId)) return;
   const user = senderId ? game.users.get(senderId) : null, scene = game.scenes.get(String(data.sceneId ?? ""));
   if (!user || !scene || typeof data.cause?.areaUuid !== "string") return;
   await applyIceFreeze(scene, { areaUuid: data.cause.areaUuid, messageId: typeof data.cause.messageId === "string" ? data.cause.messageId : undefined }, user);
@@ -12739,7 +12741,7 @@ function quenchPutOf(scene, area) {
   return quenchUpdates(tilesOnLevel(things, area.levels), area.testPoint);
 }
 async function applyQuench(scene, cause, user) {
-  if (!game.users.activeGM?.isSelf || !scene || !propsOn(scene) || !quenchedBy(cause?.damageType)) return false;
+  if (!actingGM(scene) || !scene || !propsOn(scene) || !quenchedBy(cause?.damageType)) return false;
   return runQuench(scene, cause, user);
 }
 async function runQuench(scene, cause, user) {
@@ -12785,18 +12787,18 @@ function askQuench(area, damageType, messageId) {
   const scene = area?.scene, gm = game.users.activeGM;
   if (!scene || !gm) return false;
   const cause = { areaUuid: area.templateId, damageType, ...(typeof messageId === "string" ? { messageId } : {}) };
-  if (gm.isSelf) { void applyQuench(scene, cause, game.user).catch((e) => runtime?.trace("props", `quench: ${e?.message ?? e}`)); return true; }
+  if (actingGM(scene)) { void applyQuench(scene, cause, game.user).catch((e) => runtime?.trace("props", `quench: ${e?.message ?? e}`)); return true; }
   game.socket.emit(`module.${ID}`, { type: QUENCH_MESSAGE, sender: clientId, sceneId: scene.id, cause });
   return true;
 }
 async function receiveQuench(data, senderId) {
-  if (data?.type !== QUENCH_MESSAGE || !game.users.activeGM?.isSelf) return;
+  if (data?.type !== QUENCH_MESSAGE || !actingGM(data.sceneId)) return;
   const user = senderId ? game.users.get(senderId) : null, scene = game.scenes.get(String(data.sceneId ?? ""));
   if (!user || !scene || typeof data.cause?.areaUuid !== "string" || typeof data.cause?.damageType !== "string") return;
   await applyQuench(scene, { areaUuid: data.cause.areaUuid, damageType: data.cause.damageType, messageId: typeof data.cause.messageId === "string" ? data.cause.messageId : undefined }, user);
 }
 async function receivePropBreak(data, senderId) {
-  if (data?.type !== PROP_BREAK_MESSAGE || !game.users.activeGM?.isSelf) return;
+  if (data?.type !== PROP_BREAK_MESSAGE || !actingGM(data.sceneId)) return;
   const user = senderId ? game.users.get(senderId) : null, scene = game.scenes.get(String(data.sceneId ?? ""));
   const doc = scene?.tiles?.get(String(data.tileId ?? ""));
   if (!user || !doc) return;
@@ -12974,7 +12976,7 @@ async function requestDecorBreak(regionDoc, key, cause, { from, extra } = {}) {
   const clean = cleanCause(cause), grid = propGrid(scene), view = decorIndex(region, grid).views.find((v) => v.decor.key === key);
   if (!view) return false;
   const note = breakNoteFor({ tile: view, walls: [], grid, cause: clean, seed: Math.floor(Math.random() * 0x7fffffff), from: from ?? clean.at, scene, extra: extra ?? {} });
-  if (gm.isSelf) return applyDecorBreak(scene, regionDoc, key, clean, note, game.user);
+  if (actingGM(scene)) return applyDecorBreak(scene, regionDoc, key, clean, note, game.user);
   // Checked here first (one already broken here counts as queued), then again by the GM. A plain miss waits for the
   // GM's roll; anything else shows at once.
   const waiting = decorBrokenKeys(regionDoc);
@@ -12986,7 +12988,7 @@ async function requestDecorBreak(regionDoc, key, cause, { from, extra } = {}) {
   return true;
 }
 async function applyDecorBreak(scene, regionDoc, key, cause, rawNote, user) {
-  if (!game.users.activeGM?.isSelf || !scene || !regionDoc || typeof key !== "string") return false;
+  if (!actingGM(scene) || !scene || !regionDoc || typeof key !== "string") return false;
   const held = `${regionDoc.id}|${key}`;
   if (decorWriting.has(held)) return false;
   decorWriting.add(held);
@@ -13052,7 +13054,7 @@ async function relightDecor(scene, regionDocs) {
   if (fires.length) await deletePropFires(scene, fires);
 }
 async function receiveDecorBreak(data, senderId) {
-  if (data?.type !== DECOR_BREAK_MESSAGE || !game.users.activeGM?.isSelf) return;
+  if (data?.type !== DECOR_BREAK_MESSAGE || !actingGM(data.sceneId)) return;
   const user = senderId ? game.users.get(senderId) : null, scene = game.scenes.get(String(data.sceneId ?? ""));
   const doc = scene?.regions?.get(String(data.regionId ?? ""));
   if (!user || !doc || typeof data.key !== "string") return;
@@ -13089,7 +13091,7 @@ function decorRegionGone(doc) {
     decorWrecksShown.delete(id); forgetDecorPending(id); forgetDecorLate(id); decorWreckage.hide(id);
   }
   const scene = doc.parent;
-  if (!game.users.activeGM?.isSelf || !scene) return;
+  if (!actingGM(scene) || !scene) return;
   const { deleteRegions } = decorRegionRepair(doc, sceneRegions(scene));
   if (deleteRegions.length) void deletePropRegions(scene, deleteRegions);
 }
@@ -13176,7 +13178,7 @@ async function requestWallBreak(wall, cause, { from } = {}) {
   if (!gm) { if (!propNoGmTraced) { propNoGmTraced = true; runtime?.trace("props", "no GM connected"); } return false; }
   const clean = cleanWallCause(cause), grid = propGrid(scene), view = wallView(doc);
   const note = wallNoteFor({ wall: view, scene, cause: clean, seed: Math.floor(Math.random() * 0x7fffffff), from: from ?? clean.at ?? clean.path?.from });
-  if (gm.isSelf) return applyWallBreak(scene, doc, clean, note, game.user);
+  if (actingGM(scene)) return applyWallBreak(scene, doc, clean, note, game.user);
   // Checked here first, then again by the GM. A plain miss at a window beside its target waits for the GM's roll (roll: 0
   // here); anything else shows at once (glass a strike goes through breaks always, breaksSure).
   const place = await wallPlace(clean, scene, grid, game.user);
@@ -13266,7 +13268,7 @@ async function applyForceChoice(doc, scene, cause, said) {
   return true;
 }
 async function applyWallBreak(scene, doc, cause, rawNote, user) {
-  if (!game.users.activeGM?.isSelf || !scene || !doc || wallWriting.has(doc.id)) return false;
+  if (!actingGM(scene) || !scene || !doc || wallWriting.has(doc.id)) return false;
   wallWriting.add(doc.id);
   try {
     const grid = propGrid(scene);
@@ -13309,7 +13311,7 @@ async function applyWallBreak(scene, doc, cause, rawNote, user) {
   } finally { wallWriting.delete(doc.id); }
 }
 async function receiveWallBreak(data, senderId) {
-  if (data?.type !== WALL_BREAK_MESSAGE || !game.users.activeGM?.isSelf) return;
+  if (data?.type !== WALL_BREAK_MESSAGE || !actingGM(data.sceneId)) return;
   const user = senderId ? game.users.get(senderId) : null, scene = game.scenes.get(String(data.sceneId ?? ""));
   const doc = scene?.walls?.get(String(data.wallId ?? ""));
   if (!user || !doc) return;
@@ -14116,10 +14118,10 @@ async function askPickOutcome(doc, kind) {
 // The GM's screen judges it: the lock as the GM reads it, the roll as the GM has the message, and the only write.
 Hooks.on("createChatMessage", (message) => { void propSafe("pick lock", () => judgePickLock(message))?.catch?.((e) => runtime?.trace("props", `pick lock judge: ${e?.message ?? e}`)); });
 async function judgePickLock(message) {
-  if (!game.users.activeGM?.isSelf) return;
   const flag = message?.flags?.[ID]?.pickLock;
   if (!flag?.wallId) return;
   const scene = game.scenes.find((s) => s.walls?.get(flag.wallId)) ?? canvas?.scene;
+  if (!actingGM(scene)) return;
   const doc = scene?.walls?.get(flag.wallId), kind = lockedKindOf(doc);
   if (!doc || !kind || !propsOn(scene)) return;
   await afterDice({ type: "check", messageId: message.id });
@@ -14544,7 +14546,7 @@ const PROP_LOOK_KEYS = ["hidden", "x", "y", "width", "height", "rotation", "text
 // Its prop flags changed (set, or removed with a "-=" key); other modules' flags never redraw it.
 const propFlagsChanged = (changes) => Object.keys(changes.flags?.[ID] ?? {}).some((k) => k === "prop" || k === "-=prop");
 Hooks.on("updateTile", (doc, changes, options) => {
-  if (changes.hidden === false && game.users.activeGM?.isSelf && doc.flags?.[ID]?.prop?.broken) void undoPropBreak(doc).catch((e) => console.warn("Animater props: undo", e));
+  if (changes.hidden === false && actingGM(doc) && doc.flags?.[ID]?.prop?.broken) void undoPropBreak(doc).catch((e) => console.warn("Animater props: undo", e));
   if (doc.parent !== canvas?.scene) return;
   if (options?.animater?.propBreak) {
     // Already flying on the screen that asked for it; already seen there if the write came after it was shown again.
@@ -14563,11 +14565,11 @@ Hooks.on("updateTile", (doc, changes, options) => {
 Hooks.on("createTile", (doc) => { if (doc.parent === canvas?.scene) drawPropWreck(doc, false); });
 Hooks.on("deleteTile", (doc) => {
   settlePropHere(doc.id, false); propWreckage.hide(doc.id);
-  if (game.users.activeGM?.isSelf && doc.flags?.[ID]?.prop?.broken) void undoPropBreak(doc, { deleted: true }).catch((e) => console.warn("Animater props: walls of a deleted prop", e));
+  if (actingGM(doc) && doc.flags?.[ID]?.prop?.broken) void undoPropBreak(doc, { deleted: true }).catch((e) => console.warn("Animater props: walls of a deleted prop", e));
   // A burning tile deleted takes its fire with it: its heat is gone with the tile, and its light and timer go now, so
   // no fire is left burning over nothing (the GM alone deletes the light).
   forgetPropFire(doc.id);
-  if (game.users.activeGM?.isSelf) {
+  if (actingGM(doc)) {
     const out = firesOf(doc.id, sceneLights(doc.parent));
     if (out.length) void deletePropFires(doc.parent, out).catch((e) => runtime?.trace("props", `fire light of a deleted prop: ${e?.message ?? e}`));
   }
@@ -14592,7 +14594,7 @@ Hooks.on("updateRegion", (doc, changes, options) => { propSafe("decor region", (
 // back, ruling D8). Written quietly, as a break write is; a region with breaks still being written is left to that write.
 async function pruneToppledDecor(doc) {
   const scene = doc?.parent;
-  if (!game.users.activeGM?.isSelf || !scene || queuedDecorKeys(doc.id).length) return;
+  if (!actingGM(scene) || !scene || queuedDecorKeys(doc.id).length) return;
   const stored = readDecorBroken(doc.flags?.[ID]?.decorBroken), region = stored.length ? decorRegionOf(doc) : null;
   if (!region) return;
   const out = decorToppledPrune(stored, decorIndex(region, propGrid(scene)).keys, sceneRegions(scene), doc.id);
@@ -14619,19 +14621,19 @@ Hooks.on("updateWall", (doc, changes, options) => {
   // A breach's part B edited by hand: the wall it was split from forgets its note too (its wreck goes, Repair leaves both).
   const partOf = breachPartOf(doc);
   // Part B goes back to a plain wall that can be breached again (breachOf off).
-  const unpart = (b) => { if (b && breachPartOf(b) && game.users.activeGM?.isSelf) void b.update(withDeletes({ _id: b.id, [`flags.${ID}.breakWall.-=breachOf`]: null }, propDel())).catch((e) => console.warn("Animater props: edited breach", e)); };
+  const unpart = (b) => { if (b && breachPartOf(b) && actingGM(b)) void b.update(withDeletes({ _id: b.id, [`flags.${ID}.breakWall.-=breachOf`]: null }, propDel())).catch((e) => console.warn("Animater props: edited breach", e)); };
   if (partOf && handEdited(changes, options, { kind: "wall" })) {
     const a = doc.parent?.walls?.get(partOf), aNote = readWallNote(a?.flags?.[ID]?.breakWall?.broken);
     if (a && aNote?.partId === doc.id) {
       const clear = handEditUpdate(a);
-      if (clear && game.users.activeGM?.isSelf) void a.update(withDeletes(clear, propDel())).catch((e) => console.warn("Animater props: edited breach", e));
+      if (clear && actingGM(a)) void a.update(withDeletes(clear, propDel())).catch((e) => console.warn("Animater props: edited breach", e));
       settleWallHere(a.id, false); forgetLateWall(a.id); wallWreckage.hide(a.id);
       unpart(doc);
     }
   }
   if (doc.flags?.[ID]?.breakWall?.broken && handEdited(changes, options, readWallNote(doc.flags[ID].breakWall.broken))) {
     const clear = handEditUpdate(doc), note = readWallNote(doc.flags[ID].breakWall.broken);
-    if (clear && game.users.activeGM?.isSelf) void doc.update(withDeletes(clear, propDel())).catch((e) => console.warn("Animater props: edited door", e));
+    if (clear && actingGM(doc)) void doc.update(withDeletes(clear, propDel())).catch((e) => console.warn("Animater props: edited door", e));
     if (note?.kind === "wall" && note.partId) unpart(doc.parent?.walls?.get(note.partId));
     settleWallHere(doc.id, false); forgetLateWall(doc.id); wallWreckage.hide(doc.id);
     return;
@@ -14672,7 +14674,7 @@ const borrowsSfPages = () => game.system.id === "pf2e" && crossoverOn();
 const borrowedSystemId = () => (crossoverOn() ? crossoverSystem(game.system.id) : null);
 async function seedBorrowedCatalogs() {
   const other = borrowedSystemId();
-  if (!other || !game.user.isGM || !(game.users.activeGM?.isSelf ?? true)) return;
+  if (!other || !game.user.isGM || !actingGM(null, { noGM: true })) return;
   for (const kind of TWOE_KINDS) {
     const key = twoeSettingKey(other, kind), seeded = seedBorrowedState(hotSetting(twoeSettingKey(game.system.id, kind)), hotSetting(key));
     if (seeded) await game.settings.set(ID, key, other === "sf2e" ? normalizeSfCatalogState(seeded) : seeded);
@@ -14864,7 +14866,7 @@ const settingLocks = () => { try { return game.modules.get("bbmm")?.active && ga
 // Once for each feature, on first load after it arrives: the GM (the active one) for the table; each player for their screen only if the GM asks for that, and not for what the GM has locked.
 async function offerImmersion() {
   if (!canvas?.ready) return void Hooks.once("canvasReady", () => { setTimeout(() => void offerImmersion().catch((e) => console.warn("Animater immersion:", e.message)), 1500); });
-  if (game.user.isGM && !(game.users.activeGM?.isSelf ?? true)) return;
+  if (game.user.isGM && !actingGM(null, { noGM: true })) return;
   if (!game.user.isGM && hotSetting("immersionForPlayers") !== true) return;
   const key = game.user.isGM ? "immersionSeen" : "immersionSeenLocal", seen = hotSetting(key), arrived = newFeatures(IMMERSION_FEATURES, seen), fresh = game.user.isGM ? arrived : stillToChoose(arrived, { has: (name) => game.settings.settings.has(`${ID}.${name}`), locks: settingLocks(), id: ID });
   if (!fresh.length) return;
@@ -14879,7 +14881,7 @@ async function offerImmersion() {
 // Once per world, on first load as the active GM: offer to turn every catalog on (only when
 // none is on yet, so a table that already chose its catalogs is never asked).
 async function welcome() {
-  if (!game.user.isGM || !(game.users.activeGM?.isSelf ?? true) || hotSetting("welcomed")) return;
+  if (!game.user.isGM || !actingGM(null, { noGM: true }) || hotSetting("welcomed")) return;
   await game.settings.set(ID, "welcomed", true);
   if (catalogsOn().on > 0) return;
   const yes = await foundry.applications.api.DialogV2.confirm({
@@ -17783,7 +17785,7 @@ Hooks.once("ready", () => {
   Hooks.on("renderDrawingHUD", (hud, html) => { mountShadeHud(hud, html, "drawing"); });
   // Foundry's server relays a module event with the sender's user id as the second argument.
   game.socket?.on(`module.${ID}`, (data, senderId) => {
-    if (data?.type === WINDOW_MESSAGE) { const asked = game.users.get(senderId); const wall = canvas?.scene?.walls?.get(data.wallId); if (game.users.activeGM?.isSelf && data.sceneId === canvas?.scene?.id && wall && asked && mayUseWindow({ canDoors: asked.can("WALL_DOORS"), paused: game.paused, inReach: windowReachedBy(asked, wall) }) && windowClick({ locked: wall.flags?.[ID]?.windowLocked === true }) === "toggle") void toggleWindow(wall); return; }
+    if (data?.type === WINDOW_MESSAGE) { const asked = game.users.get(senderId); const wall = canvas?.scene?.walls?.get(data.wallId); if (actingGM(wall) && data.sceneId === canvas?.scene?.id && wall && asked && mayUseWindow({ canDoors: asked.can("WALL_DOORS"), paused: game.paused, inReach: windowReachedBy(asked, wall) }) && windowClick({ locked: wall.flags?.[ID]?.windowLocked === true }) === "toggle") void toggleWindow(wall); return; }
     if (data?.type === PROP_BREAK_MESSAGE) { void receivePropBreak(data, senderId).catch((e) => console.warn("Animater props:", e?.message ?? e)); return; }
     if (data?.type === QUENCH_MESSAGE) { void receiveQuench(data, senderId).catch((e) => console.warn("Animater props (quench):", e?.message ?? e)); return; }
     if (data?.type === GRASS_FIRE_MESSAGE) { void receiveGrassCatch(data, senderId).catch((e) => console.warn("Animater props (grass fire):", e?.message ?? e)); return; }
@@ -18308,7 +18310,7 @@ Hooks.once("ready", () => {
         return { remembered: !!area, asked, props: propsOn(scene), canFreeze: sceneCanFreeze(scene), damageTypes: area?.damageTypes ?? null, bounds: placed.area?.bounds ?? null,
           refused: placed.area ? areaRefusal({ ...placed.area, testPoint: () => true }, { cause: { kind: "area", damageType: types[0], areaUuid }, sceneId: scene?.id, sender: game.user, point: { x: 0, y: 0 }, levels: placed.area.levels, now: placed.now }) : "no area",
           mends: placed.area ? iceFreezeOf(scene, placed.area).length : 0, sheets: placed.area ? icePatchesOf(scene, placed.area).length : 0,
-          activeGM: game.users.activeGM?.isSelf === true, coldFreezes: coldFreezesOn(scene), areaLevels: placed.area?.levels ?? null,
+          activeGM: actingGM(scene), coldFreezes: coldFreezesOn(scene), areaLevels: placed.area?.levels ?? null,
           // Each region here and what the freeze makes of it, so a pond that stays water says why.
           waters: (scene?.regions?.contents ?? []).filter((doc) => doc.uuid !== areaUuid).map((doc) => { try {
             const own = doc.flags?.[ID] ?? {}, { areas, inside } = iceShapeOf(doc), bounds = areas.length ? squareBox(areas) : null;
@@ -19073,7 +19075,7 @@ Hooks.once("ready", () => {
         // (Its starter recipe left as it came is this glow itself: each screen keeps its own switch for it.)
         const recipe = heroicRecipe(recipes().filter((r) => !untouchedStarterRecipe(r)), game.system.id, `${resource.id}:${look}`);
         if (recipe) {
-          if (game.users.activeGM?.isSelf) for (const token of actor.getActiveTokens?.() ?? []) void runtime.play(installedStages(recipe), { source: token, targets: [] }).catch((error) => runtime.trace("Blocked", `Heroic recipe: ${error.message}`));
+          for (const token of actor.getActiveTokens?.() ?? []) if (actingGM(token)) void runtime.play(installedStages(recipe), { source: token, targets: [] }).catch((error) => runtime.trace("Blocked", `Heroic recipe: ${error.message}`));
           return;
         }
         if (hotSetting("heroPointGlowLocal") === false || !tokenFx.ready()) return;

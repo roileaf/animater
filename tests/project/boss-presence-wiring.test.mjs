@@ -104,8 +104,8 @@ test('the GM arrival: one entry point, the API calls it, and only the GM who sta
 // token while it is down, and every screen puts the death pose back on the freshly drawn token.
 test('a defeat marks the boss fallen, written by the active GM only', () => {
   const play = slice('const bossPlay = (call) => {', '\r\n};\r\n');
-  assert.ok(play.includes('game.users.activeGM?.isSelf'), 'the active GM writes it');
-  assert.match(play, /if \(call\.kind === "defeat" && game\.users\.activeGM\?\.isSelf\) \{[^\n]*setFlag\(ID, "bossFallen", call\.killKind\)/);
+  assert.ok(play.includes('actingGM(call.sceneId)'), 'the active GM writes it');
+  assert.match(play, /if \(call\.kind === "defeat" && actingGM\(call\.sceneId\)\) \{[^\n]*setFlag\(ID, "bossFallen", call\.killKind\)/);
   assert.ok(play.indexOf('setFlag(') < play.indexOf('if (!played) return false;'), 'whether or not this screen could play it');
   // Anyone may send a defeat: the mark goes only on a boss token, shown, whose creature is down.
   assert.ok(play.includes('if (doc && bossTrulyFallen(doc)) void Promise.resolve(doc.setFlag('));
@@ -115,7 +115,7 @@ test('a defeat marks the boss fallen, written by the active GM only', () => {
 test('healing a fallen boss clears the mark (active GM), where its hold is let go', () => {
   const heal = slice('// A held boss defeat', 'Hooks.on("deleteToken"');
   assert.ok(heal.includes('bossPresence.release(t.id)'));
-  assert.match(heal, /flags\?\.\[ID\]\?\.bossFallen[^\n]*game\.users\.activeGM\?\.isSelf[^\n]*unsetFlag\(ID, "bossFallen"\)/);
+  assert.match(heal, /flags\?\.\[ID\]\?\.bossFallen[^\n]*actingGM\(t\)[^\n]*unsetFlag\(ID, "bossFallen"\)/);
 });
 test('a token drawn again still flagged fallen and still down is held at once, nothing replayed', () => {
   const hold = slice('// A fallen boss drawn again', '\r\nHooks.on("deleteToken"');

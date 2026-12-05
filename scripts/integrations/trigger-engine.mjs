@@ -1,3 +1,5 @@
+import { actingGMId } from '../shell/tour-acting.mjs';
+
 // Trigger Engine applications that can host the node. Unknown keys are ignored.
 const APPLICATIONS = () => [['trigger-animations', 'anim-trigger'], ['trigger-engine', 'pf2e-trigger'], ['trigger-engine', `__${game.system.id}__`]];
 // Target entries are { actor, token?: TokenDocument }.
@@ -17,7 +19,7 @@ export function createAnimaterPlayNode(Base) {
     get subtitle() { return 'Animater recipe'; }
     get icon() { return { unicode: '' }; }
     async _execute() {
-      if (!game.user.isGM || game.users.activeGM?.id !== game.user.id) return false;
+      if (!game.user.isGM || actingGMId() !== game.user.id) return false;
       const recipe = await this.getInputValue('recipe');
       const source = tokenOf(await this.getInputValue('source'));
       const targets = (await this.getInputValue('targets') ?? []).map(tokenOf).filter(Boolean);

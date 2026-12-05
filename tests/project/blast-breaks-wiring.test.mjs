@@ -18,7 +18,7 @@ test('an energy blast breaks what it catches, and it is the engine that says wha
   assert.ok(main.includes('energyBlastTargets'), 'the engine decides, the shell only writes');
   assert.ok(main.includes('import { blastTargets, energyBlastTargets,'), 'taken from the one place blasts are reasoned about');
   const block = slice('async function breakWithBlast', '\r\n}\r\n');
-  assert.ok(block.includes('game.users.activeGM?.isSelf'), 'one GM writes it, never every screen');
+  assert.ok(block.includes('actingGM(scene)'), 'one GM writes it, never every screen');
   assert.ok(block.includes('propsOn(scene)'), 'and only where this scene has breakable props at all');
   assert.ok(block.includes('energyBlastTargets({ centre, radius, damageType'), 'the targets come from the engine');
   assert.ok(/const cause = \{ kind: "area", damageType, at:/.test(block), 'an area of the GM’s own: what the material rules are written for');

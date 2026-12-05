@@ -27,6 +27,7 @@ import { breathes } from "../engines/motion/idle-life.mjs";
 import { viewedRegions } from '../core/viewed-regions.mjs';
 import { undergroundOf } from '../core/underground.mjs';
 import { decide } from '../core/player-recipes.mjs';
+import { actingGM } from './tour-acting.mjs';
 
 export function createSmoke(ctx) {
   const { runtime, propGrid, propDel, propSafe, regionAreas, pointInPolygon, wallView, fireNow, fireRound, fireRunning, floorLayer, airField, gustAt, windNow } = ctx;
@@ -110,7 +111,7 @@ export function createSmoke(ctx) {
     // All three switches, not only "Fires fill rooms with smoke": the round rides the fire's tick, so Breakable props
     // and Fire spreads are the smoke's switches too (smoke-round.mjs smokeRunsOn). Any of them off and the round's
     // whole job is to clear what is stored.
-    const activeGM = game.users?.activeGM?.isSelf === true, on = smokeRunsOn(scene);
+    const activeGM = actingGM(scene), on = smokeRunsOn(scene);
     const geo = activeGM && on ? smokeGridOf(scene.dimensions) : null;
     // Nothing stored, nothing alight and no light set to smoke: there is nothing for the round to decide, and the
     // plan's own early return would throw away everything gathered below. That gathering is the expensive half —
@@ -189,7 +190,7 @@ export function createSmoke(ctx) {
   // Only the active GM writes, as every other smoke write does. Another GM pressing Repair leaves the room to empty
   // itself over the next rounds instead, which it does: with nothing burning the fade clears it on its own.
   async function clearSmokeNow(scene) {
-    if (!scene || game.users?.activeGM?.isSelf !== true) return;
+    if (!scene || !actingGM(scene)) return;
     // A round in flight would write its pre-clear cells and region back after this: let it finish first, then hold
     // the scene itself, so none can start while this writes. (Still running after the wait: leave it be and say so;
     // taking the lock then would free it under the round's feet.)

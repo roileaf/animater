@@ -129,7 +129,7 @@ test("wired: a cold area asks the GM once, who checks it as it checks a melt, me
   assert.match(sheets, /mids\.every\(\(p\) => sheets\.some\(\(within\) => within\(p\)\)\)/, "no second sheet where one already lies");
   assert.match(sheets, /icePatchShapes\(\{ areas, outline, least: grid \* grid \* 0\.5 \}\)/);
   const apply = body("applyIceFreeze");
-  assert.match(apply, /if \(!game\.users\.activeGM\?\.isSelf \|\| !scene\) return false;/);
+  assert.match(apply, /if \(!actingGM\(scene\) \|\| !scene\) return false;/);
   assert.match(apply, /damageType: "cold"/, "the GM reads for itself that the spell deals cold");
   assert.match(apply, /areaRefusal\(/);
   const write = body("freezeIceWrite");

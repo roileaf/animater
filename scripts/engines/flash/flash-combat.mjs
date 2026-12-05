@@ -9,6 +9,7 @@ import { pickFlash } from "./flash-picker.mjs";
 import { diceLanded } from "./dice-wait.mjs";
 import { floated } from "../../ui/float-panel.mjs";
 import { hpState, isKillTransition } from "../../systems/hp-state.mjs";
+import { actingGM } from "../../shell/tour-acting.mjs";
 
 export const FLASH_SETTING = "flashScreens", FLASH_DEFAULTS = "flashDefaults", FLASH_TRACKER = "flashTrackerMenus", FLASH_TURN_STARTERS = "flashTurnStarters";
 const FRIENDLY = 1, HOSTILE = -1;
@@ -166,7 +167,7 @@ export function flashScreens(host) {
   }
   // When the last screen sent to the table ends (turn screens wait for it rather than being dropped).
   let busyUntil = 0, opening = Promise.resolve(), turnQueue = Promise.resolve();
-  const activeGM = () => game.user.isGM && (game.users.activeGM ? game.users.activeGM.isSelf : true);
+  const activeGM = (combat) => game.user.isGM && actingGM(combat?.scene, { noGM: true });
   const flagKey = (event) => (event === "start" ? "flashStart" : "flashEnd");
   // The screens a combat may open with: its own Combat Tracker pick, else the world default, which
   // may be several switched-on screens (the GM picks one at Begin Combat).
@@ -191,8 +192,8 @@ export function flashScreens(host) {
   const finales = new Set();
   function moment(event, extra = {}, combat = runningCombat()) {
     if (!combat?.started) return;
-    if (event === "finalEnemy" && activeGM()) { if (finales.has(combat.id)) return; finales.add(combat.id); }
-    if (!activeGM()) return void game.socket.emit(`module.${ID}`, { type: "flash-moment", sender: host.clientId, event, extra, combatId: combat.id });
+    if (event === "finalEnemy" && activeGM(combat)) { if (finales.has(combat.id)) return; finales.add(combat.id); }
+    if (!activeGM(combat)) return void game.socket.emit(`module.${ID}`, { type: "flash-moment", sender: host.clientId, event, extra, combatId: combat.id });
     if (showing) return;
     play(forCombat(combat, event), { everyone: true, combat, extra });
   }
@@ -206,12 +207,12 @@ export function flashScreens(host) {
   }
   function receive(data) {
     if (data?.type === "flash" && data.screen) void show(data.screen, data.vars ?? {}).catch(() => {});
-    if (data?.type === "flash-moment" && MOMENT_EVENTS.includes(data.event) && data.event !== "initiated" && !TURN_EVENTS.includes(data.event) && activeGM()) moment(data.event, { name: String(data.extra?.name ?? "").slice(0, 80) }, game.combats?.get(data.combatId) ?? runningCombat());
+    if (data?.type === "flash-moment" && MOMENT_EVENTS.includes(data.event) && data.event !== "initiated" && !TURN_EVENTS.includes(data.event) && activeGM(game.combats?.get(data.combatId))) moment(data.event, { name: String(data.extra?.name ?? "").slice(0, 80) }, game.combats?.get(data.combatId) ?? runningCombat());
   }
   // The opening plays when the GM begins combat. Once per combat.
   const opened = (combat) => combat?.getFlag?.(ID, "flashOpened");
   async function open(combat) {
-    if (!activeGM() || opened(combat)) return;
+    if (!activeGM(combat) || opened(combat)) return;
     const options = openingChoices(combat);
     if (!options.length) return;
     void combat.setFlag?.(ID, "flashOpened", true);
@@ -229,7 +230,7 @@ export function flashScreens(host) {
     return options.find((s) => s.id === id) ?? null;
   };
   async function initiate(combat) {
-    if (!activeGM() || initiated(combat)) return;
+    if (!activeGM(combat) || initiated(combat)) return;
     const all = screens(), options = flashesOn(defaults().initiated).map((id) => all.find((s) => s.id === id && s.event === "initiated")).filter(Boolean);
     if (!options.length) return;
     void combat.setFlag?.(ID, "flashInitiated", true);
@@ -245,16 +246,16 @@ export function flashScreens(host) {
   const adding = new Map();
   Hooks.on("createCombatant", (combatant) => {
     const combat = combatant.combat ?? combatant.parent;
-    if (!activeGM() || !combat || combat.started || !flashesOn(defaults().initiated).length || initiated(combat)) return;
+    if (!combat || !activeGM(combat) || combat.started || !flashesOn(defaults().initiated).length || initiated(combat)) return;
     clearTimeout(adding.get(combat.id));
     adding.set(combat.id, setTimeout(() => {
       adding.delete(combat.id);
       if (!combat.started && encounterPeople(combat).length) void initiate(combat).catch((error) => host.trace("Blocked", `Flash screen: ${error.message}`));
     }, 300));
   });
-  Hooks.on("deleteCombat", (combat) => { if (activeGM() && combat.started) play(forCombat(combat, "end"), { everyone: true, combat }); });
+  Hooks.on("deleteCombat", (combat) => { if (activeGM(combat) && combat.started) play(forCombat(combat, "end"), { everyone: true, combat }); });
   // A new round (round 1 is the opening).
-  Hooks.on("updateCombat", (combat, changes) => { if (activeGM() && "round" in changes && combat.round > 1 && combat.started) moment("round", {}, combat); });
+  Hooks.on("updateCombat", (combat, changes) => { if (activeGM(combat) && "round" in changes && combat.round > 1 && combat.started) moment("round", {}, combat); });
   // Turn screens: "Turn start" as a combatant's turn begins, "Up next" for the one after it. The active GM sends
   // each to its audience (everyone, the combatant's owners and the GM, or only its players). They queue behind a
   // screen already playing (the opening, a new round) instead of being dropped, and a turn that moved on while
@@ -280,7 +281,7 @@ export function flashScreens(host) {
       }).catch((error) => host.trace("Blocked", `Flash screen: ${error.message}`));
     }
   }
-  Hooks.on("updateCombat", (combat, changes) => { if (activeGM() && combat.started && ("turn" in changes || "round" in changes)) turnMoments(combat); });
+  Hooks.on("updateCombat", (combat, changes) => { if (activeGM(combat) && combat.started && ("turn" in changes || "round" in changes)) turnMoments(combat); });
   // A creature dropping to 0 HP (marking its last hit point in Daggerheart): told by the client that
   // changed its HP. main.mjs's preUpdateActor leaves the hp-state before the change in options.
   Hooks.on("updateActor", (actor, changes, options, userId) => {
@@ -409,7 +410,7 @@ export function flashScreens(host) {
   // Imports in 1.6.3 and earlier could add a second copy of a screen under a new id: the active GM drops the copies
   // once, and defaults that named a copy name the screen kept. Returns how many went.
   async function tidy() {
-    if (!game.users?.activeGM?.isSelf) return 0;
+    if (!actingGM()) return 0;
     await addTurnStarters();
     const { screens: kept, removed } = dedupeFlashes(screens());
     if (!removed.size) return 0;
