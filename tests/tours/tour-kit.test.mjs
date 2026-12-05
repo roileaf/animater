@@ -972,3 +972,131 @@ test('dark sets the practice scene darkness through its update', async () => {
     assert.equal(await dark({}, 0.5), undefined, 'no scene: nothing, and nothing thrown');
   } finally { w.restore(); }
 });
+
+// A page holding a region's sheet (its Animater tab and panel button) and, once that button is pressed, the floated
+// region panel with a Close button that closes it.
+function panelPage() {
+  const page = { sheet: false, panel: false, closeClicks: 0 };
+  const close = { click() { page.closeClicks++; page.panel = false; }, closest: () => null };
+  const ROOT = '[id="RegionConfig-r"]';
+  page.document = {
+    querySelector: (sel) => {
+      if (sel === '.an-region-panel .an-rp-close[aria-label="Close"]') return page.panel ? close : null;
+      if (sel.startsWith('.an-region-panel')) return page.panel ? { closest: () => null } : null;
+      if (sel.startsWith(ROOT)) return page.sheet ? { closest: () => null } : null;
+      return null;
+    },
+    querySelectorAll: () => [],
+  };
+  page.sheet_ = { id: 'RegionConfig-r', rendered: false, async render() { page.sheet = true; page.sheet_.rendered = true; }, async close() { page.sheet = false; page.sheet_.rendered = false; } };
+  page.region = { sheet: page.sheet_ };
+  return page;
+}
+
+test("regionPanel tracks a closer that clicks the panel's Close button", async () => {
+  const { regionPanel } = await import('../../scripts/tours/tour-kit.mjs');
+  const page = panelPage();
+  await withGlobals({ document: page.document }, async () => {
+    const { hand, did } = fakeHand();
+    hand.click = async (sel) => { did.push(['click', sel]); if (sel === '[id="RegionConfig-r"] [data-animater-open-panel]') page.panel = true; };
+    const tracked = [];
+    const ctx = { track: (a) => { tracked.push(a); return a; } };
+    const el = await regionPanel(hand, ctx, page.region);
+    assert.ok(el, 'the panel');
+    assert.ok(did.some(([n, sel]) => n === 'click' && sel === '[id="RegionConfig-r"] nav [data-tab="animater"]'), 'on the Animater tab');
+    assert.equal(page.sheet_.rendered, false, 'the sheet makes way for the panel');
+    assert.ok(tracked.includes(page.sheet_), 'the sheet is tracked');
+    const closer = tracked.find((t) => t !== page.sheet_);
+    assert.equal(typeof closer?.close, 'function');
+    await closer.close();
+    assert.equal(page.closeClicks, 1, 'closed by its own Close button');
+    assert.equal(page.panel, false);
+    // Closing again does nothing (no panel, no button).
+    await closer.close();
+    assert.equal(page.closeClicks, 1);
+    // A region with no sheet: null, nothing thrown.
+    assert.equal(await regionPanel(hand, ctx, {}), null);
+  });
+});
+
+test('panelSeg clicks the button with that data-value; panelSwitch, panelChoose and openSection find theirs by label', async () => {
+  const { panelSeg, panelSwitch, panelChoose, openSection } = await import('../../scripts/tours/tour-kit.mjs');
+  const on = new Set([
+    '.an-region-panel .an-rp-seg[aria-label="Current"] button[data-value="swift"]',
+    '.an-region-panel .an-rp-seg[aria-label="Current"] button[data-value=""]',
+    '.an-region-panel button[role="switch"][aria-label="Reflections"]',
+    '.an-region-panel select[aria-label="How deep the water is"]',
+    '.an-region-panel [data-section="water"] .an-rp-title',
+    '.an-region-panel [data-section="air"]', '.an-region-panel [data-section="air"] .an-rp-title',
+    '.an-region-panel [data-section="water"][data-open="true"]', '.an-region-panel [data-section="water"]',
+  ]);
+  await withGlobals({ document: { querySelector: (s) => (on.has(s) ? { closest: () => null } : null), querySelectorAll: () => [] } }, async () => {
+    const { hand, did } = fakeHand();
+    assert.equal(await panelSeg(hand, 'Current', 'swift'), true);
+    assert.equal(await panelSeg(hand, 'Current', ''), true, 'the default, by its empty value');
+    assert.equal(await panelSwitch(hand, 'Reflections'), true);
+    assert.equal(await panelChoose(hand, 'How deep the water is', 'deep'), true);
+    const clicks = did.filter(([n]) => n === 'click').map(([, s]) => s);
+    assert.deepEqual(clicks, [
+      '.an-region-panel .an-rp-seg[aria-label="Current"] button[data-value="swift"]',
+      '.an-region-panel .an-rp-seg[aria-label="Current"] button[data-value=""]',
+      '.an-region-panel button[role="switch"][aria-label="Reflections"]',
+    ]);
+    assert.ok(did.some(([n, s, v]) => n === 'choose' && s === '.an-region-panel select[aria-label="How deep the water is"]' && v === 'deep'));
+    // A section already open is not folded; a shut one is opened.
+    await openSection(hand, 'water');
+    await openSection(hand, 'air');
+    assert.deepEqual(did.filter(([n]) => n === 'click').map(([, s]) => s).slice(3), ['.an-region-panel [data-section="air"] .an-rp-title']);
+    // Anything not on screen: false, and no click (a click on a missing element would end the step).
+    const before = did.length;
+    assert.equal(await panelSeg(hand, 'Kind of water', 'sea'), false);
+    assert.equal(await panelSwitch(hand, 'Thin ice'), false);
+    assert.equal(await panelChoose(hand, 'Nope', 'x'), false);
+    assert.equal(await openSection(hand, 'drips'), false);
+    assert.ok(!did.slice(before).some(([n]) => n === 'click' || n === 'choose'));
+  });
+});
+
+test('ground interpolates any numeric key', async () => {
+  const { ground } = await import('../../scripts/tours/tour-kit.mjs');
+  const { hand } = fakeHand();
+  const clocks = [];
+  const ctx = { clock: (s) => clocks.push(s) };
+  await ground(hand, ctx, { ice: 0, wet: 1 }, { ice: 1 }, 400, 4);
+  assert.deepEqual(clocks.map((c) => c.ground), [
+    { ice: 0.25, wet: 0.75, snow: 0 }, { ice: 0.5, wet: 0.5, snow: 0 }, { ice: 0.75, wet: 0.25, snow: 0 }, { ice: 1, wet: 0, snow: 0 },
+  ], "wet and snow are always given, so the game clock's never shows through");
+});
+
+test('lookAt pans to a practice scene point beside the settings window, and only on the practice scene', async () => {
+  const { lookAt } = await import('../../scripts/tours/tour-kit.mjs');
+  const pans = [];
+  const scene = { id: 'practice' };
+  const canvas = { scene, stage: { scale: { x: 0.5 } }, async animatePan(t) { pans.push(t); } };
+  const settings = { getBoundingClientRect: () => ({ left: 1000 }) };
+  await withGlobals({ canvas, innerWidth: 1600, document: { querySelector: (s) => (s === '.animater-settings' ? settings : null), querySelectorAll: () => [] } }, async () => {
+    // The open map is 0 to 1000 on screen: its middle (500) is 300px left of the screen's, 600 scene px at half zoom.
+    const target = await lookAt({ scene }, { x: 2600, y: 900 });
+    assert.deepEqual(target, { x: 3200, y: 900, duration: 600 });
+    assert.deepEqual(pans, [target]);
+    // The GM's own scene on screen: the camera stays.
+    canvas.scene = { id: 'real' };
+    assert.equal(await lookAt({ scene }, { x: 1, y: 1 }), null);
+    assert.equal(pans.length, 1);
+  });
+});
+
+test('paced shows a pace setting at its quick end, then its slow end, then puts it back', async () => {
+  const { paced } = await import('../../scripts/tours/tour-kit.mjs');
+  const values = { iceHoursLeast: 24 };
+  const sets = [], clocks = [];
+  const ctx = { set: async (k, v) => { sets.push([k, v]); values[k] = v; }, clock: (s) => clocks.push(s) };
+  await withGlobals({ game: { settings: { get: (ns, k) => values[k] } }, document: { querySelector: () => null, querySelectorAll: () => [] } }, async () => {
+    const { hand } = fakeHand();
+    await paced(hand, ctx, 'iceHoursLeast', [1, 240], { ice: 0 }, { ice: 1 }, { ice: 0.1 });
+  });
+  assert.deepEqual(sets.map(([, v]) => v), [1, 240, 24]);
+  assert.deepEqual(clocks[0].ground, { wet: 0, snow: 0, ice: 0 }, 'each run starts from the same ground');
+  assert.ok(clocks.some((c) => c.ground.ice === 1), 'done at the quick end');
+  assert.ok(clocks.at(-1).ground.ice <= 0.1, 'barely begun at the slow end');
+});

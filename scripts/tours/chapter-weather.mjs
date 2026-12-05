@@ -9,7 +9,7 @@
 import { ID } from "../core/model.mjs";
 import { freshDecor } from "../engines/motion/decor-regions.mjs";
 import { tuneTouched } from "../engines/motion/weather-tune.mjs";
-import { read, here, waitFor, point, settingsAside, quietly, setting, offAndOn, values, tool, animaterControls, closeApp, appOpen, sheetTab, practiceRegion, CLEAR, RAIN, STORM, SNOW, OVERCAST, WINDY, BREEZE, WARM } from "./tour-kit.mjs";
+import { read, here, waitFor, point, settingsAside, quietly, setting, offAndOn, values, tool, animaterControls, closeApp, appOpen, sheetTab, practiceRegion, paced, ground, CLEAR, RAIN, STORM, SNOW, OVERCAST, WINDY, BREEZE, WARM } from "./tour-kit.mjs";
 
 // The weathers the demos show live in tour-kit; the creature chapters still take these two from here.
 export { CLEAR, RAIN };
@@ -20,29 +20,6 @@ const QUICK_FADE = 1;
 const GROVE = "Animater practice grove";
 const HOLLOW = "Animater practice hollow";
 const rect = (x, y, width, height) => ({ type: "rectangle", x, y, width, height });
-
-// A pace setting shown twice over the same change on the ground: at its quick end the change is done in a moment, at its
-// slow end it has barely begun in the same time (the game clock's hours pass in seconds). Then back to what it was.
-async function paced(hand, ctx, key, [quick, slow], from, done, barely) {
-  const was = read(key);
-  await setting(hand, ctx, key, quick);
-  ctx.clock({ ground: { wet: 0, snow: 0, ...from } });
-  await ground(hand, ctx, from, done, 1200, 4);
-  await hand.pause(600);
-  ctx.clock({ ground: { wet: 0, snow: 0, ...from } });
-  await setting(hand, ctx, key, slow);
-  await ground(hand, ctx, from, barely, 2400);
-  if (was !== undefined && was !== slow) await setting(hand, ctx, key, was);
-}
-// The ground moving from one state to another over `ms`, as the game clock would move it over hours.
-async function ground(hand, ctx, from, to, ms = 2400, steps = 6) {
-  for (let i = 1; i <= steps; i++) {
-    await hand.pause(ms / steps);
-    const at = {};
-    for (const k of ["wet", "snow"]) at[k] = (from[k] ?? 0) + ((to[k] ?? 0) - (from[k] ?? 0)) * (i / steps);
-    ctx.clock({ ground: at });
-  }
-}
 
 // The practice regions, made once (Back and Replay run a step again).
 const region = practiceRegion;

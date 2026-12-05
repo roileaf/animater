@@ -743,3 +743,26 @@ test('a raised part offers the scene\'s cliff view, Side or Top-down, shown chan
   assert.equal(btn('Side').attrs['aria-pressed'], 'true'); fire(btn('Top-down'), 'click'); assert.equal(view, 'topdown'); assert.equal(btn('Top-down').attrs['aria-pressed'], 'true');
   p.done();
 });
+
+// The welcome tour finds a choice by its value, never by its words or place.
+test('every seg button carries its value in data-value', async () => {
+  const t = await setup({ floor: 'water', waterKind: 'river', flowTo: 's', drips: true }, 'water');
+  const values = (label) => t.byLabel(label).children.map((b) => b.attrs['data-value']);
+  assert.deepEqual(values('Kind of water'), ['still', 'river', 'falls', 'sea']);
+  assert.deepEqual(values('Current'), ['slower', 'slow', '', 'swift', 'rapids'], 'the default carries ""');
+  await t.more('water');
+  assert.deepEqual(values('Drip pace'), ['slow', '', 'fast', 'faster']);
+  assert.deepEqual(values('Pool depth'), ['', 'pool', 'deep']);
+  await t.click(t.byLabel('Current').children.find((b) => b.attrs['data-value'] === 'swift'));
+  assert.deepEqual(t.saves.at(-1), { current: 'swift' }, 'the button with that value is the one that saves it');
+  t.done();
+});
+
+test('step chips carry their index in data-step', async () => {
+  const t = await setup({ floor: 'water' }, 'water');
+  t.openSection('steps');
+  const chips = t.find((n) => n.className === 'an-rp-steps');
+  assert.ok(chips.children.length > 1);
+  assert.deepEqual(chips.children.map((b) => b.attrs['data-step']), chips.children.map((_, i) => String(i)));
+  t.done();
+});

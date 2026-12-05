@@ -33,7 +33,7 @@ const row = (label, control, hint, wide = false) => { const r = element('div', w
 // A row of buttons, one of them chosen: [value, label] options.
 const seg = (options, current, pick, label) => {
   const box = element('div', 'an-rp-seg'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', label);
-  for (const [value, text] of options) { const on = value === current, b = button(text, on ? 'an-rp-on' : '', () => { if (!on) pick(value); }); b.setAttribute('aria-pressed', String(on)); box.append(b); }
+  for (const [value, text] of options) { const on = value === current, b = button(text, on ? 'an-rp-on' : '', () => { if (!on) pick(value); }); b.setAttribute('aria-pressed', String(on)); b.setAttribute('data-value', String(value)); box.append(b); }
   return box;
 };
 // A switch, with its words beside it.
@@ -305,7 +305,7 @@ export const SECTIONS = {
     // control here would be thrown away: the section says so instead of offering a step to pick or hide.
     if (thinIceOn(own)) return [element('div', 'an-rp-note', 'Thin ice sets this region\'s step: it is frozen over whatever the weather. Turn Thin ice off under Water to pick steps here.')];
     const menu = stepMenu(own, floor), chips = element('div', 'an-rp-steps');
-    menu.steps.forEach((name, i) => chips.append(button(name, i === menu.current ? 'an-rp-on' : '', () => act(changeStep(own, floor, i, c.at)))));
+    menu.steps.forEach((name, i) => { const chip = button(name, i === menu.current ? 'an-rp-on' : '', () => act(changeStep(own, floor, i, c.at))); chip.setAttribute('data-step', String(i)); chips.append(chip); });
     const parts = [tip(chips, menu.walks ? `This step walks as ${menu.walks}: its footsteps, sounds and prints.` : '')];
     // The water's current while this step shows (not how fast the steps change): the river's, or its own.
     if (menu.ownSpeed !== null) parts.push(row('Current here', seg(STEP_SPEEDS, menu.ownSpeed, (v) => act(setStepSpeed(own, floor, v)), 'Current here'), 'How fast the water runs while this step shows. As the river: the Current set under Water.', true));

@@ -83,6 +83,17 @@ export async function fieldBeside(ctx, left, { ms = 600 } = {}) {
   try { await canvas.animatePan(target); } catch (err) { if (err instanceof Interrupted) throw err; }
   return target;
 }
+// The camera on a point of the practice scene (a piece the practice tokens are far from), in the middle of the open map
+// left of the settings window, at the zoom it has. Only while this screen shows the practice scene.
+export async function lookAt(ctx, p, { ms = 600 } = {}) {
+  const canvas = globalThis.canvas;
+  if (!p || !canvas?.animatePan || !ctx?.scene || canvas.scene?.id !== ctx.scene.id) return null;
+  const w = globalThis.innerWidth ?? 1600, edge = here(SETTINGS)?.getBoundingClientRect?.()?.left;
+  const right = Number.isFinite(edge) && edge > 0 ? edge : w, start = mapLeftEdge(right), scale = canvas.stage?.scale?.x || 1;
+  const target = { x: p.x + (w / 2 - (start + (right - start) / 2)) / scale, y: p.y, duration: ms };
+  try { await canvas.animatePan(target); } catch (err) { if (err instanceof Interrupted) throw err; }
+  return target;
+}
 // A setting changed through ctx.set, and the window showing it as its own save would (every copy of the control, and
 // the row's extras folding with its switch).
 export async function quietly(ctx, key, value) {
@@ -539,6 +550,76 @@ export function ends(key, fallback) {
 }
 // Whether a module is active in this world.
 export const active = (id) => globalThis.game?.modules?.get?.(id)?.active === true;
+
+// ---- the ground on the tour clock
+// The ground moving from one state to another over `ms`, as the game clock would move it over hours: every numeric key
+// of `from` and `to` (wet, snow, ice), a key missing from one side counting as 0. Wet and snow are always given (0 when
+// neither side names them): the tour clock's ground replaces the game clock's, so none of that shows through.
+export async function ground(hand, ctx, from, to, ms = 2400, steps = 6) {
+  const keys = [...new Set(["wet", "snow", ...Object.keys(from ?? {}), ...Object.keys(to ?? {})])].filter((k) => Number.isFinite(from?.[k] ?? 0) && Number.isFinite(to?.[k] ?? 0));
+  for (let i = 1; i <= steps; i++) {
+    await hand.pause(ms / steps);
+    const at = {};
+    for (const k of keys) at[k] = (from?.[k] ?? 0) + ((to?.[k] ?? 0) - (from?.[k] ?? 0)) * (i / steps);
+    ctx.clock({ ground: at });
+  }
+}
+// A pace setting shown twice over the same change on the ground: at its quick end the change is done in a moment, at its
+// slow end it has barely begun in the same time (the game clock's hours pass in seconds). Then back to what it was.
+export async function paced(hand, ctx, key, [quick, slow], from, done, barely) {
+  const was = read(key);
+  await setting(hand, ctx, key, quick);
+  ctx.clock({ ground: { wet: 0, snow: 0, ...from } });
+  await ground(hand, ctx, from, done, 1200, 4);
+  await hand.pause(600);
+  ctx.clock({ ground: { wet: 0, snow: 0, ...from } });
+  await setting(hand, ctx, key, slow);
+  await ground(hand, ctx, from, barely, 2400);
+  if (was !== undefined && was !== slow) await setting(hand, ctx, key, was);
+}
+
+// ---- the region panel (ui/region-panel.mjs): a floated div, not a window, found by its aria-labels
+export const PANEL = ".an-region-panel";
+const PANEL_CLOSE = `${PANEL} .an-rp-close[aria-label="Close"]`;
+// The panel's Close button pressed, if the panel is open.
+export const closePanel = () => here(PANEL_CLOSE)?.click?.();
+// A panel control pressed only when it comes (the panel redraws after each save): a click on a missing one would end
+// the step. True when pressed.
+async function inPanel(hand, sel) {
+  if (!(await waitFor(hand, sel, 10))) return false;
+  await hand.click(sel);
+  return true;
+}
+// A region's panel, opened as a GM opens it from the region's sheet (its Animater tab's button, which only shows for a
+// region on the scene on screen), the sheet closed after it. The runner gets a closer that presses the panel's own
+// Close button (a panel removed by hand would leave its listeners on the page). The panel's element, else null.
+export async function regionPanel(hand, ctx, region) {
+  const sheet = region?.sheet;
+  try {
+    const root = await openSheet(hand, ctx, region, { tab: "animater" });
+    if (!root || !(await inPanel(hand, `${root} [data-animater-open-panel]`))) return null;
+    ctx.track?.({ close: closePanel });
+    return await waitFor(hand, PANEL);
+  } finally { await shut(sheet); }
+}
+// A section of the panel opened by its title, unless it is open already. False when it is not there.
+export async function openSection(hand, id) {
+  const sec = `${PANEL} [data-section="${id}"]`;
+  if (!(await waitFor(hand, sec, 10))) return false;
+  if (here(`${sec}[data-open="true"]`)) return true;
+  return inPanel(hand, `${sec} .an-rp-title`);
+}
+// One of a row of buttons, by its value ("" for the default).
+export const panelSeg = (hand, label, value) => inPanel(hand, `${PANEL} .an-rp-seg[aria-label="${label}"] button[data-value="${value}"]`);
+// A switch, by its label.
+export const panelSwitch = (hand, label) => inPanel(hand, `${PANEL} button[role="switch"][aria-label="${label}"]`);
+// A choice, by its label.
+export async function panelChoose(hand, label, value) {
+  const sel = `${PANEL} select[aria-label="${label}"]`;
+  if (!(await waitFor(hand, sel, 10))) return false;
+  await hand.choose(sel, value);
+  return true;
+}
 
 // ---- the weathers the demos show, as Calendaria hands them over (sky-weather.mjs reads these)
 export const sky = (id, label, { rain = null, wind = 1, from = 300, degrees = 15 } = {}) => Object.freeze({
