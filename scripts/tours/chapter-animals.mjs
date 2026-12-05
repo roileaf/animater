@@ -470,7 +470,7 @@ const OPTIONS = [
   opt(above, "wildlifeLocal", (hand, ctx) => offAndOn(hand, ctx, "wildlifeLocal")),
   // Off, a hawk's cry is not heard; on, it is, and a duck on the pond. The camera on the pond and nothing selected, so the
   // GM hears from the middle of the view (a selected token would be the listener), and the duck where the pond is nearest
-  // to it: within its reach (12 squares).
+  // to it: within its reach (12 squares). The selection stays cleared after the step.
   opt(above, "wildlifeSounds", async (hand, ctx) => {
     releaseAll();
     await frame(ctx, ...POND_VIEW);
@@ -478,7 +478,7 @@ const OPTIONS = [
       debug(ctx, "a hawk", (d) => d.wildlife?.voice?.("hawkCry"));
       await hand.pause(1500);
       if (!on) return;
-      releaseAll();
+      if (onPractice(ctx)) releaseAll();
       debug(ctx, "a duck", (d) => d.wildlife?.voice?.("duckQuack", pondNearest(globalThis.canvas?.stage?.pivot)));
       await hand.pause(1500);
     });
