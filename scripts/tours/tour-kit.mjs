@@ -7,7 +7,9 @@ import { ID, validateRecipe } from "../core/model.mjs";
 import { Interrupted } from "../ui/tour-engine.mjs";
 import { JB2A_MODULES } from "../engines/camera/lens-friend-hit.mjs";
 import { TOUR_PRACTICE_ID, studioState, restoreStudio, stepSnapshot, restoreStep } from "../ui/finisher-tour.mjs";
-import { PRACTICE_FLAG, PRACTICE_OWNER } from "../shell/cutscene-practice-scene.mjs";
+import { PRACTICE_FLAG, PRACTICE_OWNER, PRACTICE_TOKENS } from "../shell/cutscene-practice-scene.mjs";
+import { hpPath, hpState } from "../systems/hp-state.mjs";
+import { defeatedStatusId } from "../engines/playback/defeated-look.mjs";
 
 export const doc = () => globalThis.document;
 export const read = (key) => { try { return globalThis.game?.settings?.get?.(ID, key); } catch { return undefined; } };
@@ -210,6 +212,16 @@ export function standIn(kind = "impact", art = "icons/svg/explosion.svg", extra 
 export async function previewRecipe(recipe) {
   try { await globalThis.game?.modules?.get?.(ID)?.api?.preview?.(recipe); } catch { /* the demo goes on without it */ }
 }
+// Animater's api, else null.
+export const api = () => globalThis.game?.modules?.get?.(ID)?.api ?? null;
+// A recipe played through the api on the practice scene. Never throws: the demo goes on without it.
+export async function playHere(recipe, context) {
+  try { return await api()?.play?.(recipe, context); } catch { return undefined; }
+}
+const frozen = (recipe) => Object.freeze({ ...recipe, stages: Object.freeze(recipe.stages.map((s) => Object.freeze({ ...s, assets: Object.freeze([...s.assets]) }))) });
+// A hit on the target, and a rush with afterimages (engines/motion/afterimages.mjs), with no art of their own.
+export const STRIKE = frozen({ id: "animater-tour-strike", name: "Strike", trigger: "manual", stages: [{ stageId: "strike-hit", kind: "impact", subject: "target", duration: 500, assets: [] }] });
+export const RUSH = frozen({ id: "animater-tour-rush", name: "Rush", trigger: "manual", stages: [{ stageId: "rush", kind: "motion", motion: "rush", subject: "source", duration: 900, distance: 3, intensity: 0.8, afterimages: "always", assets: [] }] });
 
 // ---- tokens on the practice scene
 // A demo on the canvas with the windows over it hidden, the tour's and the GM's alike, all but `keep` (a window the demo
@@ -280,6 +292,142 @@ export async function creature(ctx, { name, x, y, type } = {}) {
     if (err instanceof Interrupted) throw err;
     return null;
   }
+}
+
+// ---- the practice creatures: Aria and Brute as real (practice) actors, and everything a demo did to them put back
+export const practiceToken = tokenNamed;
+const forget = (key) => {
+  const Gone = globalThis.foundry?.data?.operators?.ForcedDeletion;
+  return Gone ? [`flags.${ID}.${key}`, new Gone()] : [`flags.${ID}.-=${key}`, null];
+};
+// The token flags a creature chapter's demo may leave on Aria or Brute.
+const TOUR_FLAGS = Object.freeze(["boss", "bossFallen", "voice", "movementSound", "bloodColor", "breathFrom", "noShadow", "torchHand", "lightAs", "ridingOn"]);
+// Aria and Brute back where the practice scene put them (cutscene-practice-scene.mjs), one square, shown, walking and
+// unlit, with no tour flags: a stage runs this so Back and Replay start from the same field. One update, only of what
+// differs.
+export async function resetPracticeTokens(ctx) {
+  const updates = [];
+  for (const { name, x, y } of PRACTICE_TOKENS) {
+    const doc = tokenNamed(ctx, name);
+    if (!doc) continue;
+    const want = { x: x * 100, y: y * 100, width: 1, height: 1, hidden: false, movementAction: "walk", "light.dim": 0, "light.bright": 0 };
+    const change = Object.fromEntries(Object.entries(want).filter(([k, v]) => (k.startsWith("light.") ? doc.light?.[k.slice(6)] : doc[k]) !== v));
+    for (const key of TOUR_FLAGS) {
+      if (doc.flags?.[ID]?.[key] === undefined) continue;
+      const [path, gone] = forget(key);
+      change[path] = gone;
+    }
+    if (Object.keys(change).length) updates.push({ _id: doc.id, ...change });
+  }
+  if (updates.length) await ctx.scene.updateEmbeddedDocuments("Token", updates);
+}
+// The actor type of an npc or a pc in this system.
+export function actorType(kind, systemId) {
+  if (kind === "pc") return systemId === "draw-steel" ? "hero" : "character";
+  return systemId === "daggerheart" ? "adversary" : "npc";
+}
+const systemId = () => globalThis.game?.system?.id ?? "";
+const isPracticeActor = (a) => !!a?.flags?.[ID]?.[PRACTICE_FLAG];
+// The named practice token linked to a practice actor of this system (made through ctx.doc, so it goes with the tour),
+// for the demos that need HP, statuses or an actor sheet. Back and Replay find the same actor: the token's own, else one
+// this GM made before by that name. An npc gets `hp` hit points (a Daggerheart track starts unmarked); a pc keeps the
+// system's own (PF2e derives it). Null if there is no such token or the actor could not be made.
+export async function practiceCreature(ctx, name, { kind = "npc", hp = 40 } = {}) {
+  const token = tokenNamed(ctx, name);
+  if (!token) return null;
+  if (isPracticeActor(token.actor)) return token.actor;
+  const sys = systemId(), me = globalThis.game?.user?.id;
+  try {
+    let actor = globalThis.game?.actors?.find?.((a) => a.name === name && isPracticeActor(a) && a.flags[ID][PRACTICE_OWNER] === me) ?? null;
+    if (!actor) {
+      actor = await ctx.doc("Actor", { name, type: actorType(kind, sys), img: "icons/svg/mystery-man.svg" });
+      if (!actor) return null;
+      if (kind !== "pc") {
+        const value = hpPath(actor, sys), max = value.replace(/\.value$/, ".max");
+        await actor.update({ [max]: hp, [value]: sys === "daggerheart" ? 0 : hp });
+      }
+    }
+    await token.update({ actorId: actor.id, actorLink: true });
+    return actor;
+  } catch (err) {
+    if (err instanceof Interrupted) throw err;
+    return null;
+  }
+}
+// An actor's health set to a share (0 to 1) of its maximum: a marked track (Daggerheart) marks the rest.
+export async function setHp(actor, left) {
+  const sys = systemId(), state = hpState(actor, sys);
+  if (!state || !Number.isFinite(state.max)) return null;
+  const share = Math.min(1, Math.max(0, left));
+  return actor.update({ [hpPath(actor, sys)]: Math.round(state.max * (state.marked ? 1 - share : share)) });
+}
+// Every practice actor on the practice scene back to full health and not defeated (a finisher may have dropped one).
+export async function restoreCreatures(ctx) {
+  const actors = new Set([...(ctx?.scene?.tokens ?? [])].map((t) => t.actor).filter(isPracticeActor));
+  for (const actor of actors) {
+    try {
+      const state = hpState(actor, systemId());
+      if (state && state.value !== (state.marked ? 0 : state.max)) await setHp(actor, 1);
+      const dead = defeatedStatusId();
+      if (actor.statuses?.has?.(dead)) await actor.toggleStatusEffect(dead, { active: false });
+    } catch (err) {
+      if (err instanceof Interrupted) throw err;
+    }
+  }
+}
+// A token moved by whole squares (the grid is 100). The pause after it is the caller's.
+export const walk = (doc, dx, dy) => doc.update({ x: doc.x + dx * 100, y: doc.y + dy * 100 });
+// Only these tokens selected, on this screen.
+export function selectOnly(...docs) {
+  try { globalThis.canvas?.tokens?.releaseAll?.(); } catch { /* no canvas */ }
+  for (const d of docs) { try { d?.object?.control?.({ releaseOthers: false }); } catch { /* not on the canvas */ } }
+}
+// Nothing selected and nothing targeted, on this screen.
+export function releaseAll() {
+  try { globalThis.canvas?.tokens?.releaseAll?.(); } catch { /* no canvas */ }
+  for (const t of [...(globalThis.game?.user?.targets ?? [])]) {
+    try { t.setTarget(false, { releaseOthers: false, groupSelection: false }); } catch { /* gone */ }
+  }
+}
+// A token's own sheet, opened on one of its tabs and closed with the tour: its root selector, else null.
+export async function tokenSheet(hand, ctx, doc, tab) {
+  const sheet = doc?.sheet;
+  if (!sheet?.render) return null;
+  await sheet.render({ force: true });
+  ctx.track?.(sheet);
+  const root = `[id="${sheet.id}"]`;
+  if (!(await waitFor(hand, `${root} [data-tab="${tab}"]`))) return null;
+  await hand.click(`${root} nav [data-tab="${tab}"]`);
+  return root;
+}
+// The sheet tab holding a field, clicked: Animater's token fields land in whichever tab is active when the sheet draws.
+export async function revealTab(hand, root, selector) {
+  const tab = here(`${root} ${selector}`)?.closest?.(".tab[data-tab]")?.dataset?.tab;
+  if (!tab) return null;
+  await hand.click(`${root} nav [data-tab="${tab}"]`);
+  return tab;
+}
+// The token HUD shown on a token, closed with the tour: "#token-hud", else null.
+export async function tokenHud(hand, ctx, doc) {
+  const hud = globalThis.canvas?.tokens?.hud;
+  if (!hud?.bind || !doc?.object) return null;
+  hud.bind(doc.object);
+  ctx.track?.({ close: () => hud.close?.() });
+  return (await waitFor(hand, "#token-hud")) ? "#token-hud" : null;
+}
+// A region on the practice scene by name, made once (Back and Replay run a step again).
+export async function practiceRegion(ctx, name, data) {
+  const found = [...(ctx.scene?.regions ?? [])].find((r) => r.name === name);
+  if (found) return found;
+  const [made] = (await ctx.scene?.createEmbeddedDocuments?.("Region", [{ name, ...data }])) ?? [];
+  return made ?? null;
+}
+// The tour's one wall on the practice scene (c is [x0, y0, x1, y1]), made once.
+export async function practiceWall(ctx, c) {
+  const found = [...(ctx.scene?.walls ?? [])].find((w) => w.flags?.[ID]?.tourWall === true);
+  if (found) return found;
+  const [made] = (await ctx.scene?.createEmbeddedDocuments?.("Wall", [{ c, flags: { [ID]: { tourWall: true } } }])) ?? [];
+  return made ?? null;
 }
 // The hand only moves an overlay and never makes hover events: these go to the element itself (a card's hover look).
 export function hoverEl(el, on) {

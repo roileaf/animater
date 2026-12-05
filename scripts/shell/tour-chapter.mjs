@@ -11,8 +11,8 @@ import { setTourClock, replaceTourClock, tourClock } from "./tour-clock.mjs";
 import { runTour, Interrupted } from "../ui/tour-engine.mjs";
 import { chapterById } from "../tours/chapters.mjs";
 import { markWatched } from "../ui/welcome-tour.mjs";
-import { SETTINGS_TABS } from "../ui/settings-window.mjs";
 import { hasJb2a, hasSequencer } from "../tours/tour-kit.mjs";
+import { rowOf } from "../tours/tour-options.mjs";
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const warn = (message) => globalThis.ui?.notifications?.warn?.(message);
@@ -31,20 +31,24 @@ export function tourEnv() {
   };
 }
 
-const rowKey = (row) => row.world ?? row.local ?? row.menu ?? row.id;
-const ROWS = new Map(SETTINGS_TABS.flatMap((tab) => tab.rows.map((row) => [rowKey(row), row])));
 // A step plays only where it applies: its own when(env), and for an option step its settings row's when (a PF2e-only
 // row is left out on dnd5e, as the settings window leaves it out).
 const applies = (step, env) => {
   if (!(step.when?.(env) ?? true)) return false;
   if (step.kind !== "option") return true;
-  return ROWS.get(step.row)?.when?.(env) ?? true;
+  return rowOf(step.row)?.when?.(env) ?? true;
+};
+// A mirror or checklist row has no setting of its own: its title and about, as the settings window shows them.
+const rowCaption = (step) => {
+  const row = step.field ? null : rowOf(step.row);
+  return row?.mirror || row?.checklist ? { name: row.title, hint: row.about ?? "" } : null;
 };
 
 // The engine's steps: an option step is captioned by its setting's own name and hint: the field's (an extra under a
 // row), else the row's.
 // A row can be a menu (registerMenu), which game.settings.menus holds instead of the settings.
-// An item that is no setting (a button, a tool) gives its own name and hint through caption(). A step that needs a
+// An item that is no setting (a button, a tool) gives its own name and hint through caption(); a mirror or checklist
+// row, its SETTINGS_TABS title and about. A step that needs a
 // module (needs(active)) plays only when that module is active; otherwise it says what turns it on and only pauses.
 // A step whose when(env) is false, or whose settings row's is, is left out. A step's own surface (an editor's hand
 // primitives) gets the hand and the chapter context.
@@ -54,7 +58,7 @@ export function chapterSteps(chapter, settingsRegistry, ctx = {}, menus = null, 
     const full = `${ID}.${key}`;
     // A caption() that throws (a list not loaded yet) falls back to the step's own words, not a chapter that won't start.
     const own = () => { try { return step.caption?.() ?? null; } catch { return null; } };
-    const reg = (key ? settingsRegistry?.get?.(full) ?? menus?.get?.(full) : null) ?? own();
+    const reg = (key ? settingsRegistry?.get?.(full) ?? menus?.get?.(full) : null) ?? own() ?? (key ? rowCaption(step) : null);
     let say = reg ? `<b>${esc(reg.name)}</b> — ${esc(reg.hint)}` : step.say ?? "";
     if (step.needs && !step.needs(active)) {
       if (step.without) say += ` <em>${esc(step.without)}</em>`;

@@ -9,7 +9,7 @@
 import { ID } from "../core/model.mjs";
 import { freshDecor } from "../engines/motion/decor-regions.mjs";
 import { tuneTouched } from "../engines/motion/weather-tune.mjs";
-import { read, here, waitFor, point, settingsAside, quietly, setting, offAndOn, values, tool, animaterControls, closeApp, appOpen, sheetTab } from "./tour-kit.mjs";
+import { read, here, waitFor, point, settingsAside, quietly, setting, offAndOn, values, tool, animaterControls, closeApp, appOpen, sheetTab, practiceRegion } from "./tour-kit.mjs";
 
 // ---- the weathers the demos show, as Calendaria hands them over (sky-weather.mjs reads these)
 const sky = (id, label, { rain = null, wind = 1, from = 300, degrees = 15 } = {}) => Object.freeze({
@@ -56,12 +56,7 @@ async function ground(hand, ctx, from, to, ms = 2400, steps = 6) {
 }
 
 // The practice regions, made once (Back and Replay run a step again).
-async function region(ctx, name, data) {
-  const found = [...(ctx.scene?.regions ?? [])].find((r) => r.name === name);
-  if (found) return found;
-  const [made] = (await ctx.scene?.createEmbeddedDocuments?.("Region", [{ name, ...data }])) ?? [];
-  return made ?? null;
-}
+const region = practiceRegion;
 const grove = (ctx) => region(ctx, GROVE, { shapes: [rect(200, 200, 700, 1300)], flags: { [ID]: { floor: "grass", decor: freshDecor("surface", 18) } } });
 const hollow = (ctx) => region(ctx, HOLLOW, { shapes: [rect(1200, 1100, 700, 500)], flags: { [ID]: { floor: "grass" } } });
 

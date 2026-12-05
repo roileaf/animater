@@ -6,6 +6,7 @@ import { isTouring, onTourChange, endTour } from '../../scripts/shell/tour-sessi
 import { tourClock } from '../../scripts/shell/tour-clock.mjs';
 import { installTourSettings } from '../../scripts/shell/tour-settings.mjs';
 import { installFakeDOM } from '../helpers/fake-dom.mjs';
+import { optionStep } from '../../scripts/tours/tour-options.mjs';
 
 const settle = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 const COLLECTIONS = { Actor: 'actors', Item: 'items', Combat: 'combats', JournalEntry: 'journal', Macro: 'macros' };
@@ -486,6 +487,32 @@ test('an option step inherits its row\'s when: npcAbilities is left out on dnd5e
   const chapter = chapterOf([{ kind: 'show', say: 'One' }, { kind: 'option', row: 'npcAbilities' }, { kind: 'option', row: 'automatic' }]);
   assert.deepEqual(chapterSteps(chapter, registry, {}, null, { env: envOf('dnd5e') }).map((s) => s.say), ['One', '']);
   assert.deepEqual(chapterSteps(chapter, registry, {}, null, { env: envOf('pf2e') }).map((s) => s.say), ['One', '<b>NPC abilities</b> — Animates them.', '']);
+});
+
+test("chapterSteps leaves out a kit option step whose row's when is false for this world", () => {
+  const demo = async () => {};
+  const chapter = chapterOf([optionStep('players', 'heroPointGlow', null, demo), optionStep('players', 'inspirationGlow', null, demo), optionStep('players', 'hopeGlow', null, demo), optionStep('players', 'victoryGlow', null, demo)]);
+  const rows = (systemId) => chapterSteps(chapter, new Map(), {}, null, { env: envOf(systemId) }).length;
+  assert.equal(rows('pf2e'), 1);
+  assert.equal(rows('dnd5e'), 1);
+  assert.equal(rows('daggerheart'), 1);
+  assert.equal(rows('draw-steel'), 1);
+  assert.equal(rows('swade'), 0);
+});
+
+test('a mirror row\'s option step is captioned from its SETTINGS_TABS title and about', () => {
+  const [volumes] = chapterSteps(chapterOf([{ kind: 'option', row: 'volumes' }]), new Map());
+  assert.ok(volumes.say.startsWith('<b>Volumes</b> — Every Animater sound'), volumes.say);
+  const [buttons] = chapterSteps(chapterOf([{ kind: 'option', row: 'controlButtons' }]), new Map());
+  assert.ok(buttons.say.startsWith('<b>'), 'a checklist row too');
+  // Escaped like any other caption.
+  assert.ok(!/<(?!\/?b>)/.test(volumes.say.replace(/^<b>[^<]*<\/b>/, '')), volumes.say);
+  // A registration or the step's own caption() still wins.
+  const [own] = chapterSteps(chapterOf([{ kind: 'option', row: 'volumes', caption: () => ({ name: 'Own', hint: 'Mine.' }) }]), new Map());
+  assert.equal(own.say, '<b>Own</b> — Mine.');
+  // A mirrored setting shown as a field takes its own registration, not the row's title.
+  const [field] = chapterSteps(chapterOf([{ kind: 'option', row: 'volumes', field: 'fireVolume' }]), new Map([['animater.fireVolume', { name: 'Fire volume', hint: 'How loud.' }]]));
+  assert.equal(field.say, '<b>Fire volume</b> — How loud.');
 });
 
 test("a step's surface gets the hand and ctx", () => {

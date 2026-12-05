@@ -2,6 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { waitFor, quietly, offAndOn, values, workspaceAt, appOpen, WORKSPACE, onCanvas, clickOnMap, dragOnMap, scrollOnMap, trackDialog, creature, previewRecipe, catalogUi, enterStudio, standIn, pair, aim, statusList } from '../../scripts/tours/tour-kit.mjs';
 import { fakeHand, withGlobals, fakeWorkspace } from '../helpers/tour-chapter-checks.mjs';
+import { rowOf, rowKey, optionStep } from '../../scripts/tours/tour-options.mjs';
+import { actorType, setHp, practiceCreature, practiceToken, resetPracticeTokens, restoreCreatures, practiceWall, practiceRegion, walk, selectOnly, releaseAll, tokenSheet, revealTab, tokenHud, playHere, api, STRIKE, RUSH } from '../../scripts/tours/tour-kit.mjs';
+import { Interrupted as Stopped } from '../../scripts/ui/tour-engine.mjs';
+import { fakeWorld, runTwice } from '../helpers/tour-world.mjs';
 
 test("statusList reads PF2e's status effects object as well as core's array", async () => {
   const frightened = { id: 'frightened' }, blinded = { id: 'blinded' };
@@ -462,4 +466,261 @@ test('pair finds Aria and Brute; aim controls one and targets the other', () => 
   aim(ctx, 'Goblin', 'Aria');
   assert.deepEqual(log, [['control', 'Goblin', { releaseOthers: true }], ['target', 'Aria', true, { releaseOthers: true, groupSelection: false }]]);
   assert.doesNotThrow(() => aim({}));
+});
+
+// ---- the creature chapters' kit (batch 3)
+test("rowOf finds a SETTINGS_TABS row by its key: world, local, menu or id", () => {
+  assert.equal(rowOf('inspirationGlow').local, 'heroPointGlowLocal');
+  assert.equal(rowKey(rowOf('volumes')), 'volumes');
+  assert.equal(rowOf('nope'), null);
+});
+
+test("optionStep copies the row's when and turns on the row's own local switch", async () => {
+  const step = optionStep('players', 'inspirationGlow', null, async () => {});
+  assert.equal(step.kind, 'option');
+  assert.equal(step.row, 'inspirationGlow');
+  assert.ok(!('field' in step) && !('explainOnly' in step));
+  assert.equal(step.when({ systemId: 'dnd5e' }), true);
+  assert.equal(step.when({ systemId: 'pf2e' }), false);
+  const w = fakeWorld({ values: { heroPointGlowLocal: false, inspirationGlow: false } });
+  try {
+    const log = [];
+    w.ctx.openSettings = async (tab) => { log.push(['tab', tab]); return null; };
+    const set = w.ctx.set;
+    w.ctx.set = async (k, v) => { log.push(['set', k, v]); return set(k, v); };
+    const s = optionStep('players', 'inspirationGlow', null, async () => { log.push(['demo']); }, { stage: async () => { log.push(['stage']); } });
+    await s.show(fakeHand().hand, w.ctx);
+    // Its own local switch (heroPointGlowLocal, not inspirationGlowLocal); the world switch is left alone without a field.
+    assert.deepEqual(log, [['tab', 'players'], ['stage'], ['set', 'heroPointGlowLocal', true], ['demo']]);
+  } finally { w.restore(); }
+});
+
+test("optionStep with a field turns the row's world switch on first, and a switch already on is left alone", async () => {
+  const w = fakeWorld({ values: { heroPointGlowLocal: true, heroPointGlow: false } });
+  try {
+    const step = optionStep('players', 'heroPointGlow', 'mythicPointGlow', async () => {}, { explainOnly: true });
+    assert.equal(step.field, 'mythicPointGlow');
+    assert.equal(step.explainOnly, true);
+    await step.show(fakeHand().hand, w.ctx);
+    await step.show(fakeHand().hand, w.ctx);
+    assert.deepEqual(w.sets, [['heroPointGlow', true]]);
+  } finally { w.restore(); }
+});
+
+test("optionStep's when override wins over the row's", () => {
+  const always = optionStep('players', 'inspirationGlow', null, async () => {}, { when: () => true });
+  assert.equal(always.when({ systemId: 'pf2e' }), true);
+  const never = optionStep('weather', 'weatherFade', null, async () => {}, { when: () => false });
+  assert.equal(never.when({ systemId: 'pf2e' }), false);
+  // A row with no when of its own applies everywhere.
+  assert.equal(optionStep('weather', 'weatherFade', null, async () => {}).when({ systemId: 'pf2e' }), true);
+});
+
+test("actorType gives each system's npc and pc type", () => {
+  assert.equal(actorType('npc', 'pf2e'), 'npc');
+  assert.equal(actorType('npc', 'dnd5e'), 'npc');
+  assert.equal(actorType('npc', 'daggerheart'), 'adversary');
+  assert.equal(actorType('npc', 'draw-steel'), 'npc');
+  assert.equal(actorType('pc', 'pf2e'), 'character');
+  assert.equal(actorType('pc', 'daggerheart'), 'character');
+  assert.equal(actorType('pc', 'draw-steel'), 'hero');
+});
+
+test("setHp writes a share of max; Daggerheart's marked track counts up", async () => {
+  const w = fakeWorld();
+  try {
+    const actor = await w.ctx.doc('Actor', { name: 'X', type: 'npc' });
+    actor.system.attributes.hp = { value: 40, max: 40 };
+    await setHp(actor, 0.25);
+    assert.equal(actor.system.attributes.hp.value, 10);
+  } finally { w.restore(); }
+  const d = fakeWorld({ systemId: 'daggerheart' });
+  try {
+    const actor = await d.ctx.doc('Actor', { name: 'X', type: 'adversary' });
+    actor.system.resources.hitPoints = { value: 0, max: 6 };
+    await setHp(actor, 0.5);
+    assert.equal(actor.system.resources.hitPoints.value, 3);
+    await setHp(actor, 0);
+    assert.equal(actor.system.resources.hitPoints.value, 6, 'no health left: every hit point marked');
+  } finally { d.restore(); }
+});
+
+test('practiceCreature makes one practice Actor per token, links it, and reuses it on Back', async () => {
+  const w = fakeWorld();
+  try {
+    const actor = await practiceCreature(w.ctx, 'Brute');
+    assert.equal(actor.type, 'npc');
+    assert.equal(actor.system.attributes.hp.value, 40);
+    assert.equal(actor.system.attributes.hp.max, 40);
+    assert.equal(await practiceCreature(w.ctx, 'Brute'), actor, 'Back runs the step again: the same actor');
+    assert.equal(w.made.filter(([t]) => t === 'Actor').length, 1);
+    assert.deepEqual(w.brute.updates, [{ actorId: actor.id, actorLink: true }]);
+    assert.equal(w.brute.actor, actor);
+    assert.deepEqual(w.world, [], "the GM's own actor is never written");
+    assert.equal(await practiceCreature(w.ctx, 'Nobody'), null);
+  } finally { w.restore(); }
+});
+
+test("practiceCreature reuses this GM's practice actor by name when the token lost its link, and gives a pc no HP", async () => {
+  const w = fakeWorld({ systemId: 'draw-steel' });
+  try {
+    const hero = await practiceCreature(w.ctx, 'Aria', { kind: 'pc' });
+    assert.equal(hero.type, 'hero');
+    assert.deepEqual(hero.system.stamina, { value: 0, max: 0 }, 'a pc keeps its own (derived) HP');
+    w.aria.actorId = null; // the token unlinked again
+    assert.equal(await practiceCreature(w.ctx, 'Aria', { kind: 'pc' }), hero);
+    assert.equal(w.made.filter(([t]) => t === 'Actor').length, 1);
+  } finally { w.restore(); }
+});
+
+test("practiceCreature starts a Daggerheart adversary's marked track unmarked (marked to the max would be down)", async () => {
+  const w = fakeWorld({ systemId: 'daggerheart' });
+  try {
+    const actor = await practiceCreature(w.ctx, 'Brute', { hp: 6 });
+    assert.equal(actor.type, 'adversary');
+    assert.deepEqual(actor.system.resources.hitPoints, { value: 0, max: 6 });
+  } finally { w.restore(); }
+});
+
+test('practiceCreature lets Interrupted through and gives null on any other failure', async () => {
+  const w = fakeWorld();
+  try {
+    w.ctx.doc = () => { throw new Stopped(); };
+    await assert.rejects(practiceCreature(w.ctx, 'Brute'), Stopped);
+    w.ctx.doc = () => { throw new Error('no actor'); };
+    assert.equal(await practiceCreature(w.ctx, 'Brute'), null);
+  } finally { w.restore(); }
+});
+
+test('resetPracticeTokens puts Aria and Brute back', async () => {
+  const w = fakeWorld();
+  try {
+    assert.equal(practiceToken(w.ctx, 'Aria'), w.aria);
+    assert.equal(practiceToken(w.ctx, 'Nobody'), null);
+    await resetPracticeTokens(w.ctx);
+    assert.deepEqual(w.scene.embedded, [], 'nothing differs: nothing written');
+    Object.assign(w.brute, { x: 2100, y: 300, width: 3, height: 3, hidden: true, movementAction: 'fly', light: { dim: 4, bright: 2 } });
+    w.brute.flags.animater = { boss: { on: true }, bossFallen: true, ridingOn: 'x', keep: 1 };
+    w.aria.flags.animater = { torchHand: 'left' };
+    await resetPracticeTokens(w.ctx);
+    assert.equal(w.scene.embedded.length, 1, 'one update for both');
+    const [type, updates] = w.scene.embedded[0];
+    assert.equal(type, 'Token');
+    assert.equal(updates.length, 2);
+    assert.deepEqual([w.aria.x, w.aria.y, w.brute.x, w.brute.y], [1000, 800, 1500, 800]);
+    assert.deepEqual([w.brute.width, w.brute.height, w.brute.hidden, w.brute.movementAction], [1, 1, false, 'walk']);
+    assert.deepEqual(w.brute.light, { dim: 0, bright: 0 });
+    assert.deepEqual(w.brute.flags.animater, { keep: 1 }, 'only the tour flags go');
+    assert.deepEqual(w.aria.flags.animater, {});
+    const ariaUpdate = updates.find((u) => u._id === w.aria.id);
+    assert.deepEqual(Object.keys(ariaUpdate).sort(), ['_id', 'flags.animater.-=torchHand'], 'only what differs');
+  } finally { w.restore(); }
+});
+
+test('restoreCreatures puts each practice actor back to full HP with its defeated status off', async () => {
+  const w = fakeWorld();
+  try {
+    await withGlobals({ CONFIG: { specialStatusEffects: { DEFEATED: 'dead' } } }, async () => {
+      const brute = await practiceCreature(w.ctx, 'Brute');
+      await setHp(brute, 0);
+      brute.statuses.add('dead');
+      await restoreCreatures(w.ctx);
+      assert.equal(brute.system.attributes.hp.value, 40);
+      assert.equal(brute.statuses.has('dead'), false);
+      assert.deepEqual(w.world, [], 'Aria (no practice actor) and the real actor are left alone');
+    });
+  } finally { w.restore(); }
+});
+
+test('practiceWall and practiceRegion are made once', async () => {
+  const w = fakeWorld();
+  try {
+    const c = [1200, 600, 1200, 1100];
+    const wall = await practiceWall(w.ctx, c);
+    assert.equal(await practiceWall(w.ctx, c), wall);
+    assert.deepEqual(wall.c, c);
+    assert.equal(wall.flags.animater.tourWall, true);
+    const region = await practiceRegion(w.ctx, 'Animater practice pool', { shapes: [] });
+    assert.equal(await practiceRegion(w.ctx, 'Animater practice pool', { shapes: [] }), region);
+    assert.deepEqual(w.made.map(([t]) => t), ['Wall', 'Region']);
+  } finally { w.restore(); }
+});
+
+test("walk moves a token by squares; selectOnly and releaseAll touch only this screen's selection and targets", async () => {
+  const w = fakeWorld();
+  try {
+    await walk(w.brute, -2, 1);
+    assert.deepEqual([w.brute.x, w.brute.y], [1300, 900]);
+    w.aria.object.control();
+    selectOnly(w.brute);
+    assert.deepEqual([w.aria.object.controlled, w.brute.object.controlled], [false, true]);
+    selectOnly(w.aria, w.brute);
+    assert.deepEqual([w.aria.object.controlled, w.brute.object.controlled], [true, true]);
+    w.brute.object.setTarget(true);
+    releaseAll();
+    assert.deepEqual([w.aria.object.controlled, w.brute.object.controlled, w.brute.object.targeted], [false, false, false]);
+    assert.equal(w.game.user.targets.size, 0);
+  } finally { w.restore(); }
+});
+
+test('tokenSheet opens and tracks a token sheet on a tab; tokenHud binds and tracks the HUD', async () => {
+  const w = fakeWorld();
+  try {
+    const { hand, did } = fakeHand();
+    hand.click = async (sel) => { did.push(['click', sel]); globalThis.document.querySelector(sel)?.click(); };
+    assert.equal(await tokenSheet(hand, w.ctx, w.brute, 'animater'), '[id="sheet-brute"]');
+    assert.deepEqual(w.tracked, [w.brute.sheet]);
+    assert.deepEqual(w.clicks, ['[id="sheet-brute"] nav [data-tab="animater"]']);
+    assert.equal(await tokenHud(hand, w.ctx, w.brute), '#token-hud');
+    assert.equal(globalThis.canvas.tokens.hud.object, w.brute.object);
+    w.tracked[1].close();
+    assert.equal(globalThis.canvas.tokens.hud.object, null, 'the tracked closer closes the HUD');
+    w.brute.sheet.rendered = false;
+    w.brute.sheet.render = async () => {}; // a sheet that never shows
+    assert.equal(await tokenSheet(hand, w.ctx, w.brute, 'animater'), null);
+  } finally { w.restore(); }
+});
+
+test('revealTab clicks the tab that holds the field', async () => {
+  const root = '[id="sheet-brute"]';
+  const field = { closest: (s) => (s === '.tab[data-tab]' ? { dataset: { tab: 'vision' } } : null) };
+  await withGlobals({ document: { querySelector: (s) => (s === `${root} [name="flags.animater.lightAs"]` ? field : null) } }, async () => {
+    const { hand, did } = fakeHand();
+    await revealTab(hand, root, '[name="flags.animater.lightAs"]');
+    assert.deepEqual(did, [['click', `${root} nav [data-tab="vision"]`]]);
+    did.length = 0;
+    await revealTab(hand, root, '[name="nope"]');
+    assert.deepEqual(did, [], 'no field, no click');
+  });
+});
+
+test('playHere plays through the api and swallows its errors; STRIKE and RUSH are frozen manual recipes', async () => {
+  const w = fakeWorld();
+  try {
+    assert.equal(api(), w.game.modules.get('animater').api);
+    await playHere(STRIKE, { sourceTokenId: 'a' });
+    assert.deepEqual(w.plays.map(([r, c]) => [r.id, c]), [['animater-tour-strike', { sourceTokenId: 'a' }]]);
+    w.game.modules.get('animater').api.play = async () => { throw new Error('no Sequencer'); };
+    await assert.doesNotReject(playHere(RUSH, {}));
+  } finally { w.restore(); }
+  assert.equal(api(), null, 'no game, no api');
+  await assert.doesNotReject(playHere(STRIKE, {}));
+  assert.ok(Object.isFrozen(STRIKE) && Object.isFrozen(STRIKE.stages) && Object.isFrozen(STRIKE.stages[0]) && Object.isFrozen(RUSH.stages[0]));
+  assert.deepEqual({ ...STRIKE, stages: [{ ...STRIKE.stages[0] }] }, { id: 'animater-tour-strike', name: 'Strike', trigger: 'manual', stages: [{ stageId: 'strike-hit', kind: 'impact', subject: 'target', duration: 500, assets: [] }] });
+  assert.deepEqual({ ...RUSH.stages[0] }, { stageId: 'rush', kind: 'motion', motion: 'rush', subject: 'source', duration: 900, distance: 3, intensity: 0.8, afterimages: 'always', assets: [] });
+});
+
+test('fakeWorld fails on a world write, a chat message or a socket send', async () => {
+  const w = fakeWorld();
+  try {
+    assert.throws(() => globalThis.game.settings.set('animater', 'x', 1), /world setting/);
+    assert.throws(() => globalThis.ChatMessage.create({}), /chat message/);
+    assert.throws(() => globalThis.game.socket.emit('module.animater', {}), /socket/);
+    await globalThis.game.actors.contents[0].update({ name: 'Changed' });
+    assert.equal(w.world.length, 1, 'a write to a real actor is caught');
+    let n = 0;
+    await runTwice([{ show: async () => { n++; } }, { kind: 'option' }], fakeHand().hand, w.ctx);
+    assert.equal(n, 2);
+  } finally { w.restore(); }
+  assert.equal(globalThis.ChatMessage, undefined, 'restore puts the globals back');
 });
