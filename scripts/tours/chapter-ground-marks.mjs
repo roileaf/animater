@@ -18,7 +18,8 @@
 // practice scene, tour-local.mjs), and is pressed only on the practice scene, never over a palette the GM has open.
 import { ID } from "../core/model.mjs";
 import { here, waitFor, tool, animaterControls, showTools, frame, spot, onPractice, api, piece, dialogOpen, practiceToken, selectOnly, releaseAll, offAndOn, values, setting, RAIN } from "./tour-kit.mjs";
-import { demoKit, onField } from "./tour-demo.mjs";
+import { demoKit, onField, ensure } from "./tour-demo.mjs";
+import { fullQuality } from "./chapter-catalogs.mjs";
 import { optionFor } from "./tour-options.mjs";
 import { kindFlags } from "../ui/region-panel-model.mjs";
 import { defaultSteps, waterKindFlags } from "../engines/motion/region-steps.mjs";
@@ -58,11 +59,12 @@ function area(col, row, w, h) {
 }
 const floorSquare = (kind) => [STRIP.left + 2 * FLOORS.indexOf(kind), STRIP.top];
 const floorFlags = (kind) => (kind === "water" ? kindFlags("water") : { ...kindFlags("ground"), floor: kind });
-// The steps region: grass with its own list of steps, on the bloodied one; the demo moves it on to ash.
+// The steps region: grass with its own list of steps, on the bloodied one; the demo moves it on to burnt (its own
+// "Burnt" step, else ash, else the first look that burns).
 const GRASS_STEPS = defaultSteps("grass");
 const BLOOD = Math.max(0, GRASS_STEPS.findIndex((s) => s.look === "blood"));
-const ashAt = GRASS_STEPS.findIndex((s) => s.look === "ash");
-const BURNT = ashAt >= 0 ? ashAt : Math.max(0, GRASS_STEPS.findIndex((s) => s.look.includes("burn")));
+const lookAt = (test) => GRASS_STEPS.findIndex(test);
+const BURNT = [lookAt((s) => s.look === "burnt"), lookAt((s) => s.look === "ash"), lookAt((s) => s.look.includes("burn")), 0].find((i) => i >= 0);
 const first = (docs) => [].concat(docs ?? [])[0] ?? null;
 
 // The floors, the pond and the steps region, each made once by its key (Back and Replay find them again).
@@ -198,7 +200,9 @@ async function tidyClear(hand, ctx, mine) {
 const selected = new WeakSet();
 
 // Every step starts a new turn: no palette or selection a cut step left (its finally runs late and no longer counts as
-// current), then, on the practice scene, the pieces made or found, the steps region on its blood step, the scene dry
+// current), then, on the practice scene, Full quality and the screen switches the show and setup need (ground marks and
+// movement effects on this screen, movement effects for everyone) through the layer, the marks left on this screen
+// cleared, the pieces made or found, the steps region on its blood step, the scene dry
 // and without old tracks, Aria on her start (walking, on the ground, shown), a quiet summer afternoon and the camera on
 // `view`. False off the practice scene.
 async function stage(hand, ctx, view = VIEW.floors) {
@@ -206,6 +210,10 @@ async function stage(hand, ctx, view = VIEW.floors) {
   if (asked.has(ctx)) await shutDialogs();
   if (selected.has(ctx)) { selected.delete(ctx); releaseAll(); }
   if (!onPractice(ctx)) return false;
+  await fullQuality(ctx);
+  for (const key of ["groundMarksLocal", "movementFeelLocal", "movementFeel"]) await ensure(ctx, key);
+  // This screen only (everyone: false sends nothing), and only while it shows the practice scene.
+  if (onPractice(ctx)) { try { api()?.clearGroundMarks?.({ everyone: false }); } catch (error) { kit.quiet("the marks cleared", error); } }
   const { steps } = await field(ctx);
   if (steps && steps.flags?.[ID]?.step !== BLOOD) await safe("the steps region", () => steps.update({ [`flags.${ID}.step`]: BLOOD, [`flags.${ID}.stepAt`]: null }));
   await sceneBack(ctx);
@@ -360,7 +368,7 @@ const OPTIONS = [
       await offAndOn(hand, ctx, "oldTracks");
     } finally { if (mine()) await sceneFlags(ctx, { [`flags.${ID}.oldTracks`]: "off" }); }
   }, { view: VIEW.trails }),
-  // The region bloodied, then ash, then the switch off and on.
+  // The region bloodied, then burnt, then the switch off and on.
   opt("regionSteps", null, async (hand, ctx) => {
     const steps = [...(ctx.scene?.regions ?? [])].find((r) => r?.flags?.[ID]?.tourPiece === "steps") ?? null;
     await hand.pause(1800);

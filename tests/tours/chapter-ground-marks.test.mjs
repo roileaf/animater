@@ -28,10 +28,11 @@ function groundWorld({ palette = false } = {}) {
   w.game.user.setFlag = async (...a) => { flagWrites.push(a); };
   w.game.user.unsetFlag = async (...a) => { flagWrites.push(a); };
   w.game.modules.get('animater').api.debug = {
-    landMark: (center, element, radius) => { calls.push(['landMark', center, element, radius, canvas.scene?.id]); return { mark: element }; },
+    landMark: (center, element, radius) => { calls.push(['landMark', center, element, radius, canvas.scene?.id, { local: w.values.groundMarksLocal, feel: w.values.movementFeelLocal, quality: w.values.quality }]); return { mark: element }; },
     printHere: (x, y, o) => { calls.push(['printHere', x, y, o]); return () => {}; },
     heardStepHere: (x, y, o) => { calls.push(['heardStepHere', x, y, o, canvas.scene?.id]); return 1; },
   };
+  w.game.modules.get('animater').api.clearGroundMarks = (o) => { calls.push(['clearGroundMarks', o, canvas.scene?.id]); return { here: true, everyone: false }; };
   const update = w.scene.update;
   w.scene.update = async (change) => { sceneUpdates.push(structuredClone(change)); return update.call(w.scene, change); };
   // The palette: its button in the controls, a DialogV2 found by its title once pressed, its buttons answering.
@@ -133,6 +134,14 @@ test('its steps run twice writing only through ctx and the practice scene', asyn
     }
     // Marks and heard steps only while the practice scene shows.
     const marks = w.calls.filter(([n]) => n === 'landMark');
+    const [, , , , , firstOn] = marks[0];
+    assert.equal(firstOn.local, true, 'ground marks on for this screen before the first mark');
+    assert.equal(firstOn.feel, true, 'movement effects on for this screen before the first mark');
+    assert.equal(firstOn.quality, 'full', 'Full quality on this screen before the first mark');
+    const clears = w.calls.filter(([n]) => n === 'clearGroundMarks');
+    assert.ok(clears.length >= 39, 'every stage clears the marks');
+    assert.ok(clears.every(([, o, scene]) => o?.everyone === false && scene === 'practice'), 'this screen only, on the practice scene');
+    assert.ok(w.calls.findIndex(([n]) => n === 'clearGroundMarks') < w.calls.findIndex(([n]) => n === 'landMark'), 'cleared before the show lands its marks');
     assert.ok(marks.some(([, , e]) => e === 'fire') && marks.some(([, , e]) => e === 'cold'));
     assert.ok(marks.every(([, , , , scene]) => scene === 'practice'));
     const heard = w.calls.filter(([n]) => n === 'heardStepHere');
@@ -171,7 +180,7 @@ test('the region moves from its blood step to a burnt one', async () => {
     await GROUND_MARKS_STEPS.find((s) => s.row === 'regionSteps').show(w.hand, w.ctx);
     const [region] = w.tagged('steps');
     const looks = region.flags.animater.steps.map((s) => s.look);
-    assert.equal(looks[region.flags.animater.step], 'ash');
+    assert.equal(looks[region.flags.animater.step], 'burnt', 'its own Burnt step');
     assert.ok(w.sets.some(([k, v]) => k === 'regionSteps' && v === false));
     await GROUND_MARKS_STEPS[0].show(w.hand, w.ctx);
     assert.equal(looks[region.flags.animater.step], 'blood', 'the next stage puts it back on its blood step');
