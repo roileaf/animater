@@ -119,6 +119,39 @@ test('the floors window is handed to the runner', async () => {
   } finally { w.restore(); }
 });
 
+test('a Stop while the map is read still closes the window that comes after it', async () => {
+  const w = floorWorld();
+  try {
+    // The button pressed, the window not there yet (the map is being read): Stop throws out of the wait.
+    const press = w.hand.click;
+    w.hand.click = async (sel, ...rest) => { if (sel === TOOL) { w.did.push(['click', sel]); return null; } return press(sel, ...rest); };
+    w.hand.pause = async () => { if (w.did.some(([n, s]) => n === 'click' && s === TOOL)) throw new Error('stopped'); };
+    await assert.rejects(FLOOR_REGIONS_STEPS[0].show(w.hand, w.ctx), /stopped/);
+    assert.equal(w.app.rendered, false, 'not open yet');
+    // Then the read finishes and the window renders.
+    Object.assign(w.app, { rendered: true, detect: { scene: w.scene } });
+    globalThis.foundry.applications.instances.set(w.app.id, w.app);
+    const closers = w.tracked.filter((t) => typeof t?.close === 'function');
+    assert.ok(closers.length, 'a closer was handed to the runner before the press');
+    for (const c of closers) await c.close();
+    assert.equal(w.app.rendered, false, "Stop's closer shuts it");
+    assert.deepEqual(w.app.closes.at(-1), { force: true });
+    assert.equal(w.app.asked, 0);
+  } finally { w.restore(); }
+});
+
+test('off the practice scene the show and setup still pause on their caption', async () => {
+  const w = floorWorld();
+  try {
+    globalThis.canvas.scene = { id: 'the-gms-own' };
+    for (const s of [FLOOR_REGIONS_STEPS[0], SETUPS()[0]]) {
+      const from = w.did.length;
+      await s.show(w.hand, w.ctx);
+      assert.ok(w.did.slice(from).some(([n, ms]) => n === 'pause' && ms >= 2500), 'a moment for the caption');
+    }
+  } finally { w.restore(); }
+});
+
 test('the background is set once across two runs', async () => {
   const w = floorWorld();
   try {

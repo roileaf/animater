@@ -31,14 +31,15 @@ const kit = demoKit("Floor regions");
 const { safe, offOn } = kit;
 
 const floorsApp = () => globalThis.foundry?.applications?.instances?.get?.(WINDOW) ?? null;
-// The floors window this play opened, per play: only that one is ever closed (the GM's own, on their scene, is left).
-const ours = new WeakMap();
+// The plays that pressed the button with no floors window open: from then on the floors window on screen is theirs (it
+// may come late, after a Stop or Next cut the read short). A play that found the GM's own open never presses it.
+const pressed = new WeakSet();
 // Closed without its unsaved-areas question (it would wait on the GM, and the tour's own close with it).
 async function shutFloors(app) {
   if (!app?.rendered) return;
   try { await app.close?.({ force: true }); } catch { /* closed */ }
 }
-const shutOurs = (ctx) => shutFloors(ours.get(ctx));
+const shutOurs = (ctx) => (pressed.has(ctx) ? shutFloors(floorsApp()) : undefined);
 // Whether this screen shows the practice scene: the button reads the map of the scene on screen and Create writes there.
 const onPractice = (ctx) => !!ctx.scene && globalThis.canvas?.scene?.id === ctx.scene.id;
 
@@ -64,11 +65,13 @@ async function clearMade(ctx) {
 
 // Every step starts a new turn: no floors window of this play left open (a step cut by Next or Back closes its own only
 // while it is current, and by then this run is), the practice map on the field, no region from an earlier Create.
+// True once the canvas shows the practice map.
 async function stage(hand, ctx) {
   kit.begin(ctx);
   await shutOurs(ctx);
-  await practiceMap(hand, ctx);
+  const ready = await practiceMap(hand, ctx);
   await clearMade(ctx);
+  return ready;
 }
 // The button there for the show and the setup: the experimental switch on and a hidden button shown, through the layer
 // (the GM's choice comes back when the tour ends).
@@ -80,18 +83,19 @@ async function buttonOn(ctx) {
 // button or the window never came, or when the GM has a floors window of their own open (the button would replace it).
 async function openFloors(hand, ctx) {
   if (!onPractice(ctx)) return null;
-  const open = floorsApp();
-  if (open?.rendered && open !== ours.get(ctx)) return null;
+  if (floorsApp()?.rendered && !pressed.has(ctx)) return null;
   await animaterControls(hand, FLOORS);
+  if (!here(tool(FLOORS))) return null;
+  // Handed to the runner before the press: the window comes only after the map is read, and a Stop during the read
+  // throws out of the wait. The closer shuts whichever floors window is on screen when it runs (none was before).
+  if (!pressed.has(ctx)) {
+    pressed.add(ctx);
+    ctx.track?.({ close: () => shutFloors(floorsApp()) });
+  }
   if (!(await clickIf(hand, tool(FLOORS)))) return null;
   // It reads the map first: a moment.
   const el = await waitFor(hand, ROOT, 60);
-  const app = floorsApp();
-  if (app && ours.get(ctx) !== app) {
-    ours.set(ctx, app);
-    ctx.track?.({ close: () => shutFloors(app) });
-  }
-  return el && app ? ROOT : null;
+  return el && floorsApp() ? ROOT : null;
 }
 // Whether the open window reads the practice scene (Create writes on the scene it was opened on).
 const readsPractice = (ctx) => floorsApp()?.detect?.scene?.id === ctx.scene?.id;
@@ -100,8 +104,8 @@ const readsPractice = (ctx) => floorsApp()?.detect?.scene?.id === ctx.scene?.id;
 const SHOW = [
   { kind: "show", say: "It reads the painted map and finds its water and floors.",
     show: async (hand, ctx) => {
-      await stage(hand, ctx);
-      if (!(await practiceMap(hand, ctx))) return;
+      // Off the practice scene (or with no map there) the caption still gets its moment.
+      if (!(await stage(hand, ctx))) return hand.pause(2500);
       await buttonOn(ctx);
       if (!(await openFloors(hand, ctx))) return;
       await hand.pause(2500);
@@ -111,8 +115,7 @@ const SHOW = [
 const SETUP = [
   { kind: "setup", say: "Colour follows the colour you click, and Smart traces by shape after a one-time model download you agree to. Each area picks its floor and kind, and <b>Create</b> makes the regions.",
     show: async (hand, ctx) => {
-      await stage(hand, ctx);
-      if (!(await practiceMap(hand, ctx))) return;
+      if (!(await stage(hand, ctx))) return hand.pause(3000);
       await buttonOn(ctx);
       const mine = kit.mine(ctx);
       try {
