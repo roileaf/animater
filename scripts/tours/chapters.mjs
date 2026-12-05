@@ -27,6 +27,7 @@ import { SCENE_SETUP_STEPS } from "./chapter-scene-setup.mjs";
 import { SUN_SHADOWS_STEPS } from "./chapter-sun-shadows.mjs";
 import { FIRE_LAMPLIGHT_STEPS } from "./chapter-fire-lamplight.mjs";
 import { WATER_STEPS } from "./chapter-water.mjs";
+import { REGION_PANEL_STEPS } from "./chapter-region-panel.mjs";
 
 // The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
 export const SURFACES = Object.freeze([
@@ -129,7 +130,7 @@ export const CHAPTERS = Object.freeze([
   }, WATER_STEPS),
   chapter("region-panel", "map", "The region panel", "fa-solid fa-draw-polygon", 5, {
     rows: ["regionPanelOpens"], regionSections: ["ground", "deck", "steps", "look", "height"], surfaces: ["panel.region"],
-  }),
+  }, REGION_PANEL_STEPS),
   chapter("floor-regions", "map", "Floor regions (experimental)", "fa-solid fa-layer-group", 3, {
     rows: ["experimentalWaterRegions"], surfaces: ["panel.floorRegions"],
   }),
