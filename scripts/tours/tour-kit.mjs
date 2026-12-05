@@ -372,6 +372,7 @@ export async function restoreCreatures(ctx) {
       if (actor.statuses?.has?.(dead)) await actor.toggleStatusEffect(dead, { active: false });
     } catch (err) {
       if (err instanceof Interrupted) throw err;
+      console.warn(`Animater | tour: ${actor.name} was not put back`, err);
     }
   }
 }
