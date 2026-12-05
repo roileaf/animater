@@ -3,14 +3,47 @@ import assert from 'node:assert/strict';
 import { beginTour, endTour } from '../../scripts/shell/tour-session.mjs';
 import { installTourLocal, tourSequence, mutedSends } from '../../scripts/shell/tour-local.mjs';
 
-const world = () => {
+// A world with a real scene and a practice scene; this screen views the practice one (the tour's) unless told otherwise.
+const PRACTICE = { id: 'prac', flags: { animater: { practice: true, practiceOwner: 'gm1' } } };
+const REAL = { id: 'real', flags: {} };
+const world = ({ viewing = PRACTICE } = {}) => {
   const sent = [];
-  const game = { user: { id: 'gm1' }, socket: { emit(...a) { sent.push(a); } } };
+  const scenes = [PRACTICE, REAL];
+  const game = { user: { id: 'gm1' }, socket: { emit(...a) { sent.push(a); } }, scenes: { get: (id) => scenes.find((s) => s.id === id) ?? null } };
+  globalThis.game = game;
+  globalThis.canvas = { scene: viewing };
   const hooks = {};
   const Hooks = { on(name, fn) { hooks[name] = fn; } };
   installTourLocal(game, Hooks);
   return { game, sent, hooks };
 };
+
+test('during a tour a message naming a practice scene is dropped; one naming a real scene is sent', () => {
+  const { game, sent } = world({ viewing: REAL });
+  beginTour('gm1');
+  game.socket.emit('module.animater', { type: 'a', sceneId: 'prac' });
+  game.socket.emit('module.animater', { type: 'b', sceneId: 'real' });
+  endTour();
+  assert.deepEqual(sent.map(([, d]) => d.type), ['b']);
+});
+
+test('during a tour a message with no scene is dropped only while this screen views a practice scene', () => {
+  let w = world({ viewing: PRACTICE });
+  beginTour('gm1');
+  w.game.socket.emit('module.animater', { type: 'a' });
+  endTour();
+  assert.equal(w.sent.length, 0);
+  w = world({ viewing: REAL });
+  beginTour('gm1');
+  w.game.socket.emit('module.animater', { type: 'b' });
+  endTour();
+  assert.deepEqual(w.sent.map(([, d]) => d.type), ['b']);
+  w = world({ viewing: null });
+  beginTour('gm1');
+  w.game.socket.emit('module.animater', { type: 'c' });
+  endTour();
+  assert.equal(w.sent.length, 1, 'nothing viewed: sent');
+});
 
 test('animater socket sends are dropped while touring and pass after', () => {
   const { game, sent } = world();

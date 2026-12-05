@@ -466,7 +466,7 @@ export function settingsWindowHTML(model, { active } = {}) {
   return `<div class="an-root an-settings">
 <header class="an-set-top"><input type="search" class="an-set-search" placeholder="Search Animater settings" aria-label="Search Animater settings"><p class="an-set-note">${esc(note)}</p></header>
 <div class="an-set-body"><nav class="an-set-nav" lang="en">${nav}</nav><div class="an-set-panels">${panels}<p class="an-set-empty" hidden>No setting matches.</p></div></div>
-<footer class="form-footer an-set-foot"><button type="button" data-reset-all><i class="fa-solid fa-rotate-left"></i> Reset to defaults&hellip;</button><button type="button" data-action="tours"><i class="fa-solid fa-graduation-cap"></i> Tours</button></footer>
+<footer class="form-footer an-set-foot"><button type="button" data-reset-all><i class="fa-solid fa-rotate-left"></i> Reset to defaults&hellip;</button>${model.isGM ? '<button type="button" data-action="tours"><i class="fa-solid fa-graduation-cap"></i> Tours</button>' : ""}</footer>
 </div>`;
 }
 // The reset's question: which settings go back to their defaults. Only a GM is offered the world's.

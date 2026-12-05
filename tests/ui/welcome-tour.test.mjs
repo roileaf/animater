@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { hubModel, renderHub } from "../../scripts/ui/welcome-tour-html.mjs";
-import { shouldAutoOpen, markWatched, setAutoOpen, normalizeProgress, playFromHub } from "../../scripts/ui/welcome-tour.mjs";
+import { shouldAutoOpen, markWatched, setAutoOpen, normalizeProgress, playFromHub, openWelcomeTour } from "../../scripts/ui/welcome-tour.mjs";
 import { beginTour, endTour } from "../../scripts/shell/tour-session.mjs";
 import { CHAPTERS } from "../../scripts/tours/chapters.mjs";
 
@@ -127,7 +127,7 @@ test("two deferred marks both land", async () => {
 test("the hub is reachable from the settings footer, the Setup page and the ready hook", async () => {
   const { readFileSync } = await import("node:fs");
   const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
-  assert.match(read("scripts/ui/settings-window.mjs"), /data-action="tours"><i class="fa-solid fa-graduation-cap"><\/i> Tours<\/button><\/footer>/);
+  assert.match(read("scripts/ui/settings-window.mjs"), /data-action="tours"><i class="fa-solid fa-graduation-cap"><\/i> Tours<\/button>/);
   const workspace = read("scripts/ui/workspace.mjs");
   assert.match(workspace, /data-action="open-tours"/);
   assert.match(workspace, /action === "open-tours"\) \{ openWelcomeTour\(\)/);
@@ -165,4 +165,26 @@ test("a chapter that throws warns and brings the hub back", async () => {
   assert.equal(ok, false);
   assert.deepEqual(log, ["close", "reopen"]);
   assert.equal(warned.length, 1);
+});
+
+test("the tour is the GM's: no Tours button, no Setup card and no hub for a player", async () => {
+  const { settingsWindowHTML } = await import("../../scripts/ui/settings-window.mjs");
+  const model = (isGM) => ({ isGM, tabs: [{ id: "one", label: "One", icon: "", rows: [] }] });
+  assert.match(settingsWindowHTML(model(true)), /data-action="tours"/);
+  assert.doesNotMatch(settingsWindowHTML(model(false)), /data-action="tours"/);
+
+  const { Workspace } = await import("../../scripts/ui/workspace.mjs");
+  const env = { systemId: "pf2e", ready: true, dependencies: [], conflicts: [] };
+  const page = (isGM) => Object.assign(Object.create(Workspace.prototype), { host: { environment: () => env, recipes: () => [], catalogsOn: () => ({ on: 0, total: 7 }), acceptsEvents: () => false, enabled: () => false, isGM: () => isGM } }).setupHTML(env);
+  assert.match(page(true), /data-action="open-tours"/);
+  assert.doesNotMatch(page(false), /data-action="open-tours"/);
+
+  let made = 0;
+  const saved = { foundry: globalThis.foundry, game: globalThis.game };
+  globalThis.foundry = { applications: { api: { ApplicationV2: class { constructor() { made++; } render() {} } } } };
+  globalThis.game = { user: { isGM: false } };
+  try {
+    openWelcomeTour();
+    assert.equal(made, 0, "a player gets no hub");
+  } finally { Object.assign(globalThis, saved); }
 });

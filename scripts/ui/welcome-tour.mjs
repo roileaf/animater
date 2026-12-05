@@ -128,8 +128,9 @@ export function welcomeWindow(ApplicationV2) {
 }
 
 let WindowClass = null;
-// Opens the hub, or brings the one already open to the front.
+// Opens the hub, or brings the one already open to the front. The tour is the GM's: a player gets nothing.
 export function openWelcomeTour() {
+  if (globalThis.game?.user?.isGM !== true) return;
   const ApplicationV2 = globalThis.foundry?.applications?.api?.ApplicationV2;
   if (!ApplicationV2) return;
   if (hub?.rendered) { hub.bringToFront?.(); return; }

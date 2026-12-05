@@ -140,3 +140,14 @@ test('resetTourWrites puts the layer back to a snapshot: a dropped key reads and
   assert.equal(w.store.get('animater.quality'), 'high', 'nothing saved');
   endTour();
 });
+
+test('core settings (world time among them) are saved for real during a tour; the rest stay on this screen', async () => {
+  const w = fakeWorld();
+  beginTour('gm1');
+  await w.game.settings.set('core', 'time', 3600);
+  await w.game.settings.set('animater', 'quality', 'low');
+  assert.equal(w.store.get('core.time'), 3600, 'the world clock keeps moving');
+  assert.deepEqual(tourValue('core', 'time'), { has: false });
+  assert.equal(w.store.get('animater.quality'), 'high');
+  endTour();
+});

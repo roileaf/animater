@@ -18,7 +18,9 @@ export function onTourClockChange(fn) {
   return () => { listeners.delete(fn); };
 }
 
+// Outside a tour both setters do nothing: a step still finishing after Stop must not leave a clock for the next tour.
 export function setTourClock(values = {}) {
+  if (!isTouring()) return;
   for (const key of KEYS) {
     if (!(key in values)) continue;
     if (values[key] === null || values[key] === undefined) delete held[key];
@@ -29,6 +31,7 @@ export function setTourClock(values = {}) {
 export function clearTourClock() { held = {}; changed(); }
 // Replace everything the tour has set with `values` (a tourClock() snapshot, or null for nothing), redrawing once.
 export function replaceTourClock(values) {
+  if (!isTouring()) return;
   held = {};
   for (const key of KEYS) if (values?.[key] !== null && values?.[key] !== undefined) held[key] = values[key];
   changed();

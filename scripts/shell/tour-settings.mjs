@@ -1,4 +1,5 @@
-// While a tour runs, no setting is saved (Animater's or any other module's). game.settings.set writes into a layer that
+// While a tour runs, no setting is saved (Animater's or any other module's) except Foundry's own core.* ones, which pass
+// straight through so the world keeps going (its clock above all). game.settings.set writes into a layer that
 // lives on this screen only, and game.settings.get reads the layer first. When the tour ends the layer is dropped and
 // every layered key is replayed with its real value, read at that moment, so a real change made meanwhile shows.
 import { isTouring, onTourChange } from "./tour-session.mjs";
@@ -73,7 +74,7 @@ export function installTourSettings(game, { invalidate } = {}) {
     return get.call(this, namespace, key, ...rest);
   };
   settings.set = async function (namespace, key, value, ...rest) {
-    if (!isTouring()) return set.call(this, namespace, key, value, ...rest);
+    if (!isTouring() || namespace === "core") return set.call(this, namespace, key, value, ...rest);
     layer.set(`${namespace}.${key}`, { namespace, key, value });
     announce(namespace, key, value);
     active.invalidate?.();

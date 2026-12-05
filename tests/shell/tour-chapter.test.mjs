@@ -245,6 +245,94 @@ test('the context sets settings and the clock through the tour, and opens the se
   } finally { w.restore(); }
 });
 
+test('a step still running after Stop cannot write to the world: its set, clock and doc calls do nothing', async () => {
+  let release;
+  const slow = new Promise((r) => { release = r; });
+  const outcome = {};
+  const latePanel = { closed: 0, close: async () => { latePanel.closed++; } };
+  const chapter = chapterOf([{
+    kind: 'setup', say: 'Waits, then writes',
+    show: async (hand, ctx) => {
+      await slow;
+      for (const [name, call] of [['set', () => ctx.set('weatherFade', 1)], ['clock', () => ctx.clock({ hour: 3 })], ['doc', () => ctx.doc('Actor', { name: 'late' })], ['track', () => ctx.track(latePanel)]]) {
+        try { await call(); outcome[name] = 'ran'; } catch (err) { outcome[name] = err?.constructor?.name; }
+      }
+    },
+  }]);
+  const w = world();
+  try {
+    installTourSettings(globalThis.game, { invalidate: () => {} });
+    w.store.set('animater.weatherFade', 30);
+    const made = [];
+    globalThis.foundry.documents.Actor.create = async (data) => { made.push(data); return data; };
+    const result = playChapter('ch1', w.ops, { find: find(chapter), run });
+    await settle();
+    w.button('stop').click();
+    assert.equal(await result, 'stopped');
+    release();
+    await settle();
+    assert.equal(w.store.get('animater.weatherFade'), 30, 'the real setting is unchanged');
+    assert.ok(!w.log.includes('set animater.weatherFade'), 'nothing reached the real set');
+    assert.equal(tourClock(), null);
+    assert.deepEqual(made, [], 'no document made');
+    assert.deepEqual(outcome, { set: 'Interrupted', clock: 'Interrupted', doc: 'Interrupted', track: 'Interrupted' });
+    assert.equal(latePanel.closed, 1, 'a window the step opened after Stop is closed at once');
+  } finally { w.restore(); }
+});
+
+test('an extra step (row and field both set) is captioned by its own field, not its row', () => {
+  const registry = new Map([
+    ['animater.weather', { name: 'Weather', hint: 'Rain and snow.' }],
+    ['animater.weatherFade', { name: 'Weather fade', hint: 'How fast it eases in.' }],
+  ]);
+  const [step] = chapterSteps(chapterOf([{ kind: 'option', row: 'weather', field: 'weatherFade' }]), registry);
+  assert.equal(step.say, '<b>Weather fade</b> — How fast it eases in.');
+});
+
+test('a settings window already open before the tour is redrawn after the tour ends, with the real values', async () => {
+  const log = [];
+  const instances = new Map();
+  class Menu {
+    element = { querySelector: () => ({ click: () => {} }) };
+    async render(opts) { log.push(`render ${isTouring() ? 'touring' : 'real'}${opts?.force ? ' force' : ''}`); }
+    bringToFront() {}
+    async close() { log.push('close'); }
+  }
+  const mine = new Menu();
+  instances.set('m', mine);
+  const chapter = chapterOf([{ kind: 'setup', say: 'Settings', show: async (hand, ctx) => { assert.equal(await ctx.openSettings('weather'), mine); } }]);
+  const w = world();
+  try {
+    globalThis.game.settings.menus = new Map([['animater.settingsWindow', { type: Menu }]]);
+    globalThis.foundry.applications = { instances };
+    const result = playChapter('ch1', w.ops, { find: find(chapter), run });
+    await settle();
+    w.button('stop').click();
+    await result;
+    assert.deepEqual(log, ['render real'], 'not closed (it was the GM\'s), redrawn once, after the tour');
+    // A second tour does not redraw it again unless the tour brings it forward.
+    log.length = 0;
+    const plain = chapterOf([{ kind: 'show', say: 'One', show: async () => {} }]);
+    const again = playChapter('ch1', w.ops, { find: find(plain), run });
+    await settle();
+    w.button('stop').click();
+    await again;
+    assert.deepEqual(log, []);
+  } finally { w.restore(); }
+});
+
+test('a player cannot play a chapter', async () => {
+  let ran = false;
+  const chapter = chapterOf([{ kind: 'show', say: 'One', show: async () => { ran = true; } }]);
+  const w = world();
+  try {
+    globalThis.game.user.isGM = false;
+    assert.equal(await playChapter('ch1', w.ops, { find: find(chapter), run }), 'stopped');
+    assert.equal(ran, false);
+    assert.deepEqual(w.log, [], 'no tour, no practice scene, nothing cleared');
+  } finally { w.restore(); }
+});
+
 test('openSettingsTab opens the Animater settings window and clicks the tab button', async () => {
   const clicked = [];
   const instances = new Map();

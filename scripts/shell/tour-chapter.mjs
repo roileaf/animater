@@ -8,17 +8,18 @@ import { PRACTICE_OPS, clearPracticeScenes } from "./cutscene-practice-scene.mjs
 import { makePractice, clearPracticeDocs } from "./practice-docs.mjs";
 import { tourWrites, resetTourWrites } from "./tour-settings.mjs";
 import { setTourClock, replaceTourClock, tourClock } from "./tour-clock.mjs";
-import { runTour } from "../ui/tour-engine.mjs";
+import { runTour, Interrupted } from "../ui/tour-engine.mjs";
 import { chapterById } from "../tours/chapters.mjs";
 import { markWatched } from "../ui/welcome-tour.mjs";
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const warn = (message) => globalThis.ui?.notifications?.warn?.(message);
 
-// The engine's steps: an option step with a row (or field) is captioned by that setting's own name and hint.
+// The engine's steps: an option step is captioned by its setting's own name and hint: the field's (an extra under a
+// row), else the row's.
 export function chapterSteps(chapter, settingsRegistry, ctx = {}) {
   return (chapter?.steps ?? []).map((step) => {
-    const key = step.kind === "option" ? step.row ?? step.field : null;
+    const key = step.kind === "option" ? step.field ?? step.row : null;
     const reg = key ? settingsRegistry?.get?.(`${ID}.${key}`) : null;
     const say = reg ? `<b>${esc(reg.name)}</b> — ${esc(reg.hint)}` : step.say ?? "";
     return { say, show: (hand) => step.show?.(hand, ctx) };
@@ -27,16 +28,27 @@ export function chapterSteps(chapter, settingsRegistry, ctx = {}) {
 
 // Windows the tour opened itself, closed when it ends (they would show the tour's values afterwards).
 const opened = new Set();
+// Settings windows that were already open and that the tour brought forward: kept open, and redrawn once the tour has
+// ended so they show the real values again (the tour's own edits went into their inputs).
+const borrowed = new Set();
 // Animater settings, the same window as Configure Settings opens (brought forward if open), on the given tab. A tab's
 // button carries data-tab-button; its rows carry data-tab.
 export async function openSettingsTab(tabId) {
   const Menu = globalThis.game?.settings?.menus?.get?.(`${ID}.settingsWindow`)?.type;
   if (!Menu) return null;
   let app = [...(globalThis.foundry?.applications?.instances?.values?.() ?? [])].find((a) => a instanceof Menu);
-  if (app) app.bringToFront?.();
+  if (app) { app.bringToFront?.(); if (!opened.has(app)) borrowed.add(app); }
   else { app = new Menu(); opened.add(app); await app.render({ force: true }); }
   if (tabId) app.element?.querySelector?.(`[data-tab-button="${tabId}"]`)?.click?.();
   return app;
+}
+
+// Called after endTour(): a redraw while the tour's settings layer is on would read the tour's values again.
+async function redrawBorrowed() {
+  for (const app of [...borrowed]) {
+    borrowed.delete(app);
+    try { await app.render?.(); } catch (err) { console.warn("Animater | tour: a window did not redraw", err); }
+  }
 }
 
 async function closeOpened() {
@@ -53,27 +65,37 @@ const attempt = async (what, fn) => {
 
 export async function playChapter(id, ops = PRACTICE_OPS, { find = chapterById, run = runTour } = {}) {
   const chapter = find(id);
-  if (!chapter?.steps?.length || isTouring()) return "stopped";
   const game = globalThis.game;
+  // The tour is the GM's: a player is never offered it, and cannot start one.
+  if (game?.user?.isGM !== true || !chapter?.steps?.length || isTouring()) return "stopped";
   await attempt("clearing old practice scenes", () => clearPracticeScenes());
   await attempt("clearing old practice documents", () => clearPracticeDocs());
   // The scene to come back to: the one on this screen, else the active one.
   const beforeId = globalThis.canvas?.scene?.id ?? game.scenes?.active?.id ?? null;
-  let practice = null, result = "stopped", stage = "make";
+  let practice = null, result = "stopped", stage = "make", live = false;
   beginTour(game.user.id);
   try {
     practice = await ops.make();
     stage = "go";
     if (!(await ops.go(practice))) throw new Error("the practice scene could not be shown");
     stage = "play";
+    // A step goes on after Stop until it next touches the hand; once this play has stopped, whatever it asks of the
+    // context throws Interrupted, so a late write never reaches the real settings, clock or documents.
+    live = true;
+    const alive = (fn) => (...args) => { if (!live || !isTouring()) throw new Interrupted(); return fn(...args); };
     const ctx = {
       scene: practice,
-      set: (key, value, namespace = ID) => game.settings.set(namespace, key, value),
-      clock: setTourClock,
-      doc: makePractice,
-      openSettings: openSettingsTab,
-      // A window a step opened some other way (a panel from the controls): closed with the tour, like the settings window.
-      track: (app) => { if (app?.close) opened.add(app); return app; },
+      set: alive((key, value, namespace = ID) => game.settings.set(namespace, key, value)),
+      clock: alive(setTourClock),
+      doc: alive(makePractice),
+      openSettings: alive(openSettingsTab),
+      // A window a step opened some other way (a panel from the controls): closed with the tour, like the settings window
+      // (at once, when the step only gets to it after Stop).
+      track: (app) => {
+        if (live && isTouring()) { if (app?.close) opened.add(app); return app; }
+        void attempt("closing a window", () => app?.close?.());
+        throw new Interrupted();
+      },
     };
     result = await run({
       root: document.body,
@@ -83,7 +105,7 @@ export async function playChapter(id, ops = PRACTICE_OPS, { find = chapterById, 
         resetTourWrites(snap?.writes ?? []);
         replaceTourClock(snap?.clock ?? null);
       },
-      cleanup: closeOpened,
+      cleanup: () => { live = false; return closeOpened(); },
       lead: 700,
     }) === "finished" ? "finished" : "stopped";
   } catch (err) {
@@ -95,9 +117,11 @@ export async function playChapter(id, ops = PRACTICE_OPS, { find = chapterById, 
     result = "stopped";
     await closeOpened();
   } finally {
+    live = false;
     // The order matters: the tour session ends first (dropping its settings layer and clock and replaying the real
     // values), then its documents go, then the GM is put back on their scene before the practice scene is deleted.
     endTour();
+    await redrawBorrowed();
     await attempt("clearing the practice documents", () => clearPracticeDocs());
     const before = beforeId ? ops.scene(beforeId) : null;
     if (before && before.id !== practice?.id) await attempt("returning to the scene", () => ops.go(before));

@@ -83,3 +83,16 @@ test('the tour clock holds the ground too: how wet it is and how much snow lies,
   assert.equal(tourClock(), null);
   endTour();
 });
+
+test('a clock set outside a tour (a step finishing after Stop) is ignored, so the next tour starts clean', () => {
+  endTour();
+  const heard = [];
+  const off = onTourClockChange(() => heard.push('redraw'));
+  setTourClock({ hour: 12 });
+  replaceTourClock({ season: 'winter' });
+  assert.deepEqual(heard, [], 'nothing to redraw');
+  beginTour('gm1');
+  assert.equal(tourClock(), null, 'nothing carried into the next tour');
+  endTour();
+  off();
+});
