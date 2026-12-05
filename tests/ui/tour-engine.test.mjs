@@ -168,6 +168,21 @@ test("surface helpers reach the steps, and find falls back to the surface's find
   } finally { t.dom.restore(); }
 });
 
+test("a step's own surface reaches the hand and its find reveals for choose", async () => {
+  const el = { value: "", scrollIntoView() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }), dispatchEvent: () => true };
+  const got = [];
+  const t = start([{ say: "One", surface: (hand) => ({ own: typeof hand.click, find: async (selector) => (selector === "#revealed" ? el : null) }), show: async (h) => {
+    got.push(h.own);
+    await h.choose("#revealed", "picked");
+  } }], { surface: () => ({ own: "the tour's", find: async () => null }) });
+  try {
+    await settle(2600);
+    assert.deepEqual(got, ["function"], "the step's surface, not the tour's");
+    assert.equal(el.value, "picked", "the step's find revealed the element for choose");
+    t.button("stop").click(); await t.done;
+  } finally { t.dom.restore(); }
+});
+
 test("an interrupted drag still releases the pointer", async () => {
   const events = [];
   const target = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }), dispatchEvent: (e) => { events.push(["target", e.type]); return true; } };

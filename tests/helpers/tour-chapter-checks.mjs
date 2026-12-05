@@ -49,3 +49,47 @@ export async function withGlobals(over, fn) {
     for (const k of Object.keys(over)) { if (saved[k]) Object.defineProperty(globalThis, k, saved[k]); else delete globalThis[k]; }
   }
 }
+
+// Controls a step must never click (their effect leaves this screen or can't be undone inside the tour): point at them
+// instead. Fragments of the selector a click, tick or choose was given.
+export const FORBIDDEN = Object.freeze([
+  '[data-action="play"]', // catalog Play animation, the studio's Play at table
+  'catalog-state-reset', 'catalog-state-restore', // confirm and download
+  '[data-action="export"]', // download
+  'recipe-menu-share', 'recipe-menu-macro', 'studio-share', 'flags-copy', 'state-copy-flags', // the real clipboard
+  'flash-play-all',
+  '[data-act="present"]', '[data-q="show"]', // cutscenes shown to everyone
+  'studio-tether-canvas', // api.play broadcasts
+  'media-import', 'media-source-add', // FilePicker
+  'fx-preset-delete', 'player-block',
+]);
+// No click, tick or choose record whose selector holds a forbidden fragment.
+export function assertNoForbidden(did) {
+  for (const [name, selector] of did) {
+    if (!['click', 'tick', 'choose'].includes(name) || typeof selector !== 'string') continue;
+    for (const bad of FORBIDDEN) assert.ok(!selector.includes(bad), `${name} on ${selector} (forbidden: ${bad})`);
+  }
+}
+
+// A page root that has nothing on it.
+const fakeRoot = { querySelector: () => null, querySelectorAll: () => [] };
+// The Animater workspace object as the studio steps see it: drafts, dirty flags, a page and a render counter.
+export function fakeWorkspace() {
+  return { drafts: new Map(), dirty: new Set(), page: 'recipes', root: fakeRoot, render() { this.renders++; }, renders: 0, host: {}, stopEditorPreview() {} };
+}
+
+// Each step shown twice (as Replay would) with a recording hand, under the given game and document. `direct` holds every
+// game.settings.set call, which a chapter must never make (writes go through ctx.set).
+export async function runAll(steps, { game = {}, ctx = {}, document = undefined, doc = undefined } = {}) {
+  const { hand, did } = fakeHand();
+  const direct = [];
+  const settings = game.settings ?? (game.settings = {});
+  const had = Object.prototype.hasOwnProperty.call(settings, 'set'), was = settings.set;
+  settings.set = async (...args) => { direct.push(args); return args.at(-1); };
+  try {
+    await withGlobals({ game, document: document ?? doc ?? fakeRoot }, async () => {
+      for (const step of steps) for (let i = 0; i < 2; i++) await step.show?.(hand, ctx);
+    });
+  } finally { if (had) settings.set = was; else delete settings.set; }
+  return { did, direct };
+}

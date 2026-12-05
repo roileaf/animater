@@ -38,7 +38,9 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
   let pos = { x: innerWidth / 2, y: innerHeight / 2 };
   const place = (p, ms) => { cursor.style.transition = `transform ${ms}ms cubic-bezier(.4,.1,.2,1)`; cursor.style.transform = `translate(${p.x}px, ${p.y}px)`; pos = p; };
   place(pos, 0);
-  const make = (id) => {
+  // A step may bring its own surface (the welcome tour plays the finisher, flash and cutscene editors' steps in one
+  // tour): the hand's find then reveals through that one.
+  const make = (id, step = null) => {
     let extra = {};
     const check = () => { if (id !== run) throw new Interrupted(); };
     const setDown = (on) => { if (on) cursor.classList.add("is-down"); else cursor.classList.remove("is-down"); };
@@ -111,7 +113,7 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
       await pause(500);
     };
     const hand = { check, place, setDown, pause, moveTo, press, click, drag, find, choose, tick, type, scrubLabel };
-    extra = surface(hand) ?? {};
+    extra = (step?.surface ?? surface)(hand) ?? {};
     return { ...hand, ...extra, find };
   };
 
@@ -127,7 +129,7 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
     caption.querySelector('[data-tour="next"]').onclick = () => { if (index === steps.length - 1) return end("finished"); void go(index + 1); };
     caption.querySelector('[data-tour="stop"]').onclick = end;
     // Next waits until the step has been shown, so a step is never left half done.
-    try { await wait(lead); if (id === run) await steps[i].show(make(id)); } catch (error) { if (!(error instanceof Interrupted)) end(); }
+    try { await wait(lead); if (id === run) await steps[i].show(make(id, steps[i])); } catch (error) { if (!(error instanceof Interrupted)) end(); }
     if (id === run) { const next = caption.querySelector('[data-tour="next"]'); if (next) { next.disabled = false; next.removeAttribute("title"); } }
   };
   void go(0);

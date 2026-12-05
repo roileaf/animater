@@ -8,23 +8,11 @@
 import { ID } from "../core/model.mjs";
 import { starterRecipes } from "../core/presets.mjs";
 import { tourSequence } from "../shell/tour-local.mjs";
-import { doc, read, here, waitFor, point, settingsAside, quietly, offAndOn, tool, animaterControls, workspaceAt, WORKSPACE, hover, toScreen, onCanvas } from "./tour-kit.mjs";
+import { doc, read, here, waitFor, point, settingsAside, quietly, offAndOn, tool, animaterControls, workspaceAt, WORKSPACE, hover, toScreen, onCanvas, pair, aim } from "./tour-kit.mjs";
 
 const api = () => globalThis.game?.modules?.get?.(ID)?.api;
 const appById = (id) => globalThis.foundry?.applications?.instances?.get?.(id);
 
-// Aria and Brute, the practice scene's two tokens.
-function pair(ctx) {
-  const tokens = [...(ctx.scene?.tokens ?? [])];
-  return { aria: tokens.find((t) => t.name === "Aria") ?? null, brute: tokens.find((t) => t.name === "Brute") ?? null };
-}
-// Aria selected, Brute targeted: a preview plays from the one at the other.
-function aim(ctx) {
-  const { aria, brute } = pair(ctx);
-  try { aria?.object?.control?.({ releaseOthers: true }); } catch { /* not on the canvas */ }
-  try { brute?.object?.setTarget?.(true, { releaseOthers: true, groupSelection: false }); } catch { /* not on the canvas */ }
-  return { aria, brute };
-}
 // A stand-in for a lasting Animater play, so the hover tooltip has something to explain: a glow on the token, played
 // on this screen only and tagged as Animater's, then a moment for it to appear. Nothing without Sequencer. Its play()
 // is not awaited: Sequencer resolves it only once every section has settled, which for an effect is its end.

@@ -11,17 +11,45 @@ import { setTourClock, replaceTourClock, tourClock } from "./tour-clock.mjs";
 import { runTour, Interrupted } from "../ui/tour-engine.mjs";
 import { chapterById } from "../tours/chapters.mjs";
 import { markWatched } from "../ui/welcome-tour.mjs";
+import { SETTINGS_TABS } from "../ui/settings-window.mjs";
+import { hasJb2a, hasSequencer } from "../tours/tour-kit.mjs";
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const warn = (message) => globalThis.ui?.notifications?.warn?.(message);
+
+// What this world has, for a step's when(env) and a settings row's own when (the settings window's env, plus JB2A and
+// Sequencer).
+export function tourEnv() {
+  const game = globalThis.game;
+  const mods = game?.modules;
+  return {
+    isGM: game?.user?.isGM === true,
+    systemId: game?.system?.id ?? "",
+    modules: new Set([...(mods?.values?.() ?? mods ?? [])].filter((m) => m?.active).map((m) => m.id)),
+    jb2a: hasJb2a(),
+    sequencer: hasSequencer(),
+  };
+}
+
+const rowKey = (row) => row.world ?? row.local ?? row.menu ?? row.id;
+const ROWS = new Map(SETTINGS_TABS.flatMap((tab) => tab.rows.map((row) => [rowKey(row), row])));
+// A step plays only where it applies: its own when(env), and for an option step its settings row's when (a PF2e-only
+// row is left out on dnd5e, as the settings window leaves it out).
+const applies = (step, env) => {
+  if (!(step.when?.(env) ?? true)) return false;
+  if (step.kind !== "option") return true;
+  return ROWS.get(step.row)?.when?.(env) ?? true;
+};
 
 // The engine's steps: an option step is captioned by its setting's own name and hint: the field's (an extra under a
 // row), else the row's.
 // A row can be a menu (registerMenu), which game.settings.menus holds instead of the settings.
 // An item that is no setting (a button, a tool) gives its own name and hint through caption(). A step that needs a
 // module (needs(active)) plays only when that module is active; otherwise it says what turns it on and only pauses.
-export function chapterSteps(chapter, settingsRegistry, ctx = {}, menus = null, { active = (id) => globalThis.game?.modules?.get?.(id)?.active === true } = {}) {
-  return (chapter?.steps ?? []).map((step) => {
+// A step whose when(env) is false, or whose settings row's is, is left out. A step's own surface (an editor's hand
+// primitives) gets the hand and the chapter context.
+export function chapterSteps(chapter, settingsRegistry, ctx = {}, menus = null, { active = (id) => globalThis.game?.modules?.get?.(id)?.active === true, env = tourEnv() } = {}) {
+  return (chapter?.steps ?? []).filter((step) => applies(step, env)).map((step) => {
     const key = step.kind === "option" ? step.field ?? step.row : null;
     const full = `${ID}.${key}`;
     // A caption() that throws (a list not loaded yet) falls back to the step's own words, not a chapter that won't start.
@@ -32,7 +60,7 @@ export function chapterSteps(chapter, settingsRegistry, ctx = {}, menus = null, 
       if (step.without) say += ` <em>${esc(step.without)}</em>`;
       return { say, show: (hand) => hand.pause(1200) };
     }
-    return { say, show: (hand) => step.show?.(hand, ctx) };
+    return { say, show: (hand) => step.show?.(hand, ctx), surface: step.surface && ((hand) => step.surface(hand, ctx)) };
   });
 }
 
@@ -85,6 +113,9 @@ export async function playChapter(id, ops = PRACTICE_OPS, { find = chapterById, 
   let practice = null, result = "stopped", stage = "make", live = false;
   // Redraws of windows the GM already had open (a workspace), run once the tour has ended.
   const redraws = [];
+  // Editors a step holds (ctx.hold): snapshotted before each step with the settings and clock, put back by Back/Replay.
+  const holds = new Map();
+  const env = tourEnv();
   beginTour(game.user.id);
   try {
     practice = await ops.make();
@@ -114,18 +145,26 @@ export async function playChapter(id, ops = PRACTICE_OPS, { find = chapterById, 
         void attempt("redrawing a window", redraw);
         throw new Interrupted();
       },
+      // An editor's own snapshot and restore (a practice draft in the studio), under a key; null lets it go. Only a
+      // holder registered before a step's snapshot is put back when Back or Replay returns to that step.
+      hold: alive((key, holder) => { if (holder) holds.set(key, holder); else holds.delete(key); }),
+      env,
     };
     result = await run({
       root: document.body,
       stayOpen: true, // only Stop ends a chapter: the GM may try things beside it
 
-      steps: chapterSteps(chapter, game.settings.settings, ctx, game.settings.menus),
-      snapshot: () => ({ writes: tourWrites(), clock: tourClock() }),
+      steps: chapterSteps(chapter, game.settings.settings, ctx, game.settings.menus, { env }),
+      snapshot: () => ({
+        writes: tourWrites(), clock: tourClock(),
+        held: [...holds].flatMap(([k, h]) => { try { return [[k, h.snapshot()]]; } catch (err) { console.warn("Animater | tour: a snapshot failed", err); return []; } }),
+      }),
       restore: (snap) => {
         resetTourWrites(snap?.writes ?? []);
         replaceTourClock(snap?.clock ?? null);
+        for (const [k, s] of snap?.held ?? []) void attempt("putting an editor back", () => holds.get(k)?.restore(s));
       },
-      cleanup: () => { live = false; return closeOpened(); },
+      cleanup: () => { live = false; holds.clear(); return closeOpened(); },
       lead: 700,
     }) === "finished" ? "finished" : "stopped";
   } catch (err) {
@@ -138,6 +177,7 @@ export async function playChapter(id, ops = PRACTICE_OPS, { find = chapterById, 
     await closeOpened();
   } finally {
     live = false;
+    holds.clear();
     // The order matters: the tour session ends first (dropping its settings layer and clock and replaying the real
     // values), then its documents go, then the GM is put back on their scene before the practice scene is deleted.
     endTour();

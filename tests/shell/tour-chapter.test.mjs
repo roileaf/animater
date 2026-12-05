@@ -436,3 +436,75 @@ test('borrow after Stop runs the redraw at once and throws Interrupted', async (
     assert.equal(log.length, 1, 'and only once');
   } finally { w.restore(); }
 });
+
+const envOf = (systemId, extra = {}) => ({ isGM: true, systemId, modules: new Set(), jb2a: false, sequencer: false, ...extra });
+
+test('a step whose when is false is left out', () => {
+  const chapter = chapterOf([
+    { kind: 'show', say: 'Always' },
+    { kind: 'show', say: 'Needs JB2A', when: (env) => env.jb2a },
+    { kind: 'show', say: 'Sees the env', when: (env) => env.systemId === 'pf2e' },
+  ]);
+  assert.deepEqual(chapterSteps(chapter, new Map(), {}, null, { env: envOf('pf2e') }).map((s) => s.say), ['Always', 'Sees the env']);
+  assert.deepEqual(chapterSteps(chapter, new Map(), {}, null, { env: envOf('dnd5e', { jb2a: true }) }).map((s) => s.say), ['Always', 'Needs JB2A']);
+});
+
+test('an option step inherits its row\'s when: npcAbilities is left out on dnd5e and kept on pf2e', () => {
+  const registry = new Map([['animater.npcAbilities', { name: 'NPC abilities', hint: 'Animates them.' }]]);
+  const chapter = chapterOf([{ kind: 'show', say: 'One' }, { kind: 'option', row: 'npcAbilities' }, { kind: 'option', row: 'automatic' }]);
+  assert.deepEqual(chapterSteps(chapter, registry, {}, null, { env: envOf('dnd5e') }).map((s) => s.say), ['One', '']);
+  assert.deepEqual(chapterSteps(chapter, registry, {}, null, { env: envOf('pf2e') }).map((s) => s.say), ['One', '<b>NPC abilities</b> — Animates them.', '']);
+});
+
+test("a step's surface gets the hand and ctx", () => {
+  const ctx = { tag: 'ctx' };
+  const seen = [];
+  const [own, plain] = chapterSteps(chapterOf([
+    { kind: 'setup', say: 'Own', surface: (hand, c) => { seen.push([hand, c]); return { extra: true }; } },
+    { kind: 'setup', say: 'Plain' },
+  ]), new Map(), ctx, null, { env: envOf('pf2e') });
+  assert.deepEqual(own.surface('hand'), { extra: true });
+  assert.deepEqual(seen, [['hand', ctx]]);
+  assert.equal(plain.surface, undefined, 'no surface: the tour\'s own is used');
+});
+
+test('Back restores a holder registered before that step\'s snapshot, and leaves one registered later alone', async () => {
+  const holder = () => {
+    const h = { value: 0, restored: [], snapshot: () => h.value, restore: (s) => { h.restored.push(s); h.value = s; } };
+    return h;
+  };
+  const a = holder(), b = holder();
+  let ctxSeen = null;
+  const chapter = chapterOf([
+    { kind: 'setup', say: 'One', show: async (hand, ctx) => { ctxSeen = ctx; ctx.hold('a', a); a.value = 1; } },
+    { kind: 'setup', say: 'Two', show: async (hand, ctx) => { ctx.hold('b', b); a.value = 2; b.value = 5; } },
+    { kind: 'setup', say: 'Three', show: async () => { a.value = 3; b.value = 6; } },
+  ]);
+  const w = world();
+  try {
+    const result = playChapter('ch1', w.ops, { find: find(chapter), run });
+    await settle();
+    assert.equal(typeof ctxSeen.env?.systemId, 'string', 'ctx.env is the tour env');
+    w.button('next').click(); await settle();
+    w.button('next').click(); await settle();
+    assert.deepEqual([a.value, b.value], [3, 6]);
+    w.button('back').click(); await settle();
+    assert.deepEqual(a.restored, [1], 'a was held when step two was snapshotted: put back as it was then');
+    assert.deepEqual(b.restored, [], 'b came later: not touched');
+    w.button('stop').click();
+    await result;
+  } finally { w.restore(); }
+});
+
+test('ctx.hold after Stop throws Interrupted', async () => {
+  let late = null;
+  const chapter = chapterOf([{ kind: 'setup', say: 'Late', show: async (hand, ctx) => { late = ctx; await new Promise((r) => setTimeout(r, 60)); } }]);
+  const w = world();
+  try {
+    const result = playChapter('ch1', w.ops, { find: find(chapter), run });
+    await settle();
+    w.button('stop').click();
+    await result;
+    assert.throws(() => late.hold('studio', { snapshot: () => 1, restore() {} }), Interrupted);
+  } finally { w.restore(); }
+});

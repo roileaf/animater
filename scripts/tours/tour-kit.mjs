@@ -3,7 +3,10 @@
 //
 // Nothing here writes a real document or calls game.settings.set: settings go through ctx.set, windows a step opens are
 // handed to ctx.track and windows the GM already had open to ctx.borrow (tour-chapter.mjs).
-import { ID } from "../core/model.mjs";
+import { ID, validateRecipe } from "../core/model.mjs";
+import { Interrupted } from "../ui/tour-engine.mjs";
+import { JB2A_MODULES } from "../engines/camera/lens-friend-hit.mjs";
+import { TOUR_PRACTICE_ID, studioState, restoreStudio, stepSnapshot, restoreStep } from "../ui/finisher-tour.mjs";
 
 export const doc = () => globalThis.document;
 export const read = (key) => { try { return globalThis.game?.settings?.get?.(ID, key); } catch { return undefined; } };
@@ -142,6 +145,55 @@ export async function workspaceAt(hand, ctx, page) {
   await hand.click(`${WORKSPACE} [data-action="page"][data-page="${page}"]`);
   return WORKSPACE;
 }
+// The workspace object of the open Animater window, else null.
+export const workspaceOf = () => appById("animater-workspace")?.workspace ?? null;
+// The studio showing a practice draft (id tour-practice, which the workspace never saves, duplicates or deletes) on
+// `page`. The GM's own studio (their drafts, page, selection) is saved the first time a chapter play enters it, and put
+// back once the tour has ended (ctx.borrow); a workspace the tour opened itself closes with the tour. The practice
+// draft is held for Back and Replay (ctx.hold). Null when no workspace is open.
+// Saved per play, not per window: a second chapter play must save the GM's state as it is then.
+const studioSaved = new WeakMap();
+export function enterStudio(ctx, page, draft) {
+  const w = workspaceOf();
+  if (!w) return null;
+  let saved = studioSaved.get(ctx);
+  if (!saved) studioSaved.set(ctx, saved = new WeakMap());
+  if (!saved.has(w)) {
+    const state = studioState(w);
+    saved.set(w, state);
+    ctx.borrow?.(() => { restoreStudio(w, state); w.render(); });
+  }
+  // Held before anything changes: after Stop it throws Interrupted and the GM's studio is left as the tour put it back.
+  ctx.hold?.("studio", { snapshot: () => stepSnapshot(w), restore: (s) => restoreStep(w, s, page) });
+  w.stopEditorPreview?.();
+  w.drafts.set(TOUR_PRACTICE_ID, draft);
+  w.dirty.delete(TOUR_PRACTICE_ID);
+  Object.assign(w, { page, studio: true, selected: TOUR_PRACTICE_ID, stageIndex: 0, studioTime: 0, keyframeIndex: 0, keyframeFocus: false, studioSettings: false, previewMode: "recipe", studioPlaying: false, message: "" });
+  w.render();
+  return w;
+}
+
+// ---- catalogs: one selector set per catalog page kind. Values without brackets are data-action names, used as
+// `${WORKSPACE} [data-action="${v}"]`. PF2e has its own spell catalog; every other system (dnd5e, sf2e, Daggerheart,
+// Draw Steel) uses the D&D catalog workspace.
+export function catalogUi(systemId) {
+  if (systemId === "pf2e") return { select: "select-spell", exclude: "catalog-exclude", include: "card-include", use: "use-spell", copy: "copy-spell", auto: "catalog-auto", pause: "catalog-pause", motion: "catalog-motion", sound: "catalog-sound", volume: "input[data-catalog-volume]", search: 'input[data-search="spells"]' };
+  return { select: "dnd-select", exclude: "dnd-exclude", include: "dnd-include", use: "dnd-use", copy: "dnd-copy", auto: "dnd-auto", pause: null, motion: "dnd-motion", sound: "dnd-sound", volume: 'input[data-dnd-option="soundVolume"]', search: '[data-dnd-filter="search"]' };
+}
+
+// ---- playing a demo recipe locally
+export const hasJb2a = () => JB2A_MODULES.some((id) => globalThis.game?.modules?.get?.(id)?.active);
+export const hasSequencer = () => globalThis.game?.modules?.get?.("sequencer")?.active === true;
+// A one-stage practice recipe with core art (plays without JB2A): a cast plays on the source, anything else on the
+// targets.
+export function standIn(kind = "impact", art = "icons/svg/explosion.svg", extra = {}) {
+  return validateRecipe({ id: "tour-practice-play", name: "Practice", trigger: "manual", stages: [{ stageId: "a", kind, subject: kind === "cast" ? "source" : "targets", assets: [art], duration: 1200, ...extra }] });
+}
+// Local preview of a recipe on the controlled token and its targets (this screen only). Never throws: without the api,
+// Sequencer or the art the demo simply goes on.
+export async function previewRecipe(recipe) {
+  try { await globalThis.game?.modules?.get?.(ID)?.api?.preview?.(recipe); } catch { /* the demo goes on without it */ }
+}
 
 // ---- tokens on the practice scene
 // A demo on the canvas with the windows over it hidden, the tour's and the GM's alike, all but `keep` (a window the demo
@@ -181,6 +233,42 @@ export async function onCanvas(fn, { keep = [] } = {}) {
 }
 export const hover = (token, on) => { if (token?.object) globalThis.Hooks?.callAll?.("hoverToken", token.object, on); };
 export const toScreen = (p) => globalThis.canvas?.clientCoordinatesFromCanvas?.(p) ?? null;
+// A practice scene token by name, else null.
+const tokenNamed = (ctx, name) => [...(ctx?.scene?.tokens ?? [])].find((t) => t.name === name) ?? null;
+// Aria and Brute, the practice scene's two tokens.
+export function pair(ctx) {
+  return { aria: tokenNamed(ctx, "Aria"), brute: tokenNamed(ctx, "Brute") };
+}
+// One token selected, the other targeted: a preview plays from the one at the other.
+export function aim(ctx, from = "Aria", to = "Brute") {
+  const a = tokenNamed(ctx, from), b = tokenNamed(ctx, to);
+  try { a?.object?.control?.({ releaseOthers: true }); } catch { /* not on the canvas */ }
+  try { b?.object?.setTarget?.(true, { releaseOthers: true, groupSelection: false }); } catch { /* not on the canvas */ }
+  return { from: a, to: b };
+}
+// A practice creature on the practice scene at grid square (x, y) (the grid is 100): a practice actor (ctx.doc) and its
+// linked token. Made once by name, so Back and Replay find the same one. Null if it could not be made.
+export async function creature(ctx, { name, x, y, type } = {}) {
+  const there = tokenNamed(ctx, name);
+  if (there) return there;
+  const types = globalThis.game?.system?.documentTypes?.Actor ?? {};
+  try {
+    const actor = await ctx.doc("Actor", { name, type: type ?? (["npc", "character"].find((t) => t in types) ?? Object.keys(types)[0]), img: "icons/svg/mystery-man.svg" });
+    if (!actor) return null;
+    const [token] = await ctx.scene.createEmbeddedDocuments("Token", [{ name, actorId: actor.id, actorLink: true, x: x * 100, y: y * 100, texture: { src: "icons/svg/mystery-man.svg" } }]);
+    return token ?? null;
+  } catch (err) {
+    if (err instanceof Interrupted) throw err;
+    return null;
+  }
+}
+// The hand only moves an overlay and never makes hover events: these go to the element itself (a card's hover look).
+export function hoverEl(el, on) {
+  if (!el?.dispatchEvent) return;
+  const Ctor = globalThis.PointerEvent ?? Event;
+  // over/out bubble; enter/leave don't, as a real pointer's.
+  for (const type of on ? ["pointerover", "pointerenter"] : ["pointerout", "pointerleave"]) el.dispatchEvent(new Ctor(type, { bubbles: type === "pointerover" || type === "pointerout" }));
+}
 
 // ---- dialogs and the map
 // The ApplicationV2 window an element sits in, else null.

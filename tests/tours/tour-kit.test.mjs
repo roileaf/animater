@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { waitFor, quietly, offAndOn, values, workspaceAt, appOpen, WORKSPACE, onCanvas, clickOnMap, dragOnMap, scrollOnMap, trackDialog } from '../../scripts/tours/tour-kit.mjs';
-import { fakeHand, withGlobals } from '../helpers/tour-chapter-checks.mjs';
+import { waitFor, quietly, offAndOn, values, workspaceAt, appOpen, WORKSPACE, onCanvas, clickOnMap, dragOnMap, scrollOnMap, trackDialog, creature, previewRecipe, catalogUi, enterStudio, standIn, pair, aim } from '../../scripts/tours/tour-kit.mjs';
+import { fakeHand, withGlobals, fakeWorkspace } from '../helpers/tour-chapter-checks.mjs';
 
 test('waitFor gives null after its tries', async () => {
   await withGlobals({ document: { querySelector: () => null } }, async () => {
@@ -298,4 +298,108 @@ test("trackDialog hands the dialog's application to ctx.track", async () => {
     assert.deepEqual(tracked, [app]);
     assert.equal(await trackDialog(hand, { track: () => assert.fail() }, '.none', 2), null);
   });
+});
+
+test('creature makes the actor and token once', async () => {
+  const docs = [], tokens = [];
+  const scene = {
+    tokens,
+    createEmbeddedDocuments: async (type, list) => { const made = list.map((d) => ({ ...d, documentName: type })); tokens.push(...made); return made; },
+  };
+  const ctx = { scene, doc: async (type, data) => { docs.push([type, data]); return { id: `actor${docs.length}`, ...data }; } };
+  await withGlobals({ game: { system: { documentTypes: { Actor: { character: {}, npc: {}, hazard: {} } } } } }, async () => {
+    const first = await creature(ctx, { name: 'Goblin', x: 3, y: 4 });
+    const again = await creature(ctx, { name: 'Goblin', x: 9, y: 9 });
+    assert.equal(again, first, 'Back or Replay finds the one already made');
+    assert.deepEqual(docs, [['Actor', { name: 'Goblin', type: 'npc', img: 'icons/svg/mystery-man.svg' }]]);
+    assert.equal(tokens.length, 1);
+    assert.deepEqual({ ...first, documentName: undefined }, { name: 'Goblin', actorId: 'actor1', actorLink: true, x: 300, y: 400, texture: { src: 'icons/svg/mystery-man.svg' }, documentName: undefined });
+    await creature(ctx, { name: 'Ooze', x: 0, y: 0, type: 'hazard' });
+    assert.equal(docs[1][1].type, 'hazard');
+  });
+});
+
+test('previewRecipe never throws without the api', async () => {
+  const recipe = standIn();
+  assert.equal(recipe.id, 'tour-practice-play');
+  assert.deepEqual([recipe.stages[0].kind, recipe.stages[0].assets, recipe.stages[0].duration], ['impact', ['icons/svg/explosion.svg'], 1200]);
+  assert.equal(standIn('sprite').stages[0].subject, 'targets', 'a kind that keeps a subject plays on the targets');
+  await withGlobals({ game: { modules: new Map() } }, async () => {
+    assert.equal(await previewRecipe(recipe), undefined);
+  });
+  await withGlobals({ game: { modules: new Map([['animater', { api: { preview: async () => { throw new Error('Unknown recipe.'); } } }]]) } }, async () => {
+    assert.equal(await previewRecipe(recipe), undefined);
+  });
+  await withGlobals({ game: undefined }, async () => {
+    assert.equal(await previewRecipe(recipe), undefined);
+  });
+  const played = [];
+  await withGlobals({ game: { modules: new Map([['animater', { api: { preview: async (r) => { played.push(r); } } }]]) } }, async () => {
+    await previewRecipe(recipe);
+    assert.deepEqual(played, [recipe]);
+  });
+});
+
+test('catalogUi gives dnd selectors outside pf2e', () => {
+  assert.equal(catalogUi('pf2e').select, 'select-spell');
+  assert.equal(catalogUi('pf2e').search, 'input[data-search="spells"]');
+  for (const system of ['dnd5e', 'sf2e', 'daggerheart', 'draw-steel']) {
+    const ui = catalogUi(system);
+    assert.equal(ui.select, 'dnd-select');
+    assert.equal(ui.exclude, 'dnd-exclude');
+    assert.equal(ui.pause, null);
+    assert.equal(ui.volume, 'input[data-dnd-option="soundVolume"]');
+  }
+});
+
+test("enterStudio keeps the GM's drafts: the borrowed redraw puts the GM's draft, page and selection back", async () => {
+  const w = fakeWorkspace();
+  const mine = { id: 'mine', name: 'GM draft', stages: [{ stageId: 'x' }] };
+  w.drafts.set('mine', mine);
+  w.dirty.add('mine');
+  Object.assign(w, { page: 'recipes', studio: true, selected: 'mine', stageIndex: 2 });
+  const borrowed = [], holds = new Map();
+  const ctx = { borrow: (fn) => borrowed.push(fn), hold: (k, h) => { if (h) holds.set(k, h); else holds.delete(k); }, track() {} };
+  const instances = new Map([['animater-workspace', { workspace: w }]]);
+  await withGlobals({ foundry: { applications: { instances } } }, async () => {
+    const draft = standIn();
+    assert.equal(enterStudio(ctx, 'finishers', draft), w);
+    assert.equal(w.selected, 'tour-practice');
+    assert.equal(w.page, 'finishers');
+    assert.equal(w.studio, true);
+    assert.equal(w.stageIndex, 0);
+    assert.equal(w.drafts.get('tour-practice'), draft);
+    assert.equal(w.dirty.has('tour-practice'), false);
+    assert.ok(holds.has('studio'), 'the practice draft is held for Back and Replay');
+    enterStudio(ctx, 'recipes', draft);
+    assert.equal(borrowed.length, 1, 'saved and borrowed once per chapter play');
+    const renders = w.renders;
+    for (const redraw of borrowed) await redraw();
+    assert.equal(w.page, 'recipes');
+    assert.equal(w.selected, 'mine');
+    assert.equal(w.stageIndex, 2);
+    assert.deepEqual(w.drafts.get('mine'), mine);
+    assert.equal(w.drafts.has('tour-practice'), false, 'the practice draft is gone');
+    assert.ok(w.dirty.has('mine'), 'still unsaved');
+    assert.ok(w.renders > renders, 'redrawn');
+    // A second chapter play saves again.
+    const other = { ...ctx, borrow: (fn) => borrowed.push(fn) };
+    enterStudio(other, 'recipes', draft);
+    assert.equal(borrowed.length, 2);
+  });
+  await withGlobals({ foundry: { applications: { instances: new Map() } } }, async () => {
+    assert.equal(enterStudio(ctx, 'recipes', standIn()), null, 'no workspace: nothing to enter');
+  });
+});
+
+test('pair finds Aria and Brute; aim controls one and targets the other', () => {
+  const log = [];
+  const tok = (name) => ({ name, object: { control: (o) => log.push(['control', name, o]), setTarget: (on, o) => log.push(['target', name, on, o]) } });
+  const ctx = { scene: { tokens: [tok('Aria'), tok('Brute'), tok('Goblin')] } };
+  const { aria, brute } = pair(ctx);
+  assert.equal(aria.name, 'Aria');
+  assert.equal(brute.name, 'Brute');
+  aim(ctx, 'Goblin', 'Aria');
+  assert.deepEqual(log, [['control', 'Goblin', { releaseOthers: true }], ['target', 'Aria', true, { releaseOthers: true, groupSelection: false }]]);
+  assert.doesNotThrow(() => aim({}));
 });
