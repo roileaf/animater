@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { waitFor, quietly, workspaceAt, appOpen, WORKSPACE } from '../../scripts/tours/tour-kit.mjs';
+import { waitFor, quietly, offAndOn, values, workspaceAt, appOpen, WORKSPACE } from '../../scripts/tours/tour-kit.mjs';
 import { fakeHand, withGlobals } from '../helpers/tour-chapter-checks.mjs';
 
 test('waitFor gives null after its tries', async () => {
@@ -129,4 +129,49 @@ test('appOpen tracks the app by id', async () => {
     assert.ok(await appOpen(hand, { track: (a) => tracked.push(a) }, 'animater-x'));
   });
   assert.deepEqual(tracked, [app]);
+});
+
+// The runner's interruption (Next, Back or Stop during a pause), and a world whose settings ctx.set writes.
+class Interrupted extends Error {}
+function settingsWorld(start) {
+  const stored = new Map(Object.entries(start));
+  const sets = [];
+  const over = { document: { querySelector: () => null, querySelectorAll: () => [] }, game: { settings: { get: (ns, key) => stored.get(key) } } };
+  const ctx = { set: async (k, v) => { sets.push([k, v]); stored.set(k, v); return v; } };
+  return { over, ctx, sets };
+}
+function interrupting(ms, onStop = () => {}) {
+  const { hand } = fakeHand();
+  const pause = hand.pause;
+  hand.pause = async (t) => { if (t === ms) { onStop(); throw new Interrupted(); } return pause(t); };
+  return hand;
+}
+
+test('offAndOn stopped while off puts the starting value back through ctx.set', async () => {
+  const w = settingsWorld({ a: true });
+  await withGlobals(w.over, () => assert.rejects(offAndOn(interrupting(1800), w.ctx, 'a'), Interrupted));
+  assert.deepEqual(w.sets, [['a', false], ['a', true]]);
+});
+
+test('offAndOn run through writes no extra value', async () => {
+  const w = settingsWorld({ a: true });
+  const { hand } = fakeHand();
+  await withGlobals(w.over, () => offAndOn(hand, w.ctx, 'a'));
+  assert.deepEqual(w.sets, [['a', false], ['a', true]]);
+});
+
+test('values stopped mid-way puts the starting value back', async () => {
+  const w = settingsWorld({ v: 'mid' });
+  await withGlobals(w.over, () => assert.rejects(values(interrupting(2200), w.ctx, 'v', ['low', 'high']), Interrupted));
+  assert.deepEqual(w.sets, [['v', 'low'], ['v', 'mid']]);
+});
+
+test('after a Stop ctx.set throws: the put-back swallows it and the interruption still comes out', async () => {
+  const w = settingsWorld({ a: true });
+  let stopped = false;
+  const ctx = { set: async (k, v) => { if (stopped) throw new Interrupted(); w.sets.push([k, v]); } };
+  await withGlobals(w.over, () => assert.rejects(offAndOn(interrupting(1800, () => { stopped = true; }), ctx, 'a'), Interrupted));
+  stopped = false;
+  await withGlobals(w.over, () => assert.rejects(values(interrupting(1800, () => { stopped = true; }), ctx, 'a', [false], 1800), Interrupted));
+  assert.deepEqual(w.sets, [['a', false], ['a', false]], 'only the demo writes landed');
 });

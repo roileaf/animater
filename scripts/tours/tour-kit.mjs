@@ -58,18 +58,33 @@ export async function setting(hand, ctx, key, value) {
   await point(hand, control(key));
   await quietly(ctx, key, value);
 }
+// Next, Back or Stop mid-way (Interrupted out of a pause) puts back the value a demo started from, straight through
+// the layer: after a Stop ctx.set itself throws, and the layer drops the write anyway.
+async function putBack(ctx, key, was) {
+  if (was === undefined) return;
+  try { await quietly(ctx, key, was); } catch { /* stopped: the layer restores it */ }
+}
 // Off, a look, then on again (a row's switch).
 export async function offAndOn(hand, ctx, key, { off = 1800, on = 2200 } = {}) {
-  await setting(hand, ctx, key, false);
-  await hand.pause(off);
-  await setting(hand, ctx, key, true);
-  await hand.pause(on);
+  const was = read(key);
+  let done = false;
+  try {
+    await setting(hand, ctx, key, false);
+    await hand.pause(off);
+    await setting(hand, ctx, key, true);
+    await hand.pause(on);
+    done = true;
+  } finally { if (!done) await putBack(ctx, key, was); }
 }
 // Each value in turn with a look at it, then back to what it was.
 export async function values(hand, ctx, key, list, ms = 2200) {
   const was = read(key);
-  for (const value of list) { await setting(hand, ctx, key, value); await hand.pause(ms); }
-  if (was !== undefined && was !== list.at(-1)) await setting(hand, ctx, key, was);
+  let done = false;
+  try {
+    for (const value of list) { await setting(hand, ctx, key, value); await hand.pause(ms); }
+    if (was !== undefined && was !== list.at(-1)) await setting(hand, ctx, key, was);
+    done = true;
+  } finally { if (!done) await putBack(ctx, key, was); }
 }
 
 // ---- the Animater controls' buttons and the windows they open

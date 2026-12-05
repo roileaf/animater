@@ -19,11 +19,28 @@ function aim(ctx) {
   try { aria?.object?.control?.({ releaseOthers: true }); } catch { /* not on the canvas */ }
   try { brute?.object?.setTarget?.(true, { releaseOthers: true, groupSelection: false }); } catch { /* not on the canvas */ }
 }
-// Clicked when it is on screen and enabled; otherwise the hand only points at it.
+// Clicked when it is on screen and enabled (true); otherwise the hand only points at it.
 async function press(hand, selector) {
   const el = here(selector);
-  if (el && !el.disabled) await hand.click(selector);
-  else await point(hand, selector);
+  if (el && !el.disabled) { await hand.click(selector); return true; }
+  await point(hand, selector);
+  return false;
+}
+// A switch pressed off, a look, then back on. Next, Back or Stop between the presses (Interrupted out of a pause)
+// flips it back at once, with a plain click: the hand is interrupted by then.
+async function twice(hand, selector, ms) {
+  let clicks = 0;
+  try {
+    if (await press(hand, selector)) clicks++;
+    await hand.pause(ms);
+    if (await press(hand, selector)) clicks++;
+    await hand.pause(ms);
+  } finally {
+    if (clicks % 2) {
+      const el = here(selector);
+      if (el && !el.disabled) { try { el.click?.(); } catch { /* the tour's settings layer restores it */ } }
+    }
+  }
 }
 
 const at = (selector) => `${WORKSPACE} ${selector}`;
@@ -40,7 +57,8 @@ const step = (kind, say, show) => ({ kind, say, show });
 
 const SHOW = [
   step("show", "The Setup page gets Animater ready, and then spells animate the moment they are cast.", async (hand, ctx) => {
-    if (await setupPage(hand, ctx)) await point(hand, DEPS);
+    if (!(await setupPage(hand, ctx))) return;
+    await point(hand, DEPS);
     aim(ctx);
     const ember = starterRecipes().find((r) => r.name === "Ember shot");
     try { if (ember) await api()?.preview?.(ember); } catch { /* no JB2A, or nothing to play it from */ }
@@ -65,25 +83,19 @@ const SETUP = [
     if (appById("animater-workspace")?.workspace?.host?.reviewing?.()) { await point(hand, restore); return; }
     await press(hand, restore);
     await hand.click(page("recipes"));
+    // The Recipes page renders after the click: its New recipe button says it came.
+    await waitFor(hand, at('[data-action="new"]'));
     await hand.pause(1800);
     await hand.click(page("setup"));
     await waitFor(hand, DEPS);
   }),
   step("setup", "Tokenshade filters and FXMaster scene effects can join catalog animations, each with its own switch.", async (hand, ctx) => {
     if (!(await setupPage(hand, ctx))) return;
-    for (const key of ["catalogTokenFx", "catalogSceneFx"]) {
-      await press(hand, fx(key));
-      await hand.pause(900);
-      await press(hand, fx(key));
-      await hand.pause(900);
-    }
+    for (const key of ["catalogTokenFx", "catalogSceneFx"]) await twice(hand, fx(key), 900);
   }),
   step("setup", "Your own recipes can play automatically too, beside the catalogs.", async (hand, ctx) => {
     if (!(await setupPage(hand, ctx))) return;
-    await press(hand, at('[data-action="automation"]'));
-    await hand.pause(1200);
-    await press(hand, at('[data-action="automation"]'));
-    await hand.pause(1200);
+    await twice(hand, at('[data-action="automation"]'), 1200);
   }),
 ];
 

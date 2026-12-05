@@ -17,8 +17,8 @@ test('S2 claims only workspace.setup and is show then setup', () => {
 
 // A world for S2: a page where every element is on screen (disabled where `disabled` says), the workspace instance
 // (if any), and a ctx that records its writes.
-function world({ disabled = () => false, instance, preview } = {}) {
-  const direct = [], previews = [], sets = [], tracked = [], borrowed = [];
+function world({ disabled = () => false, missing = () => false, instance, preview } = {}) {
+  const direct = [], previews = [], sets = [], tracked = [], borrowed = [], plain = [];
   const token = (name) => ({ name, object: { center: { x: 100, y: 100 }, control() {}, setTarget() {} } });
   const instances = new Map();
   if (instance) instances.set('animater-workspace', instance);
@@ -30,7 +30,7 @@ function world({ disabled = () => false, instance, preview } = {}) {
       keybindings: { actions: new Map() },
     },
     document: {
-      querySelector: (sel) => ({ disabled: disabled(sel) }),
+      querySelector: (sel) => (missing(sel) ? null : { disabled: disabled(sel), click: () => { plain.push(sel); } }),
       querySelectorAll: (sel) => (/an-dependency/.test(sel) ? [{}, {}] : []),
       dispatchEvent: () => true,
     },
@@ -47,7 +47,7 @@ function world({ disabled = () => false, instance, preview } = {}) {
     track: (a) => { tracked.push(a); return a; },
     borrow: (f) => { borrowed.push(f); },
   };
-  return { over, ctx, direct, previews, sets, tracked, borrowed };
+  return { over, ctx, direct, previews, sets, tracked, borrowed, plain };
 }
 
 const clicked = (did, re) => did.some(([n, sel]) => n === 'click' && re.test(sel));
@@ -99,6 +99,58 @@ test('without JB2A the show step still runs', async () => {
     for (const step of SETUP_STEPS) await step.show(hand, w.ctx);
   });
   assert.equal(w.direct.length, 0);
+});
+
+// The runner's interruption (Next, Back or Stop during a pause).
+class Interrupted extends Error {}
+function interrupting(ms) {
+  const { hand, did } = fakeHand();
+  const pause = hand.pause;
+  hand.pause = async (t) => { if (t === ms) throw new Interrupted(); return pause(t); };
+  return { hand, did };
+}
+const fxStep = SETUP_STEPS.find((s) => /Tokenshade filters/.test(s.say));
+const ownStep = SETUP_STEPS.find((s) => /Your own recipes/.test(s.say));
+
+test('stopped between the two presses, a switch is flipped back (an even number of clicks)', async () => {
+  for (const [step, ms, re] of [[fxStep, 900, /catalogTokenFx/], [ownStep, 1200, /data-action="automation"/]]) {
+    const w = world();
+    const { hand, did } = interrupting(ms);
+    await withGlobals(w.over, () => assert.rejects(step.show(hand, w.ctx), Interrupted));
+    const byHand = did.filter(([n, sel]) => n === 'click' && re.test(sel)).length;
+    const plain = w.plain.filter((sel) => re.test(sel)).length;
+    assert.equal(byHand, 1, 'one press before the stop');
+    assert.equal(plain, 1, 'flipped back with a plain click');
+    assert.equal((byHand + plain) % 2, 0);
+  }
+});
+
+test('stopped after a press that only pointed, nothing is flipped back', async () => {
+  const w = world({ disabled: (sel) => /automation/.test(sel) });
+  const { hand, did } = interrupting(1200);
+  await withGlobals(w.over, () => assert.rejects(ownStep.show(hand, w.ctx), Interrupted));
+  assert.ok(!did.some(([n, sel]) => n === 'click' && /automation/.test(sel)));
+  assert.equal(w.plain.length, 0);
+});
+
+test('when the Setup page never renders, the show step skips the aim and the preview', async () => {
+  const w = world({ missing: (sel) => /data-setup="dependencies"|an-root/.test(sel) });
+  const { hand } = fakeHand();
+  await withGlobals(w.over, () => SETUP_STEPS[0].show(hand, w.ctx));
+  assert.equal(w.previews.length, 0);
+});
+
+test('Add missing starter recipes waits for the Recipes page before going back to Setup', async () => {
+  // A Recipes page that is slow to come: its New recipe button never shows here, so the wait runs its full length.
+  const w = world({ missing: (sel) => /data-action="new"/.test(sel) });
+  const { hand, did } = fakeHand();
+  const step = SETUP_STEPS.find((s) => /starter recipes/.test(s.say));
+  await withGlobals(w.over, () => step.show(hand, w.ctx));
+  const rec = did.findIndex(([n, sel]) => n === 'click' && /data-page="recipes"/.test(sel));
+  const back = did.findIndex(([n, sel], i) => i > rec && n === 'click' && /data-page="setup"/.test(sel));
+  assert.ok(rec >= 0 && back > rec);
+  assert.ok(did.slice(rec, back).filter(([n, ms]) => n === 'pause' && ms === 100).length >= 30, 'it waited for the Recipes page');
+  assert.ok(did.slice(rec, back).some(([n, ms]) => n === 'pause' && ms === 1800));
 });
 
 test("the Setup page's dependency grid has its data hook", () => {
