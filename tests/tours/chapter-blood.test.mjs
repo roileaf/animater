@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chapterById } from '../../scripts/tours/chapters.mjs';
-import { BLOOD_STEPS } from '../../scripts/tours/chapter-blood.mjs';
+import { BLOOD_STEPS, colourRows } from '../../scripts/tours/chapter-blood.mjs';
+import { Interrupted } from '../../scripts/ui/tour-engine.mjs';
 import { SETTINGS_TABS } from '../../scripts/ui/settings-window.mjs';
 import { fakeWorld, runTwice } from '../helpers/tour-world.mjs';
 import { fakeHand, expectedOptions, assertCaptions, assertNoForbidden } from '../helpers/tour-chapter-checks.mjs';
@@ -112,4 +113,70 @@ test('floorBloodForever is the only explain-only step', () => {
 
 test('no say repeats a hint', () => {
   assertCaptions(BLOOD_STEPS);
+});
+
+test('the stage wipes the blood Splat dressed the practice scene with, without a send', async () => {
+  const w = fakeWorld();
+  try {
+    w.scene.flags.animater = { bloodDressed: [[1, 2, 3]], bloodKept: [[4]] };
+    await BLOOD_STEPS[0].show(fakeHand().hand, w.ctx);
+    assert.deepEqual(w.scene.flags.animater.bloodDressed, []);
+    assert.deepEqual(w.scene.flags.animater.bloodKept, []);
+    assert.deepEqual(w.world, []);
+  } finally { w.restore(); }
+});
+
+test('a cut-short run whose step began again puts no setting back late', async () => {
+  const w = fakeWorld({ values: { bloodTrail: true } });
+  try {
+    const step = BLOOD_STEPS.find((s) => s.row === 'bloodTrail' && !s.field);
+    // The first run sleeps in its first pause until Back runs the step again.
+    let wake;
+    const first = { ...fakeHand().hand, pause: () => new Promise((_, reject) => { wake = () => reject(new Interrupted()); }) };
+    const cut = step.show(first, w.ctx);
+    while (!wake) await new Promise((r) => setTimeout(r, 0));
+    await step.show(fakeHand().hand, w.ctx);
+    const before = w.sets.length;
+    wake();
+    await assert.rejects(cut, Interrupted);
+    assert.equal(w.sets.length, before, 'the stale run set nothing');
+  } finally { w.restore(); }
+});
+
+test('the colour menu edits the row Brute bleeds and ticks No blood on another', async () => {
+  const w = fakeWorld();
+  try {
+    await BLOOD_STEPS[0].show(fakeHand().hand, w.ctx);
+    assert.deepEqual(colourRows(w.ctx), ['default', 'humanoid'], 'a practice NPC with no type bleeds the Anything else row');
+    w.brute.actor.system.traits = { value: ['dragon'] };
+    assert.deepEqual(colourRows(w.ctx), ['dragon', 'humanoid']);
+    w.brute.actor.system.traits = { value: ['humanoid'] };
+    assert.deepEqual(colourRows(w.ctx), ['humanoid', 'giant']);
+    delete w.brute.actor.system.traits;
+    // The menu on the page: the button and the window answer.
+    globalThis.foundry.applications.instances.set('animater-blood-colors', { id: 'animater-blood-colors', close: async () => {} });
+    const was = globalThis.document.querySelector;
+    globalThis.document.querySelector = (sel) => (sel.includes('[data-menu="bloodColorsMenu"]') || sel.startsWith('#animater-blood-colors')
+      ? { click() {}, scrollIntoView() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }), closest: () => null, dataset: {}, checked: false }
+      : was(sel));
+    const { hand, did } = fakeHand();
+    await BLOOD_STEPS.find((s) => s.row === 'bloodColorsMenu').show(hand, w.ctx);
+    assert.ok(did.some(([n, sel, v]) => n === 'choose' && sel.includes('[data-blood-type="default"]') && sel.includes('color-default') && v === '#2f6bd8'));
+    assert.ok(did.some(([n, sel]) => n === 'tick' && sel.includes('none-humanoid')));
+    assert.ok(did.some(([n, sel]) => n === 'click' && sel.includes('button[type="submit"]')));
+  } finally { w.restore(); }
+});
+
+test('a hit on a Brute with no readable health says so once', async () => {
+  const w = fakeWorld();
+  const warned = [], warn = console.warn;
+  console.warn = (...a) => { warned.push(a.join(' ')); };
+  try {
+    await BLOOD_STEPS[0].show(fakeHand().hand, w.ctx);
+    delete w.brute.actor.system.attributes;
+    const step = BLOOD_STEPS.find((s) => s.field === 'floorBloodAmount');
+    await step.show(fakeHand().hand, w.ctx);
+    await step.show(fakeHand().hand, w.ctx);
+    assert.equal(warned.filter((m) => m.includes('no health')).length, 1);
+  } finally { console.warn = warn; w.restore(); }
 });

@@ -8,9 +8,10 @@
 // drew, and turns "Splatter decides" off through ctx.set where Splatter is active: with it on, Animater's own floor
 // blood is off and Splat would call Splatter's unmuted code. Settings go through ctx.set, the rain through ctx.clock;
 // option steps carry no `say` (their caption is the setting's own).
+import { ID } from "../core/model.mjs";
 import { Interrupted } from "../ui/tour-engine.mjs";
 import { hpState } from "../systems/hp-state.mjs";
-import { BLOOD_TYPES } from "../engines/motion/blood-colors.mjs";
+import { BLOOD_TYPES, DEFAULT_BLOOD, creatureBloodType } from "../engines/motion/blood-colors.mjs";
 import { RAIN } from "./chapter-weather.mjs";
 import {
   read, here, waitFor, point, control, quietly, setting, SETTINGS, tool, animaterControls, appOpen, closeApp, onCanvas, appOf, api,
@@ -45,12 +46,14 @@ async function clickIf(hand, sel, tries = 10) {
   await hand.click(sel);
   return true;
 }
-// A setting a demo changed, put back through the layer when Next, Back or Stop cut it short (never clicked back).
+// A setting a demo changed, put back through the layer when Next, Back or Stop cut it short (never clicked back), and
+// only while no later run of the play has begun: a late put-back after Back or Replay would undo what the new run set.
 async function keeping(ctx, keys, fn) {
   const was = keys.map((key) => [key, read(key)]);
+  const mine = current.get(ctx);
   let done = false;
   try { await fn(); done = true; } finally {
-    if (!done) for (const [key, value] of was) if (value !== undefined) { try { await quietly(ctx, key, value); } catch { /* stopped: the layer restores it */ } }
+    if (!done && (mine?.() ?? true)) for (const [key, value] of was) if (value !== undefined) { try { await quietly(ctx, key, value); } catch { /* stopped: the layer restores it */ } }
   }
 }
 // Off with a look, then on with a look (`look(on)`), then back to what it was if it wasn't on.
@@ -102,6 +105,13 @@ function rain(ctx, on) {
   rained.delete(ctx);
   ctx.clock({ weather: null });
 }
+// The blood Splat dressed the practice scene with (and any kept blood), wiped as Clear wipes it but only from the
+// practice scene's flags: nothing is sent, so other screens are never told.
+async function clearDressed(ctx) {
+  const own = ctx.scene?.flags?.[ID] ?? {};
+  if (!own.bloodDressed?.length && !own.bloodKept?.length) return;
+  await safe("the splatted blood", () => ctx.scene.update({ [`flags.${ID}.bloodDressed`]: [], [`flags.${ID}.bloodKept`]: [] }));
+}
 // Every step starts from the same field: Brute back with a practice NPC actor at full health, automatic play on, no
 // floor blood drawn, Animater's own blood deciding, no rain and nothing selected.
 async function stage(hand, ctx) {
@@ -110,6 +120,7 @@ async function stage(hand, ctx) {
   await practiceCreature(ctx, "Brute");
   await restoreCreatures(ctx);
   await quietly(ctx, "automatic", true);
+  await clearDressed(ctx);
   wipeFloor();
   if (globalThis.game?.modules?.get?.("splatter")?.active && read("splatterSync")) await quietly(ctx, "splatterSync", false);
   if (rained.has(ctx)) rain(ctx, false);
@@ -123,10 +134,15 @@ function shareOf(actor) {
 }
 // Brute's health set to a share of his maximum, through the real updateActor path.
 const hurtTo = (ctx, left) => safe("Brute's health", () => setHp(brute(ctx)?.actor, left));
+// A hit with no readable health does nothing: said once, so a demo that shows nothing can be traced.
+let noHealthSaid = false;
 // A hit: 15% of his health off. One that would drop him heals him first (the kill path is Combat drama's).
 async function hit(ctx) {
   const actor = brute(ctx)?.actor, now = shareOf(actor);
-  if (now === null) return;
+  if (now === null) {
+    if (!noHealthSaid) { noHealthSaid = true; console.warn("Animater | tour: Brute has no health the Blood chapter can read, so its hits draw no blood"); }
+    return;
+  }
   let from = now;
   if (from - 0.15 < 0.05) { await hurtTo(ctx, 1); from = 1; }
   await hurtTo(ctx, from - 0.15);
@@ -145,6 +161,15 @@ async function bruteWalks(hand, ctx, ms = 3000) {
   });
 }
 
+// The two Blood colours rows the menu demo edits: the type Brute bleeds (as the module reads it: his traits or type,
+// then his name; a type with no row of its own is the "Anything else" row), and another row to bleed nothing.
+export function colourRows(ctx) {
+  let type = "default";
+  try { type = creatureBloodType({ system: globalThis.game?.system?.id ?? "", actor: brute(ctx)?.actor ?? null, name: brute(ctx)?.name ?? "Brute" }); } catch { /* the default row */ }
+  if (!Object.hasOwn(DEFAULT_BLOOD, type)) type = "default";
+  const other = BLOOD_TYPES.map(({ key }) => key).find((key) => key !== type && key !== "default");
+  return [type, other];
+}
 // ---- the Blood palette: a DialogV2 the control's button opens, found by its title and closed with the tour
 const paletteApp = () => [...(globalThis.foundry?.applications?.instances?.values?.() ?? [])].find((a) => a?.rendered && a.options?.window?.title === PALETTE_TITLE) ?? null;
 const closePalette = () => { try { void paletteApp()?.close?.(); } catch { /* closed */ } };
@@ -206,7 +231,12 @@ const SETUP = [
         sel = await palette(hand, ctx);
         if (sel && await clickIf(hand, `${sel} ${BUTTON("toolClearBlood")}`, 5)) await onField(() => hand.pause(1500));
       } finally {
-        if (mine?.() ?? true) { closePalette(); releaseAll(); }
+        if (mine?.() ?? true) {
+          closePalette();
+          releaseAll();
+          // Cut short between Splat and Clear: the splatted blood goes too (the next stage would wipe it as well).
+          try { await clearDressed(ctx); } catch { /* stopped: the practice scene goes with the tour */ }
+        }
       }
     } },
   { kind: "setup", say: "A token can bleed its own colour, set on its sheet.",
@@ -234,13 +264,14 @@ const opt = (row, field, demo, more = {}) => optionStep(TAB, row, field, demo, {
 const explain = (row, field) => opt(row, field, async (hand) => { await point(hand, control(field)); await hand.pause(1500); }, { explainOnly: true });
 
 const OPTIONS = [
-  // The menu: the first type's colour changed and the second bleeding nothing, saved (the layer keeps it on this screen).
+  // The menu: the colour of the row Brute bleeds changed and another row bleeding nothing, saved (the layer keeps it on
+  // this screen); the hit after it bleeds the new colour.
   opt("bloodColorsMenu", null, async (hand, ctx) => {
     const mine = current.get(ctx);
     try {
       if (!(await clickIf(hand, MENU))) return;
       if (!(await appOpen(hand, ctx, COLORS_ID))) return;
-      const [[first], [second]] = BLOOD_TYPES;
+      const [first, second] = colourRows(ctx);
       const colour = `${COLORS} .an-blood-row[data-blood-type="${first}"] input[name="color-${first}"]`;
       const none = `${COLORS} .an-blood-row[data-blood-type="${second}"] input[name="none-${second}"]`;
       if (here(colour)) await hand.choose(colour, "#2f6bd8");
