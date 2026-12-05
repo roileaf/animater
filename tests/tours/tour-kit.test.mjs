@@ -740,3 +740,40 @@ test("STRIKE and RUSH pass the module's own recipe check (a stage with no art pl
   assert.doesNotThrow(() => validateRecipe(STRIKE));
   assert.doesNotThrow(() => validateRecipe(RUSH));
 });
+
+test("fieldBeside centres the practice tokens left of the settings window, zoomed to fit there, never past full size", async () => {
+  const { fieldBeside } = await import('../../scripts/tours/tour-kit.mjs');
+  const pans = [];
+  const scene = { id: 'p', grid: { size: 100 }, tokens: [{ x: 1000, y: 800, width: 1, height: 1 }, { x: 1500, y: 800, width: 1, height: 1 }, { x: 0, y: 0, hidden: true }] };
+  // The practice scene opens zoomed far out: the camera comes in to fit, whatever the zoom was.
+  await withGlobals({ innerWidth: 4000, innerHeight: 1600, canvas: { scene: { id: 'p' }, stage: { scale: { x: 0.25 } }, animatePan: async () => {} } }, async () => {
+    assert.equal((await fieldBeside({ scene }, 3440, { ms: 0 })).scale, 1);
+  });
+  await withGlobals({ innerWidth: 1600, innerHeight: 900, canvas: { scene: { id: 'p' }, stage: { scale: { x: 0.25 } }, animatePan: async (o) => { pans.push(o); } } }, async () => {
+    const t = await fieldBeside({ scene }, 1040, { ms: 0 });
+    // Tokens span 1000..1600 (+4 squares margin = 1000 wide), free width 1040*0.9 = 936: scale 0.936.
+    assert.ok(Math.abs(t.scale - 0.936) < 1e-9);
+    assert.equal(t.y, 850);
+    // Their centre (1300) lands at screen x 520, the middle of the free 1040 px.
+    assert.ok(Math.abs((1300 - t.x) * t.scale + 800 - 520) < 1e-6);
+    assert.equal(pans.length, 1);
+    // Another scene on screen: the camera is left alone.
+    assert.equal(await fieldBeside({ scene: { ...scene, id: 'q' } }, 1040), null);
+    assert.equal(pans.length, 1);
+  });
+});
+
+test("fieldBeside keeps the tokens clear of what floats on the map's left (controls, a calendar)", async () => {
+  const { fieldBeside, mapLeftEdge } = await import('../../scripts/tours/tour-kit.mjs');
+  const scene = { id: 'p', grid: { size: 100 }, tokens: [{ x: 1000, y: 800 }, { x: 1500, y: 800 }] };
+  // The map shows from x 400 on the middle row, from 300 on the others.
+  const document = { elementFromPoint: (x, y) => ({ id: x >= (y === 450 ? 400 : 300) ? 'board' : 'calendar' }) };
+  await withGlobals({ innerWidth: 1600, innerHeight: 900, document, canvas: { scene: { id: 'p' }, stage: { scale: { x: 1 } }, animatePan: async () => {} } }, async () => {
+    assert.equal(mapLeftEdge(1040), 400);
+    const t = await fieldBeside({ scene }, 1040, { ms: 0 });
+    // Their centre (1300) lands in the middle of 400..1040, at screen x 720.
+    assert.ok(Math.abs((1300 - t.x) * t.scale + 800 - 720) < 1e-6);
+    // A map covered almost to the window keeps 200 px.
+    assert.equal(mapLeftEdge(500), 300);
+  });
+});

@@ -42,8 +42,46 @@ export async function point(hand, selector) {
 export async function settingsAside(ctx, tabId) {
   const app = await ctx.openSettings?.(tabId);
   const w = globalThis.innerWidth ?? 1600, h = globalThis.innerHeight ?? 900;
-  try { app?.setPosition?.({ left: Math.max(0, w - 560), top: 60, width: Math.min(540, w), height: Math.max(360, Math.min(680, h - 120)) }); } catch { /* where it is */ }
+  const left = Math.max(0, w - 560);
+  try { app?.setPosition?.({ left, top: 60, width: Math.min(540, w), height: Math.max(360, Math.min(680, h - 120)) }); } catch { /* where it is */ }
+  // Where the window really is: it may keep a wider width of its own than asked.
+  const edge = app?.element?.getBoundingClientRect?.()?.left;
+  await fieldBeside(ctx, Number.isFinite(edge) && edge > 0 ? edge : left);
   return app;
+}
+// Where the open map starts, left of `right`: on a few rows through the middle of the screen, walking left from `right`
+// while the map itself (#board) is under the pointer, until Foundry's controls or whatever another module floats there
+// (a calendar) is. 0 where nothing can be measured.
+export function mapLeftEdge(right) {
+  const at = globalThis.document?.elementFromPoint?.bind(globalThis.document);
+  if (!at) return 0;
+  const h = globalThis.innerHeight ?? 900;
+  let edge = 0;
+  for (const y of [0.35, 0.5, 0.65].map((f) => Math.round(h * f))) {
+    for (let x = right - 16; x >= 0; x -= 16) if (at(x, y)?.id !== "board") { edge = Math.max(edge, x + 16); break; }
+  }
+  return Math.min(edge, Math.max(0, right - 200));
+}
+// The camera on the practice tokens, centred in the open map left of `left` (the settings window's edge), zoomed so
+// they fit there. Only while this screen shows the practice scene.
+export async function fieldBeside(ctx, left, { ms = 600 } = {}) {
+  const canvas = globalThis.canvas;
+  if (!canvas?.animatePan || !ctx?.scene || canvas.scene?.id !== ctx.scene.id) return null;
+  const tokens = [...(ctx.scene.tokens ?? [])].filter((t) => !t.hidden);
+  if (!tokens.length) return null;
+  const grid = ctx.scene.grid?.size ?? 100;
+  const xs = tokens.flatMap((t) => [t.x, t.x + (t.width ?? 1) * grid]), ys = tokens.flatMap((t) => [t.y, t.y + (t.height ?? 1) * grid]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const w = globalThis.innerWidth ?? 1600, h = globalThis.innerHeight ?? 900;
+  const start = mapLeftEdge(left);
+  const free = Math.max(200, left - start);
+  // Close enough to see them, with a margin of two squares round them, never past full size.
+  const scale = Math.min(1, (free * 0.9) / (x1 - x0 + 4 * grid), (h * 0.8) / (y1 - y0 + 4 * grid));
+  // The tokens' centre lands in the middle of the open stretch (start + free / 2 on screen), so the view's centre sits
+  // that far from the screen's middle.
+  const target = { x: (x0 + x1) / 2 + (w / 2 - (start + free / 2)) / scale, y: (y0 + y1) / 2, scale, duration: ms };
+  try { await canvas.animatePan(target); } catch (err) { if (err instanceof Interrupted) throw err; }
+  return target;
 }
 // A setting changed through ctx.set, and the window showing it as its own save would (every copy of the control, and
 // the row's extras folding with its switch).
