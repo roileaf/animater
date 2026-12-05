@@ -169,3 +169,62 @@ export async function onCanvas(fn, { keep = [] } = {}) {
 }
 export const hover =(token, on) => { if (token?.object) globalThis.Hooks?.callAll?.("hoverToken", token.object, on); };
 export const toScreen = (p) => globalThis.canvas?.clientCoordinatesFromCanvas?.(p) ?? null;
+
+// ---- dialogs and the map
+// The ApplicationV2 window an element sits in, else null.
+export function appOf(el) {
+  const frame = el?.closest?.(".application");
+  if (!frame) return null;
+  return [...(globalThis.foundry?.applications?.instances?.values?.() ?? [])].find((a) => a?.element === frame) ?? null;
+}
+// A dialog some step opened: waited for and handed to the runner so it closes with the tour. Null if it never came.
+export async function trackDialog(hand, ctx, selector, tries = 30) {
+  const el = await waitFor(hand, selector, tries);
+  if (!el) return null;
+  const app = appOf(el);
+  if (app) ctx.track?.(app);
+  return el;
+}
+
+// A synthetic pointer or wheel event: the real constructor when there is one, else a plain Event with the fields
+// assigned (node tests). Untrusted, so the tour's click-outside guard ignores it.
+function mapEvent(type, fields) {
+  const Ctor = type === "wheel" ? globalThis.WheelEvent : globalThis.PointerEvent;
+  if (Ctor) return new Ctor(type, { bubbles: true, cancelable: true, ...fields });
+  const e = new Event(type, { bubbles: true, cancelable: true });
+  return Object.assign(e, fields);
+}
+const viewOf = () => globalThis.canvas?.app?.view;
+const atPoint = (p) => { const s = toScreen(p); return s ? { clientX: s.x, clientY: s.y } : null; };
+// The hand presses on the map and the press reaches the module's own pointer handlers (aimOnMap listens on window in the
+// capture phase and checks the target is the canvas view).
+export async function clickOnMap(hand, p) {
+  const s = toScreen(p);
+  if (!s) return;
+  await hand.moveTo(s, 700);
+  await hand.press();
+  const at = { clientX: s.x, clientY: s.y, button: 0 };
+  viewOf()?.dispatchEvent?.(mapEvent("pointermove", at));
+  viewOf()?.dispatchEvent?.(mapEvent("pointerdown", at));
+  globalThis.window?.dispatchEvent?.(mapEvent("pointerup", at));
+}
+// A press at `from`, a drag to `to` in 20 moves over `ms`, then the release on window (the flyover's aim lifts there).
+export async function dragOnMap(hand, from, to, ms = 1200) {
+  const a = toScreen(from), b = toScreen(to);
+  if (!a || !b) return;
+  await hand.moveTo(a, 500);
+  await hand.press();
+  viewOf()?.dispatchEvent?.(mapEvent("pointerdown", { clientX: a.x, clientY: a.y, button: 0 }));
+  const steps = 20;
+  for (let i = 1; i <= steps; i++) {
+    const k = i / steps;
+    globalThis.window?.dispatchEvent?.(mapEvent("pointermove", { clientX: a.x + (b.x - a.x) * k, clientY: a.y + (b.y - a.y) * k, button: 0 }));
+    await hand.pause(ms / steps);
+  }
+  globalThis.window?.dispatchEvent?.(mapEvent("pointerup", { clientX: b.x, clientY: b.y, button: 0 }));
+}
+// A wheel turn over the map (the aim ring's size).
+export function scrollOnMap(p, deltaY) {
+  const at = atPoint(p);
+  if (at) viewOf()?.dispatchEvent?.(mapEvent("wheel", { ...at, deltaY }));
+}

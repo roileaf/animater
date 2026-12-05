@@ -18,12 +18,18 @@ const warn = (message) => globalThis.ui?.notifications?.warn?.(message);
 // The engine's steps: an option step is captioned by its setting's own name and hint: the field's (an extra under a
 // row), else the row's.
 // A row can be a menu (registerMenu), which game.settings.menus holds instead of the settings.
-export function chapterSteps(chapter, settingsRegistry, ctx = {}, menus = null) {
+// An item that is no setting (a button, a tool) gives its own name and hint through caption(). A step that needs a
+// module (needs(active)) plays only when that module is active; otherwise it says what turns it on and only pauses.
+export function chapterSteps(chapter, settingsRegistry, ctx = {}, menus = null, { active = (id) => globalThis.game?.modules?.get?.(id)?.active === true } = {}) {
   return (chapter?.steps ?? []).map((step) => {
     const key = step.kind === "option" ? step.field ?? step.row : null;
     const full = `${ID}.${key}`;
-    const reg = key ? settingsRegistry?.get?.(full) ?? menus?.get?.(full) : null;
-    const say = reg ? `<b>${esc(reg.name)}</b> — ${esc(reg.hint)}` : step.say ?? "";
+    const reg = (key ? settingsRegistry?.get?.(full) ?? menus?.get?.(full) : null) ?? step.caption?.() ?? null;
+    let say = reg ? `<b>${esc(reg.name)}</b> — ${esc(reg.hint)}` : step.say ?? "";
+    if (step.needs && !step.needs(active)) {
+      if (step.without) say += ` <em>${esc(step.without)}</em>`;
+      return { say, show: (hand) => hand.pause(1200) };
+    }
     return { say, show: (hand) => step.show?.(hand, ctx) };
   });
 }

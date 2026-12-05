@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { waitFor, quietly, offAndOn, values, workspaceAt, appOpen, WORKSPACE, onCanvas } from '../../scripts/tours/tour-kit.mjs';
+import { waitFor, quietly, offAndOn, values, workspaceAt, appOpen, WORKSPACE, onCanvas, clickOnMap, dragOnMap, scrollOnMap, trackDialog } from '../../scripts/tours/tour-kit.mjs';
 import { fakeHand, withGlobals } from '../helpers/tour-chapter-checks.mjs';
 
 test('waitFor gives null after its tries', async () => {
@@ -212,6 +212,67 @@ test('onCanvas also minimizes an older window from ui.windows (a system item she
     await onCanvas(async () => { log.push('demo'); });
   });
   assert.deepEqual(log, ['min sheet', 'demo', 'max sheet']);
+});
+
+function mapWorld() {
+  const events = [];
+  const view = { dispatchEvent: (e) => { events.push(['view', e.type, e]); return true; } };
+  const win = { dispatchEvent: (e) => { events.push(['window', e.type, e]); return true; } };
+  const canvas = { clientCoordinatesFromCanvas: (p) => ({ x: p.x / 2 + 10, y: p.y / 2 + 20 }), app: { view } };
+  return { events, over: { canvas, window: win } };
+}
+
+test("clickOnMap dispatches pointerdown on the view at the map point's client position", async () => {
+  const { events, over } = mapWorld();
+  await withGlobals(over, async () => {
+    const { hand, did } = fakeHand();
+    await clickOnMap(hand, { x: 1300, y: 850 });
+    assert.deepEqual(did.find(([n]) => n === 'moveTo')[1], { x: 660, y: 445 });
+    assert.ok(did.some(([n]) => n === 'press'));
+    const down = events.find(([, type]) => type === 'pointerdown');
+    assert.equal(down[0], 'view');
+    assert.equal(down[2].clientX, 660);
+    assert.equal(down[2].clientY, 445);
+    assert.equal(down[2].button, 0);
+    assert.equal(down[2].bubbles, true);
+    assert.deepEqual(events.at(-1).slice(0, 2), ['window', 'pointerup']);
+  });
+});
+
+test('dragOnMap ends with pointerup on window at the target', async () => {
+  const { events, over } = mapWorld();
+  await withGlobals(over, async () => {
+    const { hand } = fakeHand();
+    await dragOnMap(hand, { x: 100, y: 100 }, { x: 500, y: 300 });
+    assert.deepEqual(events[0].slice(0, 2), ['view', 'pointerdown']);
+    assert.equal(events.filter(([, t]) => t === 'pointermove').length, 20);
+    const up = events.at(-1);
+    assert.deepEqual([up[0], up[1], up[2].clientX, up[2].clientY], ['window', 'pointerup', 260, 170]);
+  });
+});
+
+test('scrollOnMap dispatches a wheel event on the view', async () => {
+  const { events, over } = mapWorld();
+  await withGlobals(over, async () => {
+    scrollOnMap({ x: 100, y: 100 }, -120);
+    assert.deepEqual(events[0].slice(0, 2), ['view', 'wheel']);
+    assert.equal(events[0][2].deltaY, -120);
+  });
+});
+
+test("trackDialog hands the dialog's application to ctx.track", async () => {
+  const appEl = {};
+  const dialogEl = { closest: (s) => (s === '.application' ? appEl : null) };
+  const app = { element: appEl };
+  const instances = new Map([['x', { element: {} }], ['d', app]]);
+  await withGlobals({ document: { querySelector: (s) => (s === '.dlg' ? dialogEl : null) }, foundry: { applications: { instances } } }, async () => {
+    const { hand } = fakeHand();
+    const tracked = [];
+    const el = await trackDialog(hand, { track: (a) => tracked.push(a) }, '.dlg', 3);
+    assert.equal(el, dialogEl);
+    assert.deepEqual(tracked, [app]);
+    assert.equal(await trackDialog(hand, { track: () => assert.fail() }, '.none', 2), null);
+  });
 });
 
 test('onCanvas does not wait on a minimize that never finishes', async () => {

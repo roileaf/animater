@@ -381,6 +381,30 @@ test("a menu row's option step is captioned from the menu registration", () => {
   assert.equal(bare.say, '', 'without the menus there is nothing to caption it with');
 });
 
+test('an option step with neither a setting nor a menu registration takes its caption from caption()', () => {
+  const caption = () => ({ name: 'Buttons', hint: 'Which <ones>.' });
+  const [step] = chapterSteps(chapterOf([{ kind: 'option', row: 'buttons', caption, say: 'plain' }]), new Map());
+  assert.equal(step.say, '<b>Buttons</b> — Which &lt;ones&gt;.');
+  const registry = new Map([['animater.buttons', { name: 'Registered', hint: 'Wins.' }]]);
+  const [reg] = chapterSteps(chapterOf([{ kind: 'option', row: 'buttons', caption }]), registry);
+  assert.equal(reg.say, '<b>Registered</b> — Wins.');
+});
+
+test('a step whose module is not active says what turns it on and plays nothing', async () => {
+  const log = [];
+  const hand = { pause: async (ms) => { log.push(['pause', ms]); } };
+  const steps = [{ kind: 'setup', say: 'Splatter.', without: 'Needs Splatter.', needs: (active) => active('splatter'), show: async () => { log.push('shown'); } }];
+  const [off] = chapterSteps(chapterOf(steps), new Map(), {}, null, { active: () => false });
+  assert.ok(off.say.endsWith(' <em>Needs Splatter.</em>'), off.say);
+  await off.show(hand);
+  assert.deepEqual(log, [['pause', 1200]], 'its own show never ran, the hand paused once');
+  log.length = 0;
+  const [on] = chapterSteps(chapterOf(steps), new Map(), {}, null, { active: (id) => id === 'splatter' });
+  assert.equal(on.say, 'Splatter.');
+  await on.show(hand);
+  assert.deepEqual(log, ['shown']);
+});
+
 test('a borrowed redraw runs once after the tour ended', async () => {
   const log = [];
   const chapter = chapterOf([{ kind: 'setup', say: 'Borrows', show: async (hand, ctx) => { ctx.borrow(() => { log.push(`redraw ${isTouring() ? 'touring' : 'real'}`); }); } }]);
