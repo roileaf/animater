@@ -3,6 +3,17 @@
 import { isTouring, onTourChange } from "./tour-session.mjs";
 
 let held = {};
+const listeners = new Set();
+// Nothing else redraws the sun, sky and weather when the tour clock moves: main.mjs listens here and redraws them.
+const changed = () => {
+  for (const fn of [...listeners]) {
+    try { fn(); } catch (err) { console.warn("Animater | tour clock: a redraw failed", err); }
+  }
+};
+export function onTourClockChange(fn) {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
 
 export function setTourClock(values = {}) {
   for (const key of ["hour", "season", "weather"]) {
@@ -10,8 +21,9 @@ export function setTourClock(values = {}) {
     if (values[key] === null || values[key] === undefined) delete held[key];
     else held[key] = values[key];
   }
+  changed();
 }
-export function clearTourClock() { held = {}; }
+export function clearTourClock() { held = {}; changed(); }
 // What the tour has set ({ hour?, season?, weather? }), or null outside a tour or when nothing is set.
 export function tourClock() {
   if (!isTouring() || !Object.keys(held).length) return null;

@@ -181,7 +181,7 @@ import { installTourSettings } from "./shell/tour-settings.mjs";
 import { installTourLocal, tourSequence } from "./shell/tour-local.mjs";
 import { actingGM, actingGMId } from "./shell/tour-acting.mjs";
 import { isTouring } from "./shell/tour-session.mjs";
-import { tourClock, mixCalendarWeather } from "./shell/tour-clock.mjs";
+import { tourClock, mixCalendarWeather, onTourClockChange } from "./shell/tour-clock.mjs";
 import { openWelcomeTour, shouldAutoOpen } from "./ui/welcome-tour.mjs";
 import { CHAPTERS } from "./tours/chapters.mjs";
 const soundPeaks = new Map();
@@ -194,6 +194,8 @@ const hotSettings = frameSettings({ get: key => (settingPreview.has(key) ? setti
 Hooks.once("init", () => installTourSettings(game, { invalidate: () => hotSettings.invalidate() }));
 // While a tour runs, Animater sockets, Sequencer effects and chat stay on this screen (shell/tour-local.mjs).
 Hooks.once("init", () => installTourLocal(game, Hooks));
+// A tour's clock (shell/tour-clock.mjs) moves only this screen's sun, sky and weather: redraw them when it changes.
+onTourClockChange(() => { if (!canvas?.ready) return; try { refreshSun(); lookSunlit(); buildShimmer(); } catch { /* not drawn */ } });
 // The welcome hub opens by itself for a GM who has not seen Start here (ui/welcome-tour.mjs).
 Hooks.once("ready", () => {
   try { if (shouldAutoOpen(game.user, game.settings.get(ID, "tourProgress"), CHAPTERS)) openWelcomeTour(); }

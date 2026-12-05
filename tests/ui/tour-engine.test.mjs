@@ -60,7 +60,8 @@ test("Stop ends the tour: cleanup once, cursor, caption and listeners gone", asy
   try {
     await settle();
     assert.equal(t.dom.listeners.length, 2, "pointerdown and keydown");
-    t.button("stop").click(); await t.done;
+    t.button("stop").click();
+    assert.equal(await t.done, "stopped", "Stop on the last step is not a finish");
     assert.deepEqual(t.cleaned, ["changed"]);
     assert.equal(t.state.value, "original");
     assert.equal(t.dom.caption(), null);
@@ -116,7 +117,8 @@ test("the last step's Next says Finish and ends the tour", async () => {
     assert.match(t.dom.caption().innerHTML, /Next ›/);
     t.button("next").click(); await settle();
     assert.match(t.dom.caption().innerHTML, />Finish</);
-    t.button("next").click(); await t.done;
+    t.button("next").click();
+    assert.equal(await t.done, "finished", "Next past the last step finishes the tour");
     assert.equal(t.cleaned.length, 1);
   } finally { t.dom.restore(); }
 });
@@ -223,7 +225,8 @@ test("an aborted signal ends the tour and runs cleanup (the editor closing under
   const t = start([{ say: "One", show: async () => {} }, { say: "Two", show: async () => {} }], { signal: stop.signal });
   try {
     await settle();
-    stop.abort(); await t.done;
+    stop.abort();
+    assert.equal(await t.done, "stopped", "the abort event is not taken for a finish");
     assert.deepEqual(t.cleaned, ["original"]);
     assert.equal(t.dom.caption(), null, "caption gone");
     const late = start([{ say: "One", show: async () => {} }], { signal: stop.signal });

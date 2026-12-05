@@ -2,7 +2,7 @@
 // interface, at the user's pace. Next moves on once the step has been shown, Back returns to the
 // step before (restoring the snapshot taken before it) and Replay shows this step again. Stop, Esc
 // or a real click outside the caption ends the tour; `cleanup` then puts the editor back. An aborted `signal` ends it
-// too (the editor closing under it).
+// too (the editor closing under it). It resolves "finished" when Next passed the last step, else "stopped".
 // Editors add their own primitives through `surface(hand)`: Flash its stage and time slider, the
 // studio its timeline, path grid and settings dialog (flash-tour.mjs, finisher-tour.mjs).
 import { floated } from "./float-panel.mjs";
@@ -18,9 +18,10 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
   caption.className = "an-tour-caption";
   floated(cursor, "point"); floated(caption, "point");
 
-  let run = 0, ended = false, finish;
+  let run = 0, ended = false, finish, how = "stopped";
   const done = new Promise((r) => { finish = r; });
-  const end = () => { if (ended) return; ended = true; run++; finish(); };
+  // Only Next on the last step passes "finished"; everything else (Stop, Esc, a click outside, an abort event) stops.
+  const end = (result) => { if (ended) return; ended = true; how = result === "finished" ? "finished" : "stopped"; run++; finish(); };
   const onPointer = (e) => { if (e.isTrusted && !caption.contains(e.target)) end(); };
   // Foundry's KeyboardManager listens on window in the bubble phase, and its "dismiss" binding
   // closes the window. This capture listener on window runs before it, so Esc only ends the tour.
@@ -119,7 +120,7 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
     caption.innerHTML = `<span class="an-tour-step">Step ${i + 1} of ${steps.length}</span><span class="an-tour-text">${steps[i].say}</span><span class="an-tour-nav"><button type="button" data-tour="back" ${i === 0 ? "disabled" : ""}>‹ Back</button><button type="button" data-tour="replay" title="Show this step again">↺</button><button type="button" data-tour="next" class="is-primary" disabled title="Available once this step has been shown">${i === steps.length - 1 ? "Finish" : "Next ›"}</button><button type="button" data-tour="stop" title="Stop the guide">✕</button></span>`;
     caption.querySelector('[data-tour="back"]').onclick = () => void go(index - 1, { replay: true });
     caption.querySelector('[data-tour="replay"]').onclick = () => void go(index, { replay: true });
-    caption.querySelector('[data-tour="next"]').onclick = () => { if (index === steps.length - 1) return end(); void go(index + 1); };
+    caption.querySelector('[data-tour="next"]').onclick = () => { if (index === steps.length - 1) return end("finished"); void go(index + 1); };
     caption.querySelector('[data-tour="stop"]').onclick = end;
     // Next waits until the step has been shown, so a step is never left half done.
     try { await wait(lead); if (id === run) await steps[i].show(make(id)); } catch (error) { if (!(error instanceof Interrupted)) end(); }
@@ -132,4 +133,5 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
   window.removeEventListener("keydown", onKey, { capture: true });
   cursor.remove(); caption.remove();
   await cleanup();
+  return how;
 }

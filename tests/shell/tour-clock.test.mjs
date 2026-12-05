@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { beginTour, endTour } from '../../scripts/shell/tour-session.mjs';
-import { setTourClock, tourClock, clearTourClock, mixCalendarWeather } from '../../scripts/shell/tour-clock.mjs';
+import { setTourClock, tourClock, clearTourClock, mixCalendarWeather, onTourClockChange } from '../../scripts/shell/tour-clock.mjs';
 
 test('tourClock is null outside a tour', () => {
   endTour();
@@ -41,4 +41,19 @@ test('with a tour weather set, the calendar weather mix-in is skipped', () => {
   // No tour clock: the calendar's, as ever.
   assert.deepEqual(mixCalendarWeather(null, calendar), { id: 'rain' });
   assert.equal(asked, 1);
+});
+
+test('a change to the tour clock tells its listeners, so the sun and weather redraw', () => {
+  const heard = [];
+  const off = onTourClockChange(() => heard.push(tourClock()));
+  beginTour('gm1');
+  setTourClock({ hour: 6 });
+  assert.deepEqual(heard, [{ hour: 6 }]);
+  endTour();
+  assert.deepEqual(heard, [{ hour: 6 }, null], 'the end of the tour redraws the real clock');
+  off();
+  beginTour('gm1');
+  setTourClock({ hour: 7 });
+  endTour();
+  assert.equal(heard.length, 2, 'unsubscribed');
 });

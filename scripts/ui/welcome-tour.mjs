@@ -60,14 +60,10 @@ export function setAutoOpen(on) {
   return writeProgress((p) => ({ ...p, autoOpen: on === true }));
 }
 
-// The chapter player, loaded when a card is clicked. Held in a variable, not written in import(), so the release scan
-// (tools/release-files.mjs) does not demand the file before the task that adds it: once shell/tour-chapter.mjs
-// exists it must be reached by a literal import somewhere, or the release will leave it out.
-const CHAPTER_PLAYER = "../shell/tour-chapter.mjs";
-
-// A card click: load the chapter player and play. A player that cannot load is a warning, not a throw.
+// A card click: load the chapter player (only when a card is clicked; the literal import() is what the release scan,
+// tools/release-files.mjs, follows to ship shell/tour-chapter.mjs) and play. A player that cannot load is a warning, not a throw.
 export async function playFromHub(id, {
-  load = () => import(CHAPTER_PLAYER),
+  load = () => import("../shell/tour-chapter.mjs"),
   warn = (message) => globalThis.ui?.notifications?.warn(message),
   close = () => hub?.close?.(),
   reopen = openWelcomeTour,

@@ -1,0 +1,203 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { playChapter, chapterSteps, openSettingsTab } from '../../scripts/shell/tour-chapter.mjs';
+import { runTour } from '../../scripts/ui/tour-engine.mjs';
+import { isTouring, onTourChange, endTour } from '../../scripts/shell/tour-session.mjs';
+import { tourClock } from '../../scripts/shell/tour-clock.mjs';
+import { installFakeDOM } from '../helpers/fake-dom.mjs';
+
+const settle = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+const COLLECTIONS = { Actor: 'actors', Item: 'items', Combat: 'combats', JournalEntry: 'journal', Macro: 'macros' };
+const flagged = (id, owner) => ({ id, flags: { animater: { practice: true, practiceOwner: owner } } });
+
+// A fake world: the GM views `old`; leftovers of this user and of another user; a settings store and a log of
+// everything that happens, in order.
+function world({ leftovers = {} } = {}) {
+  const log = [];
+  const old = { id: 'old', flags: {} };
+  const scenes = [old, ...(leftovers.scenes ?? [])];
+  const store = new Map();
+  const game = {
+    user: { id: 'gm1', isGM: true },
+    scenes: { get contents() { return scenes; }, get: (id) => scenes.find((s) => s.id === id) ?? null },
+    settings: {
+      settings: new Map([['animater.hoverExplain', { name: 'Explain animations on hover', hint: 'Hovering a token shows <what> plays.' }]]),
+      menus: new Map(),
+      get: (ns, key) => store.get(`${ns}.${key}`),
+      set: async (ns, key, value) => { log.push(`set ${ns}.${key}`); store.set(`${ns}.${key}`, value); return value; },
+    },
+  };
+  const foundry = { documents: { Scene: { deleteDocuments: async (ids) => { log.push(`delete scenes ${ids.join(',')}`); } } } };
+  for (const [type, coll] of Object.entries(COLLECTIONS)) {
+    game[coll] = { contents: leftovers[type] ?? [] };
+    foundry.documents[type] = { deleteDocuments: async (ids) => { log.push(`delete ${type} ${ids.join(',')}`); game[coll].contents = game[coll].contents.filter((d) => !ids.includes(d.id)); } };
+  }
+  const canvas = { scene: old, ready: true };
+  const warned = [];
+  const ui = { notifications: { warn: (m) => warned.push(m) } };
+  const practice = flagged('prac', 'gm1');
+  const ops = {
+    make: async () => { log.push('make'); scenes.push(practice); return practice; },
+    go: async (scene) => { log.push(`go ${scene?.id}`); if (!scene) return false; canvas.scene = scene; return true; },
+    drop: async (scene) => { log.push(`drop ${scene?.id}`); },
+    scene: (id) => game.scenes.get(id),
+  };
+  const saved = Object.fromEntries(['game', 'foundry', 'canvas', 'ui'].map((k) => [k, globalThis[k]]));
+  Object.assign(globalThis, { game, foundry, canvas, ui });
+  const off = onTourChange((touring) => log.push(touring ? 'begin' : 'end'));
+  const dom = installFakeDOM();
+  return {
+    log, store, canvas, warned, ops, practice, dom,
+    button: (name) => dom.caption()?.querySelector(`[data-tour="${name}"]`) ?? null,
+    restore() { off(); dom.restore(); endTour(); Object.assign(globalThis, saved); },
+  };
+}
+
+// The real tour engine, without the lead before each step.
+const run = (options) => runTour({ ...options, lead: 0 });
+const chapterOf = (steps) => ({ id: 'ch1', title: 'Chapter', steps });
+const find = (chapter) => (id) => (id === chapter.id ? chapter : undefined);
+
+test('a finished chapter is marked watched; a stopped one is not', async () => {
+  const chapter = chapterOf([{ kind: 'show', say: 'One', show: async () => {} }, { kind: 'show', say: 'Two', show: async () => {} }]);
+  let w = world();
+  try {
+    const result = playChapter('ch1', w.ops, { find: find(chapter), run });
+    await settle();
+    assert.equal(isTouring(), true, 'the tour session is open while the chapter plays');
+    w.button('next').click(); await settle();
+    w.button('next').click();
+    assert.equal(await result, 'finished');
+    assert.deepEqual(w.store.get('animater.tourProgress')?.watched, ['ch1']);
+    assert.ok(w.log.indexOf('set animater.tourProgress') > w.log.indexOf('end'), 'marked only after the tour ended');
+    assert.equal(isTouring(), false);
+  } finally { w.restore(); }
+
+  w = world();
+  try {
+    const result = playChapter('ch1', w.ops, { find: find(chapter), run });
+    await settle();
+    w.button('next').click(); await settle();
+    w.button('stop').click();
+    assert.equal(await result, 'stopped');
+    assert.equal(w.store.get('animater.tourProgress'), undefined, 'a stopped chapter is not marked');
+    assert.equal(w.canvas.scene.id, 'old');
+  } finally { w.restore(); }
+});
+
+test('an error thrown inside a step still ends the tour, drops docs and returns to the old scene', async () => {
+  const chapter = chapterOf([{
+    kind: 'setup', say: 'Breaks',
+    show: async (hand, ctx) => {
+      assert.equal(ctx.scene.id, 'prac');
+      globalThis.game.actors.contents.push(flagged('made-in-tour', 'gm1'));
+      throw new Error('boom');
+    },
+  }]);
+  const w = world();
+  try {
+    const result = await playChapter('ch1', w.ops, { find: find(chapter), run });
+    assert.equal(result, 'stopped');
+    assert.equal(isTouring(), false);
+    assert.equal(w.canvas.scene.id, 'old');
+    const tail = w.log.slice(w.log.indexOf('end'));
+    assert.deepEqual(tail, ['end', 'delete Actor made-in-tour', 'go old', 'drop prac'], 'endTour, docs, old scene, then the practice scene');
+    assert.equal(w.store.get('animater.tourProgress'), undefined);
+  } finally { w.restore(); }
+});
+
+test('a practice scene that cannot be made or shown ends cleanly with a warning', async () => {
+  const chapter = chapterOf([{ kind: 'show', say: 'One', show: async () => {} }]);
+  let w = world();
+  try {
+    w.ops.make = async () => { throw new Error('no scene'); };
+    assert.equal(await playChapter('ch1', w.ops, { find: find(chapter), run }), 'stopped');
+    assert.equal(isTouring(), false);
+    assert.equal(w.warned.length, 1);
+    assert.ok(!w.log.some((l) => l.startsWith('drop prac')));
+  } finally { w.restore(); }
+
+  w = world();
+  try {
+    w.ops.go = async (scene) => { w.log.push(`go ${scene?.id}`); return scene?.id === 'old'; };
+    assert.equal(await playChapter('ch1', w.ops, { find: find(chapter), run }), 'stopped');
+    assert.equal(isTouring(), false);
+    assert.equal(w.warned.length, 1);
+    assert.deepEqual(w.log.slice(-3), ['end', 'go old', 'drop prac']);
+  } finally { w.restore(); }
+});
+
+test('option steps take their caption from the setting registration', () => {
+  const registry = new Map([
+    ['animater.hoverExplain', { name: 'Explain animations on hover', hint: 'Hovering a token shows <what> plays.' }],
+    ['animater.quality', { name: 'Quality', hint: 'How much is drawn.' }],
+  ]);
+  const shown = [];
+  const ctx = { tag: 'ctx' };
+  const steps = chapterSteps(chapterOf([
+    { kind: 'option', row: 'hoverExplain', show: (hand, c) => shown.push([hand, c]) },
+    { kind: 'option', field: 'quality', explainOnly: true },
+    { kind: 'show', say: 'Plain words' },
+  ]), registry, ctx);
+  assert.equal(steps[0].say, '<b>Explain animations on hover</b> — Hovering a token shows &lt;what&gt; plays.');
+  assert.equal(steps[1].say, '<b>Quality</b> — How much is drawn.');
+  assert.equal(steps[2].say, 'Plain words');
+  steps[0].show('hand');
+  assert.deepEqual(shown, [['hand', ctx]], 'each step is shown with the hand and the chapter context');
+  assert.doesNotThrow(() => steps[1].show('hand'), 'a step without a show does nothing');
+});
+
+test('leftover practice scenes and docs of this user are cleared before starting', async () => {
+  const chapter = chapterOf([{ kind: 'show', say: 'One', show: async () => {} }]);
+  const w = world({ leftovers: {
+    scenes: [flagged('mine', 'gm1'), flagged('theirs', 'gm2')],
+    Actor: [flagged('a1', 'gm1'), flagged('a2', 'gm2')],
+    Macro: [flagged('m1', 'gm1')],
+  } });
+  try {
+    const result = playChapter('ch1', w.ops, { find: find(chapter), run });
+    await settle();
+    assert.deepEqual(w.log.slice(0, w.log.indexOf('begin') + 1), ['delete scenes mine', 'delete Actor a1', 'delete Macro m1', 'begin']);
+    w.button('stop').click();
+    await result;
+  } finally { w.restore(); }
+});
+
+test('the context sets settings and the clock through the tour, and opens the settings window on a tab', async () => {
+  let ctxSeen = null;
+  const chapter = chapterOf([{ kind: 'show', say: 'One', show: async (hand, ctx) => { ctxSeen = ctx; await ctx.set('quality', 'low'); ctx.clock({ hour: 20 }); } }]);
+  const w = world();
+  try {
+    const result = playChapter('ch1', w.ops, { find: find(chapter), run });
+    await settle();
+    assert.equal(w.store.get('animater.quality'), 'low');
+    assert.deepEqual(tourClock(), { hour: 20 });
+    assert.equal(typeof ctxSeen.doc, 'function');
+    assert.equal(typeof ctxSeen.openSettings, 'function');
+    w.button('stop').click();
+    await result;
+    assert.equal(tourClock(), null, 'the clock is dropped with the tour');
+  } finally { w.restore(); }
+});
+
+test('openSettingsTab opens the Animater settings window and clicks the tab button', async () => {
+  const clicked = [];
+  const instances = new Map();
+  class Menu {
+    rendered = false;
+    element = { querySelector: (sel) => ({ click: () => clicked.push(sel) }) };
+    async render() { this.rendered = true; instances.set('m', this); }
+    bringToFront() { clicked.push('front'); }
+  }
+  const saved = { game: globalThis.game, foundry: globalThis.foundry };
+  globalThis.game = { settings: { menus: new Map([['animater.settingsWindow', { type: Menu }]]) } };
+  globalThis.foundry = { applications: { instances } };
+  try {
+    const app = await openSettingsTab('sun');
+    assert.ok(app instanceof Menu && app.rendered);
+    assert.deepEqual(clicked, ['[data-tab-button="sun"]']);
+    const again = await openSettingsTab('weather');
+    assert.equal(again, app, 'an open window is reused');
+    assert.deepEqual(clicked.slice(1), ['front', '[data-tab-button="weather"]']);
+  } finally { Object.assign(globalThis, saved); }
+});
