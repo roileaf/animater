@@ -4,6 +4,7 @@ import { chapterById } from '../../scripts/tours/chapters.mjs';
 import { SCENE_SETUP_STEPS } from '../../scripts/tours/chapter-scene-setup.mjs';
 import { registerTourDemo } from '../../scripts/shell/tour-demos.mjs';
 import { beginTour, endTour } from '../../scripts/shell/tour-session.mjs';
+import { installTourSettings } from '../../scripts/shell/tour-settings.mjs';
 import { Interrupted } from '../../scripts/ui/tour-engine.mjs';
 import { fakeWorld, runTwice } from '../helpers/tour-world.mjs';
 import { fakeHand, expectedOptions, assertCaptions, assertNoForbidden } from '../helpers/tour-chapter-checks.mjs';
@@ -185,6 +186,27 @@ test('a cut handout run that wakes after the next step began still closes its ow
     assert.ok(w.ask.closes >= 1, 'its own dialog is closed');
     const journal = w.sheets.find((s) => s.id.startsWith('JournalSheet-'));
     assert.equal(journal.rendered, true, 'the journal is left to the step now running');
+  } finally { w.restore(); }
+});
+
+test("a hidden brush button is shown through ctx.set, and the GM's choice comes back when the tour ends", async () => {
+  const w = sceneWorld();
+  try {
+    w.values.toolDecorate = false;
+    // The real settings layer (shell/tour-settings.mjs) under ctx.set, as tour-chapter.mjs wires it: writes stay in
+    // the layer while touring and every layered key is replayed with its real value when the tour ends.
+    installTourSettings(w.game);
+    w.ctx.set = async (key, value) => { w.sets.push([key, value]); return w.game.settings.set('animater', key, value); };
+    const { hand } = fakeHand();
+    await OPTIONS().find((s) => s.row === 'mapMaking').show(hand, w.ctx);
+    const keys = w.sets.map(([k, v]) => `${k}=${v}`);
+    assert.ok(keys.includes('toolDecorate=true'), 'the brush button is shown through ctx.set');
+    assert.ok(keys.indexOf('toolDecorate=true') < keys.indexOf('mapMaking=false'), 'shown before the switch is flipped');
+    assert.equal(w.game.settings.get('animater', 'toolDecorate'), true, 'shown while the tour runs');
+    endTour();
+    assert.equal(w.game.settings.get('animater', 'toolDecorate'), false, "the GM's hidden button comes back");
+    assert.equal(w.values.toolDecorate, false, 'nothing was saved');
+    assert.equal(w.game.settings.get('animater', 'mapMaking'), true);
   } finally { w.restore(); }
 });
 
