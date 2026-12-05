@@ -31,6 +31,7 @@ import { REGION_PANEL_STEPS } from "./chapter-region-panel.mjs";
 import { FLOOR_REGIONS_STEPS } from "./chapter-floor-regions.mjs";
 import { CAVES_STEPS } from "./chapter-caves.mjs";
 import { MAP_PAINTING_STEPS } from "./chapter-map-painting.mjs";
+import { BUILD_MAP_STEPS } from "./chapter-build-map.mjs";
 
 // The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
 export const SURFACES = Object.freeze([
@@ -143,7 +144,7 @@ export const CHAPTERS = Object.freeze([
     tools: ["toolCaveIn", "toolClearRubble"], regionSections: ["cavern"],
   }, CAVES_STEPS),
   chapter("map-painting", "map", "Map painting", "fa-solid fa-paintbrush", 6, { tools: ["toolDecorate"], surfaces: ["panel.mapPainting"] }, MAP_PAINTING_STEPS),
-  chapter("build-map", "map", "Build a whole map", "fa-solid fa-city", 4, { surfaces: ["panel.buildMap"] }),
+  chapter("build-map", "map", "Build a whole map", "fa-solid fa-city", 4, { surfaces: ["panel.buildMap"] }, BUILD_MAP_STEPS),
   chapter("decorations", "map", "Decorations", "fa-solid fa-tree", 4, { regionSections: ["decor"] }),
   chapter("breakables", "map", "Breakable props, doors and walls", "fa-solid fa-hammer", 6, {
     tools: ["toolRepairProps", "toolBreachWall"],

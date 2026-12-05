@@ -1289,3 +1289,22 @@ test('openBrushBar hands a closer to ctx.track before the press, once per play, 
     assert.equal(clicks.length, 1, 'nothing to close: nothing pressed');
   });
 });
+test('dialogOpen finds a rendered dialog by its window title, tracks it and gives its root selector', async () => {
+  const { dialogOpen } = await import('../../scripts/tours/tour-kit.mjs');
+  const other = { id: 'x', rendered: true, options: { window: { title: 'Something else' } } };
+  const shut = { id: 'old', rendered: false, options: { window: { title: 'Build a map (Animater)' } } };
+  const app = { id: 'dialog-7', rendered: true, options: { window: { title: 'Build a map (Animater)' } } };
+  const instances = new Map([['x', other], ['old', shut]]);
+  await withGlobals({ foundry: { applications: { instances } } }, async () => {
+    const { hand, did } = fakeHand();
+    const tracked = [];
+    const ctx = { track: (a) => { tracked.push(a); return a; } };
+    assert.equal(await dialogOpen(hand, ctx, 'Build a map (Animater)', 3), null, 'a closed one is not it');
+    assert.equal(did.filter(([n]) => n === 'pause').length, 3);
+    assert.deepEqual(tracked, []);
+    // It comes while the hand waits.
+    hand.pause = async () => { instances.set('dialog-7', app); };
+    assert.equal(await dialogOpen(hand, ctx, 'Build a map (Animater)', 3), '[id="dialog-7"]');
+    assert.deepEqual(tracked, [app]);
+  });
+});

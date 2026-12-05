@@ -763,6 +763,17 @@ export async function trackDialog(hand, ctx, selector, tries = 30) {
   if (app) ctx.track?.(app);
   return el;
 }
+// The same for a dialog found by its window title (a DialogV2.wait has no id of its own), once rendered: handed to the
+// runner, and its root selector returned. Null if it never came.
+export async function dialogOpen(hand, ctx, title, tries = 30) {
+  const find = () => [...(globalThis.foundry?.applications?.instances?.values?.() ?? [])].find((a) => a?.options?.window?.title === title && a.rendered);
+  for (let i = 0; i < tries; i++) {
+    const app = find();
+    if (app) { ctx?.track?.(app); return `[id="${app.id}"]`; }
+    await hand.pause(100);
+  }
+  return null;
+}
 
 // A synthetic pointer or wheel event: the real constructor when there is one, else a plain Event with the fields
 // assigned (node tests). Untrusted, so the tour's click-outside guard ignores it.
