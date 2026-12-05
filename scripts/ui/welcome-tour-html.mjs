@@ -30,8 +30,10 @@ export function hubModel(chapters, progress) {
 function cardHTML(c, number) {
   const cls = `an-welcome-card${c.watched ? " is-watched" : ""}${c.soon ? " is-soon" : ""}`;
   const num = number != null && !c.watched ? `<span class="an-welcome-num">${number}</span>` : "";
+  // Watched: a tick in Foundry's own Font Awesome (a CSS glyph had to name a font family, and v14 loads another one).
+  const tick = c.watched ? `<i class="fa-solid fa-check an-welcome-tick" inert></i>` : "";
   const badge = c.soon ? `<em class="an-welcome-badge">Coming soon</em>` : `<small>${esc(c.minutes)} min</small>`;
-  return `<button type="button" class="${cls}" data-chapter="${esc(c.id)}"${c.soon ? " disabled" : ""}>${num}<span class="an-welcome-icon"><i class="${esc(c.icon)}" inert></i></span><b>${esc(c.title)}</b>${badge}</button>`;
+  return `<button type="button" class="${cls}" data-chapter="${esc(c.id)}"${c.soon ? " disabled" : ""}>${num}${tick}<span class="an-welcome-icon"><i class="${esc(c.icon)}" inert></i></span><b>${esc(c.title)}</b>${badge}</button>`;
 }
 
 export function renderHub(model, { autoOpen = true } = {}) {

@@ -2657,7 +2657,7 @@ body.an-scrubbing, body.an-scrubbing * { cursor: ew-resize !important; user-sele
 .animater-welcome .an-welcome-badge { justify-self: start; padding: 0 7px; border: 1px solid var(--an-line); border-radius: 99px; }
 .animater-welcome .an-welcome-num { position: absolute; top: 6px; right: 9px; font-size: 10px; color: var(--an-muted); }
 .animater-welcome .an-welcome-card.is-watched .an-welcome-icon { background: rgba(128, 222, 192, 0.18); color: var(--an-green); }
-.animater-welcome .an-welcome-card.is-watched::after { content: "\f00c"; position: absolute; top: 7px; right: 8px; font: 900 10px "Font Awesome 6 Free"; color: var(--an-green); }
+.animater-welcome .an-welcome-card .an-welcome-tick { position: absolute; top: 7px; right: 8px; font-size: 10px; color: var(--an-green); }
 .animater-welcome .an-welcome-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--an-line); background: var(--an-panel); font-size: 12px; color: var(--an-muted); }
 .animater-welcome .an-welcome-foot label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .animater-welcome .an-welcome-sp { flex: 1; }

@@ -67,6 +67,8 @@ test("renderHub shows the fixed copy and a data-chapter attribute per card", () 
   assert.doesNotMatch(html, /data-chapter="s2"[^>]*disabled/);
   assert.equal((html.match(/Coming soon/g) ?? []).length, 6);
   assert.match(html, /is-watched[^>]*data-chapter="s1"|data-chapter="s1"[^>]*is-watched/);
+  assert.match(html, /data-chapter="s1"[^>]*><i class="fa-solid fa-check an-welcome-tick"/, "a watched card shows a Font Awesome tick");
+  assert.equal((html.match(/an-welcome-tick/g) ?? []).length, 1, "only watched cards");
   assert.match(html, /data-welcome-auto[^>]* checked/);
   assert.doesNotMatch(renderHub(hubModel(sample, {}), { autoOpen: false }), /data-welcome-auto[^>]* checked/);
 });
