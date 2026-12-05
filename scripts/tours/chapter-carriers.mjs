@@ -11,11 +11,11 @@
 // ever submitted; closing a sheet never saves. Settings go through ctx.set; option steps carry no `say` (their caption
 // is the setting's own).
 import { ID } from "../core/model.mjs";
-import { Interrupted } from "../ui/tour-engine.mjs";
 import {
-  read, here, waitFor, point, quietly, setting, SETTINGS, tool, animaterControls, onCanvas, appOf,
+  read, here, waitFor, point, quietly, setting, tool, animaterControls,
   practiceToken, resetPracticeTokens, selectOnly, releaseAll, tokenSheet, revealTab, tokenHud,
 } from "./tour-kit.mjs";
+import { demoKit, clickIf, chooseIf, ensure, onField, closeSheet } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 
 const TAB = "scenes";
@@ -24,84 +24,20 @@ const HOME = Object.freeze({ x: 1200, y: 1100 });
 const TOOL = "animaterCarry";
 const CARRY = `#token-hud [data-action="${ID}-carry"]`;
 const FIELD = (key) => `[name="flags.${ID}.${key}"]`;
-const quiet = (what, error) => console.warn(`Animater | tour: a Carriers step went on without ${what}`, error);
-
-// Something optional that may not be there (no canvas): Next, Back and Stop (Interrupted) still end the step, anything
-// else is only noted.
-async function safe(what, fn) {
-  try { return await fn(); } catch (error) {
-    if (error instanceof Interrupted) throw error;
-    quiet(what, error);
-    return undefined;
-  }
-}
-// A click only on something on screen: a click on a missing element would end the step.
-async function clickIf(hand, sel, tries = 10) {
-  if (!(await waitFor(hand, sel, tries))) return false;
-  await hand.click(sel);
-  return true;
-}
-// A field chosen only when it is on screen (the hand's choose on a missing one would end the step).
-async function chooseIf(hand, sel, value) {
-  if (!here(sel)) return false;
-  await hand.choose(sel, value);
-  return true;
-}
-// A setting a demo changed, put back through the layer when Next, Back or Stop cut it short (never clicked back), and
-// only while no later run of the play has begun: a late put-back after Back or Replay would undo what the new run set.
-async function keeping(ctx, keys, fn) {
-  const was = keys.map((key) => [key, read(key)]);
-  const mine = current.get(ctx);
-  let done = false;
-  try { await fn(); done = true; } finally {
-    if (!done && (mine?.() ?? true)) for (const [key, value] of was) if (value !== undefined) { try { await quietly(ctx, key, value); } catch { /* stopped: the layer restores it */ } }
-  }
-}
-// Off with a look, then on with a look (`look(on)`), then back to what it was if it wasn't on.
-async function offOn(hand, ctx, key, look) {
-  await keeping(ctx, [key], async () => {
-    const was = read(key);
-    await setting(hand, ctx, key, false);
-    await look(false);
-    await setting(hand, ctx, key, true);
-    await look(true);
-    if (was === false) await setting(hand, ctx, key, false);
-  });
-}
-// Each value with its own look, then back to what it was.
-async function each(hand, ctx, key, list, look) {
-  await keeping(ctx, [key], async () => {
-    const was = read(key);
-    for (const [i, value] of list.entries()) { await setting(hand, ctx, key, value); await look(value, i); }
-    if (was !== undefined && was !== list.at(-1)) await setting(hand, ctx, key, was);
-  });
-}
-// The settings window beside the field: the one window a canvas demo keeps on screen.
-const keepers = () => [appOf(here(SETTINGS))].filter(Boolean);
-const onField = (fn) => onCanvas(fn, { keep: keepers() });
-// A setting a demo depends on, turned on through the layer when it is not on already.
-async function ensure(ctx, key, value = true) {
-  if (read(key) !== value) await quietly(ctx, key, value);
-}
+// The chapter's turns, warnings and setting demos (tour-demo.mjs).
+const kit = demoKit("Carriers");
+const { safe, keeping, offOn, each } = kit;
 // The wagon's rumble heard on this screen: carriers on (without them the HUD has no people button and nothing loads),
 // Animater's sounds and carrier sounds on, for everyone and here.
 async function heard(ctx) {
   for (const key of ["carriers", "animaterSounds", "animaterSoundsLocal", "carrierSounds", "carrierSoundsLocal"]) await ensure(ctx, key);
 }
 
-// ---- the chapter's turns: Back and Replay start the next run while a cut-short one still sleeps in a pause; a run is
-// stale once a later step of the same play has begun, and its late put-back is skipped.
-const turns = new WeakMap();
-function begin(ctx) {
-  const mine = (turns.get(ctx) ?? 0) + 1;
-  turns.set(ctx, mine);
-  return () => turns.get(ctx) === mine;
-}
-const current = new WeakMap();
-// Selection and targets let go when the tour stops: handed to ctx.track once per step that selects or targets.
+// Selection and targets let go when the tour stops: handed to ctx.track once per step (per turn) that selects or
+// targets.
 const tracking = new WeakMap();
 function holdSelection(ctx) {
-  const turn = turns.get(ctx);
+  const turn = kit.mine(ctx);
   if (tracking.get(ctx) === turn) return;
   tracking.set(ctx, turn);
   ctx.track?.({ close: releaseAll });
@@ -129,18 +65,13 @@ async function wagon(ctx) {
 const aboardOf = (w) => w?.flags?.[ID]?.aboard ?? [];
 // The token HUD closed (it follows the token it is bound to, over the ride).
 const hudOff = () => { try { globalThis.canvas?.tokens?.hud?.close?.(); } catch { /* closed */ } };
-// A practice token's sheet closed without saving (closing a token's sheet never submits it).
-async function closeSheet(token) {
-  const sheet = token?.sheet;
-  if (sheet?.rendered) { try { await sheet.close?.(); } catch { /* closed */ } }
-}
 // Whether the wagon is on the canvas now: the HUD and the targets act on the canvas's own tokens.
 const onScreen = (ctx, w) => !!w?.object && (globalThis.canvas?.scene ?? ctx.scene) === ctx.scene;
 // Every step starts from the same field: the wagon empty first (its riders moved back are then nobody's drop-off), Aria
 // and Brute on their squares with no ridingOn, the wagon on its square as a plain wagon, its sheet and the HUD closed,
 // and nothing selected or targeted.
 async function stage(hand, ctx) {
-  current.set(ctx, begin(ctx));
+  kit.begin(ctx);
   releaseAll();
   hudOff();
   const w = await wagon(ctx);
@@ -271,7 +202,7 @@ const SETUP = [
       const w = wagonHere(ctx);
       if (!onScreen(ctx, w)) return;
       holdSelection(ctx);
-      const mine = current.get(ctx);
+      const mine = kit.mine(ctx);
       try {
         releaseAll();
         w.object.setTarget(true, { releaseOthers: true, groupSelection: false });
@@ -283,7 +214,7 @@ const SETUP = [
           await onField(() => hand.pause(2000));
         }
       } finally {
-        if (mine?.() ?? true) { try { w.object?.setTarget?.(false, { releaseOthers: false, groupSelection: false }); } catch { /* gone */ } }
+        if (mine()) { try { w.object?.setTarget?.(false, { releaseOthers: false, groupSelection: false }); } catch { /* gone */ } }
       }
     } },
   { kind: "setup", say: "Drag a rider off and it gets out.",

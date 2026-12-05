@@ -12,6 +12,7 @@ import {
   read, here, waitFor, point, quietly, tool, animaterControls, workspaceAt, workspaceOf, WORKSPACE, onCanvas, api,
   practiceCreature, practiceToken, restoreCreatures, resetPracticeTokens, selectOnly, releaseAll, tokenHud,
 } from "./tour-kit.mjs";
+import { demoKit, clickIf } from "./tour-demo.mjs";
 
 const PANEL = ".animater-boss-panel";
 const P = (sel) => `${PANEL} ${sel}`;
@@ -25,17 +26,9 @@ const TOOL = "animaterBossEntrance";
 // The six title card looks, in the panel's own order (held to BOSS_CARDS by the chapter's test).
 export const DESIGNS = Object.freeze(["banner", "plate", "brush", "crest", "whisper", "portrait"]);
 const act = (name, more = "") => `${WORKSPACE} [data-action="${name}"]${more}`;
-const quiet = (what, error) => console.warn(`Animater | tour: a Boss entrance step went on without ${what}`, error);
-
-// ---- the chapter's turns: Back and Replay start the next run while a cut-short one still sleeps in a pause; a run is
-// stale once a later step of the same play has begun, and its late stop is skipped.
-const turns = new WeakMap();
-function begin(ctx) {
-  const mine = (turns.get(ctx) ?? 0) + 1;
-  turns.set(ctx, mine);
-  return () => turns.get(ctx) === mine;
-}
-const current = new WeakMap();
+// The chapter's turns and warnings (tour-demo.mjs): a late stop of a stale run is skipped.
+const kit = demoKit("Boss entrance");
+const { quiet } = kit;
 
 const brute = (ctx) => practiceToken(ctx, "Brute");
 // Each call on its own: one that throws (not a GM, no canvas) never keeps the next from running.
@@ -57,7 +50,7 @@ function trackPanel(ctx) {
 // Every step starts from the same field: Brute back with a practice NPC actor at full health and not a boss, no entrance
 // playing, the panel closed, the showcase stopped and nothing selected.
 async function stage(hand, ctx) {
-  current.set(ctx, begin(ctx));
+  kit.begin(ctx);
   attempt(() => api()?.stopBossEntrance?.({ everyone: true }));
   closePanel();
   stopShowcase();
@@ -67,12 +60,6 @@ async function stage(hand, ctx) {
   releaseAll();
 }
 
-// A click only on something on screen: a click on a missing element would end the step.
-async function clickIf(hand, sel, tries = 10) {
-  if (!(await waitFor(hand, sel, tries))) return false;
-  await hand.click(sel);
-  return true;
-}
 // The panel's Title card fold open (a summary click shuts an open one).
 async function openMore(hand) {
   const d = here(MORE);
@@ -101,7 +88,7 @@ async function pick(hand, sel) {
 // The panel's Preview, a look at the field, then its Stop. Cut short, the entrance on this screen stops anyway (only
 // while no later step has begun: a late stop would cut the next step's entrance).
 async function preview(hand, ctx, ms) {
-  const mine = current.get(ctx);
+  const mine = kit.mine(ctx);
   let done = false;
   try {
     if (!(await clickIf(hand, PREVIEW, 5))) { done = true; return; }
@@ -109,7 +96,7 @@ async function preview(hand, ctx, ms) {
     if (here(STOP) && !here(STOP).disabled) await hand.click(STOP);
     done = true;
   } finally {
-    if (!done && (mine?.() ?? true)) stopHere();
+    if (!done && mine()) stopHere();
   }
 }
 // The panel open on its own: true once it is on screen.
@@ -135,7 +122,7 @@ const SHOW = [
       await stage(hand, ctx);
       const b = brute(ctx);
       if (!b) return;
-      const mine = current.get(ctx);
+      const mine = kit.mine(ctx);
       let done = false;
       try {
         // A local preview: nothing sent, nothing marked. Its promise ends with the card, so it is not awaited.
@@ -143,7 +130,7 @@ const SHOW = [
         await onCanvas(() => hand.pause(7000));
         done = true;
       } finally {
-        if (!done && (mine?.() ?? true)) stopHere();
+        if (!done && mine()) stopHere();
       }
     } },
 ];
@@ -199,7 +186,7 @@ const SETUP = [
       // The HUD would sit over Brute as he arrives.
       attempt(() => globalThis.canvas?.tokens?.hud?.close?.());
       await cardAndCamera(hand);
-      const mine = current.get(ctx);
+      const mine = kit.mine(ctx);
       let done = false;
       try {
         if (await clickIf(hand, PLAY, 5)) {
@@ -209,7 +196,7 @@ const SETUP = [
         done = true;
       } finally {
         // Cut short, the entrance stops for everyone while the tour still mutes the send.
-        if (!done && (mine?.() ?? true)) attempt(() => api()?.stopBossEntrance?.({ everyone: true }));
+        if (!done && mine()) attempt(() => api()?.stopBossEntrance?.({ everyone: true }));
       }
       await clickIf(hand, CLOSE, 5);
     } },
@@ -223,7 +210,7 @@ const SETUP = [
       // Brute's practice actor came after the showcase last looked at the scene.
       if (!(await waitFor(hand, token, 10)) && here(act("showcase-refresh"))) await hand.click(act("showcase-refresh"));
       if (!(await clickIf(hand, token, 20))) return;
-      const mine = current.get(ctx);
+      const mine = kit.mine(ctx);
       let done = false;
       try {
         if (await clickIf(hand, act("showcase-play"), 10)) {
@@ -232,7 +219,7 @@ const SETUP = [
         }
         done = true;
       } finally {
-        if (!done && (mine?.() ?? true)) stopShowcase();
+        if (!done && mine()) stopShowcase();
       }
       // The panel's button tucks the workspace away until the panel closes.
       trackPanel(ctx);

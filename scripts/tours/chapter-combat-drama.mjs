@@ -13,9 +13,10 @@ import { hitRecipe, deathRecipe } from "../engines/playback/damage-moments.mjs";
 import { saveReaction } from "../systems/outcome.mjs";
 import { markDefeated, defeatedStatusId } from "../engines/playback/defeated-look.mjs";
 import {
-  read, here, waitFor, point, control, quietly, setting, settingsAside, SETTINGS, workspaceAt, workspaceOf, WORKSPACE, onCanvas, appOf,
+  read, here, waitFor, point, control, quietly, setting, settingsAside, SETTINGS, workspaceAt, workspaceOf, WORKSPACE,
   practiceCreature, practiceToken, setHp, restoreCreatures, resetPracticeTokens, selectOnly, releaseAll, walk, playHere, STRIKE,
 } from "./tour-kit.mjs";
+import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 
 // main.mjs's own 0 HP collapse (not exported there): the copy is held to its text by the chapter's test.
@@ -27,68 +28,9 @@ const act = (name, more = "") => ws(`[data-action="${name}"]${more}`);
 const SHOWCASE = ws(".an-damage-showcase");
 const dmg = (key) => ws(`[data-damage="${key}"]`);
 const KILL_CAM_PREVIEW = `${SETTINGS} [data-preview="killCam"]`;
-const quiet = (what, error) => console.warn(`Animater | tour: a Combat drama step went on without ${what}`, error);
-
-// Something optional that may not be there (another system, no canvas): Next, Back and Stop (Interrupted) still end
-// the step, anything else is only noted.
-async function safe(what, fn) {
-  try { return await fn(); } catch (error) {
-    if (error instanceof Interrupted) throw error;
-    quiet(what, error);
-    return undefined;
-  }
-}
-// A click only on something on screen: a click on a missing element would end the step.
-async function clickIf(hand, sel, tries = 10) {
-  if (!(await waitFor(hand, sel, tries))) return false;
-  await hand.click(sel);
-  return true;
-}
-// A setting a demo changed, put back through the layer when Next, Back or Stop cut it short (never clicked back).
-async function keeping(ctx, keys, fn) {
-  const was = keys.map((key) => [key, read(key)]);
-  let done = false;
-  try { await fn(); done = true; } finally {
-    if (!done) for (const [key, value] of was) if (value !== undefined) { try { await quietly(ctx, key, value); } catch { /* stopped: the layer restores it */ } }
-  }
-}
-// Off with a look, then on with a look (`look(on)`), then back to what it was if it wasn't on.
-async function offOn(hand, ctx, key, look) {
-  await keeping(ctx, [key], async () => {
-    const was = read(key);
-    await setting(hand, ctx, key, false);
-    await look(false);
-    await setting(hand, ctx, key, true);
-    await look(true);
-    if (was === false) await setting(hand, ctx, key, false);
-  });
-}
-// Each value with its own look, then back to what it was.
-async function each(hand, ctx, key, list, look) {
-  await keeping(ctx, [key], async () => {
-    const was = read(key);
-    for (const value of list) { await setting(hand, ctx, key, value); await look(value); }
-    if (was !== undefined && was !== list.at(-1)) await setting(hand, ctx, key, was);
-  });
-}
-// The settings window beside the field: the one window a canvas demo keeps on screen.
-const keepers = () => [appOf(here(SETTINGS))].filter(Boolean);
-const onField = (fn) => onCanvas(fn, { keep: keepers() });
-// A setting turned on through the layer when it is not on already (a demo that depends on it).
-async function ensure(ctx, key) {
-  if (read(key) !== true) await quietly(ctx, key, true);
-}
-
-// ---- the chapter's turns: Back and Replay start the next run while a cut-short one still sleeps in a pause; a run is
-// stale once a later step of the same play has begun, and its late put-back is skipped.
-const turns = new WeakMap();
-function begin(ctx) {
-  const mine = (turns.get(ctx) ?? 0) + 1;
-  turns.set(ctx, mine);
-  return () => turns.get(ctx) === mine;
-}
-// The turn of the step running now, per play (set by the stage).
-const current = new WeakMap();
+// The chapter's turns, warnings and setting demos (tour-demo.mjs).
+const kit = demoKit("Combat drama");
+const { safe, keeping, offOn, each } = kit;
 
 // ---- the practice creatures
 const brute = (ctx) => practiceToken(ctx, "Brute");
@@ -97,7 +39,7 @@ const stopLens = () => { try { workspaceOf()?.host?.stopLensPreview?.(); } catch
 // Every step starts from the same field: both tokens back, Brute an NPC and Aria a PC with practice actors at full
 // health, automatic play on (a real HP change plays only with it), nothing selected and no preview left playing.
 async function stage(hand, ctx) {
-  current.set(ctx, begin(ctx));
+  kit.begin(ctx);
   stopLens();
   await resetPracticeTokens(ctx);
   await practiceCreature(ctx, "Brute");
@@ -178,11 +120,11 @@ async function play(hand, action, ms, more = "") {
 }
 // A lasting preview (the low-HP loop, the wounded view), stopped again however the step ends.
 async function lasting(hand, ctx, start, stop, ms) {
-  const mine = current.get(ctx);
+  const mine = kit.mine(ctx);
   try {
     await play(hand, start, ms);
   } finally {
-    if (mine?.() ?? true) {
+    if (mine()) {
       if (here(act(stop))) { try { await hand.click(act(stop)); } catch (error) { if (!(error instanceof Interrupted)) throw error; stopLens(); } } else stopLens();
     }
   }
@@ -445,7 +387,7 @@ const OPTIONS = [
   }),
   // The ⚡ bar in the Encounter tab, shown and hidden; the sidebar tab put back.
   opt("flashTrackerMenus", null, async (hand, ctx) => {
-    const mine = current.get(ctx);
+    const mine = kit.mine(ctx);
     const combat = await practiceCombat(ctx);
     noteTracker(ctx);
     const tab = tabNow(), tracker = globalThis.ui?.combat;
@@ -462,7 +404,7 @@ const OPTIONS = [
         await hand.pause(1500);
       });
     } finally {
-      if ((mine?.() ?? true) && tab && tabNow() !== tab) { try { globalThis.ui?.sidebar?.changeTab?.(tab, "primary"); } catch { /* as it is */ } }
+      if (mine() && tab && tabNow() !== tab) { try { globalThis.ui?.sidebar?.changeTab?.(tab, "primary"); } catch { /* as it is */ } }
     }
   }),
   explain("waitForDice"),

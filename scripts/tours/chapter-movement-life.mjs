@@ -8,12 +8,12 @@
 // animation the light step gives Aria), clears the practice scene's cold, and closes both sheets without saving. Only
 // the breath and light step submits a sheet: Aria's own (a practice token), whose actor breathes so her breath shows. Settings go through ctx.set; option steps carry no
 // `say` (their caption is the setting's own).
-import { Interrupted } from "../ui/tour-engine.mjs";
 import { ID } from "../core/model.mjs";
 import {
-  read, here, waitFor, point, control, quietly, setting, SETTINGS, offAndOn, values, onCanvas, appOf,
+  read, here, waitFor, point, control, quietly, offAndOn, values,
   practiceCreature, practiceToken, resetPracticeTokens, walk, tokenSheet, revealTab, playHere, RUSH, practiceRegion,
 } from "./tour-kit.mjs";
+import { demoKit, clickIf, chooseIf, ensure, onField, closeSheet } from "./tour-demo.mjs";
 import { optionStep, rowOf } from "./tour-options.mjs";
 
 const TAB = "motion";
@@ -22,70 +22,14 @@ const rect = (x, y, width, height) => ({ type: "rectangle", x, y, width, height 
 const SOUNDS = "details.animater-movement-sounds";
 const SOUND = (key) => `[name="flags.${ID}.movementSound.${key}"]`;
 const FLAG = (key) => `[name="flags.${ID}.${key}"]`;
-const quiet = (what, error) => console.warn(`Animater | tour: a Movement and creature life step went on without ${what}`, error);
-
-// Something optional that may not be there (another system, no canvas): Next, Back and Stop (Interrupted) still end
-// the step, anything else is only noted.
-async function safe(what, fn) {
-  try { return await fn(); } catch (error) {
-    if (error instanceof Interrupted) throw error;
-    quiet(what, error);
-    return undefined;
-  }
-}
-// A click only on something on screen: a click on a missing element would end the step.
-async function clickIf(hand, sel, tries = 10) {
-  if (!(await waitFor(hand, sel, tries))) return false;
-  await hand.click(sel);
-  return true;
-}
-// A field chosen only when it is on screen (the hand's choose on a missing one would end the step).
-async function chooseIf(hand, sel, value) {
-  if (!here(sel)) return false;
-  await hand.choose(sel, value);
-  return true;
-}
-// A setting a demo changed, put back through the layer when Next, Back or Stop cut it short (never clicked back), and
-// only while no later run of the play has begun: a late put-back after Back or Replay would undo what the new run set.
-async function keeping(ctx, key, fn) {
-  const was = read(key);
-  const mine = current.get(ctx);
-  let done = false;
-  try { await fn(was); done = true; } finally {
-    if (!done && was !== undefined && (mine?.() ?? true)) { try { await quietly(ctx, key, was); } catch { /* stopped: the layer restores it */ } }
-  }
-}
-// Off with a look, then on with a look, then back to what it was if it wasn't on.
-const offOn = (hand, ctx, key, look) => keeping(ctx, key, async (was) => {
-  await setting(hand, ctx, key, false);
-  await look(false);
-  await setting(hand, ctx, key, true);
-  await look(true);
-  if (was === false) await setting(hand, ctx, key, false);
-});
-// Each value with its own look, then back to what it was.
-const each = (hand, ctx, key, list, look) => keeping(ctx, key, async (was) => {
-  for (const value of list) { await setting(hand, ctx, key, value); await look(value); }
-  if (was !== undefined && was !== list.at(-1)) await setting(hand, ctx, key, was);
-});
-// The settings window beside the field: the one window a canvas demo keeps on screen.
-const keepers = () => [appOf(here(SETTINGS))].filter(Boolean);
-const onField = (fn) => onCanvas(fn, { keep: keepers() });
+// The chapter's turns, warnings and setting demos (tour-demo.mjs).
+const kit = demoKit("Movement and creature life");
+const { safe, offOn, each } = kit;
 // A row a demo depends on, its world and screen switches turned on through the layer when they are not on already.
 async function ensureRow(ctx, key) {
   const row = rowOf(key);
   for (const k of [row?.world, row?.local]) if (k && read(k) !== true) await quietly(ctx, k, true);
 }
-
-// ---- the chapter's turns: Back and Replay start the next run while a cut-short one still sleeps in a pause; a run is
-// stale once a later step of the same play has begun, and its late stop is skipped.
-const turns = new WeakMap();
-function begin(ctx) {
-  const mine = (turns.get(ctx) ?? 0) + 1;
-  turns.set(ctx, mine);
-  return () => turns.get(ctx) === mine;
-}
-const current = new WeakMap();
 
 // ---- the creatures and the field
 const brute = (ctx) => practiceToken(ctx, "Brute");
@@ -97,15 +41,10 @@ async function coldOff(ctx) {
   const Gone = globalThis.foundry?.data?.operators?.ForcedDeletion;
   await ctx.scene.update(Gone ? { [`flags.${ID}.cold`]: new Gone() } : { [`flags.${ID}.-=cold`]: null });
 }
-// A practice token's sheet closed without saving (closing a token's sheet never submits it).
-async function closeSheet(token) {
-  const sheet = token?.sheet;
-  if (sheet?.rendered) { try { await sheet.close?.(); } catch { /* closed */ } }
-}
 // Every step starts from the same field: both tokens back on one square, walking, unlit and without tour flags, Aria
 // with a practice NPC actor, the scene not cold and both sheets closed.
 async function stage(hand, ctx) {
-  current.set(ctx, begin(ctx));
+  kit.begin(ctx);
   await closeSheet(brute(ctx));
   await closeSheet(aria(ctx));
   await resetPracticeTokens(ctx);
@@ -141,7 +80,7 @@ const SHOW = [
     show: async (hand, ctx) => {
       await stage(hand, ctx);
       for (const key of ["idleLife", "idleBreathing", "cameraShake", "afterimages"]) await ensureRow(ctx, key);
-      if (read("footfallTremor") !== true) await quietly(ctx, "footfallTremor", true);
+      await ensure(ctx, "footfallTremor");
       await onField(async () => {
         await hand.pause(2500);
         const b = await giant(ctx);
@@ -171,7 +110,7 @@ const SETUP = [
       await chooseIf(hand, `${box} ${SOUND("tremor")}`, "1.5");
       await chooseIf(hand, `${box} select[data-movement-floor]`, "stone");
       const stop = `${box} button[data-movement-stop]`;
-      const mine = current.get(ctx);
+      const mine = kit.mine(ctx);
       let done = false;
       try {
         // Four steps at the view's centre, on this screen only, from the unsaved choices.
@@ -182,7 +121,7 @@ const SETUP = [
         done = true;
       } finally {
         // Cut short, the preview stops (only while no later step has begun).
-        if (!done && (mine?.() ?? true)) { try { here(stop)?.click?.(); } catch { /* gone */ } }
+        if (!done && mine()) { try { here(stop)?.click?.(); } catch { /* gone */ } }
       }
       await closeSheet(b);
     } },

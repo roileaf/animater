@@ -10,14 +10,14 @@
 // put back on his square without a step (a slide back would sound as footsteps). Settings go through ctx.set, the rain
 // through ctx.clock, the acoustics only on ctx.scene; option steps carry no `say` (their caption is the setting's own).
 import { ID } from "../core/model.mjs";
-import { Interrupted } from "../ui/tour-engine.mjs";
 import { hpState } from "../systems/hp-state.mjs";
 import { addSurfaceSounds, blowOfDamage } from "../engines/sound/surface-sounds.mjs";
 import { RAIN } from "./chapter-weather.mjs";
 import {
-  read, here, waitFor, point, control, quietly, setting, SETTINGS, appOpen, closeApp, onCanvas, appOf, sheetTab,
+  read, here, waitFor, point, control, quietly, SETTINGS, appOpen, closeApp, sheetTab,
   practiceCreature, practiceToken, setHp, restoreCreatures, resetPracticeTokens, selectOnly, walk, playHere, STRIKE, practiceWall,
 } from "./tour-kit.mjs";
+import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { PRACTICE_TOKENS } from "../shell/cutscene-practice-scene.mjs";
 
@@ -30,7 +30,6 @@ const ACOUSTICS = `[data-scene-row="acoustics"] select[name="flags.${ID}.acousti
 const WALL = [1300, 500, 1300, 1200];
 // A wall's sound sense (CONST.EDGE_SENSE_TYPES): none lets sound through, normal blocks it.
 const SENSE = () => ({ NONE: 0, NORMAL: 20, ...globalThis.CONST?.EDGE_SENSE_TYPES });
-const quiet = (what, error) => console.warn(`Animater | tour: a Sound step went on without ${what}`, error);
 
 // The strike with a slashing blow's surface cue (engines/sound/surface-sounds.mjs): the hit sounds like what it lands
 // on. Built as the runtime builds a wall's cue (bundled recordings, so no sound catalog is needed): the strike has no
@@ -41,72 +40,14 @@ export const SURFACE_STRIKE = Object.freeze({
   stages: frozenStages(addSurfaceSounds(null, STRIKE.stages, { sounds: {}, blow: blowOfDamage("slashing"), anchor: STRIKE.stages[0] })),
 });
 
-// Something optional that may not be there (another system, no canvas): Next, Back and Stop (Interrupted) still end
-// the step, anything else is only noted.
-async function safe(what, fn) {
-  try { return await fn(); } catch (error) {
-    if (error instanceof Interrupted) throw error;
-    quiet(what, error);
-    return undefined;
-  }
-}
-// A click only on something on screen: a click on a missing element would end the step.
-async function clickIf(hand, sel, tries = 10) {
-  if (!(await waitFor(hand, sel, tries))) return false;
-  await hand.click(sel);
-  return true;
-}
-// A setting a demo changed, put back through the layer when Next, Back or Stop cut it short (never clicked back), and
-// only while no later run of the play has begun: a late put-back after Back or Replay would undo what the new run set.
-async function keeping(ctx, keys, fn) {
-  const was = keys.map((key) => [key, read(key)]);
-  const mine = current.get(ctx);
-  let done = false;
-  try { await fn(); done = true; } finally {
-    if (!done && (mine?.() ?? true)) for (const [key, value] of was) if (value !== undefined) { try { await quietly(ctx, key, value); } catch { /* stopped: the layer restores it */ } }
-  }
-}
-// Off with a look, then on with a look (`look(on)`), then back to what it was if it wasn't on.
-async function offOn(hand, ctx, key, look) {
-  await keeping(ctx, [key], async () => {
-    const was = read(key);
-    await setting(hand, ctx, key, false);
-    await look(false);
-    await setting(hand, ctx, key, true);
-    await look(true);
-    if (was === false) await setting(hand, ctx, key, false);
-  });
-}
-// Each value with its own look, then back to what it was.
-async function each(hand, ctx, key, list, look) {
-  await keeping(ctx, [key], async () => {
-    const was = read(key);
-    for (const value of list) { await setting(hand, ctx, key, value); await look(value); }
-    if (was !== undefined && was !== list.at(-1)) await setting(hand, ctx, key, was);
-  });
-}
-// The settings window beside the field: the one window a canvas demo keeps on screen (and any other it points into).
-const keepers = (...more) => [appOf(here(SETTINGS)), ...more].filter(Boolean);
-const onField = (fn, ...more) => onCanvas(fn, { keep: keepers(...more) });
-// A setting a demo depends on, turned on through the layer when it is not on already.
-async function ensure(ctx, key, value = true) {
-  if (read(key) !== value) await quietly(ctx, key, value);
-}
+// The chapter's turns, warnings and setting demos (tour-demo.mjs).
+const kit = demoKit("Sound");
+const { safe, keeping, offOn, each } = kit;
 // Footsteps heard on this screen: Animater's sounds and footsteps on, for everyone and here, and not off outside combat.
 async function heard(ctx) {
   for (const key of ["animaterSounds", "animaterSoundsLocal", "footstepSounds", "footstepSoundsLocal"]) await ensure(ctx, key);
   if (read("footstepsOutsideCombat") === "off") await quietly(ctx, "footstepsOutsideCombat", "normal");
 }
-
-// ---- the chapter's turns: Back and Replay start the next run while a cut-short one still sleeps in a pause; a run is
-// stale once a later step of the same play has begun, and its late put-back is skipped.
-const turns = new WeakMap();
-function begin(ctx) {
-  const mine = (turns.get(ctx) ?? 0) + 1;
-  turns.set(ctx, mine);
-  return () => turns.get(ctx) === mine;
-}
-const current = new WeakMap();
 
 // ---- the creatures, the field and the scene
 const brute = (ctx) => practiceToken(ctx, "Brute");
@@ -159,7 +100,7 @@ function rain(ctx, on) {
 // Every step starts from the same field: both tokens back on their squares, Brute with a practice NPC actor at full
 // health, the scene's acoustics from the walls, sound through the wall, no rain, and Aria selected as the listener.
 async function stage(hand, ctx) {
-  current.set(ctx, begin(ctx));
+  kit.begin(ctx);
   // Home first without a step, so resetPracticeTokens has no slide back to sound.
   await place(hand, ctx, HOME);
   await resetPracticeTokens(ctx);
@@ -236,7 +177,7 @@ const SETUP = [
       await heard(ctx);
       const sheet = ctx.scene?.sheet;
       if (!sheet?.render) return;
-      const mine = current.get(ctx);
+      const mine = kit.mine(ctx);
       try {
         const root = await sheetTab(hand, sheet);
         ctx.track?.(sheet);
@@ -250,7 +191,7 @@ const SETUP = [
           await steps(hand, ctx, squares, 2500);
         }
       } finally {
-        if ((mine?.() ?? true) && sheet.rendered) { try { await sheet.close?.(); } catch { /* closed */ } }
+        if (mine() && sheet.rendered) { try { await sheet.close?.(); } catch { /* closed */ } }
       }
     } },
 ];
@@ -321,7 +262,7 @@ const OPTIONS = [
   // The menu: quieter hits, then faint blood and no placement, each heard; then saved (through the layer).
   opt("hitSoundsMenu", null, async (hand, ctx) => {
     for (const key of ["animaterSounds", "animaterSoundsLocal", "surfaceSounds", "hitSounds"]) await ensure(ctx, key);
-    const mine = current.get(ctx);
+    const mine = kit.mine(ctx);
     await keeping(ctx, ["surfaceVolume", "surfaceGore", "surfaceSpace"], async () => {
       try {
         if (!(await clickIf(hand, MENU))) return;
@@ -335,7 +276,7 @@ const OPTIONS = [
         await hit(hand, ctx, 1800, appById(HITS_ID));
         await clickIf(hand, `${HITS} button[type="submit"]`, 5);
       } finally {
-        if (mine?.() ?? true) await closeApp(HITS_ID);
+        if (mine()) await closeApp(HITS_ID);
       }
     });
   }),

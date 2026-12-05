@@ -9,15 +9,15 @@
 // blood is off and Splat would call Splatter's unmuted code. Settings go through ctx.set, the rain through ctx.clock;
 // option steps carry no `say` (their caption is the setting's own).
 import { ID } from "../core/model.mjs";
-import { Interrupted } from "../ui/tour-engine.mjs";
 import { hpState } from "../systems/hp-state.mjs";
 import { BLOOD_TYPES, DEFAULT_BLOOD, creatureBloodType } from "../engines/motion/blood-colors.mjs";
 import { RAIN } from "./chapter-weather.mjs";
 import {
-  read, here, waitFor, point, control, quietly, setting, SETTINGS, tool, animaterControls, appOpen, closeApp, onCanvas, appOf, api,
+  read, here, waitFor, point, control, quietly, SETTINGS, tool, animaterControls, appOpen, closeApp, api,
   practiceCreature, practiceToken, setHp, restoreCreatures, resetPracticeTokens, selectOnly, releaseAll, walk, tokenSheet, revealTab,
   playHere, STRIKE, practiceRegion,
 } from "./tour-kit.mjs";
+import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 
 const TAB = "blood";
@@ -29,69 +29,9 @@ const COLORS_ID = "animater-blood-colors";
 const COLORS = `#${COLORS_ID}`;
 const POND = "Animater practice pond";
 const rect = (x, y, width, height) => ({ type: "rectangle", x, y, width, height });
-const quiet = (what, error) => console.warn(`Animater | tour: a Blood step went on without ${what}`, error);
-
-// Something optional that may not be there (another system, no canvas): Next, Back and Stop (Interrupted) still end
-// the step, anything else is only noted.
-async function safe(what, fn) {
-  try { return await fn(); } catch (error) {
-    if (error instanceof Interrupted) throw error;
-    quiet(what, error);
-    return undefined;
-  }
-}
-// A click only on something on screen: a click on a missing element would end the step.
-async function clickIf(hand, sel, tries = 10) {
-  if (!(await waitFor(hand, sel, tries))) return false;
-  await hand.click(sel);
-  return true;
-}
-// A setting a demo changed, put back through the layer when Next, Back or Stop cut it short (never clicked back), and
-// only while no later run of the play has begun: a late put-back after Back or Replay would undo what the new run set.
-async function keeping(ctx, keys, fn) {
-  const was = keys.map((key) => [key, read(key)]);
-  const mine = current.get(ctx);
-  let done = false;
-  try { await fn(); done = true; } finally {
-    if (!done && (mine?.() ?? true)) for (const [key, value] of was) if (value !== undefined) { try { await quietly(ctx, key, value); } catch { /* stopped: the layer restores it */ } }
-  }
-}
-// Off with a look, then on with a look (`look(on)`), then back to what it was if it wasn't on.
-async function offOn(hand, ctx, key, look) {
-  await keeping(ctx, [key], async () => {
-    const was = read(key);
-    await setting(hand, ctx, key, false);
-    await look(false);
-    await setting(hand, ctx, key, true);
-    await look(true);
-    if (was === false) await setting(hand, ctx, key, false);
-  });
-}
-// Each value with its own look, then back to what it was.
-async function each(hand, ctx, key, list, look) {
-  await keeping(ctx, [key], async () => {
-    const was = read(key);
-    for (const value of list) { await setting(hand, ctx, key, value); await look(value); }
-    if (was !== undefined && was !== list.at(-1)) await setting(hand, ctx, key, was);
-  });
-}
-// The settings window beside the field: the one window a canvas demo keeps on screen.
-const keepers = () => [appOf(here(SETTINGS))].filter(Boolean);
-const onField = (fn) => onCanvas(fn, { keep: keepers() });
-// A setting a demo depends on, turned on through the layer when it is not on already.
-async function ensure(ctx, key, value = true) {
-  if (read(key) !== value) await quietly(ctx, key, value);
-}
-
-// ---- the chapter's turns: Back and Replay start the next run while a cut-short one still sleeps in a pause; a run is
-// stale once a later step of the same play has begun, and its late put-back is skipped.
-const turns = new WeakMap();
-function begin(ctx) {
-  const mine = (turns.get(ctx) ?? 0) + 1;
-  turns.set(ctx, mine);
-  return () => turns.get(ctx) === mine;
-}
-const current = new WeakMap();
+// The chapter's turns, warnings and setting demos (tour-demo.mjs).
+const kit = demoKit("Blood");
+const { quiet, safe, offOn, each } = kit;
 
 // ---- Brute, his health and the floor
 const brute = (ctx) => practiceToken(ctx, "Brute");
@@ -115,7 +55,7 @@ async function clearDressed(ctx) {
 // Every step starts from the same field: Brute back with a practice NPC actor at full health, automatic play on, no
 // floor blood drawn, Animater's own blood deciding, no rain and nothing selected.
 async function stage(hand, ctx) {
-  current.set(ctx, begin(ctx));
+  kit.begin(ctx);
   await resetPracticeTokens(ctx);
   await practiceCreature(ctx, "Brute");
   await restoreCreatures(ctx);
@@ -219,7 +159,7 @@ const SETUP = [
       const b = brute(ctx);
       if (!b) return;
       await ensure(ctx, "bloodTrail");
-      const mine = current.get(ctx);
+      const mine = kit.mine(ctx);
       try {
         let sel = await palette(hand, ctx);
         if (!sel) return;
@@ -231,7 +171,7 @@ const SETUP = [
         sel = await palette(hand, ctx);
         if (sel && await clickIf(hand, `${sel} ${BUTTON("toolClearBlood")}`, 5)) await onField(() => hand.pause(1500));
       } finally {
-        if (mine?.() ?? true) {
+        if (mine()) {
           closePalette();
           releaseAll();
           // Cut short between Splat and Clear: the splatted blood goes too (the next stage would wipe it as well).
@@ -267,7 +207,7 @@ const OPTIONS = [
   // The menu: the colour of the row Brute bleeds changed and another row bleeding nothing, saved (the layer keeps it on
   // this screen); the hit after it bleeds the new colour.
   opt("bloodColorsMenu", null, async (hand, ctx) => {
-    const mine = current.get(ctx);
+    const mine = kit.mine(ctx);
     try {
       if (!(await clickIf(hand, MENU))) return;
       if (!(await appOpen(hand, ctx, COLORS_ID))) return;
@@ -278,7 +218,7 @@ const OPTIONS = [
       if (here(none) && !here(none).checked) await hand.tick(none);
       await clickIf(hand, `${COLORS} button[type="submit"]`, 5);
     } finally {
-      if (mine?.() ?? true) await closeApp(COLORS_ID);
+      if (mine()) await closeApp(COLORS_ID);
     }
     await hitLook(hand, ctx, 2200);
   }),
@@ -300,7 +240,7 @@ const OPTIONS = [
     // The rain shows and comes in fast.
     await ensure(ctx, "weatherOnMap");
     if (Number(read("weatherFade")) !== 1) await quietly(ctx, "weatherFade", 1);
-    const mine = current.get(ctx);
+    const mine = kit.mine(ctx);
     try {
       await each(hand, ctx, "bloodWashes", [true, false], () => onField(async () => {
         wipeFloor();
@@ -311,7 +251,7 @@ const OPTIONS = [
         rain(ctx, false);
       }));
     } finally {
-      if ((mine?.() ?? true) && rained.has(ctx)) { try { rain(ctx, false); } catch { /* stopped: the clock goes with the tour */ } }
+      if (mine() && rained.has(ctx)) { try { rain(ctx, false); } catch { /* stopped: the clock goes with the tour */ } }
     }
   }),
   // Brute stands in the practice pond: his blood clouds the water.
@@ -340,7 +280,7 @@ const OPTIONS = [
   opt("bloodOnPortraits", null, async (hand, ctx) => {
     await hurtTo(ctx, 0.3);
     const sheet = brute(ctx)?.actor?.sheet ?? null;
-    const mine = current.get(ctx);
+    const mine = kit.mine(ctx);
     try {
       if (sheet?.render) {
         await safe("Brute's sheet", () => sheet.render({ force: true }));
@@ -349,7 +289,7 @@ const OPTIONS = [
       // The sheet draws its portrait again with each change.
       await offOn(hand, ctx, "bloodOnPortraits", async () => { if (sheet?.rendered) await safe("Brute's sheet", () => sheet.render()); await hand.pause(2200); });
     } finally {
-      if ((mine?.() ?? true) && sheet?.rendered) { try { await sheet.close?.(); } catch { /* closed */ } }
+      if (mine() && sheet?.rendered) { try { await sheet.close?.(); } catch { /* closed */ } }
     }
   }),
 ];
