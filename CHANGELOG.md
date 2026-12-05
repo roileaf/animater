@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.19.3
+
+- **Heard footsteps stop at walls that block sound.** A hidden or invisible creature behind a wall that blocks sound no longer leaves footstep marks on your screen. Footstep marks now follow the same rule as hearing: a wall that blocks sound stops them, an open door lets them through, and a closed one stops them again. A wall that blocks only sight still lets you hear the steps, so the marks still show.
+
 ## 4.19.2
 
 - **Break door, from the door's own sheet.** A breakable door's Wall Configuration now has a **Break door** button (GM only) under its Breakable settings. It breaks the door at once, with no roll or attack, and every screen sees the same wreck, hears the same crash and gets the same opened wall as when a roll breaks it. Repair puts it back. The button shows only on a door that can break: the scene has Breakable props on, the door is not set to Never, and it is not already broken.
