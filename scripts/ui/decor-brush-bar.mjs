@@ -171,7 +171,7 @@ const remembered = { where: 'surface', kinds: { surface: [DECOR_DEFAULT_KINDS.su
 // plain data, since the kinds, props, styles and cave tones are changed in place.
 const copyPlain = (v) => (Array.isArray(v) ? v.map(copyPlain) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, copyPlain(x)])) : v);
 export const rememberedChoices = () => copyPlain(remembered);
-export const restoreChoices = (snapshot) => { if (!snapshot) return; const back = copyPlain(snapshot); for (const k of Object.keys(remembered)) if (!(k in back)) delete remembered[k]; Object.assign(remembered, back); };
+export const restoreChoices = (snapshot) => { if (!snapshot) return; const back = copyPlain(snapshot); back.lock = remembered.lock ?? null; /* the open bar's region lock is not a choice */ for (const k of Object.keys(remembered)) if (!(k in back)) delete remembered[k]; Object.assign(remembered, back); };
 /** How what the brush lays of a kind breaks (pure): the choices picked for that kind, only those offered for it and not Automatic,
  *  as saved on each brushed entry (`prop`); Burst only with Black powder. Remembered per kind. */
 export const brushPropFor = (kind) => Object.fromEntries(decorPropRows(kind, remembered.props[kind] ?? {}).filter((r) => r.value !== '' && (r.key !== 'burst' || remembered.props[kind]?.burst !== undefined)).map((r) => [r.key, r.value]));
