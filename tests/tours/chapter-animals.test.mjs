@@ -40,7 +40,7 @@ function lifeWorld({ hudComes = true, missOpensPanel = false } = {}) {
       else if (e.button === 0 && state.hud) state.hud = false;
       else if (e.button === 2) state.armed = true;
     }
-    if (e.type === 'pointerup' && e.button === 2 && state.armed) { state.armed = false; if (hudComes && (state.hudLimit === undefined || state.hudLimit-- > 0)) state.hud = true; else if (missOpensPanel) state.regionPanel = true; }
+    if (e.type === 'pointerup' && e.button === 2 && state.armed) { state.armed = false; if (hudComes && (state.hudLimit === undefined || state.hudLimit-- > 0)) { state.hud = true; if (state.hudNames) state.hudName = state.hudNames.shift(); } else if (missOpensPanel) state.regionPanel = true; }
     if (e.type === 'pointerdown' && e.button === 2) state.rightAt = [...(state.rightAt ?? []), { x: e.clientX, y: e.clientY }];
     return dispatch(e);
   };
@@ -79,6 +79,10 @@ function lifeWorld({ hudComes = true, missOpensPanel = false } = {}) {
     if (sel.startsWith(HUD)) {
       if (!state.hud) return null;
       if (sel.includes('.an-ahud-pick')) return state.pick ? element(sel) : null;
+      // Whose HUD it is: the deer's unless the test says which animal answered this right press.
+      if (sel.includes('.an-ahud-name')) return { ...element(sel), textContent: state.hudName ?? 'Deer' };
+      // A wild animal has no order to let go of, nor is it placed: no Let it go, no Remove.
+      if (/data-ahud="(release|remove)"/.test(sel) && !/deer/i.test(state.hudName ?? 'Deer')) return null;
       return element(sel);
     }
     if (sel.startsWith(REGION_PANEL)) return state.regionPanel ? element(sel) : null;
@@ -269,6 +273,18 @@ test('looking for the animal that follows Aria, no right press lands on a token 
     assert.ok(presses.length > 4, 'the search round Aria was pressed');
     const on = presses.filter((p) => globalThis.canvas.tokens.placeables.some((t) => p.x >= t.x && p.y >= t.y && p.x <= t.x + t.w && p.y <= t.y + t.h));
     assert.deepEqual(on, [], 'no right press on a token');
+  } finally { w.restore(); }
+});
+
+test('round Aria, a wild animal\'s HUD is put away unordered and the deer\'s is the one let go', async () => {
+  const w = lifeWorld();
+  try {
+    // The deer, the deer at the Go spot, then a rabbit wandering by Aria, then the deer following her.
+    w.state.hudNames = ['Deer', 'Deer', 'Rabbit', 'Deer', 'Deer'];
+    await ANIMALS_STEPS.filter((s) => s.kind === 'setup')[2].show(w.hand, w.ctx);
+    const acts = w.state.orders.map(([o]) => o);
+    assert.deepEqual(acts.slice(0, 3), ['go', 'follow', 'release'], 'go, follow, then the deer let go');
+    assert.equal(w.state.hud, false, 'no HUD left');
   } finally { w.restore(); }
 });
 

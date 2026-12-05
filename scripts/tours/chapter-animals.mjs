@@ -206,7 +206,8 @@ async function hudAway(ctx) {
 // The HUD opened by a right press on an animal near `p` (scene pixels): at it, then a third of a square each way. True
 // once it came. A press that finds no animal goes on to the map, where over a region it may open that region's panel:
 // put away again (ownPress).
-async function hudNear(hand, ctx, mine, p, { exact = false } = {}) {
+// `want`: only the HUD of that kind counts (its name), another animal's (a wild rabbit wandering by) is put away again.
+async function hudNear(hand, ctx, mine, p, { exact = false, want = null } = {}) {
   if (!p) return false;
   if (!hudTracked.has(ctx)) { hudTracked.add(ctx); ctx.track?.({ close: () => hudAway(ctx) }); }
   const d = SIZE() * 0.3;
@@ -221,6 +222,7 @@ async function hudNear(hand, ctx, mine, p, { exact = false } = {}) {
       // (A HUD that came took the press: the map never saw it.)
       return !came;
     });
+    if (came && want && !want.test(here(`${HUD} .an-ahud-name b`)?.textContent ?? "")) { await hudAway(ctx); continue; }
     if (came) return true;
     if (!went) return false;
   }
@@ -247,7 +249,7 @@ function roundToken(c, from) {
 }
 async function hudRound(hand, ctx, mine, c, from) {
   // The points are close enough together (the engine picks within 0.45 of a square) to press each once.
-  for (const p of roundToken(c, from)) if (await hudNear(hand, ctx, mine, p, { exact: true })) return true;
+  for (const p of roundToken(c, from)) if (await hudNear(hand, ctx, mine, p, { exact: true, want: /deer/i })) return true;
   return false;
 }
 
