@@ -16,8 +16,8 @@ const sky = (id, label, { rain = null, wind = 1, from = 300, degrees = 15 } = {}
   id, label, temperature: degrees, wind: { speed: wind, direction: from },
   ...(rain ? { precipitation: { type: rain[0], intensity: rain[1] } } : {}),
 });
-const CLEAR = sky("clear", "Clear", { degrees: 18 });
-const RAIN = sky("rain", "Rain", { rain: ["rain", 0.8], wind: 2, degrees: 12 });
+export const CLEAR = sky("clear", "Clear", { degrees: 18 });
+export const RAIN = sky("rain", "Rain", { rain: ["rain", 0.8], wind: 2, degrees: 12 });
 const STORM = sky("thunderstorm", "Thunderstorm", { rain: ["rain", 1], wind: 4, from: 270, degrees: 14 });
 const SNOW = sky("snow", "Snow", { rain: ["snow", 0.8], wind: 1, from: 0, degrees: -4 });
 const OVERCAST = sky("overcast", "Overcast", { wind: 3, degrees: 10 });

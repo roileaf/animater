@@ -140,7 +140,7 @@ async function wall(ctx) {
   return made ?? null;
 }
 // Token filters and big magic need Full quality on this screen.
-async function fullQuality(ctx) {
+export async function fullQuality(ctx) {
   if (FULL && read("quality") !== FULL) await quietly(ctx, "quality", FULL);
 }
 // The catalog setting holding this system's conditions, on for the whole catalog (lasting looks show only from it).
@@ -148,7 +148,7 @@ function conditionCatalogKey() {
   const id = systemId();
   return id === "pf2e" ? "conditionCatalog" : id === "sf2e" ? sfSettingKey("condition") : id === "dnd5e" ? dndSettingKey("condition") : id === "daggerheart" ? dhSettingKey("condition") : id === "draw-steel" ? dsSettingKey("condition") : null;
 }
-async function conditionsOn(ctx) {
+export async function conditionsOn(ctx) {
   const key = conditionCatalogKey(), was = key ? read(key) : undefined;
   if (!was || typeof was !== "object" || (was.enabled === true && was.scope === "all")) return;
   await quietly(ctx, key, { ...was, enabled: true, scope: "all" });

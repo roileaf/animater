@@ -81,6 +81,7 @@ export function mountTokenshadeHud(root, ctx, doc = globalThis.document) {
   const button = doc.createElement('button');
   button.type = 'button';
   button.className = 'control-icon an-tshud-button';
+  button.dataset.animaterHud = 'tokenshade';
   button.title = 'Tokenshade';
   button.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i>';
   col.append(button);
@@ -97,6 +98,7 @@ export function mountTokenshadeHud(root, ctx, doc = globalThis.document) {
     button.classList.add('active');
     palette = doc.createElement('div');
     palette.className = 'an-tshud-palette';
+    palette.dataset.tsPalette = '';
     col.append(palette);
     draw();
     const stop = (e) => e.stopPropagation();
