@@ -36,8 +36,9 @@ test("chapters without steps are soon and are skipped by next", () => {
   assert.deepEqual(m.start.map((c) => c.soon), [false, false, true, true]);
   assert.equal(m.next, "sp1", "s3 and s4 come first but are not written");
   assert.equal(hubModel(CHAPTERS, { watched: [] }).next, "what-animater-is", "Start here comes first once written");
-  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is"] }).next, "weather", "the unwritten ones are skipped");
-  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "weather"] }).next, null);
+  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is"] }).next, "setup", "Start here in order");
+  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup"] }).next, "weather", "the unwritten ones are skipped");
+  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "weather"] }).next, null);
   assert.equal(hubModel(CHAPTERS, {}).total, 37);
 });
 
