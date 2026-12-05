@@ -7,7 +7,7 @@
 // on. The window shares its id with the first-login prompt: a GM's own window already open when the tour began (hidden
 // by tour-hold.mjs) is never replaced by a second one, clicked into or closed, so those steps then only point.
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, SETTINGS, settingsAside, offAndOn, closeApp, appOpen } from "./tour-kit.mjs";
+import { here, waitFor, point, SETTINGS, settingsAside, offAndOn, closeApp, appOpen, onCanvas } from "./tour-kit.mjs";
 
 const IMM_ID = `${ID}-immersion`;
 const IMM = `#${IMM_ID}`;
@@ -72,6 +72,18 @@ async function demo(hand, ctx, id, ms = 2600) {
     await hand.pause(ms);
   } finally { stopExample(ctx); }
 }
+// Several examples in a row, on a field the other windows (the workspace, the settings) no longer cover: only the
+// immersion window stays up.
+// The examples play in the middle of the view, so this play's own window moves to the right edge (the GM's own is
+// never moved).
+async function demos(hand, ctx, ids) {
+  const ours = ourWindow(ctx);
+  try {
+    const w = ours?.element?.getBoundingClientRect?.().width ?? 0;
+    if (ours && w) ours.setPosition?.({ left: Math.max(0, (globalThis.innerWidth ?? 1600) - w - 70) });
+  } catch { /* where it is */ }
+  await onCanvas(async () => { for (const id of ids) await demo(hand, ctx, id); }, { keep: [appById(IMM_ID)].filter(Boolean) });
+}
 // A feature opened by its name and its switch for this scene set (window state until Save).
 async function sceneSwitch(hand, ctx, id, value, ms) {
   const name = `${IMM} [data-feature="${id}"] .an-imm-name`;
@@ -92,7 +104,7 @@ const SHOW = [
   step("show", "Weather, footprints and blood, each shown on this field before you pick it.", async (hand, ctx) => {
     if (!(await openByCode(hand, ctx))) return;
     try {
-      for (const id of ["weather", "blood"]) await demo(hand, ctx, id);
+      await demos(hand, ctx, ["weather", "feet", "blood"]);
     } finally { await closeOurs(ctx); }
   }),
 ];
@@ -112,7 +124,7 @@ const SETUP = [
   }),
   step("setup", "Click a feature's name to watch it here, on your screen only.", async (hand, ctx) => {
     if (!(await ensure(hand, ctx))) return;
-    for (const id of DEMOS) await demo(hand, ctx, id);
+    await demos(hand, ctx, DEMOS);
   }),
   step("setup", "Some features also have a switch for this scene, kept with your choices.", async (hand, ctx) => {
     if (!(await ensure(hand, ctx))) return;
