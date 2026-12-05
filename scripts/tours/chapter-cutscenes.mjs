@@ -7,7 +7,8 @@
 // on the welcome tour's practice scene (make returns ctx.scene, drop does nothing: the welcome tour deletes the scene).
 // startCutsceneTour leaves the welcome session alone (it begins a session only when none is running), and its goBack
 // makes no scene switch (home is the practice scene). The editor first opens on the practice scene, which saves a new
-// cutscene into that scene's flags (deleted with the scene); the practice cutscene itself is never saved. Nothing here
+// cutscene into that scene's flags (deleted with the scene), and the list and journal steps save the seeded cutscene
+// there too, as "Watch the ambush"; the practice cutscene itself is never saved. Nothing here
 // writes to any other scene: the editor is only opened while the canvas shows ctx.scene, and a step skips otherwise.
 // The GM's own editor on their own scene was already closed (and saved) by the welcome tour's scene switch before any
 // step runs; this chapter never touches it.
@@ -15,20 +16,20 @@
 // The practice cutscene is held for Back and Replay (ctx.hold "cutscene"). Stop resolves the inner run, waits for its
 // put-back and closes the editor (a tracked close). A step cut short by Next, Back or Replay wakes late, after the next
 // step began: its put-back is skipped (begin/live).
-import { CUT_TOUR_ID, cutTourSteps, cutSurface } from "../ui/cutscene-tour.mjs";
+import { CUT_TOUR_ID, cutTourSteps, cutSurface, tourCast } from "../ui/cutscene-tour.mjs";
 import { Interrupted } from "../ui/tour-engine.mjs";
 import { startCutsceneTour, openCutsceneEditor, closeCutsceneEditor, editorOpen, snapshotOf, clipFromPayload } from "../shell/cutscene-editor.mjs";
 import { toggleCutsceneList, closeCutsceneList, cutsceneListOpen } from "../shell/cutscene-quick.mjs";
 import { cutsceneLink } from "../shell/cutscene-journal.mjs";
-import { loadCutscenes } from "../shell/cutscene-present.mjs";
+import { loadCutscenes, saveCutscene } from "../shell/cutscene-present.mjs";
 import { PRACTICE_TOKENS, viewScene } from "../shell/cutscene-practice-scene.mjs";
-import { newCutscene, setSunKey, addClip } from "../engines/cutscene/cutscene-model.mjs";
+import { newCutscene, newId, setSunKey, addClip } from "../engines/cutscene/cutscene-model.mjs";
 import { here, waitFor, point, animaterControls, tool, onCanvas } from "./tour-kit.mjs";
 
 // Foundry-facing calls, through an object a test can replace.
 export const deps = {
   startCutsceneTour, openCutsceneEditor, closeCutsceneEditor, editorOpen, toggleCutsceneList, closeCutsceneList, cutsceneListOpen,
-  loadCutscenes, viewScene,
+  loadCutscenes, saveCutscene, viewScene,
 };
 
 const TOOL = tool("animaterCutscenes");
@@ -75,8 +76,15 @@ function hold(ctx, st) {
     },
   });
   if (st.tracked) return;
-  // Stop: the inner run resolved, its put-back awaited, then the editor closed (on the practice scene only).
-  ctx.track?.({ close: async () => { await endInner(st); if (deps.editorOpen() && onPractice(ctx)) deps.closeCutsceneEditor(); } });
+  // Stop: the inner run resolved, its put-back awaited, then the editor closed (on the practice scene only). Under the
+  // lock: a start under way (its tour called, its run not yet given) first hands over `current`, so done reaches it.
+  ctx.track?.({
+    close: async () => {
+      const turn = st.lock.then(async () => { await endInner(st); if (deps.editorOpen() && onPractice(ctx)) deps.closeCutsceneEditor(); });
+      st.lock = turn.catch(() => null);
+      await turn;
+    },
+  });
   st.tracked = true;
 }
 
@@ -103,6 +111,7 @@ async function start(ctx, st, which) {
     // The editor closing (by the GM, or a scene switch) ends the inner tour too.
     host.signal?.addEventListener?.("abort", () => done(), { once: true });
     st.current = cur;
+    st.cast = cast;
     ready(cur);
   });
   const ops = {
@@ -166,11 +175,19 @@ async function guarded(fn) {
     return undefined;
   }
 }
+// What a step before left on screen when it was cut short (its put-back skipped as stale): the 🎬 list and the practice
+// journal's sheet, closed as the next step begins. Closing what is already closed does nothing.
+async function tidy(ctx) {
+  try { if (deps.cutsceneListOpen()) deps.closeCutsceneList(); } catch { /* closed */ }
+  const sheet = journals.get(ctx)?.sheet;
+  if (sheet?.rendered) { try { await sheet.close?.(); } catch { /* closed */ } }
+}
 const step = (kind, say, run) => ({
   kind, say, surface: cutscenesSurface,
-  show: (hand, ctx) => guarded(() => {
+  show: (hand, ctx) => guarded(async () => {
     const live = begin(ctx);
     takePending(ctx);
+    await tidy(ctx);
     return run(withSurface(hand, ctx), ctx, live);
   }),
 });
@@ -202,6 +219,7 @@ export function reuseCutscene(which) {
     show: (hand, ctx) => guarded(async () => {
       begin(ctx);
       const snap = takePending(ctx);
+      await tidy(ctx);
       const host = await practice(ctx, which);
       const cur = stateOf(ctx).current;
       if (!host || !cur) return;
@@ -212,14 +230,31 @@ export function reuseCutscene(which) {
   }));
 }
 
+// The seeded cutscene saved on the practice scene (its flags, deleted with it) as "Watch the ambush", once a play: the
+// 🎬 list shows it and the journal links it. The cast is the inner tour's, else the practice tokens by name.
+const AMBUSH = "Watch the ambush";
+const ambushes = new WeakMap();
+async function ambush(ctx) {
+  if (!onPractice(ctx)) return null;
+  const all = deps.loadCutscenes(ctx.scene) ?? {}, had = ambushes.get(ctx);
+  if (had && all[had]) return all[had];
+  const tokens = [...(ctx.scene?.tokens ?? [])].map((t) => ({ id: t.id, name: t.name }));
+  const cs = seededCutscene(stateOf(ctx).cast ?? tourCast(tokens, 2));
+  cs.id = newId();
+  cs.name = AMBUSH;
+  await deps.saveCutscene(ctx.scene, cs);
+  ambushes.set(ctx, cs.id);
+  return cs;
+}
+
 // The practice journal, made once a play (a Replay finds the same one).
 const journals = new WeakMap();
 async function practiceJournal(ctx) {
   const had = journals.get(ctx), all = globalThis.game?.journal;
   if (had && (!all?.get || all.get(had.id))) return had;
-  const cs = Object.values(deps.loadCutscenes(ctx.scene) ?? {})[0];
+  const cs = (await ambush(ctx)) ?? Object.values(deps.loadCutscenes(ctx.scene) ?? {})[0];
   if (!cs) return null;
-  const content = cutsceneLink({ sceneId: ctx.scene.id, id: cs.id, name: cs.name }, "Watch the ambush");
+  const content = cutsceneLink({ sceneId: ctx.scene.id, id: cs.id, name: cs.name }, AMBUSH);
   const journal = await ctx.doc?.("JournalEntry", { name: "Practice notes", pages: [{ name: "Scene", type: "text", text: { content } }] });
   if (journal) journals.set(ctx, journal);
   return journal ?? null;
@@ -251,6 +286,7 @@ const AROUND = [
     // The editor hides Foundry's controls: closed first.
     await endPractice(ctx);
     if (!onPractice(ctx)) return;
+    await ambush(ctx);
     await animaterControls(hand, "animaterCutscenes");
     if (!(await waitFor(hand, TOOL, 20))) return;
     try {

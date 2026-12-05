@@ -25,7 +25,7 @@ const LIBRARY = CUTSCENES_STEPS.at(-1);
 function world({ scene = 'practice', missing = () => false } = {}) {
   const x = {
     editor: { open: false }, list: false, touring: false, calls: [], hosts: [], opens: [], closes: 0, goBacks: 0, restores: [],
-    tracked: [], held: [], docs: [], sheets: [],
+    tracked: [], held: [], docs: [], sheets: [], saved: [],
   };
   const elements = new Map();
   const el = (sel) => {
@@ -41,7 +41,8 @@ function world({ scene = 'practice', missing = () => false } = {}) {
     cutsceneListOpen: () => x.list,
     closeCutsceneList: () => { x.list = false; },
     toggleCutsceneList: () => { x.list = !x.list; },
-    loadCutscenes: () => ({ cs1: { id: 'cs1', name: 'Cutscene 1' } }),
+    loadCutscenes: (s) => (s?.id === 'practice' ? { cs1: { id: 'cs1', name: 'Cutscene 1' }, ...Object.fromEntries(x.saved.map(([, cs]) => [cs.id, cs])) } : {}),
+    saveCutscene: async (s, cs) => { x.saved.push([s, cs]); },
     viewScene: async () => true,
     // The editor's own tour as it behaves: none while one runs or the editor is closed; the run gets a host whose
     // practice cutscene snapshots and restores; the promise ends after the run (goBack) and reopens the editor.
@@ -74,7 +75,7 @@ function world({ scene = 'practice', missing = () => false } = {}) {
     scene: { id: 'practice' },
     set: async () => {}, clock: () => {}, openSettings: async () => null,
     doc: async (type, data) => {
-      const sheet = { id: `JournalSheet-j${x.docs.length + 1}`, renders: 0, closed: 0, render: async () => { sheet.renders++; }, close: async () => { sheet.closed++; } };
+      const sheet = { id: `JournalSheet-j${x.docs.length + 1}`, rendered: false, renders: 0, closed: 0, render: async () => { sheet.renders++; sheet.rendered = true; }, close: async () => { sheet.closed++; sheet.rendered = false; } };
       const d = { id: `j${x.docs.length + 1}`, type, data, sheet };
       x.docs.push(d);
       x.sheets.push(sheet);
@@ -240,6 +241,63 @@ test('Stop resolves the inner run and closes the editor', async () => {
   } finally { reset(); }
 });
 
+test('Stop landing after the tour was called but before its run resolves', async () => {
+  const x = world();
+  try {
+    let open;
+    const gate = new Promise((r) => { open = r; });
+    const real = deps.startCutsceneTour;
+    deps.startCutsceneTour = (which, run, ops) => real(which, run, { ...ops, make: async () => { await gate; return ops.make(); } });
+    const { hand } = cutHand(x);
+    await withGlobals(x.over, async () => {
+      const shown = FIRST[0].show(hand, x.ctx).catch(() => null);
+      while (!x.calls.length) await new Promise((r) => setTimeout(r, 1));
+      const stopped = stop(x);
+      open();
+      const result = await Promise.race([stopped.then(() => 'stopped'), new Promise((r) => setTimeout(() => r('hung'), 500))]);
+      assert.equal(result, 'stopped');
+      assert.equal(x.touring, false, 'the inner run resolved');
+      assert.equal(x.editor.open, false);
+      await shown;
+    });
+  } finally { reset(); }
+});
+
+test('a cut list or journal step leaves nothing open over the next step', async () => {
+  const x = world();
+  try {
+    const { hand } = cutHand(x);
+    let wake;
+    // The list step cut short by Next: its pause throws Interrupted late, after the next step began.
+    hand.pause = (ms) => (ms === 500 ? new Promise((r, j) => { wake = () => j(new Interrupted()); }) : Promise.resolve());
+    await withGlobals(x.over, async () => {
+      const cut = LIST.show(hand, x.ctx).catch(() => null);
+      while (!wake) await new Promise((r) => setTimeout(r, 1));
+      assert.equal(x.list, true, 'the list is open mid-step');
+      const { hand: next } = cutHand(x);
+      await JOURNAL.show(next, x.ctx);
+      assert.equal(x.list, false, 'the next step closed it');
+      wake();
+      await cut;
+      assert.equal(x.list, false);
+      // The journal step cut short: its sheet left open, closed by the step after.
+      const { hand: h3 } = cutHand(x);
+      let wake3;
+      h3.pause = (ms) => (ms === 1200 ? new Promise((r, j) => { wake3 = () => j(new Interrupted()); }) : Promise.resolve());
+      const sheet = x.docs[0].sheet;
+      const cut3 = JOURNAL.show(h3, x.ctx).catch(() => null);
+      while (!wake3) await new Promise((r) => setTimeout(r, 1));
+      assert.equal(sheet.rendered, true, 'the sheet is open mid-step');
+      const closedBefore = sheet.closed;
+      await LIBRARY.show(next, x.ctx);
+      assert.equal(sheet.rendered, false, 'the next step closed the sheet');
+      wake3();
+      await cut3;
+      assert.equal(sheet.closed, closedBefore + 1, "the cut step's stale finally closed nothing more");
+    });
+  } finally { reset(); }
+});
+
 test('the editor closing ends the inner tour (its signal)', async () => {
   const x = world();
   try {
@@ -329,7 +387,14 @@ test('the journal is practice', async () => {
     const [d] = x.docs;
     assert.equal(d.type, 'JournalEntry');
     assert.equal(d.data.name, 'Practice notes');
-    assert.equal(d.data.pages[0].text.content, '@Cutscene[practice.cs1]{Watch the ambush}');
+    // It links the seeded cutscene, saved once on the practice scene as "Watch the ambush".
+    assert.equal(x.saved.length, 1);
+    const [scene, cs] = x.saved[0];
+    assert.equal(scene, x.ctx.scene, 'saved on the practice scene only');
+    assert.equal(cs.name, 'Watch the ambush');
+    assert.notEqual(cs.id, CUT_TOUR_ID);
+    assert.deepEqual(cs.clips.map((c) => c.type), ['wx']);
+    assert.equal(d.data.pages[0].text.content, `@Cutscene[practice.${cs.id}]{Watch the ambush}`);
     assert.ok(x.tracked.includes(d.sheet), 'its sheet closes with the tour');
     assert.equal(d.sheet.renders, 2);
     assert.equal(d.sheet.closed, 2);
