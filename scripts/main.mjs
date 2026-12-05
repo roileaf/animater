@@ -177,12 +177,15 @@ import { flameWind } from "./engines/motion/flame-wind.mjs";
 import { createOldTracks, trackMode, trackHours, stepsAlong, pruneTracks } from "./engines/motion/old-tracks.mjs";
 import { LOCK_TOOLS, listedClientSettings, organizeConfigCategory, syncConfigFields } from "./ui/settings-config-listing.mjs";
 import { peakOf } from "./engines/sound/hit-timing.mjs";
+import { installTourSettings } from "./shell/tour-settings.mjs";
 const soundPeaks = new Map();
 // What "choose your immersion" is showing (ui/immersion-setup.mjs): values that count on this screen while it is open, never saved.
 const settingPreview = new Map();
 // The regions that count on the level in view (a region on the basement means nothing on the floors above).
 const regionsHere = () => viewedRegions(canvas?.scene?.regions);
 const hotSettings = frameSettings({ get: key => (settingPreview.has(key) ? settingPreview.get(key) : game.settings.get(ID, key)) });
+// While a tour runs, settings writes stay on this screen (shell/tour-settings.mjs); settingPreview still wins over them.
+Hooks.once("init", () => installTourSettings(game, { invalidate: () => hotSettings.invalidate() }));
 const hotSetting = key => hotSettings.get(key);
 // Any setting written (this world's, this screen's, by Animater or another module): read afresh.
 for (const hook of ["updateSetting", "createSetting", "deleteSetting", "clientSettingChanged"]) Hooks.on(hook, () => hotSettings.invalidate());
