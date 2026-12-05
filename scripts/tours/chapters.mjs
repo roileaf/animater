@@ -1,0 +1,144 @@
+// The welcome tour's 37 chapters (docs/welcome-tour-inventory.md): four to start with, then the rest by topic. Each
+// chapter names what it claims, so the coverage test can hold the claims against the module's own lists (every
+// settings row, control tool, region panel section and sheet or tool surface belongs to exactly one chapter).
+// A chapter without `steps` is "coming soon". `steps` are { kind: "show" | "setup" | "option", say?, row?, field?,
+// explainOnly?, show(hand, ctx) }: an option step with a `row` takes its caption from that setting's registration.
+
+// The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
+export const SURFACES = Object.freeze([
+  "scene.place", "scene.arrival", "scene.sun", "scene.weather", "scene.life", "scene.breaking",
+  "tile.sunlight", "tile.waves", "tile.prop",
+  "wall.painted", "wall.shadow", "wall.breakable", "wall.window", "wall.burst",
+  "light.flames", "light.smoke",
+  "token.carrier", "token.voice", "token.movementSounds", "token.blood", "token.light", "token.breath",
+  "journal.arrival", "item.animation",
+  "hud.tokenshade", "hud.carrier", "hud.boss", "hud.propBreak", "hud.animal",
+  "door.rightClick", "hover.explain",
+  "workspace.activity", "workspace.setup", "workspace.assets", "workspace.recipes", "workspace.finishers", "workspace.flash",
+  "workspace.tokenshade", "workspace.showcase", "workspace.catalogs", "workspace.players",
+  "menu.hitSounds", "menu.bloodColours", "menu.sun", "menu.immersion",
+  "editor.cutscene",
+  "panel.weather", "panel.animals", "panel.moments", "panel.boss", "panel.mapPainting", "panel.buildMap",
+  "panel.floorRegions", "panel.blast", "panel.flames", "panel.region",
+]);
+
+const chapter = (id, group, title, icon, minutes, claims = {}) => Object.freeze({
+  id, group, title, icon, minutes,
+  claims: Object.freeze(Object.fromEntries(Object.entries(claims).map(([k, v]) => [k, Object.freeze([...v])]))),
+});
+
+export const CHAPTERS = Object.freeze([
+  // Start here
+  chapter("what-animater-is", "start", "What Animater is, and where everything lives", "fa-solid fa-compass", 5, {
+    tools: ["showControlButton"], rows: ["hoverExplain"], surfaces: ["hover.explain", "workspace.activity"],
+  }),
+  chapter("setup", "start", "Ready for the table", "fa-solid fa-list-check", 4, { surfaces: ["workspace.setup"] }),
+  chapter("immersion", "start", "Choose your immersion", "fa-solid fa-sliders", 6, {
+    rows: ["immersionMenu", "immersionForPlayers"], surfaces: ["menu.immersion"],
+  }),
+  chapter("find-settings", "start", "Finding any setting", "fa-solid fa-magnifying-glass", 3),
+
+  // Spells and attacks
+  chapter("catalogs", "spells", "Catalogs: spells and attacks animate themselves", "fa-solid fa-wand-magic-sparkles", 6, {
+    rows: ["automatic", "crossoverCatalog", "originalNames", "npcAbilities", "npcAbilityGuess", "npcStrikeGuess", "lastingMode", "areaLoopMode", "catalogTokenFx", "catalogSceneFx",
+      "projectileWalls", "stuckShots", "dispelShatter", "teleportTokens", "newCreatureArrival", "mapDistortion", "weaponScale", "weaponRuneFlourishes"],
+    surfaces: ["workspace.catalogs", "item.animation"],
+  }),
+  chapter("recipe-studio", "spells", "Recipe Studio", "fa-solid fa-film", 6, { surfaces: ["workspace.recipes"] }),
+  chapter("assets", "spells", "Assets: the media library", "fa-solid fa-photo-film", 4, { surfaces: ["workspace.assets"] }),
+  chapter("tokenshade", "spells", "Tokenshade: looks on tokens", "fa-solid fa-palette", 6, {
+    rows: ["conditionLooks", "subtleLasting", "auraStyle", "tokenshadeLive", "weatherOnCreatures", "conditionValueLooks", "regionLooks", "natureLooks", "litBySurroundings", "heldTorches",
+      "lightOrbs", "hideLightIcons", "sustainThreads", "tokenshadeBlend", "aurasOutsideCombat", "effectLighting", "screenTint"],
+    surfaces: ["hud.tokenshade", "workspace.tokenshade"],
+  }),
+  chapter("finishers", "spells", "Finishers", "fa-solid fa-skull", 4, { surfaces: ["workspace.finishers"] }),
+  chapter("flash-screens", "spells", "Flash screens", "fa-solid fa-bolt-lightning", 5, { surfaces: ["workspace.flash"] }),
+  chapter("cutscenes", "spells", "Cutscenes", "fa-solid fa-clapperboard", 5, { tools: ["toolCutscenes"], surfaces: ["editor.cutscene"] }),
+  chapter("players-animations", "spells", "Players' animations", "fa-solid fa-users", 4, { rows: ["playerAccess"], surfaces: ["workspace.players"] }),
+
+  // Creatures
+  chapter("combat-drama", "creatures", "Combat drama", "fa-solid fa-bolt", 6, {
+    rows: ["damageReactions", "saveReactions", "dramaticDeaths", "woundedLooks", "defeatedLook", "bossPresence", "killCam", "momentum", "heroPointGlow", "inspirationGlow", "hopeGlow",
+      "victoryGlow", "lensBlood", "lensEffects", "interfaceBleed", "hidePrivateResults", "flashTrackerMenus", "waitForDice", "daggerheartDualityAccent"],
+  }),
+  chapter("boss-entrance", "creatures", "Boss entrance", "fa-solid fa-crown", 4, {
+    tools: ["toolBossEntrance"], surfaces: ["hud.boss", "panel.boss", "workspace.showcase"],
+  }),
+  chapter("blood", "creatures", "Blood", "fa-solid fa-droplet", 4, {
+    rows: ["bloodColorsMenu", "bloodTrail", "woundBloodAmount", "bloodOnPortraits"],
+    tools: ["toolClearBlood", "toolSplatBlood", "toolBakeBlood"], surfaces: ["menu.bloodColours", "token.blood"],
+  }),
+  chapter("movement-life", "creatures", "Movement and creature life", "fa-solid fa-person-running", 5, {
+    rows: ["motionPriority", "afterimages", "idleLife", "idleBreathing", "idleHover", "cameraShake"],
+    surfaces: ["token.movementSounds", "token.voice", "token.breath", "token.light"],
+  }),
+  chapter("sound", "creatures", "Sound", "fa-solid fa-volume-high", 5, {
+    rows: ["animaterSounds", "volumes", "roomAcoustics", "muffleWalls", "footstepSounds", "footstepAcoustics", "footstepRange", "footstepsOutsideCombat", "creatureIdleSounds",
+      "creatureVoices", "creatureVoiceFolder", "hitSoundsMenu"],
+    surfaces: ["menu.hitSounds"],
+  }),
+  chapter("carriers", "creatures", "Carriers", "fa-solid fa-horse", 4, {
+    rows: ["carriers", "carrierSounds"], tools: ["toolCarry"], surfaces: ["token.carrier", "hud.carrier"],
+  }),
+
+  // The map
+  chapter("scene-setup", "map", "Setting up a scene", "fa-solid fa-map", 5, {
+    rows: ["sceneArrival", "handoutArrival", "mapMaking", "paintedWalls"], surfaces: ["scene.place", "scene.arrival", "journal.arrival", "wall.painted"],
+  }),
+  chapter("sun-shadows", "map", "Sun, moon and shadows", "fa-solid fa-sun", 6, {
+    rows: ["groundShadows", "shadowsOverTokens", "shadowShapes", "lightShadows", "wallShadows", "windowLight", "canopyLight", "roofLight", "cloudShadows", "surfaceGlints", "heatShimmer",
+      "windowGlow", "sunMenu", "sunColor"],
+    surfaces: ["menu.sun", "scene.sun", "tile.sunlight", "wall.shadow"],
+  }),
+  chapter("fire-lamplight", "map", "Fire and lamplight", "fa-solid fa-fire-flame-curved", 4, {
+    rows: ["lightFlames", "windFlames"], tools: ["toolFlames"], surfaces: ["light.flames", "wall.window", "panel.flames"],
+  }),
+  chapter("weather", "map", "Weather and seasons", "fa-solid fa-cloud-sun-rain", 6, {
+    rows: ["weatherOnMap", "weatherClouds", "weatherLight", "lightningFlashes", "weatherSounds", "localGusts", "treeSway", "fallingLeaves", "morningMist", "wetGround", "snowCover",
+      "tileSnow", "seasonGround", "rainbows"],
+    tools: ["toolWeather", "toolClouds"], regionSections: ["air"], surfaces: ["scene.weather", "panel.weather"],
+  }),
+  chapter("water", "map", "Water", "fa-solid fa-water", 5, {
+    rows: ["coast", "movingWater", "waterMirror", "rainRings", "frozenWater", "waterfalls", "riverSounds", "shipRocking"],
+    regionSections: ["water", "drips"], surfaces: ["tile.waves"],
+  }),
+  chapter("region-panel", "map", "The region panel", "fa-solid fa-draw-polygon", 5, {
+    rows: ["regionPanelOpens"], regionSections: ["ground", "deck", "steps", "look", "height"], surfaces: ["panel.region"],
+  }),
+  chapter("floor-regions", "map", "Floor regions (experimental)", "fa-solid fa-layer-group", 3, {
+    rows: ["experimentalWaterRegions"], surfaces: ["panel.floorRegions"],
+  }),
+  chapter("caves", "map", "Caves and underground", "fa-solid fa-dungeon", 6, {
+    rows: ["caveMist", "caveFungus", "caveCrystals", "caveLava", "caveWebs", "caveWet", "caveSteam", "caveFoul", "caveSoot", "caveEyes", "caveMoths", "cavePebbles", "caveRubble",
+      "caveSkylight", "fireHaze", "fireSmoke", "roomSmoke", "lampEmbers", "torchDraft", "fireSounds", "lampMotes", "ceilingDust", "drips", "drafts"],
+    tools: ["toolCaveIn", "toolClearRubble"], regionSections: ["cavern"],
+  }),
+  chapter("map-painting", "map", "Map painting", "fa-solid fa-paintbrush", 6, { tools: ["toolDecorate"], surfaces: ["panel.mapPainting"] }),
+  chapter("build-map", "map", "Build a whole map", "fa-solid fa-city", 4, { surfaces: ["panel.buildMap"] }),
+  chapter("decorations", "map", "Decorations", "fa-solid fa-tree", 4, { regionSections: ["decor"] }),
+  chapter("breakables", "map", "Breakable props, doors and walls", "fa-solid fa-hammer", 6, {
+    tools: ["toolRepairProps", "toolBreachWall"],
+    surfaces: ["scene.breaking", "tile.prop", "wall.breakable", "wall.burst", "hud.propBreak", "door.rightClick"],
+  }),
+  chapter("fire-smoke-ice", "map", "Fire spreading, smoke and ice", "fa-solid fa-fire", 4, { surfaces: ["light.smoke"] }),
+  chapter("ground-marks", "map", "Ground marks and tracks", "fa-solid fa-shoe-prints", 6, {
+    rows: ["groundMarks", "elementReactions", "marksChangeFloor", "movementFeel", "movementGmPerception", "quietSneaking", "heardSteps", "oldTracks", "regionSteps"],
+    tools: ["toolClearGroundMarks"],
+  }),
+  chapter("animals", "map", "Animals and town life", "fa-solid fa-paw", 5, {
+    rows: ["vermin", "verminSounds", "doorBurst", "wildlifeLocal", "wildlifeSounds", "firefliesLocal", "dawnChorusLocal", "carrionLocal", "giantsScare", "townLife", "tavernMurmur"],
+    tools: ["toolAnimals"], regionSections: ["animals"], surfaces: ["scene.life", "panel.animals", "hud.animal"],
+  }),
+
+  // The GM's table tools
+  chapter("moments", "table", "Moments and flyovers", "fa-solid fa-hourglass-half", 4, { tools: ["toolMoments"], surfaces: ["panel.moments"] }),
+  chapter("energy-blast", "table", "Energy blast", "fa-solid fa-burst", 4, { rows: ["energyBlast"], tools: ["toolEnergyBlast"], surfaces: ["panel.blast"] }),
+  chapter("interface", "table", "Interface and performance", "fa-solid fa-gauge-high", 4, {
+    rows: ["quality", "controlButtons", "tuckDuringPlayback", "windowIcons", "sequencerSpeedups"],
+  }),
+  chapter("other-modules", "table", "Other modules", "fa-solid fa-puzzle-piece", 3, {
+    rows: ["effectLightsReveal", "splatterSync", "aaTakeover", "aaFillGaps", "taTakeover", "taFillGaps"],
+  }),
+]);
+
+export const chapterById = (id) => CHAPTERS.find((c) => c.id === id);
