@@ -74,6 +74,46 @@ test('its steps run on a fake hand and ctx without throwing and only ever write 
   }
 });
 
+test("the region step closes the region panel with its Close button, not the Delete, hole or configuration one", async () => {
+  // The panel's head holds four buttons that share the an-rp-close class (region-panel.mjs).
+  const HEAD = [['an-rp-close an-rp-delete', 'Delete region'], ['an-rp-close an-rp-hole', 'Cut a hole'], ['an-rp-close an-rp-config', 'Region configuration'], ['an-rp-close', 'Close']];
+  // Which of them a selector of the form `.an-region-panel .<class>[aria-label="..."]` picks: the first match, as querySelector would.
+  const pick = (selector) => {
+    const m = /^\.an-region-panel \.([\w-]+)(?:\[aria-label="([^"]+)"\])?$/.exec(selector);
+    assert.ok(m, `a selector of the expected form: ${selector}`);
+    return HEAD.find(([cls, label]) => cls.split(' ').includes(m[1]) && (!m[2] || m[2] === label))?.[1];
+  };
+  const step = WEATHER_STEPS.find((s) => s.kind === 'setup' && /Air/.test(s.say));
+  const saved = { game: globalThis.game, document: globalThis.document };
+  globalThis.game = { settings: { get: () => 1, set: async () => { throw new Error('direct'); } }, modules: { get: () => null } };
+  globalThis.document = { querySelector: () => ({}), querySelectorAll: () => [] };
+  const sheet = { id: 'RegionConfig-x', render: async () => {} };
+  const scene = { regions: [{ name: 'Animater practice grove' }, { name: 'Animater practice hollow', sheet }], flags: {} };
+  const ctx = { scene, set: async () => {}, clock: () => {}, openSettings: async () => null, track: (a) => a };
+  try {
+    const { hand, did } = fakeHand();
+    await step.show(hand, ctx);
+    const closes = did.filter(([name, sel]) => name === 'click' && /an-rp-close/.test(sel));
+    assert.equal(closes.length, 1);
+    assert.equal(pick(closes[0][1]), 'Close');
+  } finally { Object.assign(globalThis, saved); if (saved.document === undefined) delete globalThis.document; }
+});
+
+test('the Weather panels a setup step opens are handed to the runner, to close with the tour', async () => {
+  const saved = { game: globalThis.game, document: globalThis.document, foundry: globalThis.foundry };
+  const apps = new Map([['animater-weather', { id: 'animater-weather', close() {} }], ['animater-all-weather', { id: 'animater-all-weather', close() {} }]]);
+  globalThis.game = { settings: { get: () => 1, set: async () => { throw new Error('direct'); } }, modules: { get: () => null } };
+  globalThis.document = { querySelector: () => ({}), querySelectorAll: () => [] };
+  globalThis.foundry = { applications: { instances: apps } };
+  const tracked = [];
+  const ctx = { scene: { regions: [{ name: 'Animater practice grove' }], flags: {} }, set: async () => {}, clock: () => {}, openSettings: async () => null, track: (a) => { tracked.push(a?.id); return a; } };
+  try {
+    const { hand } = fakeHand();
+    for (const step of WEATHER_STEPS.filter((s) => s.kind === 'setup').slice(0, 2)) await step.show(hand, ctx);
+    assert.ok(tracked.includes('animater-weather') && tracked.includes('animater-all-weather'), String(tracked));
+  } finally { Object.assign(globalThis, saved); for (const k of ['document', 'foundry']) if (saved[k] === undefined) delete globalThis[k]; }
+});
+
 // Every hint registered in main.mjs (registerSetting's hint, and skyPair's fourth argument).
 const MAIN = readFileSync(new URL('../../scripts/main.mjs', import.meta.url), 'utf8');
 const HINTS = [...MAIN.matchAll(/hint: "((?:[^"\\]|\\.){30,})"/g), ...MAIN.matchAll(/skyPair\("\w+", "\w+", "[^"]*", "((?:[^"\\]|\\.){30,})"/g)].map((m) => m[1].slice(0, 30).toLowerCase());

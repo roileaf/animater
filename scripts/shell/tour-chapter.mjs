@@ -72,6 +72,8 @@ export async function playChapter(id, ops = PRACTICE_OPS, { find = chapterById, 
       clock: setTourClock,
       doc: makePractice,
       openSettings: openSettingsTab,
+      // A window a step opened some other way (a panel from the controls): closed with the tour, like the settings window.
+      track: (app) => { if (app?.close) opened.add(app); return app; },
     };
     result = await run({
       root: document.body,

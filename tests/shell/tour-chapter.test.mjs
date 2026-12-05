@@ -86,6 +86,20 @@ test('a finished chapter is marked watched; a stopped one is not', async () => {
   } finally { w.restore(); }
 });
 
+test('a window a step tracks is closed when the tour stops', async () => {
+  const panel = { closed: 0, close: async () => { panel.closed++; } };
+  const chapter = chapterOf([{ kind: 'setup', say: 'Opens a panel', show: async (hand, ctx) => { assert.equal(ctx.track(panel), panel); ctx.track(null); } }]);
+  const w = world();
+  try {
+    const result = playChapter('ch1', w.ops, { find: find(chapter), run });
+    await settle();
+    assert.equal(panel.closed, 0, 'open while the tour plays');
+    w.button('stop').click();
+    assert.equal(await result, 'stopped');
+    assert.equal(panel.closed, 1, 'closed once, when the tour ends');
+  } finally { w.restore(); }
+});
+
 test('an error thrown inside a step still ends the tour, drops docs and returns to the old scene', async () => {
   const chapter = chapterOf([{
     kind: 'setup', say: 'Breaks',

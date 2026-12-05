@@ -74,7 +74,11 @@ async function quietly(ctx, key, value) {
     if (el.type === "checkbox") el.checked = value === true;
     else el.value = String(value);
   }
-  for (const row of doc()?.querySelectorAll?.(`${SETTINGS} [data-fold="${key}"]`) ?? []) row.classList.toggle("an-set-folded", value === false);
+  // The row the control sits in folds by its own switch (the world's for a GM), whichever of its settings changed.
+  for (const el of doc()?.querySelectorAll?.(control(key)) ?? []) {
+    const row = el.closest?.("[data-fold]"), fold = row && doc().querySelector(control(row.dataset.fold));
+    if (fold) row.classList.toggle("an-set-folded", fold.type === "checkbox" ? !fold.checked : false);
+  }
 }
 // The same, with the hand pressing the setting's control first.
 async function setting(hand, ctx, key, value) {
@@ -159,6 +163,13 @@ async function animaterControls(hand) {
 }
 const closeApp = async (id) => { try { await globalThis.foundry?.applications?.instances?.get?.(id)?.close?.(); } catch { /* closed */ } };
 const PANEL = `#${ID}-weather`, ALL_PANEL = `#${ID}-all-weather`;
+// A Weather panel opened from the controls: waited for, and handed to the runner so it closes with the tour (left open
+// after a Stop, it would act on the GM's own scene or on every scene).
+async function panelOpen(hand, ctx, selector) {
+  const el = await waitFor(hand, selector);
+  if (el) ctx.track?.(globalThis.foundry?.applications?.instances?.get?.(selector.slice(1)));
+  return el;
+}
 // In a Weather panel: open a family of weathers and choose one.
 async function pickWeather(hand, panel, family, id) {
   await hand.click(`${panel} [data-action="setFamily"][data-family="${family}"]`);
@@ -187,12 +198,12 @@ const SHOW = [
 ];
 
 const SETUP = [
-  { kind: "setup", say: "The <b>Weather</b> button in the Animater controls sets this scene's weather: pick one, tune how much falls and where the wind blows from, and keep it as a preset.",
+  { kind: "setup", say: "Rain picked in the <b>Weather</b> panel, tuned and kept as a preset. The panel opens from the Animater controls.",
     show: async (hand, ctx) => {
       await stage(ctx);
       await animaterControls(hand);
       await hand.click(tool("animaterWeather"));
-      if (!(await waitFor(hand, PANEL))) return;
+      if (!(await panelOpen(hand, ctx, PANEL))) return;
       await pickWeather(hand, PANEL, "rain", "rain");
       await hand.choose(`${PANEL} [data-tune="amount"]`, "1.6");
       await hand.click(`${PANEL} [data-action="setFrom"][data-from="w"]`);
@@ -202,16 +213,16 @@ const SETUP = [
       await hand.click(`${PANEL} [data-action="resetAll"]`);
       await closeApp(`${ID}-weather`);
     } },
-  { kind: "setup", say: "<b>Weather for all scenes</b> sets every map at once. A scene that has weather of its own keeps it: here the snow gives way to this scene's rain.",
+  { kind: "setup", say: "Snow set for <b>all scenes</b> gives way to this scene's own rain.",
     show: async (hand, ctx) => {
       await stage(ctx);
       await animaterControls(hand);
       await hand.click(tool("animaterWeatherAll"));
-      if (!(await waitFor(hand, ALL_PANEL))) return;
+      if (!(await panelOpen(hand, ctx, ALL_PANEL))) return;
       await pickWeather(hand, ALL_PANEL, "snow", "snow");
       await hand.pause(2000);
       await hand.click(tool("animaterWeather"));
-      if (await waitFor(hand, PANEL)) {
+      if (await panelOpen(hand, ctx, PANEL)) {
         await pickWeather(hand, PANEL, "rain", "rain");
         await hand.pause(2200);
         await hand.click(`${PANEL} [data-action="resetAll"]`);
@@ -230,7 +241,7 @@ const SETUP = [
       await hand.click(tool("animaterClouds"));
       await hand.pause(1500);
     } },
-  { kind: "setup", say: "Each scene's own sheet has a <b>Weather</b> block on its Animater tab: weather on this map or none, its wind, its climate and its season colours.",
+  { kind: "setup", say: "The scene's own sheet keeps its <b>Weather</b> block on the Animater tab.",
     show: async (hand, ctx) => {
       await stage(ctx);
       const root = await sheetTab(hand, ctx.scene?.sheet);
@@ -258,7 +269,7 @@ const SETUP = [
       await hand.choose(`${air} select[aria-label="Weather here"]`, "snow");
       await hand.pause(3000);
       await hand.choose(`${air} select[aria-label="Weather here"]`, "");
-      await hand.click(".an-region-panel .an-rp-close");
+      await hand.click('.an-region-panel .an-rp-close[aria-label="Close"]');
     } },
 ];
 
