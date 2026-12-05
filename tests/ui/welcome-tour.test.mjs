@@ -65,8 +65,11 @@ test("the ready hook opens the hub only for a GM with autoOpen and Start here un
   assert.equal(shouldAutoOpen(player, none, sample), false);
   assert.equal(shouldAutoOpen(null, none, sample), false);
   assert.equal(shouldAutoOpen(gm, { watched: [], autoOpen: false }, sample), false);
-  assert.equal(shouldAutoOpen(gm, { watched: ["s1", "s2", "s3"], autoOpen: true }, sample), true);
-  assert.equal(shouldAutoOpen(gm, { watched: ["s1", "s2", "s3", "s4"], autoOpen: true }, sample), false);
+  assert.equal(shouldAutoOpen(gm, { watched: ["s1"], autoOpen: true }, sample), true, "one written chapter still to watch");
+  assert.equal(shouldAutoOpen(gm, { watched: ["s1", "s2"], autoOpen: true }, sample), false, "the unwritten ones do not count");
+  const allSoon = sample.map((c) => ({ ...c, steps: undefined }));
+  assert.equal(shouldAutoOpen(gm, none, allSoon), false, "no written Start here chapter: nothing to offer");
+  assert.equal(shouldAutoOpen(gm, none, CHAPTERS), false, "the real chapters have no steps yet");
   assert.equal(shouldAutoOpen(gm, undefined, sample), true, "no stored progress is a fresh GM");
 });
 
@@ -132,12 +135,33 @@ test("the hub is reachable from the settings footer, the Setup page and the read
   assert.match(main, /Hooks\.once\("ready", \(\) => \{\s+try \{ if \(shouldAutoOpen\(game\.user, game\.settings\.get\(ID, "tourProgress"\), CHAPTERS\)\) openWelcomeTour\(\); \}\s+catch/);
 });
 
-test("a card click plays the chapter; a missing player warns instead of throwing", async () => {
-  const played = [];
-  await playFromHub("x", { load: async () => ({ playChapter: (id) => played.push(id) }), warn: () => assert.fail("no warning") });
-  assert.deepEqual(played, ["x"]);
-  const warned = [];
-  const ok = await playFromHub("x", { load: async () => { throw new Error("nope"); }, warn: (m) => warned.push(m) });
+test("a card click closes the hub, plays the chapter, and reopens the hub when it ends", async () => {
+  const log = [];
+  let end;
+  const ended = new Promise((r) => { end = r; });
+  const run = playFromHub("x", {
+    load: async () => ({ playChapter: async (id) => { log.push(`play ${id}`); await ended; log.push("ended"); } }),
+    close: () => log.push("close"), reopen: () => log.push("reopen"), warn: () => assert.fail("no warning"),
+  });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(log, ["close", "play x"], "closed before the tour, not reopened while it runs");
+  end();
+  assert.equal(await run, true);
+  assert.deepEqual(log, ["close", "play x", "ended", "reopen"]);
+});
+
+test("a chapter player that cannot load warns and leaves the hub open", async () => {
+  const log = [], warned = [];
+  const ok = await playFromHub("x", { load: async () => { throw new Error("nope"); }, close: () => log.push("close"), reopen: () => log.push("reopen"), warn: (m) => warned.push(m) });
   assert.equal(ok, false);
+  assert.deepEqual(log, []);
+  assert.equal(warned.length, 1);
+});
+
+test("a chapter that throws warns and brings the hub back", async () => {
+  const log = [], warned = [];
+  const ok = await playFromHub("x", { load: async () => ({ playChapter: () => { throw new Error("boom"); } }), close: () => log.push("close"), reopen: () => log.push("reopen"), warn: (m) => warned.push(m) });
+  assert.equal(ok, false);
+  assert.deepEqual(log, ["close", "reopen"]);
   assert.equal(warned.length, 1);
 });

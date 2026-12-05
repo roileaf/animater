@@ -25,7 +25,8 @@ export function shouldAutoOpen(user, progress, chapters = CHAPTERS) {
   if (!user?.isGM) return false;
   const p = normalizeProgress(progress);
   if (!p.autoOpen) return false;
-  return chapters.some((c) => c.group === "start" && !p.watched.includes(c.id));
+  // Only a written chapter counts: nothing is offered while Start here is still "coming soon".
+  return chapters.some((c) => c.group === "start" && c.steps?.length && !p.watched.includes(c.id));
 }
 
 let hub = null; // the open hub window
@@ -68,16 +69,24 @@ const CHAPTER_PLAYER = "../shell/tour-chapter.mjs";
 export async function playFromHub(id, {
   load = () => import(CHAPTER_PLAYER),
   warn = (message) => globalThis.ui?.notifications?.warn(message),
+  close = () => hub?.close?.(),
+  reopen = openWelcomeTour,
 } = {}) {
-  try {
-    const { playChapter } = await load();
-    await playChapter(id);
-    return true;
-  } catch (error) {
-    console.warn("Animater | welcome tour: could not play a chapter", error);
+  let player;
+  try { ({ playChapter: player } = await load()); }
+  catch (error) {
+    console.warn("Animater | welcome tour: could not load the chapter player", error);
     warn("Animater: this tour chapter could not be started.");
     return false;
   }
+  // The hub steps aside before the chapter plays (playChapter resolves only when the tour ends) and returns after it.
+  await close();
+  try { await player(id); return true; }
+  catch (error) {
+    console.warn("Animater | welcome tour: could not play a chapter", error);
+    warn("Animater: this tour chapter could not be started.");
+    return false;
+  } finally { reopen(); }
 }
 
 export function welcomeWindow(ApplicationV2) {
@@ -90,7 +99,13 @@ export function welcomeWindow(ApplicationV2) {
       const progress = readProgress();
       return renderHub(hubModel(CHAPTERS, progress), { autoOpen: progress.autoOpen });
     }
-    _replaceHTML(html, content) { content.innerHTML = html; }
+    // A re-render (progress changed) keeps the list where it was scrolled to.
+    _replaceHTML(html, content) {
+      const top = content.querySelector?.(".an-welcome-body")?.scrollTop ?? 0;
+      content.innerHTML = html;
+      const body = content.querySelector?.(".an-welcome-body");
+      if (body && top) body.scrollTop = top;
+    }
     _onRender(context, options) {
       super._onRender?.(context, options);
       // The window's element outlives each render: one listener for every control, added once.
@@ -102,8 +117,7 @@ export function welcomeWindow(ApplicationV2) {
         const next = event.target.closest?.("[data-welcome-next]");
         const id = card?.dataset.chapter ?? (next && hubModel(CHAPTERS, readProgress()).next);
         if (!id || card?.disabled || next?.disabled) return;
-        // The hub gets out of the tour's way once a chapter starts.
-        void playFromHub(id).then((started) => { if (started) void this.close(); });
+        void playFromHub(id, { close: () => this.close() });
       });
       root.addEventListener("change", (event) => {
         const box = event.target.closest?.("[data-welcome-auto]");
