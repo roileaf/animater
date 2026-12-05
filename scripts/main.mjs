@@ -18322,6 +18322,9 @@ Hooks.once("ready", () => {
         return requestWallBreak(doc, { kind: "area", damageType: "bludgeoning", at: side, ...cause }, { from: cause.at ?? side });
       },
       repairProps: () => repairAllProps(canvas?.scene),
+      // GM, touring: one fire round on the practice scene on screen now (its fires and smoke), instead of waiting for the
+      // clock's six seconds. Never on a real scene: a tour leaves those be.
+      fireRoundHere: () => { const s = canvas?.scene; if (!isTouring() || !s || tourSpares(s)) return false; fireLast.set(s.id, { at: 0 }); fireTick(); return true; },
       // What thin ice last gave the screen: holes handed to the moving water, cracked squares and holes of shards handed
       // to its painter. Zero for all three on a map with no broken ice.
       iceDrawn: () => ({ ...iceDrawn }),

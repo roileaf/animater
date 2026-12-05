@@ -34,6 +34,7 @@ import { MAP_PAINTING_STEPS } from "./chapter-map-painting.mjs";
 import { BUILD_MAP_STEPS } from "./chapter-build-map.mjs";
 import { DECORATIONS_STEPS } from "./chapter-decorations.mjs";
 import { BREAKABLES_STEPS } from "./chapter-breakables.mjs";
+import { FIRE_SMOKE_ICE_STEPS } from "./chapter-fire-smoke-ice.mjs";
 
 // The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
 export const SURFACES = Object.freeze([
@@ -152,7 +153,7 @@ export const CHAPTERS = Object.freeze([
     tools: ["toolRepairProps", "toolBreachWall"],
     surfaces: ["scene.breaking", "tile.prop", "wall.breakable", "hud.propBreak", "door.rightClick"],
   }, BREAKABLES_STEPS),
-  chapter("fire-smoke-ice", "map", "Fire spreading, smoke and ice", "fa-solid fa-fire", 4, { surfaces: ["light.smoke"] }),
+  chapter("fire-smoke-ice", "map", "Fire spreading, smoke and ice", "fa-solid fa-fire", 4, { surfaces: ["light.smoke"] }, FIRE_SMOKE_ICE_STEPS),
   chapter("ground-marks", "map", "Ground marks and tracks", "fa-solid fa-shoe-prints", 6, {
     rows: ["groundMarks", "elementReactions", "marksChangeFloor", "movementFeel", "movementGmPerception", "quietSneaking", "heardSteps", "oldTracks", "regionSteps"],
     tools: ["toolClearGroundMarks"],
