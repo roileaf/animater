@@ -22,6 +22,7 @@ import { BOSS_ENTRANCE_STEPS } from "./chapter-boss-entrance.mjs";
 import { BLOOD_STEPS } from "./chapter-blood.mjs";
 import { MOVEMENT_LIFE_STEPS } from "./chapter-movement-life.mjs";
 import { SOUND_STEPS } from "./chapter-sound.mjs";
+import { CARRIERS_STEPS } from "./chapter-carriers.mjs";
 
 // The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
 export const SURFACES = Object.freeze([
@@ -99,7 +100,7 @@ export const CHAPTERS = Object.freeze([
   }, SOUND_STEPS),
   chapter("carriers", "creatures", "Carriers", "fa-solid fa-horse", 4, {
     rows: ["carriers", "carrierSounds"], tools: ["toolCarry"], surfaces: ["token.carrier", "hud.carrier"],
-  }),
+  }, CARRIERS_STEPS),
 
   // The map
   chapter("scene-setup", "map", "Setting up a scene", "fa-solid fa-map", 5, {
