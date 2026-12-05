@@ -139,6 +139,43 @@ test('the media library carries the three tour hooks', () => {
   assert.match(src, /<details class="an-media-sources" data-media-sources /);
 });
 
+test('the library fields the chapter puts back are still the library\'s own', () => {
+  const src = readFileSync(new URL('../../scripts/ui/media-library.mjs', import.meta.url), 'utf8');
+  for (const field of ['filters', 'preview', 'selectedId', 'file', 'page', 'target', 'autoCategory', 'persistTimer', 'searchTimer', 'prefs.favorites', 'prefs.recent', 'prefs.custom', 'prefs.sources']) {
+    assert.ok(src.includes(`this.${field}`), `MediaLibrary uses this.${field}`);
+  }
+  assert.match(src, /clearTimeout\(this\.persistTimer\);\s*this\.persistTimer=setTimeout/, 'preferences are saved on a timer held in persistTimer');
+  assert.match(src, /clearTimeout\(this\.searchTimer\)/, 'the search waits on searchTimer');
+  assert.match(src, /async stopTokenPreview\(\)/);
+  assert.match(src, /^\s*render\(\{resetResults=false\} = \{\}\) \{/m);
+  assert.match(src, /favorites:ids\(value\.favorites,500\),recent:ids\(value\.recent,60\)/, 'favourites and recent live in prefs');
+  const workspace = readFileSync(new URL('../../scripts/ui/workspace.mjs', import.meta.url), 'utf8');
+  assert.ok(workspace.includes('this.mediaLibrary ??= new MediaLibrary(this)'), 'the workspace keeps its library as mediaLibrary');
+});
+
+test('each step starts from the noted library, and the tour end closes the panels it opened', async () => {
+  const x = world({ gmWorkspace: true });
+  const step3 = ASSETS_STEPS.find((s) => /Filters sort by/.test(s.say));
+  const step6 = ASSETS_STEPS.find((s) => /Sources are where/.test(s.say));
+  const { hand } = libraryHand(x);
+  await withGlobals({ ...x.over, game: x.game, document: x.document }, async () => {
+    await ASSETS_STEPS[0].show(hand, x.ctx);
+    // A cut-short run left its category behind (its put-back was skipped as stale).
+    x.w.mediaLibrary.filters.category = 'Hits & surfaces';
+    const seen = [];
+    const { hand: watch } = libraryHand(x);
+    const choose = watch.choose;
+    watch.choose = async (sel, v) => { seen.push(x.w.mediaLibrary.filters.category); await choose(sel, v); };
+    await step3.show(watch, x.ctx);
+    assert.deepEqual(seen, ['all'], 'the step began from the GM\'s category');
+    // The tour end: a sources panel left open goes shut again.
+    await step6.show(hand, x.ctx);
+    x.el('#animater-workspace [data-media-sources]').open = true;
+    for (const redraw of x.borrowed) redraw();
+  });
+  assert.equal(x.el('#animater-workspace [data-media-sources]').open, false);
+});
+
 test('runs on fakes, writes only through ctx', async () => {
   const x = world();
   const { did, direct } = await play(x, stepsFor(x, true));

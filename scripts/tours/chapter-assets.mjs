@@ -69,16 +69,21 @@ function noteLibrary(ctx) {
   if (!note.lib && w.mediaLibrary) { note.lib = w.mediaLibrary; note.view = viewOf(note.lib); }
   return note;
 }
-// After a step: the library and its two panels as noted, redrawn when anything changed.
-function libraryBack(ctx) {
-  const w = workspaceOf(), note = w && notes.get(ctx)?.get(w), lib = libOf(w);
-  if (!note?.lib || lib !== note.lib) return;
-  dropTimers(lib);
+// The View and Sources panels open or closed as noted; true when either changed.
+function panelsBack(note) {
   let changed = false;
   for (const [sel, key] of [[VIEW, "view"], [SOURCES, "sources"]]) {
     const el = here(sel);
     if (el && !!el.open !== note.panels[key]) { el.open = note.panels[key]; changed = true; }
   }
+  return changed;
+}
+// Before and after a step: the library and its two panels as noted, redrawn when anything changed.
+function libraryBack(ctx) {
+  const w = workspaceOf(), note = w && notes.get(ctx)?.get(w), lib = libOf(w);
+  if (!note?.lib || lib !== note.lib) return;
+  dropTimers(lib);
+  let changed = panelsBack(note);
   if (putBack(lib, note.view)) changed = true;
   if (!changed) return;
   try { lib.render?.(); } catch { /* not on the page */ }
@@ -96,7 +101,9 @@ function libraryEnd(w, note) {
     delete w.mediaLibrary;
     return;
   }
-  if (lib === note.lib && putBack(lib, note.view)) { try { lib.render?.(); } catch { /* not on the page */ } }
+  if (lib !== note.lib) return;
+  const panels = panelsBack(note);
+  if (putBack(lib, note.view) || panels) { try { lib.render?.(); } catch { /* not on the page */ } }
 }
 // What the window would save a moment later, saved now through the tour's layer (ctx.set throws after Stop, so it
 // never reaches the real setting), and the window's own delayed save dropped.
@@ -150,8 +157,11 @@ const step = (kind, say, run, more = {}) => ({
     const mine = (turns.get(ctx) ?? 0) + 1;
     turns.set(ctx, mine);
     noteLibrary(ctx);
+    // A step cut short may have left its filter or tab: each step starts from the noted library too.
+    libraryBack(ctx);
     try { await run(hand, ctx); } finally {
-      if (turns.get(ctx) === mine) { stopAudio(); libraryBack(ctx); }
+      stopAudio();
+      if (turns.get(ctx) === mine) libraryBack(ctx);
     }
   },
 });

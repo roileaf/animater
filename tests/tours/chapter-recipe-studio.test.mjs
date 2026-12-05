@@ -307,3 +307,19 @@ test('a cut-short preview is stopped', async () => {
   await cut(x, bySay(/^Local preview plays/), 100, (sel) => { if (/data-action="preview"\]/.test(sel)) x.w.busy = true; });
   assert.ok(stop.events.includes('click'), 'Stop my effects ends the preview it started');
 });
+
+test('Back after enterStudio lands on the Recipes page', async () => {
+  const x = world();
+  await withGlobals({ ...x.over, game: x.game, document: x.document }, async () => {
+    const { hand } = fakeHand();
+    await bySay(/^Eight tracks/).show(hand, x.ctx);
+    const [, holder] = x.held.findLast(([key]) => key === 'studio');
+    const snap = holder.snapshot();
+    // The GM, or a later step, took the window elsewhere.
+    Object.assign(x.w, { page: 'finishers', studio: false });
+    holder.restore(snap);
+  });
+  assert.equal(x.w.page, 'recipes', "restoreStep takes enterStudio's page, never Finishers");
+  assert.equal(x.w.studio, true);
+  assert.equal(x.w.selected, 'tour-practice');
+});
