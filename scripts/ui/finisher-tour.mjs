@@ -218,15 +218,16 @@ export function restoreStudio(w, state) {
   const { drafts, dirty, ...fields } = state;
   Object.assign(w, fields, { drafts: copyDrafts(drafts), dirty: new Set(dirty) });
 }
-// Per step (Back, Replay): the practice draft and what the studio shows of it.
+// Per step (Back, Replay): the practice draft and what the studio shows of it, on `page` (the welcome tour's practice
+// draft lives on Recipes).
 export const stepSnapshot = (w) => ({ draft: JSON.stringify(w.drafts.get(TOUR_PRACTICE_ID)), stageIndex: w.stageIndex, keyframeIndex: w.keyframeIndex, keyframeFocus: w.keyframeFocus, studioTime: w.studioTime, studioSettings: w.studioSettings, fragmentsPreviewAt: w.fragmentsPreviewAt });
-export function restoreStep(w, snap) {
+export function restoreStep(w, snap, page = "finishers") {
   w.stopEditorPreview?.();
   w.studioPlaying = false;
   const { draft, ...view } = snap;
   w.drafts.set(TOUR_PRACTICE_ID, JSON.parse(draft));
   w.dirty.delete(TOUR_PRACTICE_ID);
-  Object.assign(w, view, { page: "finishers", studio: true, selected: TOUR_PRACTICE_ID });
+  Object.assign(w, view, { page, studio: true, selected: TOUR_PRACTICE_ID });
   w.render();
 }
 

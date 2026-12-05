@@ -11,6 +11,7 @@ import { FIND_SETTINGS_STEPS } from "./chapter-find-settings.mjs";
 import { WEATHER_STEPS } from "./chapter-weather.mjs";
 import { CATALOGS_STEPS } from "./chapter-catalogs.mjs";
 import { RECIPE_STUDIO_STEPS } from "./chapter-recipe-studio.mjs";
+import { ASSETS_STEPS } from "./chapter-assets.mjs";
 
 // The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
 export const SURFACES = Object.freeze([
@@ -53,7 +54,7 @@ export const CHAPTERS = Object.freeze([
     surfaces: ["workspace.catalogs", "item.animation"],
   }, CATALOGS_STEPS),
   chapter("recipe-studio", "spells", "Recipe Studio", "fa-solid fa-film", 6, { surfaces: ["workspace.recipes"] }, RECIPE_STUDIO_STEPS),
-  chapter("assets", "spells", "Assets: the media library", "fa-solid fa-photo-film", 4, { surfaces: ["workspace.assets"] }),
+  chapter("assets", "spells", "Assets: the media library", "fa-solid fa-photo-film", 4, { surfaces: ["workspace.assets"] }, ASSETS_STEPS),
   chapter("tokenshade", "spells", "Tokenshade: looks on tokens", "fa-solid fa-palette", 6, {
     rows: ["conditionLooks", "subtleLasting", "auraStyle", "tokenshadeLive", "weatherOnCreatures", "conditionValueLooks", "regionLooks", "natureLooks", "litBySurroundings", "heldTorches",
       "lightOrbs", "hideLightIcons", "sustainThreads", "tokenshadeBlend", "aurasOutsideCombat", "effectLighting", "screenTint"],
