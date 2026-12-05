@@ -35,8 +35,9 @@ test("chapters without steps are soon and are skipped by next", () => {
   const m = hubModel(sample, { watched: ["s1", "s2"] });
   assert.deepEqual(m.start.map((c) => c.soon), [false, false, true, true]);
   assert.equal(m.next, "sp1", "s3 and s4 come first but are not written");
-  assert.equal(hubModel(CHAPTERS, { watched: [] }).next, "weather", "Weather is the first real chapter written");
-  assert.equal(hubModel(CHAPTERS, { watched: ["weather"] }).next, null);
+  assert.equal(hubModel(CHAPTERS, { watched: [] }).next, "what-animater-is", "Start here comes first once written");
+  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is"] }).next, "weather", "the unwritten ones are skipped");
+  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "weather"] }).next, null);
   assert.equal(hubModel(CHAPTERS, {}).total, 37);
 });
 
@@ -70,7 +71,7 @@ test("the ready hook opens the hub only for a GM with autoOpen and Start here un
   assert.equal(shouldAutoOpen(gm, { watched: ["s1", "s2"], autoOpen: true }, sample), false, "the unwritten ones do not count");
   const allSoon = sample.map((c) => ({ ...c, steps: undefined }));
   assert.equal(shouldAutoOpen(gm, none, allSoon), false, "no written Start here chapter: nothing to offer");
-  assert.equal(shouldAutoOpen(gm, none, CHAPTERS), false, "the real chapters have no steps yet");
+  assert.equal(shouldAutoOpen(gm, none, CHAPTERS), true, "a written Start here chapter is offered");
   assert.equal(shouldAutoOpen(gm, undefined, sample), true, "no stored progress is a fresh GM");
 });
 

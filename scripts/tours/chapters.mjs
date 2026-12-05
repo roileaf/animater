@@ -4,6 +4,7 @@
 // A chapter without `steps` is "coming soon". `steps` are { kind: "show" | "setup" | "option", say?, row?, field?,
 // explainOnly?, show(hand, ctx) }: an option step with a `row` takes its caption from that setting's registration.
 // Each written chapter's steps live in a file of their own (chapter-<id>.mjs).
+import { WHAT_ANIMATER_IS_STEPS } from "./chapter-what-animater-is.mjs";
 import { WEATHER_STEPS } from "./chapter-weather.mjs";
 
 // The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
@@ -33,7 +34,7 @@ export const CHAPTERS = Object.freeze([
   // Start here
   chapter("what-animater-is", "start", "What Animater is, and where everything lives", "fa-solid fa-compass", 5, {
     tools: ["showControlButton"], rows: ["hoverExplain"], surfaces: ["hover.explain", "workspace.activity"],
-  }),
+  }, WHAT_ANIMATER_IS_STEPS),
   chapter("setup", "start", "Ready for the table", "fa-solid fa-list-check", 4, { surfaces: ["workspace.setup"] }),
   chapter("immersion", "start", "Choose your immersion", "fa-solid fa-sliders", 6, {
     rows: ["immersionMenu", "immersionForPlayers"], surfaces: ["menu.immersion"],
