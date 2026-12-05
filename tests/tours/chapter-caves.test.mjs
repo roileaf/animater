@@ -328,6 +328,43 @@ test('the draft demos open the inner door and close it again, the dust demo make
   } finally { w.restore(); }
 });
 
+test('a demo turns on what it depends on through ctx.set when it reads off', async () => {
+  const off = { animaterSounds: false, animaterSoundsLocal: false, footstepSounds: false, footstepSoundsLocal: false, movementFeel: false, movementFeelLocal: false, footstepsOutsideCombat: 'off', mapDistortion: false, mapDistortionLocal: false };
+  const cases = [
+    [optionFor('ceilingDust'), { animaterSounds: true, animaterSoundsLocal: true, footstepSounds: true, footstepSoundsLocal: true, movementFeel: true, movementFeelLocal: true, footstepsOutsideCombat: 'normal' }],
+    [optionFor('cavePebbles'), { movementFeel: true, movementFeelLocal: true }],
+    [optionFor('fireHaze'), { mapDistortion: true, mapDistortionLocal: true }],
+  ];
+  for (const [step, want] of cases) {
+    const w = cavesWorld({ values: off });
+    try {
+      await step.show(w.hand, w.ctx);
+      for (const [key, value] of Object.entries(want)) assert.ok(w.sets.some(([k, v]) => k === key && v === value), `${step.row}: ${key} set to ${value}`);
+    } finally { w.restore(); }
+  }
+});
+
+test('the pebble walk stays inside the pebbles, clear of the inner door', async () => {
+  const w = cavesWorld();
+  try {
+    await optionFor('cavePebbles').show(w.hand, w.ctx);
+    const xs = w.aria.updates.filter((u) => 'x' in u).map((u) => u.x);
+    assert.ok(xs.length >= 10, 'two steps off, eight on');
+    // The band runs 750 to 1290; the door is at x 1300. Aria's square is 100 wide.
+    for (const x of xs) assert.ok(x + 50 >= 750 && x + 100 <= 1290, `Aria at ${x}`);
+  } finally { w.restore(); }
+});
+
+test('every stage clears the rubble, so later steps do not play over the pile', async () => {
+  const w = cavesWorld();
+  try {
+    await SETUPS()[2].show(w.hand, w.ctx);
+    assert.equal(w.scene.flags.animater.rubble.length, 1);
+    await optionFor('caveMist').show(w.hand, w.ctx);
+    assert.equal(w.scene.flags.animater.rubble, undefined);
+  } finally { w.restore(); }
+});
+
 test("no step's say repeats a setting hint", () => {
   assertCaptions(CAVES_STEPS);
 });

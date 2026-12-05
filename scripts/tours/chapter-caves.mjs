@@ -15,7 +15,7 @@
 // setting's own).
 import { ID } from "../core/model.mjs";
 import { caveKindFlags, caveMenu } from "../engines/motion/region-steps.mjs";
-import { here, waitFor, point, piece, room, dark, walk, ends, lookAt, toScreen, practiceToken, resetPracticeTokens, inSheet, panelOn, freshField, openSection, panelSeg, panelChoose, showTool, animaterControls, tool, trackDialog, appOf, clickOnMap, PANEL, CLEAR } from "./tour-kit.mjs";
+import { read, quietly, here, waitFor, point, piece, room, dark, walk, ends, lookAt, toScreen, practiceToken, resetPracticeTokens, inSheet, panelOn, freshField, openSection, panelSeg, panelChoose, showTool, animaterControls, tool, trackDialog, appOf, clickOnMap, PANEL, CLEAR } from "./tour-kit.mjs";
 import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -57,6 +57,8 @@ const inner = (ctx) => piece(ctx, "Wall", "inner", [{ c: [1300, 400, 1300, 800] 
 const light = (tag, at, type, color) => (ctx) => piece(ctx, "AmbientLight", tag, [{ x: at.x, y: at.y, config: { dim: 20, bright: 10, color, animation: { type } } }]);
 // torchA against the north wall, torchB beside the inner door, the brazier in Brute's room.
 const TORCH_A = Object.freeze({ x: 900, y: 420 }), TORCH_B = Object.freeze({ x: 1280, y: 780 }), BRAZIER = Object.freeze({ x: 1600, y: 900 });
+// Where Brute stands as a 3x3 giant (his square at 1500, 800), the middle of his walk up and back.
+const BRUTE_GIANT = Object.freeze({ x: 1650, y: 800 });
 const PIECES = Object.freeze([
   ["the chamber", chamber], ["the inner wall", inner],
   ["the first torch", light("torchA", TORCH_A, "torch", "#ff9a40")], ["the second torch", light("torchB", TORCH_B, "torch", "#ff9a40")], ["the brazier", light("brazier", BRAZIER, "fire", "#ff8030")],
@@ -100,11 +102,13 @@ async function torchOut(ctx) {
 
 // Every step starts a new turn from the same cave: no panel left open, the pieces there, Full quality (the cave's looks
 // are drawn from Balanced up; the layer gives the GM's back when the tour ends), the scene underground and dark, the
-// inner door shut, the crystals plain, Aria and Brute home and unlit, three in the afternoon (the shaft's daylight).
+// inner door shut, no rubble on the floor, the crystals plain, Aria and Brute home and unlit, three in the afternoon (the
+// shaft's daylight).
 async function stage(hand, ctx) {
   await freshField(kit, ctx, PIECES);
   await fullQuality(ctx);
   await safe("the underground", () => underground(ctx));
+  await clearRubble(ctx);
   await safe("the darkness", () => dark(ctx, 0.9));
   await setDoor(ctx, 0);
   await safe("the crystals", () => plainCrystals(ctx));
@@ -118,6 +122,10 @@ async function stage(hand, ctx) {
 const onPractice = (ctx) => !!ctx.scene && globalThis.canvas?.scene?.id === ctx.scene.id;
 const rubbleOf = (ctx) => ctx.scene?.flags?.[ID]?.rubble;
 const CAVE_AT = Object.freeze({ x: 1000, y: 700 });
+// Any cave-in's rubble taken off the practice scene (a fall a step before left, or a cut run's).
+async function clearRubble(ctx) {
+  if (rubbleOf(ctx) !== undefined) await safe("the old rubble", () => ctx.scene.update(unset("rubble")));
+}
 // Escape on window lets an armed cave-in go (aimOnMap's own key listener, which takes the key before Foundry sees it).
 function letGoAim() {
   try {
@@ -131,7 +139,7 @@ function letGoAim() {
 // click on the map. An aim left armed by Next, Back or Stop is let go. True when it came down.
 async function caveIn(hand, ctx) {
   if (!onPractice(ctx)) return false;
-  if (rubbleOf(ctx) !== undefined) await safe("the old rubble", () => ctx.scene.update(unset("rubble")));
+  await clearRubble(ctx);
   await showTool(ctx, "toolCaveIn");
   // The spot on screen (the show may have left the camera across the chamber).
   await lookAt(ctx, CAVE_AT);
@@ -272,6 +280,15 @@ const draft = (key) => async (hand, ctx) => {
     });
   } finally { if (mine()) await setDoor(ctx, 0); }
 };
+// Steps felt on the floor: movement feel on, for everyone and here (main.mjs kicks pebbles inside its tick).
+const feel = async (ctx) => { for (const key of ["movementFeel", "movementFeelLocal"]) await ensure(ctx, key); };
+// Footsteps heard on this screen, as chapter-sound.mjs's heard(): Animater's sounds and footsteps on, for everyone and
+// here, and not off outside combat (a heavy step's dust falls with its footstep), and the steps felt.
+async function heard(ctx) {
+  for (const key of ["animaterSounds", "animaterSoundsLocal", "footstepSounds", "footstepSoundsLocal"]) await ensure(ctx, key);
+  if (read("footstepsOutsideCombat") === "off") await quietly(ctx, "footstepsOutsideCombat", "normal");
+  await feel(ctx);
+}
 // A token's walk, a square at a time.
 const steps = async (hand, doc, dx, n) => {
   for (let i = 0; i < n; i++) {
@@ -296,12 +313,14 @@ const OPTIONS = [
     await flip("caveEyes", { off: 4000, on: 4000 })(hand, ctx);
   }),
   opt("caveMoths", null, flip("caveMoths"), { at: TORCH_A }),
-  // Two steps with it off; with it on, eight over the pebbles (four out, four back): a kick is all but certain.
+  // Two steps with it off; with it on, eight over the pebbles (two out and back, twice, inside the band and clear of the
+  // inner door): a kick is all but certain.
   opt("cavePebbles", null, async (hand, ctx) => {
     const aria = practiceToken(ctx, "Aria");
     if (!aria) return;
+    await feel(ctx);
     await offOn(hand, ctx, "cavePebbles", async (lit) => {
-      if (lit) { await steps(hand, aria, 1, 4); await steps(hand, aria, -1, 4); } else await steps(hand, aria, -1, 2);
+      if (lit) for (let i = 0; i < 2; i++) { await steps(hand, aria, -1, 2); await steps(hand, aria, 1, 2); } else { await steps(hand, aria, -1, 1); await steps(hand, aria, 1, 1); }
       await hand.pause(800);
     });
   }, { at: at("pebbles") }),
@@ -313,7 +332,7 @@ const OPTIONS = [
   opt("caveSkylight", null, flip("caveSkylight"), { at: at("skylight") }),
   // A heat haze bends the map: Map distortion on for it, through the layer.
   opt("fireHaze", null, async (hand, ctx) => {
-    await ensure(ctx, "mapDistortion");
+    for (const key of ["mapDistortion", "mapDistortionLocal"]) await ensure(ctx, key);
     await flip("fireHaze")(hand, ctx);
   }, { at: BRAZIER }),
   opt("fireSmoke", null, flip("fireSmoke"), { at: BRAZIER }),
@@ -334,12 +353,13 @@ const OPTIONS = [
   opt("ceilingDust", null, async (hand, ctx) => {
     const brute = practiceToken(ctx, "Brute");
     if (!brute) return;
+    await heard(ctx);
     await safe("Brute's size", () => brute.update({ width: 3, height: 3 }));
     await offOn(hand, ctx, "ceilingDust", async (lit) => {
       await safe("Brute's walk", () => walk(brute, 0, lit ? 3 : -3));
       await hand.pause(2200);
     });
-  }),
+  }, { at: BRUTE_GIANT }),
   opt("drips", null, flip("drips"), { at: at("drips") }),
   opt("drafts", null, draft("drafts"), { at: TORCH_B }),
 ];
