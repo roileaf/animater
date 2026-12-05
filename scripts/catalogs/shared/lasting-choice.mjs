@@ -22,5 +22,5 @@ export function lastingChoiceHTML(state, action, { label = "Lasting animation", 
   const current = lastingChoice(state);
   const buttons = Object.entries(LASTING_CHOICES).map(([key, text]) => `<button type="button" data-action="${escape(action)}" data-choice="${key}" aria-pressed="${key === current}" class="${key === current ? "is-active" : ""}" ${disabled ? "disabled" : ""}>${escape(text)}</button>`).join("");
   const device = DEVICE[deviceMode] ? `<small class="an-lasting-override">On this device: ${escape(DEVICE[deviceMode])} (your own setting)</small>` : "";
-  return `<div class="an-catalog-automation an-lasting"><div><b>Lasting animation</b><small>${escape(LASTING_HINT)}</small></div><div class="an-segmented" role="group" aria-label="${escape(label)}">${buttons}</div>${device}</div>`;
+  return `<div class="an-catalog-automation an-lasting" data-catalog-automation="lasting"><div><b>Lasting animation</b><small>${escape(LASTING_HINT)}</small></div><div class="an-segmented" role="group" aria-label="${escape(label)}">${buttons}</div>${device}</div>`;
 }

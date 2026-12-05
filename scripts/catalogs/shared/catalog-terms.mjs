@@ -31,7 +31,7 @@ export function plugModeHTML(state, total, showingLeftOut = false) {
   const text = all ? PLUG.allOn(0) : PLUG.picked(picked);
   const leftOut = out ? ` · <button type="button" class="an-plug-leftout${showingLeftOut ? " is-on" : ""}" data-action="catalog-left-out" aria-pressed="${showingLeftOut}" data-tooltip="${showingLeftOut ? "Show every entry again" : "Show only the entries left out"}">${out.toLocaleString()} left out${showingLeftOut ? " ✕" : ""}</button>` : "";
   const tip = all ? "Every entry plays automatically; ⊘ on a card leaves it out." : picked ? "Only the entries marked ✓ play automatically." : "Nothing here plays automatically yet: turn on the whole catalog, or ✓ entries one by one.";
-  return `<span class="an-plug-mode ${all ? "is-all" : picked ? "is-picked" : "is-off"}" data-tooltip="${esc(tip)}">${esc(PLUG.name)}: ${esc(text)}${leftOut}${total && (all || picked) ? ` <small>of ${Number(total).toLocaleString()}</small>` : ""}</span>`;
+  return `<span class="an-plug-mode ${all ? "is-all" : picked ? "is-picked" : "is-off"}" data-plug-mode="${all ? "all" : picked ? "picked" : "off"}" data-tooltip="${esc(tip)}">${esc(PLUG.name)}: ${esc(text)}${leftOut}${total && (all || picked) ? ` <small>of ${Number(total).toLocaleString()}</small>` : ""}</span>`;
 }
 
 // The catalog page showing only its left-out entries (toggled by the chip's "N left out").
@@ -58,7 +58,7 @@ export function catalogStatusHTML(options) {
 function entryStatusHTML({ tone = "off", title, text = "", buttons = [] }) {
   const dot = { on: "●", custom: "✎", off: "○", manual: "▷" }[tone] ?? "○";
   const button = (b) => `<button type="button" data-action="${esc(b.action)}" class="${b.primary ? "an-primary" : "an-quiet"}" ${b.attrs ?? ""} ${b.disabled ? "disabled" : ""}>${esc(b.label)}</button>`;
-  return `<div class="an-entry-status is-${esc(tone)}" role="status"><div><b><span aria-hidden="true">${dot}</span> ${esc(title)}</b>${text ? `<small>${esc(text)}</small>` : ""}</div><div class="an-entry-actions">${buttons.filter(Boolean).map(button).join("")}</div></div>`;
+  return `<div class="an-entry-status is-${esc(tone)}" data-entry-status="${esc(tone)}" role="status"><div><b><span aria-hidden="true">${dot}</span> ${esc(title)}</b>${text ? `<small>${esc(text)}</small>` : ""}</div><div class="an-entry-actions">${buttons.filter(Boolean).map(button).join("")}</div></div>`;
 }
 // The preview row: play the sample here, or on the canvas with your tokens.
 export function previewRowHTML({ duration = 0, busy = false, canvasDisabled = false, label = "▶ Preview", progressLabel = "Preview progress" }) {

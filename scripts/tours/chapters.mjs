@@ -9,6 +9,7 @@ import { SETUP_STEPS } from "./chapter-setup.mjs";
 import { IMMERSION_STEPS } from "./chapter-immersion.mjs";
 import { FIND_SETTINGS_STEPS } from "./chapter-find-settings.mjs";
 import { WEATHER_STEPS } from "./chapter-weather.mjs";
+import { CATALOGS_STEPS } from "./chapter-catalogs.mjs";
 
 // The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
 export const SURFACES = Object.freeze([
@@ -46,10 +47,10 @@ export const CHAPTERS = Object.freeze([
 
   // Spells and attacks
   chapter("catalogs", "spells", "Catalogs: spells and attacks animate themselves", "fa-solid fa-wand-magic-sparkles", 6, {
-    rows: ["automatic", "crossoverCatalog", "originalNames", "npcAbilities", "npcAbilityGuess", "npcStrikeGuess", "lastingMode", "areaLoopMode", "catalogTokenFx", "catalogSceneFx",
-      "projectileWalls", "stuckShots", "dispelShatter", "teleportTokens", "newCreatureArrival", "mapDistortion", "weaponScale", "weaponRuneFlourishes"],
+    rows: ["projectileWalls", "stuckShots", "dispelShatter", "teleportTokens", "newCreatureArrival", "mapDistortion", "weaponScale", "weaponRuneFlourishes",
+      "automatic", "crossoverCatalog", "originalNames", "npcAbilities", "npcAbilityGuess", "npcStrikeGuess", "lastingMode", "areaLoopMode", "catalogTokenFx", "catalogSceneFx"],
     surfaces: ["workspace.catalogs", "item.animation"],
-  }),
+  }, CATALOGS_STEPS),
   chapter("recipe-studio", "spells", "Recipe Studio", "fa-solid fa-film", 6, { surfaces: ["workspace.recipes"] }),
   chapter("assets", "spells", "Assets: the media library", "fa-solid fa-photo-film", 4, { surfaces: ["workspace.assets"] }),
   chapter("tokenshade", "spells", "Tokenshade: looks on tokens", "fa-solid fa-palette", 6, {
