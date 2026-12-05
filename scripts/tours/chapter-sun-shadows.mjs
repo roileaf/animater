@@ -11,7 +11,7 @@
 import { ID } from "../core/model.mjs";
 import { kindFlags } from "../ui/region-panel-model.mjs";
 import { waterKindFlags } from "../engines/motion/region-steps.mjs";
-import { here, waitFor, point, control, settingsAside, closeApp, appOpen, SETTINGS, piece, openSheet, room, walkTo, ends, active, resetPracticeTokens, CLEAR, OVERCAST, WARM } from "./tour-kit.mjs";
+import { here, waitFor, point, control, settingsAside, closeApp, appOpen, SETTINGS, piece, inSheet, room, walkTo, ends, active, resetPracticeTokens, CLEAR, OVERCAST, WARM } from "./tour-kit.mjs";
 import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -60,11 +60,6 @@ async function hours(hand, ctx, from, to, ms, steps) {
     if (i < steps) await hand.pause(ms / steps);
   }
 }
-// A sheet closed without saving (closing one never submits it).
-async function shut(sheet) {
-  if (!sheet?.rendered) return;
-  try { await sheet.close?.(); } catch { /* closed */ }
-}
 // The Sun menu from its settings row, a look inside (`look`), then closed unsaved, however the step ends (while this
 // run is current: a later step may have opened it again).
 async function sunMenu(hand, ctx, look) {
@@ -74,15 +69,6 @@ async function sunMenu(hand, ctx, look) {
     if (!(await appOpen(hand, ctx, SUN_ID))) return;
     await look();
   } finally { if (mine()) await closeApp(SUN_ID); }
-}
-// A document's sheet, a look inside (`look(root)`), closed unsaved however the step ends, while this run is current.
-async function inSheet(hand, ctx, document, options, look) {
-  const mine = kit.mine(ctx);
-  const sheet = document?.sheet;
-  try {
-    const root = await openSheet(hand, ctx, document, options);
-    if (root) await look(root);
-  } finally { if (mine()) await shut(sheet); }
 }
 
 // ---- the chapter
@@ -109,7 +95,7 @@ const SETUP = [
   { kind: "setup", say: "A scene can keep a sun of its own on its sheet's Animater tab: here it is fixed, then moved round.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
-      await inSheet(hand, ctx, ctx.scene, { tab: "animater" }, async (root) => {
+      await inSheet(hand, ctx, ctx.scene, { tab: "animater", mine: kit.mine(ctx) },async (root) => {
         const group = `${root} fieldset.animater-sun[data-scene-group="sun"]`;
         if (!(await waitFor(hand, group, 10))) return;
         // The dial is dragged with pointer capture, which no made-up pointer can take: the hand shows it, and the sun is
@@ -128,7 +114,7 @@ const SETUP = [
       await stage(hand, ctx);
       const tree = await first(oak, ctx);
       if (!tree) return;
-      await inSheet(hand, ctx, tree, { tab: "overhead" }, async (root) => {
+      await inSheet(hand, ctx, tree, { tab: "overhead", mine: kit.mine(ctx) },async (root) => {
         // Older cores keep the field on the Appearance tab.
         if (!here(`${root} .tab[data-tab="overhead"]`)) await clickIf(hand, `${root} nav [data-tab="appearance"]`, 3);
         const pick = `${root} select${FIELD("sunlight")}`;
@@ -145,7 +131,7 @@ const SETUP = [
       const { walls } = (await safe("the house", () => house(ctx))) ?? {};
       const wall = walls?.[0];
       if (!wall) return;
-      await inSheet(hand, ctx, wall, {}, async (root) => {
+      await inSheet(hand, ctx, wall, { mine: kit.mine(ctx) },async (root) => {
         const off = `${root} input${FIELD("noShadow")}`;
         if (!(await waitFor(hand, off, 10))) return;
         await point(hand, off);

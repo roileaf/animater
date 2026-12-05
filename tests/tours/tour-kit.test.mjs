@@ -935,6 +935,34 @@ test('controlsGroup opens a group and waits for its tool; animaterControls is th
   });
 });
 
+test('inSheet opens a sheet, looks inside, and shuts it unsaved, only while the run is current', async () => {
+  const { inSheet, shut } = await import('../../scripts/tours/tour-kit.mjs');
+  const sheetOf = () => { const s = { id: 'WallConfig-w', rendered: false, closes: 0, async render() { s.rendered = true; }, async close() { s.rendered = false; s.closes++; } }; return s; };
+  const document = { querySelector: (sel) => (sel.startsWith('[id="WallConfig-w"]') ? { closest: () => null } : null), querySelectorAll: () => [] };
+  await withGlobals({ document }, async () => {
+    const { hand } = fakeHand();
+    const tracked = [];
+    const ctx = { track: (a) => tracked.push(a) };
+    const sheet = sheetOf();
+    let seen = null;
+    await inSheet(hand, ctx, { sheet }, { tab: 'animation' }, async (root) => { seen = root; });
+    assert.equal(seen, '[id="WallConfig-w"]');
+    assert.deepEqual(tracked, [sheet]);
+    assert.equal(sheet.rendered, false, 'closed after the look');
+    // Interrupted mid-look: still closed, and the interruption comes out.
+    await assert.rejects(inSheet(hand, ctx, { sheet }, {}, async () => { throw new Stopped(); }), Stopped);
+    assert.equal(sheet.rendered, false);
+    // A later step has begun: its sheet is left open.
+    await inSheet(hand, ctx, { sheet }, { mine: () => false }, async () => {});
+    assert.equal(sheet.rendered, true, 'left for the step now running');
+    await shut(sheet);
+    assert.equal(sheet.rendered, false);
+    const closes = sheet.closes;
+    await shut(sheet);
+    assert.equal(sheet.closes, closes, 'a closed sheet is not closed again');
+  });
+});
+
 test('dark sets the practice scene darkness through its update', async () => {
   const { dark } = await import('../../scripts/tours/tour-kit.mjs');
   const w = fakeWorld();

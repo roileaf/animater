@@ -11,7 +11,7 @@ const keyOf = (s) => s.field ?? s.row;
 const FLAMES = '.application:has(select[name="fireKind"])';
 const TOOL = '[data-tool="animaterFlames"]';
 
-const VALUES = { lightFlames: true, lightFlamesLocal: true, lightFlamesView: 'above', windFlames: true, windFlamesLocal: true, toolFlames: true, windowLight: true, windowLightLocal: true, windowGlow: true, windowGlowLocal: true };
+const VALUES = { lightFlames: true, lightFlamesLocal: true, lightFlamesView: 'above', windFlames: true, windFlamesLocal: true, toolFlames: true, windowLight: true, windowLightLocal: true, windowGlow: true, windowGlowLocal: true, quality: 'balanced' };
 
 // The fake world, with what this chapter opens: a sheet on every light and wall made on the practice scene, the
 // lighting controls with the Flames button, and the Flames dialog, which on Apply sets what was chosen on every light of
@@ -182,6 +182,26 @@ test('the Flames dialog only ever changes practice lights', async () => {
     assert.ok(w.lightWrites.length > 0);
     assert.ok(w.lightWrites.every(([scene]) => scene === 'practice'));
     assert.deepEqual(real.writes, []);
+  } finally { w.restore(); }
+});
+
+test('every flame demo plays at Full quality through ctx.set, and the GM quality comes back after it', async () => {
+  const flames = FIRE_LAMPLIGHT_STEPS.filter((s) => !(s.kind === 'setup' && s.say.includes('window')));
+  assert.equal(flames.length, 6, 'the show, the light and Flames setups, and the three options');
+  for (const step of flames) {
+    const w = fireWorld({ values: { quality: 'low' } });
+    try {
+      await step.show(w.hand, w.ctx);
+      const quality = w.sets.filter(([k]) => k === 'quality').map(([, v]) => v);
+      assert.deepEqual(quality, ['full', 'low'], `${step.kind} ${step.row ?? ''} ${step.field ?? ''}: up to Full, then back`);
+      assert.equal(w.values.quality, 'low');
+    } finally { w.restore(); }
+  }
+  // Already at Full: nothing written.
+  const w = fireWorld({ values: { quality: 'full' } });
+  try {
+    await FIRE_LAMPLIGHT_STEPS[0].show(w.hand, w.ctx);
+    assert.ok(!w.sets.some(([k]) => k === 'quality'));
   } finally { w.restore(); }
 });
 

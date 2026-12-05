@@ -570,6 +570,21 @@ export async function openSheet(hand, ctx, document, { tab, options = {} } = {})
   }
   return root;
 }
+// A sheet closed without saving (closing one never submits it).
+export async function shut(sheet) {
+  if (!sheet?.rendered) return;
+  try { await sheet.close?.(); } catch { /* closed */ }
+}
+// A document's sheet opened as openSheet does (`tab`, `options`), a look inside (`look(root)`), then closed unsaved
+// however the step ends, while the run is current: `mine` is the chapter's turn check (demoKit's mine(ctx), taken at
+// the step's start), since a later step may have opened the same sheet again.
+export async function inSheet(hand, ctx, document, { mine = () => true, ...open } = {}, look) {
+  const sheet = document?.sheet;
+  try {
+    const root = await openSheet(hand, ctx, document, open);
+    if (root) await look(root);
+  } finally { if (mine()) await shut(sheet); }
+}
 // The hand only moves an overlay and never makes hover events: these go to the element itself (a card's hover look).
 export function hoverEl(el, on) {
   if (!el?.dispatchEvent) return;
