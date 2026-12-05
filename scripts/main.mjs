@@ -4860,7 +4860,7 @@ Hooks.on("updateToken", (doc, change) => {
   const keys = change?.flags?.[ID] ? Object.keys(change.flags[ID]) : [];
   if (!keys.length) return;
   if (keys.some((k) => k === ABOARD || k === `-=${ABOARD}`)) { try { for (const t of canvas?.tokens?.placeables ?? []) ridingClear(t); } catch { /* no canvas to clear */ } }
-  if (keys.some((k) => k === CARRIER_STOW || k === `-=${CARRIER_STOW}`) && leadGM() && aboardOf(doc).length) void rideCarrier(doc, doc, { show: true });
+  if (keys.some((k) => k === CARRIER_STOW || k === `-=${CARRIER_STOW}`) && leadGM(doc) && aboardOf(doc).length) void rideCarrier(doc, doc, { show: true });
 });
 Hooks.on("canvasReady", () => {
   lookStates.clear();

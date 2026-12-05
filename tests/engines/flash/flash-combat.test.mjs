@@ -244,3 +244,22 @@ test("on load the active GM drops copies a 1.6.3 import made and keeps defaults 
   assert.equal(await api.tidy(), 0, "nothing left to tidy");
   game.settings = settings;
 });
+
+test("another user's practice combat plays nothing here; the tourer's own plays on the tourer's screen", async () => {
+  const { beginTour, endTour } = await import("../../../scripts/shell/tour-session.mjs");
+  const practice = (owner) => ({ animater: { practice: true, practiceOwner: owner } });
+  const foreignCombat = world({ defaults: { start: "go" } }), a = encounter({ started: true });
+  a.combat.flags = practice("other");
+  foreignCombat.fire("combatStart", a.combat);
+  assert.deepEqual(foreignCombat.played(), [], "a practice Combat itself, even as the active GM");
+  const foreignScene = world({ defaults: { start: "go" } }), b = encounter({ started: true });
+  b.combat.scene = { flags: practice("other") };
+  foreignScene.fire("combatStart", b.combat);
+  assert.deepEqual(foreignScene.played(), [], "a combat on another user's practice scene");
+  const own = world({ defaults: { start: "go" } }), c = encounter({ started: true });
+  globalThis.game.users.activeGM = { isSelf: false };
+  c.combat.scene = { flags: practice("gm") };
+  beginTour("gm");
+  try { own.fire("combatStart", c.combat); } finally { endTour(); }
+  assert.deepEqual(own.played(), ["go"], "touring: the tourer's practice combat is its own, another GM being active");
+});

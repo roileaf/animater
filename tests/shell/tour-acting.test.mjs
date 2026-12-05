@@ -10,28 +10,53 @@ import { practiceSceneData } from '../../scripts/shell/cutscene-practice-scene.m
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
-// Sites that read the active GM without deciding who acts. Keyed "file:snippet" so a line move keeps them.
-const ALLOWED = new Map([
-  ['scripts/main.mjs:gm: game.users.activeGM?.name', 'names the GM in a diagnostic note; nobody acts on it'],
-]);
+// Allowlists: [file, a snippet of the site's line, why]. A site is allowed when its file matches and its line holds
+// the snippet; an entry that matches no site fails as stale. (Reads that only name the GM, such as main.mjs's
+// `gm: game.users.activeGM?.name` in a diagnostic note, are not checks at all and are not flagged.)
+// `.isSelf` read off something other than the acting test: none may decide who does world work.
+const SELF_ALLOWED = [
+  ['scripts/main.mjs', 'if (!asked || asked.isSelf) return keepsMoveRules(', 'pickMove: whether the user asked to pick a square is this one (a player, or the acting GM chosen by actingGM just above)'],
+];
+// actingGM / leadGM / actingGMId with no document (or null): world-wide duties a tour never takes over.
+const WORLD_ALLOWED = [
+  ['scripts/engines/flash/flash-combat.mjs', 'if (!actingGM()) return 0;', 'tidy(): de-duplicates the world flash-screen setting'],
+  ['scripts/integrations/trigger-engine.mjs', 'actingGMId() !== game.user.id', 'Trigger Engine node: a world automation, no scene in hand before its inputs'],
+  ['scripts/main.mjs', 'actingGM(null, { noGM: true }) || !game.modules.get("calendaria")', 'Calendaria weather hue: a world module setting'],
+  ['scripts/main.mjs', 'if (!leadGM() || !sunDarknessOn()', 'Calendaria darkness by the hour: a world module setting'],
+  ['scripts/main.mjs', 'if (!leadGM() || !clockSettled()) return;', 'the sun clock: darkness written for the world\'s hour'],
+  ['scripts/main.mjs', 'if (!game.user?.isGM || !actingGM()) return;', 'the once-per-world map tools decision'],
+  ['scripts/main.mjs', 'if (!actingGM() || game.settings.get(ID, "heroicStartersAdded"))', 'heroic starter recipes: a world setting'],
+  ['scripts/main.mjs', 'if (!leadGM() || groundAwayTimer) return;', 'ground weather on every scene the party is not on, as the clock moves'],
+  ['scripts/main.mjs', 'const now = actingGM(), was = propFireGm;', 'prop-fire handover: whether this screen became the active GM (each scene is then filtered)'],
+  ['scripts/main.mjs', 'propFireGm = actingGM();', 'prop-fire handover: the starting answer'],
+  ['scripts/main.mjs', 'if (!actingGM() && !isTouring()) return;', 'fire ticker: a quick out for screens that act nowhere (each scene is then filtered)'],
+  ['scripts/main.mjs', '(!actingGM() && !isTouring())) return;', 'smoke ageing on world time: a quick out (each scene is then filtered)'],
+  ['scripts/main.mjs', 'if (!other || !game.user.isGM || !actingGM(null, { noGM: true })) return;', 'borrowed catalogs: world compendium seeding'],
+  ['scripts/main.mjs', 'if (game.user.isGM && !actingGM(null, { noGM: true })) return;', 'immersion offer: once per world for the table'],
+  ['scripts/main.mjs', 'actingGM(null, { noGM: true }) || hotSetting("welcomed")', 'welcome: once per world'],
+];
 
 const walk = (dir) => readdirSync(dir).flatMap((name) => {
   const p = join(dir, name);
   return statSync(p).isDirectory() ? walk(p) : p.endsWith('.mjs') ? [p] : [];
 });
 
-// Every member read `X.activeGM.isSelf` / `X.activeGM.id` (optional or not), by file:line.
-function activeGMChecks(file) {
+// Per file: `activeGM.isSelf` / `activeGM.id` reads, any other `.isSelf` read, and the acting tests called without a doc.
+function sitesOf(file) {
   const src = readFileSync(file, 'utf8');
   const ast = acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'module', locations: true, allowHashBang: true });
-  const out = [];
+  const out = { gm: [], self: [], world: [] };
+  const at = (node, list) => list.push({ line: node.loc.start.line, text: src.slice(node.start, node.end).slice(0, 80) });
   const visit = (node) => {
     if (!node || typeof node.type !== 'string') return;
     if (node.type === 'MemberExpression' && !node.computed && ['isSelf', 'id'].includes(node.property.name)) {
-      const obj = node.object;
-      if (obj?.type === 'MemberExpression' && !obj.computed && obj.property.name === 'activeGM') {
-        out.push({ line: node.loc.start.line, text: src.slice(node.start, node.end) });
-      }
+      const onGM = node.object?.type === 'MemberExpression' && !node.object.computed && node.object.property.name === 'activeGM';
+      if (onGM) at(node, out.gm);
+      else if (node.property.name === 'isSelf') at(node, out.self);
+    }
+    if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && ['actingGM', 'leadGM', 'actingGMId'].includes(node.callee.name)) {
+      const first = node.arguments[0];
+      if (!first || (first.type === 'Literal' && first.value === null)) at(node, out.world);
     }
     for (const key of Object.keys(node)) {
       const v = node[key];
@@ -43,24 +68,39 @@ function activeGMChecks(file) {
   return out;
 }
 
-test('every activeGM check goes through actingGM', () => {
-  const found = [];
+const SCAN = (() => {
+  const all = { gm: [], self: [], world: [] };
   for (const file of walk(join(ROOT, 'scripts'))) {
     const rel = relative(ROOT, file).replaceAll('\\', '/');
     if (rel === 'scripts/shell/tour-acting.mjs') continue;
-    const lines = readFileSync(file, 'utf8').split(/\r?\n/);
-    for (const { line, text } of activeGMChecks(file)) {
-      const allowed = [...ALLOWED.keys()].some((k) => k.startsWith(`${rel}:`) && lines[line - 1].includes(k.slice(rel.length + 1)));
-      if (!allowed) found.push(`${rel}:${line}  ${text}`);
-    }
+    const lines = readFileSync(file, 'utf8').split(/\r?\n/), found = sitesOf(file);
+    for (const kind of Object.keys(all)) for (const s of found[kind]) all[kind].push({ rel, ...s, lineText: lines[s.line - 1] });
   }
+  return all;
+})();
+const matches = ([file, snippet], s) => s.rel === file && s.lineText.includes(snippet);
+const unlisted = (sites, list) => sites.filter((s) => !list.some((e) => matches(e, s))).map((s) => `${s.rel}:${s.line}  ${s.text}`);
+const stale = (sites, list) => list.filter((e) => !sites.some((s) => matches(e, s))).map(([f, snip]) => `${f}: ${snip}`);
+
+test('every activeGM check goes through actingGM', () => {
+  const found = SCAN.gm.map((s) => `${s.rel}:${s.line}  ${s.text}`);
   assert.deepEqual(found, [], `activeGM checks that bypass actingGM:\n${found.join('\n')}`);
 });
 
-test('the audit allowlist names only sites that still exist', () => {
-  for (const key of ALLOWED.keys()) {
-    const [file, ...rest] = key.split(':');
-    assert.ok(readFileSync(join(ROOT, file), 'utf8').includes(rest.join(':')), `allowlisted site gone: ${key}`);
+test('no other .isSelf decides who acts, unless allowlisted with a reason', () => {
+  const found = unlisted(SCAN.self, SELF_ALLOWED);
+  assert.deepEqual(found, [], `.isSelf reads outside tour-acting.mjs:\n${found.join('\n')}`);
+});
+
+test('an acting test without a document is a world-wide duty named in the allowlist', () => {
+  const found = unlisted(SCAN.world, WORLD_ALLOWED);
+  assert.deepEqual(found, [], `actingGM()/leadGM()/actingGMId() with no doc, not allowlisted (pass the scene/doc, or justify it):\n${found.join('\n')}`);
+});
+
+test('the audit allowlists name only sites that still exist', () => {
+  for (const [list, sites] of [[SELF_ALLOWED, SCAN.self], [WORLD_ALLOWED, SCAN.world]]) {
+    for (const e of list) assert.ok(e[2]?.length, `${e[1]}: a reason`);
+    assert.deepEqual(stale(sites, list), [], 'stale allowlist entries');
   }
 });
 

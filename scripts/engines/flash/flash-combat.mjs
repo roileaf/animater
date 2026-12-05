@@ -10,6 +10,7 @@ import { diceLanded } from "./dice-wait.mjs";
 import { floated } from "../../ui/float-panel.mjs";
 import { hpState, isKillTransition } from "../../systems/hp-state.mjs";
 import { actingGM } from "../../shell/tour-acting.mjs";
+import { isForeignPractice } from "../../shell/tour-session.mjs";
 
 export const FLASH_SETTING = "flashScreens", FLASH_DEFAULTS = "flashDefaults", FLASH_TRACKER = "flashTrackerMenus", FLASH_TURN_STARTERS = "flashTurnStarters";
 const FRIENDLY = 1, HOSTILE = -1;
@@ -167,7 +168,8 @@ export function flashScreens(host) {
   }
   // When the last screen sent to the table ends (turn screens wait for it rather than being dropped).
   let busyUntil = 0, opening = Promise.resolve(), turnQueue = Promise.resolve();
-  const activeGM = (combat) => game.user.isGM && actingGM(combat?.scene, { noGM: true });
+  // A practice Combat (a tour's) is its tourer's whether or not it names its scene; then its scene decides.
+  const activeGM = (combat) => game.user.isGM && !isForeignPractice(combat) && actingGM(combat?.scene, { noGM: true });
   const flagKey = (event) => (event === "start" ? "flashStart" : "flashEnd");
   // The screens a combat may open with: its own Combat Tracker pick, else the world default, which
   // may be several switched-on screens (the GM picks one at Begin Combat).

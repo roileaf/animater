@@ -118,7 +118,7 @@ test('trunks that block: a small ring of walls round each tree trunk and stump, 
 test('the lead GM keeps trunk walls in step, walls marked as the region\'s, blocking movement, sight and light (not sound)', () => {
   const main = `${readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8')}\n${readFileSync(new URL('../../../scripts/shell/map-painting.mjs', import.meta.url), 'utf8')}`;
   // The GM who changed the region builds them; on a scene shown afresh, the lead GM checks them.
-  assert.match(main, /if \(!canvas\?\.ready \|\| !game\.user\?\.isGM \|\| !\(mine \|\| leadGM\(\)\)\) return;/);
+  assert.match(main, /if \(!canvas\?\.ready \|\| !game\.user\?\.isGM \|\| !\(mine \|\| leadGM\(canvas\.scene\)\)\) return;/);
   assert.match(main, /trunkWallsSoon\(userId === game\.user\?\.id\)/);
   // (A trunk stops sight and light as it always did; a fence in the same region is low, and stops only movement.)
   assert.match(main, /move: CONST\.WALL_MOVEMENT_TYPES\.NORMAL, sight: low \? 0 : 20, light: low \? 0 : 20, sound: 0, levels: w\.levels, flags: \{ \[ID\]: \{ trunkOf: id \} \}/);

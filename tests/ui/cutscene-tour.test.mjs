@@ -72,3 +72,14 @@ test('the cutscene surface offers the helpers the steps use', () => {
   const surface = cutSurface({ root: { querySelector: () => null } }, {});
   for (const key of ['scrubTo', 'boardDrag', 'dropCard', 'dropOnTimeline', 'typeWords', 'pointAt', 'tokenCentre', 'waitPlayed']) assert.equal(typeof surface[key], 'function', key);
 });
+
+// The tour runs inside a tour session (behaviour: tests/shell/cutscene-editor.test.mjs, where the editor rig lives):
+// begun once the practice scene is made, ended in the finally after the scene is dropped, so every exit ends it.
+test('the cutscene tour begins a tour session with its practice scene and ends it on every exit', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../../scripts/shell/cutscene-editor.mjs', import.meta.url), 'utf8');
+  const body = src.slice(src.indexOf('export function startCutsceneTour'), src.indexOf('function practiceTour'));
+  assert.ok(src.includes('import { isTouring, beginTour, endTour } from "./tour-session.mjs";'));
+  assert.ok(body.indexOf('scene = await ops.make()') < body.indexOf('beginTour(') && body.indexOf('beginTour(') < body.indexOf('ops.go(scene)'), 'begun after make, before the scene shows');
+  assert.ok(body.includes('try { await goBack(back, scene, ops); } finally { if (session) endTour();'), 'ended after the cleanup, whatever it throws');
+});

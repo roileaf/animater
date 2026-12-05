@@ -1675,7 +1675,7 @@ export function createMapPainting(ctx) {
   const trunkWallsSoon = (mine = false) => { clearTimeout(trunkWallsTimer); trunkWallsTimer = setTimeout(() => { trunkWallsTimer = null; void syncTrunkWalls(mine); }, 700); };
   const trunkKey = (list) => list.map((w) => w.c.join(",")).sort().join("|");
   const syncTrunkWalls = async (mine = false) => {
-    if (!canvas?.ready || !game.user?.isGM || !(mine || leadGM())) return;
+    if (!canvas?.ready || !game.user?.isGM || !(mine || leadGM(canvas.scene))) return;
     const scene = canvas.scene, g = canvas.grid?.size ?? 100, want = new Map(), have = new Map();
     for (const region of scene.regions ?? []) {
       try { const s = decorSettings(region.flags?.[ID]?.decor); if (s?.blocks) want.set(region.id, { walls: trunkWalls(decorPlacements({ settings: s, areas: regionAreas(region), grid: g, id: region.id }), g), levels: [...(region.levels ?? [])] }); } catch { /* a broken region never breaks the rest */ }

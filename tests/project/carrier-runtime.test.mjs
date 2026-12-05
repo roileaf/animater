@@ -25,6 +25,9 @@ test('only one GM client moves, loads, unloads or seats anybody', () => {
   const block = main.slice(main.indexOf('const aboardOf ='), main.indexOf('const carryFromControls'));
   assert.ok(!/options\?\.animater\?\.carrying \|\| !game\.user\.isGM/.test(block), 'a plain isGM gate is both of them at once');
   assert.ok((block.match(/!leadGM\(doc\)/g) ?? []).length >= 3, 'the ride, the delete and the drop each wait for the lead GM');
+  // Stow switched: the carrier's own token decides who rides it again (a tour's practice carrier is its tourer's).
+  assert.match(main, /k === `-=\$\{CARRIER_STOW\}`\) && leadGM\(doc\) && aboardOf\(doc\)\.length\) void rideCarrier\(doc, doc, \{ show: true \}\);/);
+  assert.ok(!/leadGM\(\) && aboardOf/.test(main), 'no carrier write asks the lead GM without its token');
 });
 
 // Roi: "dont board the carrier by walking on it lol". Crossing a deck, or being dropped on one, is not a request to
