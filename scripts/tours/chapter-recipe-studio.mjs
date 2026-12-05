@@ -1,16 +1,18 @@
 // Chapter 2 of the welcome tour's Spells and attacks, Recipe Studio. Part A: a practice recipe played on the map, then
 // the recipe list's New and Import, and the studio itself: its tracks, clips (drag, trim, the right-click menu, +),
-// a stage's Type, random variants, Essentials and the inspector's tabs. Part B (motion, paths, fragments, the recipe
-// settings and playback) follows in Task 4.
+// a stage's Type, random variants, Essentials and the inspector's tabs. Part B: token motion (Push and Pull, a keyframed
+// path, fragments), the Recipe settings (trigger, teleport, the item drop), a recipe card's right-click menu and Local
+// preview.
 //
 // Everything happens on a practice draft (id tour-practice, which the workspace never saves, duplicates or deletes),
 // entered through the kit's enterStudio: the GM's own studio (drafts, page, selection) is saved once per play and put
 // back when the tour ends, and the draft is held for Back and Replay. New and Import are only opened and cancelled: a
-// chooser's draft has an id Save would write, and Import is reviewed, never confirmed. Nothing here is a setting.
+// chooser's draft has an id Save would write, and Import is reviewed, never confirmed. Share, macro and Play at table
+// are only pointed at. Nothing here is a setting.
 import { validateRecipe } from "../core/model.mjs";
 import { encodeShareCode } from "../core/recipe-share.mjs";
 import { center } from "../ui/tour-engine.mjs";
-import { TOUR_PRACTICE_ID, studioSurface, SEL } from "../ui/finisher-tour.mjs";
+import { TOUR_PRACTICE_ID, studioSurface, SEL, kfDot, kfDiamond } from "../ui/finisher-tour.mjs";
 import { doc, here, waitFor, point, workspaceAt, workspaceOf, WORKSPACE, enterStudio, previewRecipe, onCanvas, aim } from "./tour-kit.mjs";
 
 const ws = (sel) => `${WORKSPACE} ${sel}`;
@@ -224,6 +226,66 @@ async function paste(hand, sel, text) {
   await hand.pause(600);
 }
 
+// ---- part B's moves
+const appById = (id) => globalThis.foundry?.applications?.instances?.get?.(id);
+const MOTION = inspector('select[data-field="motion"]');
+const field = (key, tag = "") => inspector(`${tag}[data-field="${key}"]`);
+const recipeField = (key, tag = "") => ws(`${SEL.settings} ${tag}[data-field="${key}"]`);
+const motionIndex = () => (workspaceOf()?.recipe?.()?.stages ?? []).findIndex((s) => s.kind === "motion");
+// The draft's motion stage, selected: the one a step before added (Back and Replay put the draft back as it was before
+// the step, so it is never added twice), else a new one from the Token motion track's +.
+async function motionStage(hand) {
+  const i = motionIndex();
+  if (i >= 0) return workspaceOf()?.stageIndex === i || selectBar(hand, i);
+  const add = track("studio-add", "motion");
+  if (!(await waitFor(hand, add, 10))) return false;
+  await hand.click(add);
+  await hand.pause(700);
+  return true;
+}
+// A select's nth offered value (disabled ones skipped: a teleport look whose module is missing); `fallback` when the
+// element shows no options (tests).
+async function chooseNth(hand, sel, n, fallback) {
+  const el = await waitFor(hand, sel, 10);
+  if (!el) return null;
+  const value = el.options ? [...el.options].filter((o) => !o.disabled)[n]?.value : fallback;
+  if (value === undefined) return null;
+  await hand.choose(sel, value);
+  return value;
+}
+// A stage field on whichever inspector tab holds it, pointed at.
+async function pointField(hand, sel) {
+  if (!here(sel)) {
+    for (const id of TABS) {
+      if (!here(tab(id))) continue;
+      await hand.click(tab(id));
+      if (await waitFor(hand, sel, 5)) break;
+    }
+  }
+  return point(hand, sel);
+}
+// Recipe settings open, and its dialog on screen; false when it never came.
+async function settingsOpen(hand) {
+  await hand.openSettings();
+  return !!(await waitFor(hand, ws(SEL.settings), 20));
+}
+// The motion stage deleted from its clip's right-click menu.
+async function deleteMotion(hand) {
+  await menus(async (opened) => {
+    const i = motionIndex();
+    if (i < 0 || !(await clipMenu(hand, i, opened))) return;
+    await hand.pause(500);
+    await hand.click(clipItem("studio-del-stage", i));
+  });
+}
+// A key pressed on one element only: no bubbling, so neither Foundry's window listeners (closing windows on Esc) nor
+// the workspace's own hear it.
+function keyOn(el, key) {
+  const fields = { key, bubbles: false, cancelable: true };
+  const e = globalThis.KeyboardEvent ? new KeyboardEvent("keydown", fields) : Object.assign(new Event("keydown", fields), { key });
+  el.dispatchEvent?.(e);
+}
+
 // ---- the chapter
 const SHOW = [
   {
@@ -348,6 +410,110 @@ const SETUP = [
       }
       if (here(inspector('[data-action="inspector-tab-reset"]'))) await hand.click(inspector('[data-action="inspector-tab-reset"]'));
     });
+  }),
+  // ---- part B. Steps 12 to 15 share one motion stage: added here, deleted at the end of fragments.
+  studioStep("Token motion moves the token itself: 27 motions, from a hop to a spin.", async (hand) => {
+    if (!(await motionStage(hand))) return;
+    // The motion list has no hop: its Arcing leap is the hop.
+    if (!(await chooseIf(hand, MOTION, "leap"))) return;
+    await hand.pause(900);
+    await chooseIf(hand, MOTION, "spin");
+    await hand.pause(600);
+    await playMonitor(hand, 1800);
+  }),
+  studioStep("Push and Pull really move the target, by squares you choose.", async (hand) => {
+    if (!(await motionStage(hand)) || !(await chooseIf(hand, MOTION, "push"))) return;
+    if (await waitFor(hand, field("squares"), 10)) await hand.choose(field("squares"), "2");
+    await pointField(hand, field("requiresHit"));
+  }),
+  studioStep("A keyframed path draws the token's route from above.", async (hand) => {
+    if (!(await motionStage(hand)) || !(await chooseIf(hand, MOTION, "path"))) return;
+    const hop = act("kf-preset", '[data-preset="hop"]');
+    if (!(await waitFor(hand, hop, 10))) return;
+    await hand.click(hop);
+    await hand.pause(700);
+    if (await waitFor(hand, ws(kfDot(1)), 10)) await hand.dragKeyframe(1, 3, 1);
+    await point(hand, ws(kfDiamond(1)));
+  }),
+  studioStep("Token fragments break the token apart: pick a pattern, how pieces behave and their tint.", async (hand) => {
+    if (!(await motionStage(hand)) || !(await chooseIf(hand, MOTION, "fragments"))) return;
+    await chooseNth(hand, field("pattern", "select"), 1, "topBottom");
+    await chooseNth(hand, field("behavior", "select"), 1, "implode");
+    await chooseNth(hand, field("tint", "select"), 1, "frozen");
+    // A pattern with a fixed number of pieces shows no Pieces field: shards show it.
+    if (!here(field("pieces"))) { await chooseIf(hand, field("pattern", "select"), "shards"); await waitFor(hand, field("pieces"), 10); }
+    if (here(field("pieces"))) await hand.choose(field("pieces"), "7");
+    const scrub = inspector("input[data-fragments-scrub]");
+    if (await waitFor(hand, scrub, 10)) {
+      for (const at of ["0", "0.5", "1"]) { await hand.choose(scrub, at); await hand.pause(400); }
+    }
+    await deleteMotion(hand);
+  }),
+  studioStep("Recipe settings say when it plays and on what.", async (hand) => {
+    if (!(await settingsOpen(hand))) return;
+    await chooseNth(hand, recipeField("trigger", "select"), 1, "use");
+    // Applies to shows for attack and damage triggers, item names for the rest.
+    await point(hand, recipeField("matchScope", "select"));
+    await point(hand, recipeField("match", "input"));
+    // Flash screen first: a screen chosen, then None again. Local preview never shows one.
+    const flash = recipeField("flash", "select");
+    if (await chooseNth(hand, flash, 1, "tour-flash")) {
+      await hand.pause(900);
+      if (await waitFor(hand, flash, 10)) await hand.choose(flash, "");
+    }
+  }),
+  studioStep("Teleport moves the caster within a range, with a departure and arrival look.", async (hand) => {
+    if (!(await settingsOpen(hand))) return;
+    const teleport = recipeField("teleport", "select");
+    if (!(await chooseNth(hand, teleport, 1, "source"))) return;
+    if (await waitFor(hand, recipeField("teleportRange", "input"), 10)) await hand.choose(recipeField("teleportRange", "input"), "6");
+    await chooseNth(hand, recipeField("teleportStyle", "select"), 1, "blue");
+    await hand.pause(900);
+    if (await waitFor(hand, teleport, 10)) await hand.choose(teleport, "none");
+    await hand.closeSettings();
+  }),
+  studioStep("Drop an item here to bind the recipe to it.", async (hand) => {
+    if (!(await settingsOpen(hand))) return;
+    // A drop needs a real item dragged from the sidebar: only pointed at.
+    await point(hand, ws("[data-binding-drop]"));
+    await hand.pause(900);
+    await hand.closeSettings();
+  }),
+  listStep("Right-click a recipe card to duplicate, share, copy as a macro or delete it.", async (hand) => {
+    const card = ws(`.an-card[data-action="select"][data-id="${TOUR_PRACTICE_ID}"]`);
+    await menus(async (opened) => {
+      const el = await waitFor(hand, card, 10);
+      if (!el) return;
+      await point(hand, card);
+      const c = center(el);
+      (here(card) ?? el).dispatchEvent(mouse("contextmenu", { clientX: c.x, clientY: c.y, button: 2 }));
+      const menu = await waitFor(hand, ws('[data-menu="recipe"]'), 10);
+      if (!menu) return;
+      opened.add(menu);
+      // Duplicate and Delete refuse the practice recipe; share and macro would write the clipboard: pointed at only.
+      for (const item of ["duplicate", "share", "macro", "delete"]) await point(hand, ws(`[data-menu="recipe"] [data-action="recipe-menu-${item}"]`));
+      await hand.pause(500);
+      // Esc on the menu itself. Outside the studio nothing listens for it there, so it goes by hand too.
+      keyOn(menu, "Escape");
+      menu.remove?.();
+    });
+  }),
+  studioStep("Local preview plays it on your selected token for you alone; Play at table plays it for everyone.", async (hand, ctx) => {
+    aim(ctx);
+    const preview = act("preview");
+    if (!(await waitFor(hand, preview, 10))) return;
+    // The workspace tucks itself away while it plays (blocking clicks until done); other windows are hidden over it.
+    await onCanvas(async () => {
+      try {
+        await hand.click(preview);
+        await hand.pause(300);
+        for (let i = 0; i < 60 && workspaceOf()?.busy; i++) await hand.pause(100);
+      } finally {
+        // Cut short or still going after 6 s: Stop my effects ends it and brings the window back.
+        if (workspaceOf()?.busy) here(act("stop"))?.click?.();
+      }
+    }, { keep: [appById("animater-workspace")].filter(Boolean) });
+    if (await waitFor(hand, act("play"), 20)) await point(hand, act("play"));
   }),
 ];
 

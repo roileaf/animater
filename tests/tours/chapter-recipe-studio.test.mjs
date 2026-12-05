@@ -27,9 +27,10 @@ function world({ gmWorkspace = false, missing = () => false } = {}) {
   const elements = new Map();
   const el = (sel) => {
     if (!elements.has(sel)) elements.set(sel, {
-      sel, dataset: {}, value: '', events: [], removed: false,
+      sel, dataset: /data-kf-canvas/.test(sel) ? { kfView: '-1 -3 8 6' } : {}, value: '', events: [], sent: [], removed: false,
       getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 10 }), scrollIntoView() {}, closest: () => null,
-      dispatchEvent(e) { this.events.push(e.type); return true; }, click() { this.events.push('click'); }, remove() { this.removed = true; },
+      querySelector: (inner) => el(`${sel} ${inner}`),
+      dispatchEvent(e) { this.events.push(e.type); this.sent.push(e); return true; }, click() { this.events.push('click'); }, remove() { this.removed = true; },
     });
     return elements.get(sel);
   };
@@ -67,7 +68,7 @@ test('recipe-studio has show then setup steps and no option steps', () => {
   const kinds = RECIPE_STUDIO_STEPS.map((s) => s.kind);
   assert.equal(kinds[0], 'show');
   assert.deepEqual(kinds.slice(1), Array(kinds.length - 1).fill('setup'));
-  assert.equal(kinds.length, 11, 'part A: one show and ten setup steps');
+  assert.equal(kinds.length, 20, 'one show and nineteen setup steps: ten in part A, nine in part B');
   for (const step of RECIPE_STUDIO_STEPS) assert.equal(typeof step.show, 'function');
   assert.ok(Object.isFrozen(RECIPE_STUDIO_STEPS) && RECIPE_STUDIO_STEPS.every(Object.isFrozen));
 });
@@ -130,7 +131,7 @@ test('it never clicks export, share, macro or Play at table', async () => {
     const x = world({ gmWorkspace });
     const { did } = await run(x);
     assertNoForbidden(did);
-    assert.ok(!clicks(did, /\[data-action="(export|play|preview)"\]|recipe-menu-|studio-share/).length);
+    assert.ok(!clicks(did, /\[data-action="(export|play)"\]|recipe-menu-|studio-share|studio-tether-canvas/).length);
   }
 });
 
@@ -226,4 +227,83 @@ test('a cut-short chooser, import or clip menu is closed', async () => {
 
 test('captions', () => {
   assertCaptions(RECIPE_STUDIO_STEPS);
+});
+
+// ---- part B
+test('part B covers motion, path, fragments, settings and playback', async () => {
+  const x = world();
+  const { did, direct } = await run(x);
+  assert.equal(direct.length, 0);
+  assert.equal(x.sets.length, 0, 'nothing in part B is a setting either');
+  const chose = (re) => did.filter(([n, s]) => n === 'choose' && re.test(s)).map(([, , v]) => v);
+  assert.ok(clicks(did, /studio-add"\]\[data-st-track="motion"\]/).length >= 1, 'a motion stage is added');
+  const motions = chose(/\[data-inspector\] select\[data-field="motion"\]/);
+  for (const m of ['leap', 'spin', 'push', 'path', 'fragments']) assert.ok(motions.includes(m), m);
+  assert.ok(chose(/data-field="squares"/).includes('2'), 'Push moves 2 squares');
+  assert.ok(clicks(did, /\[data-action="kf-preset"\]\[data-preset="hop"\]/).length >= 1, 'the hop shape');
+  assert.ok(did.some(([n, el, , , o]) => n === 'drag' && /data-kf-dot="1"/.test(el?.sel ?? '') && o?.cancel === 'pointercancel'), 'keyframe 1 is dragged');
+  assert.deepEqual(chose(/data-field="pattern"/).slice(0, 1), ['topBottom'], 'the second pattern');
+  assert.ok(chose(/data-field="behavior"/).includes('implode') && chose(/data-field="tint"/).includes('frozen'));
+  assert.ok(chose(/data-field="pieces"/).includes('7'));
+  assert.deepEqual(chose(/data-fragments-scrub/).slice(0, 3), ['0', '0.5', '1'], 'the preview scrubbed from 0 to 1');
+  assert.ok(clicks(did, /\[data-menu="clip"\] \[data-action="studio-del-stage"\]/).length >= 1, 'the motion stage goes again');
+  assert.ok(chose(/data-field="trigger"/).includes('use'), 'the second trigger');
+  assert.deepEqual(chose(/select\[data-field="teleport"\]/).slice(0, 2), ['source', 'none'], 'teleport on, then off again');
+  assert.ok(chose(/data-field="teleportRange"/).includes('6'));
+  assert.ok(chose(/data-field="teleportStyle"/).length >= 1);
+  assert.ok(x.el('#animater-workspace .an-card[data-action="select"][data-id="tour-practice"]').events.includes('contextmenu'), 'the card menu opens on a right-click');
+  assert.ok(x.el('#animater-workspace [data-menu="recipe"]').removed, 'and goes again');
+  assert.ok(clicks(did, /\[data-action="preview"\]/).length >= 1, 'Local preview plays');
+  assertNoForbidden(did);
+});
+
+test('Back restores the practice draft', async () => {
+  const x = world();
+  const motionAt = () => x.w.recipe().stages.findIndex((s) => s.kind === 'motion');
+  // A hand whose clicks and chooses edit the draft the way the studio would.
+  const { hand, did } = fakeHand();
+  const { click, choose } = hand;
+  hand.click = async (sel) => {
+    await click(sel);
+    if (/studio-add"\]\[data-st-track="motion"\]/.test(sel)) { const r = x.w.recipe(); r.stages.push({ stageId: `m${r.stages.length}`, kind: 'motion', motion: 'lunge' }); x.w.stageIndex = r.stages.length - 1; }
+  };
+  hand.choose = async (sel, v) => {
+    await choose(sel, v);
+    if (/select\[data-field="motion"\]/.test(sel)) x.w.recipe().stages[x.w.stageIndex].motion = v;
+  };
+  const path = bySay(/^A keyframed path/);
+  await withGlobals({ ...x.over, game: x.game, document: x.document }, async () => {
+    await bySay(/^Eight tracks/).show(hand, x.ctx);
+    const [, holder] = x.held.findLast(([key]) => key === 'studio');
+    const before = holder.snapshot();
+    await path.show(hand, x.ctx);
+    assert.equal(x.w.recipe().stages[motionAt()]?.motion, 'path', 'the step made a path stage');
+    holder.restore(before);
+    assert.equal(motionAt(), -1, 'Back puts the draft back with no motion stage');
+    assert.equal(x.w.recipe().stages.length, PRACTICE.stages.length);
+    await path.show(hand, x.ctx);
+    assert.equal(x.w.recipe().stages.filter((s) => s.kind === 'motion').length, 1, 'shown again: one motion stage, never two');
+  });
+  assertNoForbidden(did);
+});
+
+test('the Esc for the menu does not bubble', async () => {
+  const x = world();
+  await withGlobals({ ...x.over, game: x.game, document: x.document }, async () => {
+    const { hand } = fakeHand();
+    await bySay(/^Right-click a recipe card/).show(hand, x.ctx);
+  });
+  const menu = x.el('#animater-workspace [data-menu="recipe"]');
+  const esc = menu.sent.find((e) => e.type === 'keydown');
+  assert.ok(esc, 'Escape is pressed on the menu');
+  assert.equal(esc.key, 'Escape');
+  assert.equal(esc.bubbles, false, 'never reaching window listeners in the bubble phase');
+  assert.ok(menu.removed);
+});
+
+test('a cut-short preview is stopped', async () => {
+  const x = world();
+  const stop = x.el('#animater-workspace [data-action="stop"]');
+  await cut(x, bySay(/^Local preview plays/), 100, (sel) => { if (/data-action="preview"\]/.test(sel)) x.w.busy = true; });
+  assert.ok(stop.events.includes('click'), 'Stop my effects ends the preview it started');
 });
