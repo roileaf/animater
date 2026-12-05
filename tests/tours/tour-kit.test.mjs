@@ -1014,6 +1014,14 @@ test("regionPanel tracks a closer that clicks the panel's Close button", async (
     // Closing again does nothing (no panel, no button).
     await closer.close();
     assert.equal(page.closeClicks, 1);
+    // Opened again in the same play: the same closer serves, none is added.
+    const closers = () => tracked.filter((t) => t !== page.sheet_).length;
+    await regionPanel(hand, ctx, page.region);
+    assert.equal(closers(), 1, 'tracked once per play');
+    // Another play gets its own.
+    const other = [];
+    await regionPanel(hand, { track: (a) => { other.push(a); return a; } }, page.region);
+    assert.equal(other.filter((t) => t !== page.sheet_).length, 1);
     // A region with no sheet: null, nothing thrown.
     assert.equal(await regionPanel(hand, ctx, {}), null);
   });
@@ -1079,6 +1087,9 @@ test('lookAt pans to a practice scene point beside the settings window, and only
     const target = await lookAt({ scene }, { x: 2600, y: 900 });
     assert.deepEqual(target, { x: 3200, y: 900, duration: 600 });
     assert.deepEqual(pans, [target]);
+    // A zoom of its own: the offset is worked out at that zoom, and the pan zooms there.
+    assert.deepEqual(await lookAt({ scene }, { x: 1500, y: 900 }, { scale: 0.25 }), { x: 2700, y: 900, scale: 0.25, duration: 600 });
+    pans.pop();
     // The GM's own scene on screen: the camera stays.
     canvas.scene = { id: 'real' };
     assert.equal(await lookAt({ scene }, { x: 1, y: 1 }), null);

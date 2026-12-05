@@ -11,7 +11,7 @@
 import { ID } from "../core/model.mjs";
 import { kindFlags } from "../ui/region-panel-model.mjs";
 import { waterKindFlags } from "../engines/motion/region-steps.mjs";
-import { here, waitFor, point, piece, inSheet, walkTo, ends, lookAt, practiceToken, resetPracticeTokens, regionPanel, closePanel, openSection, panelSeg, panelSwitch, panelChoose, paced, PANEL, CLEAR, RAIN, SNOW } from "./tour-kit.mjs";
+import { here, waitFor, point, piece, fieldBeside, SETTINGS, inSheet, walkTo, ends, lookAt, practiceToken, resetPracticeTokens, regionPanel, closePanel, openSection, panelSeg, panelSwitch, panelChoose, paced, PANEL, CLEAR, RAIN, SNOW } from "./tour-kit.mjs";
 import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -23,6 +23,11 @@ const SWITCH = (label) => `${PANEL} button[role="switch"][aria-label="${label}"]
 // still water below her mirrors her.
 const POND_VIEW = Object.freeze({ x: 600, y: 1200 }), SEA_VIEW = Object.freeze({ x: 2600, y: 850 }), FALLS_VIEW = Object.freeze({ x: 1000, y: 450 });
 const POND_EDGE = Object.freeze({ x: 500, y: 1100 });
+// The whole practice field (3000 by 1800), for the show: every piece of water in view.
+const FIELD_MIDDLE = Object.freeze({ x: 1500, y: 900 });
+const wholeField = () => Math.min(1, ((globalThis.innerWidth ?? 1600) * 0.9) / 3000, ((globalThis.innerHeight ?? 900) * 0.9) / 1800);
+// The plays whose camera the show left on the whole field: the next stage frames the practice tokens again.
+const wide = new WeakSet();
 // The chapter's turns, warnings and setting demos (tour-demo.mjs).
 const kit = demoKit("Water");
 const { safe, keeping, offOn, each } = kit;
@@ -59,11 +64,19 @@ async function ringOff(ctx) {
   if (aria?.ring?.enabled) await aria.update({ "ring.enabled": false });
 }
 
-// Every step starts a new turn from the same late morning: the pieces there, the pond plain, Aria and Brute home, eleven
+// Every step starts a new turn from the same late morning: no region panel left open (a step cut by Next or Back closes
+// its own only while it is current, and by then this run is), the camera back on the practice tokens after the show's
+// whole-field view, the pieces there, the pond plain, Aria and Brute home, eleven
 // o'clock under a clear sky with no wet, snow or ice on the ground. Every water look is drawn from Balanced quality up:
 // Full for the chapter, through the layer.
 async function stage(hand, ctx) {
   kit.begin(ctx);
+  closePanel();
+  if (wide.has(ctx)) {
+    wide.delete(ctx);
+    const edge = here(SETTINGS)?.getBoundingClientRect?.()?.left;
+    await fieldBeside(ctx, Number.isFinite(edge) && edge > 0 ? edge : globalThis.innerWidth ?? 1600);
+  }
   await fullQuality(ctx);
   await pieces(ctx);
   await safe("the pond", () => plainPond(ctx));
@@ -85,6 +98,8 @@ const SHOW = [
   { kind: "show", say: "Regions become water: ponds, rivers, falls and sea.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
+      // The pond, the river and its fall, and the sea, all in view (the next stage frames the tokens again).
+      if (await lookAt(ctx, FIELD_MIDDLE, { scale: wholeField() })) wide.add(ctx);
       await onField(() => hand.pause(3000));
     } },
 ];

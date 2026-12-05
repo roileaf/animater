@@ -84,13 +84,13 @@ export async function fieldBeside(ctx, left, { ms = 600 } = {}) {
   return target;
 }
 // The camera on a point of the practice scene (a piece the practice tokens are far from), in the middle of the open map
-// left of the settings window, at the zoom it has. Only while this screen shows the practice scene.
-export async function lookAt(ctx, p, { ms = 600 } = {}) {
+// left of the settings window, at the zoom it has (or `scale`). Only while this screen shows the practice scene.
+export async function lookAt(ctx, p, { ms = 600, scale: zoom = null } = {}) {
   const canvas = globalThis.canvas;
   if (!p || !canvas?.animatePan || !ctx?.scene || canvas.scene?.id !== ctx.scene.id) return null;
   const w = globalThis.innerWidth ?? 1600, edge = here(SETTINGS)?.getBoundingClientRect?.()?.left;
-  const right = Number.isFinite(edge) && edge > 0 ? edge : w, start = mapLeftEdge(right), scale = canvas.stage?.scale?.x || 1;
-  const target = { x: p.x + (w / 2 - (start + (right - start) / 2)) / scale, y: p.y, duration: ms };
+  const right = Number.isFinite(edge) && edge > 0 ? edge : w, start = mapLeftEdge(right), scale = zoom || canvas.stage?.scale?.x || 1;
+  const target = { x: p.x + (w / 2 - (start + (right - start) / 2)) / scale, y: p.y, ...(zoom ? { scale: zoom } : {}), duration: ms };
   try { await canvas.animatePan(target); } catch (err) { if (err instanceof Interrupted) throw err; }
   return target;
 }
@@ -581,7 +581,7 @@ export async function paced(hand, ctx, key, [quick, slow], from, done, barely) {
 // ---- the region panel (ui/region-panel.mjs): a floated div, not a window, found by its aria-labels
 export const PANEL = ".an-region-panel";
 const PANEL_CLOSE = `${PANEL} .an-rp-close[aria-label="Close"]`;
-// The panel's Close button pressed, if the panel is open.
+// The panel's Close button pressed, if the panel is open (nothing otherwise: safe to call any time).
 export const closePanel = () => here(PANEL_CLOSE)?.click?.();
 // A panel control pressed only when it comes (the panel redraws after each save): a click on a missing one would end
 // the step. True when pressed.
@@ -592,13 +592,15 @@ async function inPanel(hand, sel) {
 }
 // A region's panel, opened as a GM opens it from the region's sheet (its Animater tab's button, which only shows for a
 // region on the scene on screen), the sheet closed after it. The runner gets a closer that presses the panel's own
-// Close button (a panel removed by hand would leave its listeners on the page). The panel's element, else null.
+// Close button (a panel removed by hand would leave its listeners on the page), handed over once per play. The panel's
+// element, else null.
+const panelTracked = new WeakSet();
 export async function regionPanel(hand, ctx, region) {
   const sheet = region?.sheet;
   try {
     const root = await openSheet(hand, ctx, region, { tab: "animater" });
     if (!root || !(await inPanel(hand, `${root} [data-animater-open-panel]`))) return null;
-    ctx.track?.({ close: closePanel });
+    if (ctx && !panelTracked.has(ctx)) { ctx.track?.({ close: closePanel }); panelTracked.add(ctx); }
     return await waitFor(hand, PANEL);
   } finally { await shut(sheet); }
 }

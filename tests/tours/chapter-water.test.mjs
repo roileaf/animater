@@ -167,6 +167,49 @@ test('the region panel a step opens is closed by its Close button, not removed',
   } finally { w.restore(); }
 });
 
+test('a panel step cut by Next or Back leaves no panel open: the next stage closes it', async () => {
+  const w = waterWorld();
+  try {
+    const [panelStep] = SETUPS();
+    const pause = w.hand.pause;
+    let cut = false;
+    // Mid-look, Next: the next step begins (its stage runs) while the cut step still sleeps; then the cut step wakes,
+    // no longer current, and its finally leaves the panel alone.
+    w.hand.pause = async (...a) => {
+      if (w.panel.open && !cut) {
+        cut = true;
+        w.hand.pause = pause;
+        await optionFor('coast').show(w.hand, w.ctx);
+        throw new Error('stopped');
+      }
+      return pause(...a);
+    };
+    await assert.rejects(panelStep.show(w.hand, w.ctx), /stopped/);
+    assert.ok(cut, 'the step was cut with its panel open');
+    assert.equal(w.panel.open, false, 'closed by the next stage');
+    assert.equal(w.panel.closes, 1, 'by its Close button, once');
+    assert.equal(w.panel.removed, 0);
+  } finally { w.restore(); }
+});
+
+test('the show puts the whole field in view, and the next stage frames the practice tokens again', async () => {
+  const w = waterWorld();
+  try {
+    const pans = [];
+    w.scene.grid = { size: 100 };
+    globalThis.canvas.animatePan = async (t) => { pans.push(t); };
+    await WATER_STEPS[0].show(w.hand, w.ctx);
+    assert.equal(pans.length, 1);
+    assert.ok(pans[0].scale > 0 && pans[0].scale < 1, 'zoomed out');
+    assert.equal(pans[0].y, 900, 'on the middle of the field');
+    await SETUPS()[0].show(w.hand, w.ctx);
+    assert.equal(pans.length, 2, 'framed again once');
+    assert.equal(pans[1].y, 850, 'on Aria and Brute');
+    await SETUPS()[1].show(w.hand, w.ctx);
+    assert.equal(pans.length, 2, 'not again');
+  } finally { w.restore(); }
+});
+
 test('the windows a step opens are handed to the runner', async () => {
   const w = waterWorld();
   try {
