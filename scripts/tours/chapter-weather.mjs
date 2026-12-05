@@ -9,6 +9,7 @@
 import { ID } from "../core/model.mjs";
 import { freshDecor } from "../engines/motion/decor-regions.mjs";
 import { tuneTouched } from "../engines/motion/weather-tune.mjs";
+import { read, here, waitFor, point, settingsAside, quietly, setting, offAndOn, values, tool, animaterControls, closeApp, appOpen, sheetTab } from "./tour-kit.mjs";
 
 // ---- the weathers the demos show, as Calendaria hands them over (sky-weather.mjs reads these)
 const sky = (id, label, { rain = null, wind = 1, from = 300, degrees = 15 } = {}) => Object.freeze({
@@ -30,74 +31,6 @@ const QUICK_FADE = 1;
 const GROVE = "Animater practice grove";
 const HOLLOW = "Animater practice hollow";
 const rect = (x, y, width, height) => ({ type: "rectangle", x, y, width, height });
-
-const SETTINGS = ".animater-settings";
-const control = (key) => `${SETTINGS} [data-setting="${key}"]`;
-const doc = () => globalThis.document;
-const read = (key) => { try { return globalThis.game?.settings?.get?.(ID, key); } catch { return undefined; } };
-
-// ---- small pieces every step is made of
-// An element on screen now, else null (a demo still plays without its window).
-const here = (selector) => doc()?.querySelector?.(selector) ?? null;
-// Wait for something to appear (a window opening), a tenth of a second at a time; null if it never does.
-async function waitFor(hand, selector, tries = 30) {
-  for (let i = 0; i < tries; i++) {
-    const el = here(selector);
-    if (el) return el;
-    await hand.pause(100);
-  }
-  return null;
-}
-// The hand goes to an element and presses it, without clicking: the value is set through ctx.set, not the window.
-async function point(hand, selector) {
-  const el = here(selector);
-  if (!el) return null;
-  el.scrollIntoView?.({ block: "nearest" });
-  const r = el.getBoundingClientRect?.();
-  if (r) await hand.moveTo({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, 700);
-  await hand.press();
-  return el;
-}
-
-// The Weather & seasons tab, moved to the right so the practice field shows beside it.
-async function settingsAside(ctx) {
-  const app = await ctx.openSettings?.("weather");
-  const w = globalThis.innerWidth ?? 1600, h = globalThis.innerHeight ?? 900;
-  try { app?.setPosition?.({ left: Math.max(0, w - 560), top: 60, width: Math.min(540, w), height: Math.max(360, Math.min(680, h - 120)) }); } catch { /* where it is */ }
-  return app;
-}
-// A setting changed through ctx.set, and the window showing it as its own save would (every copy of the control, and
-// the row's extras folding with its switch).
-async function quietly(ctx, key, value) {
-  await ctx.set(key, value);
-  for (const el of doc()?.querySelectorAll?.(control(key)) ?? []) {
-    if (el.type === "checkbox") el.checked = value === true;
-    else el.value = String(value);
-  }
-  // The row the control sits in folds by its own switch (the world's for a GM), whichever of its settings changed.
-  for (const el of doc()?.querySelectorAll?.(control(key)) ?? []) {
-    const row = el.closest?.("[data-fold]"), fold = row && doc().querySelector(control(row.dataset.fold));
-    if (fold) row.classList.toggle("an-set-folded", fold.type === "checkbox" ? !fold.checked : false);
-  }
-}
-// The same, with the hand pressing the setting's control first.
-async function setting(hand, ctx, key, value) {
-  await point(hand, control(key));
-  await quietly(ctx, key, value);
-}
-// Off, a look, then on again (a row's switch).
-async function offAndOn(hand, ctx, key, { off = 1800, on = 2200 } = {}) {
-  await setting(hand, ctx, key, false);
-  await hand.pause(off);
-  await setting(hand, ctx, key, true);
-  await hand.pause(on);
-}
-// Each value in turn with a look at it, then back to what it was.
-async function values(hand, ctx, key, list, ms = 2200) {
-  const was = read(key);
-  for (const value of list) { await setting(hand, ctx, key, value); await hand.pause(ms); }
-  if (was !== undefined && was !== list.at(-1)) await setting(hand, ctx, key, was);
-}
 
 // A pace setting shown twice over the same change on the ground: at its quick end the change is done in a moment, at its
 // slow end it has barely begun in the same time (the game clock's hours pass in seconds). Then back to what it was.
@@ -148,7 +81,7 @@ async function stage(ctx, clock = {}) {
 const option = (row, field, demo, { clock = {}, explainOnly = false } = {}) => ({
   kind: "option", row, ...(field ? { field } : {}), ...(explainOnly ? { explainOnly: true } : {}),
   show: async (hand, ctx) => {
-    await settingsAside(ctx);
+    await settingsAside(ctx, "weather");
     await stage(ctx, clock);
     if (read(`${row}Local`) === false) await quietly(ctx, `${row}Local`, true);
     if (field && read(row) === false) await setting(hand, ctx, row, true);
@@ -156,40 +89,12 @@ const option = (row, field, demo, { clock = {}, explainOnly = false } = {}) => (
   },
 });
 
-// ---- the Animater controls' buttons and the windows they open
-const tool = (name) => `[data-tool="${name}"]`;
-// The controls redraw after the click, and on a scene just loaded the first click can be lost to a redraw already under
-// way (seen live: the tools never came and the step showed nothing), so the tools are waited for and the click tried twice.
-async function animaterControls(hand) {
-  for (let tries = 0; tries < 2 && here('[data-control="animater"]') && !here(tool("animaterWeather")); tries++) {
-    await hand.click('[data-control="animater"]');
-    await waitFor(hand, tool("animaterWeather"), 20);
-  }
-}
-const closeApp = async (id) => { try { await globalThis.foundry?.applications?.instances?.get?.(id)?.close?.(); } catch { /* closed */ } };
 const PANEL = `#${ID}-weather`, ALL_PANEL = `#${ID}-all-weather`;
-// A Weather panel opened from the controls: waited for, and handed to the runner so it closes with the tour (left open
-// after a Stop, it would act on the GM's own scene or on every scene).
-async function panelOpen(hand, ctx, selector) {
-  const el = await waitFor(hand, selector);
-  if (el) ctx.track?.(globalThis.foundry?.applications?.instances?.get?.(selector.slice(1)));
-  return el;
-}
 // In a Weather panel: open a family of weathers and choose one.
 async function pickWeather(hand, panel, family, id) {
   await hand.click(`${panel} [data-action="setFamily"][data-family="${family}"]`);
   await hand.click(`${panel} [data-action="setWeather"][data-weather="animater.${id}"]`);
 }
-// A document's own sheet, opened on its Animater tab.
-async function sheetTab(hand, sheet) {
-  if (!sheet?.render) return null;
-  await sheet.render({ force: true });
-  const root = `[id="${sheet.id}"]`;
-  if (!(await waitFor(hand, `${root} [data-tab="animater"]`))) return null;
-  await hand.click(`${root} nav [data-tab="animater"]`);
-  return root;
-}
-
 // ---- the chapter
 const SHOW = [
   { kind: "show", say: "Rain sweeps across the practice field, puddles gather and the light dims under the cloud.",
@@ -208,7 +113,7 @@ const SETUP = [
       await stage(ctx);
       await animaterControls(hand);
       await hand.click(tool("animaterWeather"));
-      if (!(await panelOpen(hand, ctx, PANEL))) return;
+      if (!(await appOpen(hand, ctx, `${ID}-weather`))) return;
       await pickWeather(hand, PANEL, "rain", "rain");
       await hand.choose(`${PANEL} [data-tune="amount"]`, "1.6");
       await hand.click(`${PANEL} [data-action="setFrom"][data-from="w"]`);
@@ -223,11 +128,11 @@ const SETUP = [
       await stage(ctx);
       await animaterControls(hand);
       await hand.click(tool("animaterWeatherAll"));
-      if (!(await panelOpen(hand, ctx, ALL_PANEL))) return;
+      if (!(await appOpen(hand, ctx, `${ID}-all-weather`))) return;
       await pickWeather(hand, ALL_PANEL, "snow", "snow");
       await hand.pause(2000);
       await hand.click(tool("animaterWeather"));
-      if (await panelOpen(hand, ctx, PANEL)) {
+      if (await appOpen(hand, ctx, `${ID}-weather`)) {
         await pickWeather(hand, PANEL, "rain", "rain");
         await hand.pause(2200);
         await hand.click(`${PANEL} [data-action="resetAll"]`);

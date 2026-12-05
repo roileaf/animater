@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { playChapter, chapterSteps, openSettingsTab } from '../../scripts/shell/tour-chapter.mjs';
-import { runTour } from '../../scripts/ui/tour-engine.mjs';
+import { runTour, Interrupted } from '../../scripts/ui/tour-engine.mjs';
 import { isTouring, onTourChange, endTour } from '../../scripts/shell/tour-session.mjs';
 import { tourClock } from '../../scripts/shell/tour-clock.mjs';
 import { installTourSettings } from '../../scripts/shell/tour-settings.mjs';
@@ -353,4 +353,43 @@ test('openSettingsTab opens the Animater settings window and clicks the tab butt
     assert.equal(again, app, 'an open window is reused');
     assert.deepEqual(clicked.slice(1), ['front', '[data-tab-button="weather"]']);
   } finally { Object.assign(globalThis, saved); }
+});
+
+test("a menu row's option step is captioned from the menu registration", () => {
+  const settings = new Map();
+  const menus = new Map([['animater.immersionMenu', { name: 'Choose your immersion', hint: 'Pick how much <b>Animater</b> does.' }]]);
+  const [step] = chapterSteps(chapterOf([{ kind: 'option', row: 'immersionMenu' }]), settings, {}, menus);
+  assert.equal(step.say, '<b>Choose your immersion</b> — Pick how much &lt;b&gt;Animater&lt;/b&gt; does.');
+  const [bare] = chapterSteps(chapterOf([{ kind: 'option', row: 'immersionMenu' }]), settings);
+  assert.equal(bare.say, '', 'without the menus there is nothing to caption it with');
+});
+
+test('a borrowed redraw runs once after the tour ended', async () => {
+  const log = [];
+  const chapter = chapterOf([{ kind: 'setup', say: 'Borrows', show: async (hand, ctx) => { ctx.borrow(() => { log.push(`redraw ${isTouring() ? 'touring' : 'real'}`); }); } }]);
+  const w = world();
+  try {
+    const result = playChapter('ch1', w.ops, { find: find(chapter), run });
+    await settle();
+    assert.deepEqual(log, [], 'not while the tour plays');
+    w.button('stop').click();
+    await result;
+    assert.deepEqual(log, ['redraw real']);
+  } finally { w.restore(); }
+});
+
+test('borrow after Stop runs the redraw at once and throws Interrupted', async () => {
+  const log = [];
+  let late = null;
+  const chapter = chapterOf([{ kind: 'setup', say: 'Late', show: async (hand, ctx) => { late = ctx; await new Promise((r) => setTimeout(r, 60)); } }]);
+  const w = world();
+  try {
+    const result = playChapter('ch1', w.ops, { find: find(chapter), run });
+    await settle();
+    w.button('stop').click();
+    await result;
+    assert.throws(() => late.borrow(() => { log.push('redraw'); }), Interrupted);
+    assert.deepEqual(log, ['redraw']);
+    assert.equal(log.length, 1, 'and only once');
+  } finally { w.restore(); }
 });

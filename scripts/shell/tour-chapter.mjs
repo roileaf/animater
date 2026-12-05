@@ -17,10 +17,12 @@ const warn = (message) => globalThis.ui?.notifications?.warn?.(message);
 
 // The engine's steps: an option step is captioned by its setting's own name and hint: the field's (an extra under a
 // row), else the row's.
-export function chapterSteps(chapter, settingsRegistry, ctx = {}) {
+// A row can be a menu (registerMenu), which game.settings.menus holds instead of the settings.
+export function chapterSteps(chapter, settingsRegistry, ctx = {}, menus = null) {
   return (chapter?.steps ?? []).map((step) => {
     const key = step.kind === "option" ? step.field ?? step.row : null;
-    const reg = key ? settingsRegistry?.get?.(`${ID}.${key}`) : null;
+    const full = `${ID}.${key}`;
+    const reg = key ? settingsRegistry?.get?.(full) ?? menus?.get?.(full) : null;
     const say = reg ? `<b>${esc(reg.name)}</b> — ${esc(reg.hint)}` : step.say ?? "";
     return { say, show: (hand) => step.show?.(hand, ctx) };
   });
@@ -73,6 +75,8 @@ export async function playChapter(id, ops = PRACTICE_OPS, { find = chapterById, 
   // The scene to come back to: the one on this screen, else the active one.
   const beforeId = globalThis.canvas?.scene?.id ?? game.scenes?.active?.id ?? null;
   let practice = null, result = "stopped", stage = "make", live = false;
+  // Redraws of windows the GM already had open (a workspace), run once the tour has ended.
+  const redraws = [];
   beginTour(game.user.id);
   try {
     practice = await ops.make();
@@ -96,10 +100,16 @@ export async function playChapter(id, ops = PRACTICE_OPS, { find = chapterById, 
         void attempt("closing a window", () => app?.close?.());
         throw new Interrupted();
       },
+      // A window the GM already had open: never closed, redrawn once after the tour (like a borrowed settings window).
+      borrow: (redraw) => {
+        if (live && isTouring()) { redraws.push(redraw); return; }
+        void attempt("redrawing a window", redraw);
+        throw new Interrupted();
+      },
     };
     result = await run({
       root: document.body,
-      steps: chapterSteps(chapter, game.settings.settings, ctx),
+      steps: chapterSteps(chapter, game.settings.settings, ctx, game.settings.menus),
       snapshot: () => ({ writes: tourWrites(), clock: tourClock() }),
       restore: (snap) => {
         resetTourWrites(snap?.writes ?? []);
@@ -122,6 +132,7 @@ export async function playChapter(id, ops = PRACTICE_OPS, { find = chapterById, 
     // values), then its documents go, then the GM is put back on their scene before the practice scene is deleted.
     endTour();
     await redrawBorrowed();
+    for (const redraw of redraws.splice(0)) await attempt("redrawing a window", redraw);
     await attempt("clearing the practice documents", () => clearPracticeDocs());
     const before = beforeId ? ops.scene(beforeId) : null;
     if (before && before.id !== practice?.id) await attempt("returning to the scene", () => ops.go(before));

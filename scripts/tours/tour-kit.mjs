@@ -1,0 +1,127 @@
+// The step helpers every welcome tour chapter shares: finding things on screen, pointing the hand at them, changing a
+// setting through the tour's settings layer, opening the Animater controls' windows and the workspace.
+//
+// Nothing here writes a real document or calls game.settings.set: settings go through ctx.set, windows a step opens are
+// handed to ctx.track and windows the GM already had open to ctx.borrow (tour-chapter.mjs).
+import { ID } from "../core/model.mjs";
+
+export const doc = () => globalThis.document;
+export const read = (key) => { try { return globalThis.game?.settings?.get?.(ID, key); } catch { return undefined; } };
+export const SETTINGS = ".animater-settings";
+export const control = (key) => `${SETTINGS} [data-setting="${key}"]`;
+
+// An element on screen now, else null (a demo still plays without its window).
+export const here = (selector) => doc()?.querySelector?.(selector) ?? null;
+// Wait for something to appear (a window opening), a tenth of a second at a time; null if it never does.
+export async function waitFor(hand, selector, tries = 30) {
+  for (let i = 0; i < tries; i++) {
+    const el = here(selector);
+    if (el) return el;
+    await hand.pause(100);
+  }
+  return null;
+}
+// The hand goes to an element and presses it, without clicking: the value is set through ctx.set, not the window.
+export async function point(hand, selector) {
+  const el = here(selector);
+  if (!el) return null;
+  el.scrollIntoView?.({ block: "nearest" });
+  const r = el.getBoundingClientRect?.();
+  if (r) await hand.moveTo({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, 700);
+  await hand.press();
+  return el;
+}
+
+// A settings tab, moved to the right so the practice field shows beside it.
+export async function settingsAside(ctx, tabId) {
+  const app = await ctx.openSettings?.(tabId);
+  const w = globalThis.innerWidth ?? 1600, h = globalThis.innerHeight ?? 900;
+  try { app?.setPosition?.({ left: Math.max(0, w - 560), top: 60, width: Math.min(540, w), height: Math.max(360, Math.min(680, h - 120)) }); } catch { /* where it is */ }
+  return app;
+}
+// A setting changed through ctx.set, and the window showing it as its own save would (every copy of the control, and
+// the row's extras folding with its switch).
+export async function quietly(ctx, key, value) {
+  await ctx.set(key, value);
+  for (const el of doc()?.querySelectorAll?.(control(key)) ?? []) {
+    if (el.type === "checkbox") el.checked = value === true;
+    else el.value = String(value);
+  }
+  // The row the control sits in folds by its own switch (the world's for a GM), whichever of its settings changed.
+  for (const el of doc()?.querySelectorAll?.(control(key)) ?? []) {
+    const row = el.closest?.("[data-fold]"), fold = row && doc().querySelector(control(row.dataset.fold));
+    if (fold) row.classList.toggle("an-set-folded", fold.type === "checkbox" ? !fold.checked : false);
+  }
+}
+// The same, with the hand pressing the setting's control first.
+export async function setting(hand, ctx, key, value) {
+  await point(hand, control(key));
+  await quietly(ctx, key, value);
+}
+// Off, a look, then on again (a row's switch).
+export async function offAndOn(hand, ctx, key, { off = 1800, on = 2200 } = {}) {
+  await setting(hand, ctx, key, false);
+  await hand.pause(off);
+  await setting(hand, ctx, key, true);
+  await hand.pause(on);
+}
+// Each value in turn with a look at it, then back to what it was.
+export async function values(hand, ctx, key, list, ms = 2200) {
+  const was = read(key);
+  for (const value of list) { await setting(hand, ctx, key, value); await hand.pause(ms); }
+  if (was !== undefined && was !== list.at(-1)) await setting(hand, ctx, key, was);
+}
+
+// ---- the Animater controls' buttons and the windows they open
+export const tool = (name) => `[data-tool="${name}"]`;
+// The controls redraw after the click, and on a scene just loaded the first click can be lost to a redraw already under
+// way (seen live: the tools never came and the step showed nothing), so the tools are waited for and the click tried twice.
+export async function animaterControls(hand, waitTool = "animaterWeather") {
+  for (let tries = 0; tries < 2 && here('[data-control="animater"]') && !here(tool(waitTool)); tries++) {
+    await hand.click('[data-control="animater"]');
+    await waitFor(hand, tool(waitTool), 20);
+  }
+}
+const appById = (id) => globalThis.foundry?.applications?.instances?.get?.(id);
+export const closeApp = async (id) => { try { await appById(id)?.close?.(); } catch { /* closed */ } };
+// A window opened from the controls: waited for, and handed to the runner so it closes with the tour (left open after a
+// Stop, it would act on the GM's own scene or on every scene).
+export async function appOpen(hand, ctx, id) {
+  const el = await waitFor(hand, `#${id}`);
+  if (el) ctx.track?.(appById(id));
+  return el;
+}
+// A document's own sheet, opened on its Animater tab.
+export async function sheetTab(hand, sheet) {
+  if (!sheet?.render) return null;
+  await sheet.render({ force: true });
+  const root = `[id="${sheet.id}"]`;
+  if (!(await waitFor(hand, `${root} [data-tab="animater"]`))) return null;
+  await hand.click(`${root} nav [data-tab="animater"]`);
+  return root;
+}
+
+// ---- the Animater workspace
+export const WORKSPACE = "#animater-workspace";
+// The workspace on one of its pages: its selector, or null if it never came. One the GM already had open is never
+// closed and never rendered again as an AnimaterApp (that rebuilds .an-root and loses their unsaved drafts): only its
+// workspace is redrawn, once the tour has ended (ctx.borrow). Otherwise it is opened from the Animater button, or from
+// the open key when the button is hidden (showControlButton), and closes with the tour.
+export async function workspaceAt(hand, ctx, page) {
+  const was = appById("animater-workspace");
+  if (was?.rendered) {
+    ctx.borrow?.(() => was.workspace?.render?.());
+  } else {
+    await animaterControls(hand, "animater");
+    if (here(tool("animater"))) await hand.click(tool("animater"));
+    else { try { globalThis.game?.keybindings?.actions?.get?.("animater.open")?.onDown?.({}); } catch { /* not there */ } }
+    if (!(await waitFor(hand, `${WORKSPACE} .an-root`))) return null;
+    ctx.track?.(appById("animater-workspace"));
+  }
+  await hand.click(`${WORKSPACE} [data-action="page"][data-page="${page}"]`);
+  return WORKSPACE;
+}
+
+// ---- tokens on the practice scene
+export const hover = (token, on) => { if (token?.object) globalThis.Hooks?.callAll?.("hoverToken", token.object, on); };
+export const toScreen = (p) => globalThis.canvas?.clientCoordinatesFromCanvas?.(p) ?? null;
