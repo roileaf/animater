@@ -142,7 +142,7 @@ test('the media library carries the three tour hooks', () => {
 test('the library fields the chapter puts back are still the library\'s own', () => {
   const src = readFileSync(new URL('../../scripts/ui/media-library.mjs', import.meta.url), 'utf8');
   for (const field of ['filters', 'preview', 'selectedId', 'file', 'page', 'target', 'autoCategory', 'persistTimer', 'searchTimer', 'prefs.favorites', 'prefs.recent', 'prefs.custom', 'prefs.sources']) {
-    assert.ok(src.includes(`this.${field}`), `MediaLibrary uses this.${field}`);
+    assert.match(src, new RegExp(`this\\.${field}\\b`), `MediaLibrary uses this.${field}`);
   }
   assert.match(src, /clearTimeout\(this\.persistTimer\);\s*this\.persistTimer=setTimeout/, 'preferences are saved on a timer held in persistTimer');
   assert.match(src, /clearTimeout\(this\.searchTimer\)/, 'the search waits on searchTimer');
