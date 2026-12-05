@@ -4,6 +4,7 @@
 import { ID } from "../core/model.mjs";
 
 export const PRACTICE_FLAG = "practice";
+export const PRACTICE_OWNER = "practiceOwner";
 const GRID = 100;
 // In squares. Aria comes first by name, so she is token A (the one that walks, and strikes); Brute is B.
 export const PRACTICE_TOKENS = Object.freeze([
@@ -11,7 +12,7 @@ export const PRACTICE_TOKENS = Object.freeze([
   Object.freeze({ name: "Brute", tint: "#ff9a7a", x: 15, y: 8 }),
 ]);
 
-export function practiceSceneData() {
+export function practiceSceneData(owner) {
   return {
     name: "Animater practice (temporary)",
     navigation: false,
@@ -22,7 +23,7 @@ export function practiceSceneData() {
     tokenVision: false,
     fog: { exploration: false },
     environment: { darknessLevel: 0, globalLight: { enabled: true } },
-    flags: { [ID]: { [PRACTICE_FLAG]: true } },
+    flags: { [ID]: { [PRACTICE_FLAG]: true, [PRACTICE_OWNER]: owner } },
   };
 }
 
@@ -38,13 +39,17 @@ export const isPractice = (scene) => !!scene?.flags?.[ID]?.[PRACTICE_FLAG];
 
 // Foundry's side: make it, show it on this screen only, and delete practice scenes.
 const Scenes = () => globalThis.foundry?.documents?.Scene ?? globalThis.Scene?.implementation ?? globalThis.Scene;
-export async function clearPracticeScenes() {
-  const ids = (globalThis.game?.scenes?.contents ?? []).filter((s) => isPractice(s) && s.id !== globalThis.canvas?.scene?.id).map((s) => s.id);
+// Only the given owner's (a scene with no owner is an old leftover and counts as the current user's); never the one on this canvas.
+export async function clearPracticeScenes(owner = globalThis.game?.user?.id) {
+  const me = globalThis.game?.user?.id;
+  const ids = (globalThis.game?.scenes?.contents ?? [])
+    .filter((s) => isPractice(s) && (s.flags[ID][PRACTICE_OWNER] ?? me) === owner && s.id !== globalThis.canvas?.scene?.id)
+    .map((s) => s.id);
   if (ids.length) await Scenes().deleteDocuments(ids);
 }
 export async function makePracticeScene() {
   await clearPracticeScenes();
-  const scene = await Scenes().create(practiceSceneData());
+  const scene = await Scenes().create(practiceSceneData(globalThis.game.user.id));
   if (!scene) throw new Error("the practice scene was not made");
   await scene.createEmbeddedDocuments("Token", practiceTokenData());
   return scene;
