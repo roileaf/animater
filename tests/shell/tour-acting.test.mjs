@@ -23,10 +23,10 @@ const WORLD_ALLOWED = [
   ['scripts/integrations/trigger-engine.mjs', 'actingGMId() !== game.user.id', 'Trigger Engine node: a world automation, no scene in hand before its inputs'],
   ['scripts/main.mjs', 'actingGM(null, { noGM: true }) || !game.modules.get("calendaria")', 'Calendaria weather hue: a world module setting'],
   ['scripts/main.mjs', 'if (!leadGM() || !sunDarknessOn()', 'Calendaria darkness by the hour: a world module setting'],
-  ['scripts/main.mjs', 'if (!leadGM() || !clockSettled()) return;', 'the sun clock: darkness written for the world\'s hour'],
+  ['scripts/main.mjs', 'if (!leadGM() || !clockSettled() || tourSpares(scene)) return;', 'the sun clock: darkness written for the world\'s hour (never during a tour)'],
   ['scripts/main.mjs', 'if (!game.user?.isGM || !actingGM()) return;', 'the once-per-world map tools decision'],
   ['scripts/main.mjs', 'if (!actingGM() || game.settings.get(ID, "heroicStartersAdded"))', 'heroic starter recipes: a world setting'],
-  ['scripts/main.mjs', 'if (!leadGM() || groundAwayTimer) return;', 'ground weather on every scene the party is not on, as the clock moves'],
+  ['scripts/main.mjs', 'if (!leadGM() || groundAwayTimer || isTouring()) return;', 'ground weather on every scene the party is not on, as the clock moves (never during a tour)'],
   ['scripts/main.mjs', 'const now = actingGM(), was = propFireGm;', 'prop-fire handover: whether this screen became the active GM (each scene is then filtered)'],
   ['scripts/main.mjs', 'propFireGm = actingGM();', 'prop-fire handover: the starting answer'],
   ['scripts/main.mjs', 'if (!actingGM() && !isTouring()) return;', 'fire ticker: a quick out for screens that act nowhere (each scene is then filtered)'],
@@ -171,4 +171,35 @@ test('actingGM falls back to activeGM.isSelf otherwise', () => {
   withGame(gameAs('gm1', { activeGM: 'gm2' }), () => {
     assert.equal(actingGM(plainScene, { noGM: true }), false, 'noGM only counts with no GM at all');
   });
+});
+
+test('tourSpares: while touring, every real scene is left alone by the loops; practice scenes and no tour are not', async () => {
+  const { tourSpares } = await import('../../scripts/shell/tour-acting.mjs');
+  withGame(gameAs('gm1', { activeGM: 'gm1' }), () => {
+    const scene = practiceScene('gm1');
+    globalThis.game._scenes.set(scene.id, scene);
+    globalThis.game._scenes.set(plainScene.id, plainScene);
+    assert.equal(tourSpares(plainScene), false, 'no tour: nothing spared');
+    beginTour('gm1');
+    assert.equal(tourSpares(plainScene), true, 'a real scene');
+    assert.equal(tourSpares('real'), true, 'a real scene id');
+    assert.equal(tourSpares(undefined), true, 'no scene at all');
+    assert.equal(tourSpares(scene), false, 'the practice scene');
+    assert.equal(tourSpares(scene.id), false, 'the practice scene id');
+  });
+});
+
+// C2: while touring, the lead GM's world-time loops must not write tour weather/settings into the real scenes.
+test('the world-time loops that write to other scenes are gated while a tour runs (main.mjs source guard)', () => {
+  const main = readFileSync(join(ROOT, 'scripts/main.mjs'), 'utf8');
+  const body = (start, len = 2200) => { const i = main.indexOf(start); assert.ok(i >= 0, start); return main.slice(i, i + len); };
+  const ground = body('const groundAway = () => {');
+  assert.match(ground, /if \(!leadGM\(\) \|\| groundAwayTimer \|\| isTouring\(\)\) return;/, 'groundAway returns at once');
+  assert.match(ground, /if \(scene\.id === canvas\?\.scene\?\.id \|\| tourSpares\(scene\)\) continue;/, 'a timer already set skips real scenes');
+  assert.match(body('const writeGroundSoon = (sceneId, state) => {', 300), /if \(!leadGM\(sceneId\) \|\| !sceneId \|\| tourSpares\(sceneId\)\) return;/);
+  const sun = body('const sunDarknessSoon = () => {', 1400);
+  assert.match(sun, /if \(sunDarknessTimer \|\| !sunDarknessOn\(\) \|\| !clockSettled\(\) \|\| isTouring\(\)\) return;/);
+  assert.match(sun, /if \(!leadGM\(\) \|\| !clockSettled\(\) \|\| tourSpares\(scene\)\) return;/);
+  assert.match(main, /fireScenesOf\(game\.scenes\?\.contents \?\? \[\], \{ activeGM: \(s\) => actingGM\(s\) && !tourSpares\(s\) \}\)/, 'fire rounds run only the practice scene');
+  assert.match(main, /onTourChange\(\(touring\) => \{ if \(!touring\) \{ groundAway\(\); sunDarknessSoon\(\); \} \}\);/, 'they catch up when the tour ends');
 });

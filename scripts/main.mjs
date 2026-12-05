@@ -179,8 +179,8 @@ import { LOCK_TOOLS, listedClientSettings, organizeConfigCategory, syncConfigFie
 import { peakOf } from "./engines/sound/hit-timing.mjs";
 import { installTourSettings } from "./shell/tour-settings.mjs";
 import { installTourLocal, tourSequence } from "./shell/tour-local.mjs";
-import { actingGM, actingGMId } from "./shell/tour-acting.mjs";
-import { isTouring } from "./shell/tour-session.mjs";
+import { actingGM, actingGMId, tourSpares } from "./shell/tour-acting.mjs";
+import { isTouring, onTourChange } from "./shell/tour-session.mjs";
 import { tourClock, mixCalendarWeather, onTourClockChange } from "./shell/tour-clock.mjs";
 import { openWelcomeTour, shouldAutoOpen } from "./ui/welcome-tour.mjs";
 import { CHAPTERS } from "./tours/chapters.mjs";
@@ -1858,13 +1858,13 @@ const sunDarknessFor = (scene, clock) => {
   return Math.round(darknessBySun(sunElevation({ ...clock, hours }), lift) * 1000) / 1000;
 };
 const sunDarknessSoon = () => {
-  if (sunDarknessTimer || !sunDarknessOn() || !clockSettled()) return;
+  if (sunDarknessTimer || !sunDarknessOn() || !clockSettled() || isTouring()) return;
   sunDarknessTimer = setTimeout(() => {
     sunDarknessTimer = null;
     try {
       // The real clock: a cutscene's previewed hour (cutsceneDarkShow) is only shown, never written.
       const scene = game.scenes?.active;
-      if (!leadGM() || !clockSettled()) return;
+      if (!leadGM() || !clockSettled() || tourSpares(scene)) return;
       const want = sunDarknessFor(scene, clockNow({ real: true }));
       if (want === null) return;
       // In a storm, what the clock asked for is kept beside the storm's own (storm-darkness.mjs): compare with that.
@@ -8265,7 +8265,7 @@ const groundWrites = new Map();
 let groundWriteTimer = null;
 // The GM writes the scenes' ground now and then (only when it moved), all in one update.
 const writeGroundSoon = (sceneId, state) => {
-  if (!leadGM(sceneId) || !sceneId) return;
+  if (!leadGM(sceneId) || !sceneId || tourSpares(sceneId)) return;
   const was = game.scenes.get(sceneId)?.flags?.[ID]?.ground;
   if (!groundMoved(was, state)) return;
   groundWrites.set(sceneId, state);
@@ -8308,14 +8308,15 @@ const awayWeather = (scene) => {
 // kept) has its rain, snow and ice brought up to now under its weather now, so the river freezes while they are away.
 let groundAwayTimer = null;
 const groundAway = () => {
-  if (!leadGM() || groundAwayTimer) return;
+  // A tour on this screen reads its own clock and settings: the real scenes wait for it to end (onTourChange below).
+  if (!leadGM() || groundAwayTimer || isTouring()) return;
   groundAwayTimer = setTimeout(() => {
     groundAwayTimer = null;
     try {
       const now = Number(game.time?.worldTime) || 0, clock = clockNow({ real: true });
       const daylight = clock && clock.day > clock.sunrise && clock.day < clock.sunset ? 0.6 : 0;
       for (const scene of game.scenes) {
-        if (scene.id === canvas?.scene?.id) continue;
+        if (scene.id === canvas?.scene?.id || tourSpares(scene)) continue;
         // (A scene this screen kept before the ground was kept in the scenes starts from what it kept.)
         let kept = scene.flags?.[ID]?.ground ?? null;
         if (!kept) { try { kept = JSON.parse(localStorage.getItem(`${ID}.ground.${game.world?.id}.${scene.id}`) ?? "null"); } catch { kept = null; } }
@@ -8327,6 +8328,8 @@ const groundAway = () => {
   }, 1500);
 };
 Hooks.on("updateWorldTime", groundAway);
+// After a tour the real scenes catch up at once: the ground away and the active scene's darkness, from the real clock.
+onTourChange((touring) => { if (!touring) { groundAway(); sunDarknessSoon(); } });
 // Where water, snow and ice, and hot sand lie: the regions with those floors, and the scene's own floor everywhere else.
 const surfacesHere = () => {
   const scene = canvas?.scene, regions = [];
@@ -12314,7 +12317,7 @@ const { smokeRooms, smokeShapeOf, smokeRound, smokeRegionNow, afterFireRound, cl
 async function fireRoundsNow() {
   if (!actingGM() && !isTouring()) return;
   const now = fireNow();
-  for (const scene of fireScenesOf(game.scenes?.contents ?? [], { activeGM: actingGM })) {
+  for (const scene of fireScenesOf(game.scenes?.contents ?? [], { activeGM: (s) => actingGM(s) && !tourSpares(s) })) {
     if (fireRunning.has(scene.id)) continue;
     const combat = fireCombatOf(scene), last = fireLast.get(scene.id) ?? null;
     // Not followed yet (this screen just loaded, or just became the active GM, or the scene was only now switched

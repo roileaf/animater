@@ -33,3 +33,8 @@ export function actingGMId(doc) {
   if (isTouring() && practiceOf(d)) return game?.user?.id ?? null;
   return game?.users?.activeGM?.id ?? null;
 }
+
+// While a tour runs on this screen, the world-time and ticker loops leave every real scene be: what they would write
+// there (the ground away, the sun's darkness, a fire round) is read through the tour's settings layer and clock. A
+// practice scene is the tour's own. The loops run again on the next world-time tick after the tour and catch up.
+export const tourSpares = (doc) => isTouring() && !practiceOf(docOf(doc));
