@@ -220,7 +220,7 @@ export async function playHere(recipe, context) {
 }
 const frozen = (recipe) => Object.freeze({ ...recipe, stages: Object.freeze(recipe.stages.map((s) => Object.freeze({ ...s, assets: Object.freeze([...s.assets]) }))) });
 // A hit on the target, and a rush with afterimages (engines/motion/afterimages.mjs), with no art of their own.
-export const STRIKE = frozen({ id: "animater-tour-strike", name: "Strike", trigger: "manual", stages: [{ stageId: "strike-hit", kind: "impact", subject: "target", duration: 500, assets: [] }] });
+export const STRIKE = frozen({ id: "animater-tour-strike", name: "Strike", trigger: "manual", stages: [{ stageId: "strike-hit", kind: "impact", subject: "target", duration: 500, assets: ["icons/svg/explosion.svg"] }] });
 export const RUSH = frozen({ id: "animater-tour-rush", name: "Rush", trigger: "manual", stages: [{ stageId: "rush", kind: "motion", motion: "rush", subject: "source", duration: 900, distance: 3, intensity: 0.8, afterimages: "always", assets: [] }] });
 
 // ---- tokens on the practice scene

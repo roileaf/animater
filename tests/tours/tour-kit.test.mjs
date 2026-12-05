@@ -716,7 +716,7 @@ test('playHere plays through the api and swallows its errors; STRIKE and RUSH ar
   assert.equal(api(), null, 'no game, no api');
   await assert.doesNotReject(playHere(STRIKE, {}));
   assert.ok(Object.isFrozen(STRIKE) && Object.isFrozen(STRIKE.stages) && Object.isFrozen(STRIKE.stages[0]) && Object.isFrozen(RUSH.stages[0]));
-  assert.deepEqual({ ...STRIKE, stages: [{ ...STRIKE.stages[0] }] }, { id: 'animater-tour-strike', name: 'Strike', trigger: 'manual', stages: [{ stageId: 'strike-hit', kind: 'impact', subject: 'target', duration: 500, assets: [] }] });
+  assert.deepEqual({ ...STRIKE, stages: [{ ...STRIKE.stages[0] }] }, { id: 'animater-tour-strike', name: 'Strike', trigger: 'manual', stages: [{ stageId: 'strike-hit', kind: 'impact', subject: 'target', duration: 500, assets: ['icons/svg/explosion.svg'] }] });
   assert.deepEqual({ ...RUSH.stages[0] }, { stageId: 'rush', kind: 'motion', motion: 'rush', subject: 'source', duration: 900, distance: 3, intensity: 0.8, afterimages: 'always', assets: [] });
 });
 
@@ -733,4 +733,10 @@ test('fakeWorld fails on a world write, a chat message or a socket send', async 
     assert.equal(n, 2);
   } finally { w.restore(); }
   assert.equal(globalThis.ChatMessage, undefined, 'restore puts the globals back');
+});
+
+test("STRIKE and RUSH pass the module's own recipe check (a stage with no art plays nothing)", async () => {
+  const { validateRecipe } = await import('../../scripts/core/model.mjs');
+  assert.doesNotThrow(() => validateRecipe(STRIKE));
+  assert.doesNotThrow(() => validateRecipe(RUSH));
 });
