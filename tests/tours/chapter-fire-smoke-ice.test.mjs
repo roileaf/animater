@@ -225,3 +225,23 @@ test('off the practice scene nothing lights, freezes, opens or writes', async ()
     assert.ok(!w.did.some(([n]) => n === 'click'), 'nothing pressed');
   } finally { w.restore(); }
 });
+
+test('the hearth configuration is with the runner before it draws: a Stop mid-render still closes it', async () => {
+  const w = fireWorld();
+  try {
+    await FIRE_SMOKE_ICE_STEPS[0].show(w.hand, w.ctx);
+    const [hearth] = w.tagged(w.scene.lights, 'hearth');
+    const sheet = hearth.sheet;
+    let finish = null;
+    sheet.render = () => new Promise((resolve) => { finish = () => { sheet.rendered = true; resolve(sheet); }; });
+    const run = FIRE_SMOKE_ICE_STEPS[4].show(w.hand, w.ctx);
+    for (let i = 0; i < 50 && !finish; i++) await new Promise((r) => setImmediate(r));
+    assert.ok(finish, 'the hearth configuration is drawing');
+    const closers = [...w.tracked];
+    finish();
+    assert.ok(!closers.includes(sheet), 'openSheet had not tracked it yet');
+    for (const c of closers) await c?.close?.();
+    assert.equal(sheet.rendered, false, 'the hearth configuration closed');
+    await run.catch(() => {});
+  } finally { w.restore(); }
+});

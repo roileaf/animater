@@ -90,10 +90,20 @@ async function sceneFlags(ctx, want) {
   if (Object.keys(change).length) await safe("the scene's fire switches", () => ctx.scene.update(change));
 }
 
-// ---- the hearth's configuration (closed unsaved; the next stage closes one a cut step left)
+// ---- the sheets the chapter opens, the hearth's configuration and the field's (whose Animater tab opens the panel):
+// closed unsaved, and the next stage closes one a cut step left. Each goes to the runner once per play BEFORE its
+// render: a Stop while it draws still closes it.
 const opened = new WeakMap();
 async function shutSheets(ctx) { for (const sheet of opened.get(ctx) ?? []) await shut(sheet); }
-const keepSheet = (ctx, doc) => { if (doc?.sheet) { if (!opened.has(ctx)) opened.set(ctx, new Set()); opened.get(ctx).add(doc.sheet); } };
+function keepSheet(ctx, doc) {
+  const sheet = doc?.sheet;
+  if (!sheet) return;
+  if (!opened.has(ctx)) opened.set(ctx, new Set());
+  const mine = opened.get(ctx);
+  if (mine.has(sheet)) return;
+  mine.add(sheet);
+  ctx.track?.({ close: async () => { try { await sheet.close?.(); } catch { /* closed */ } } });
+}
 
 // Every step starts a new turn: no region panel or sheet a cut step left (its finally runs late and no longer counts as
 // current), then, on the practice scene, the fire switches on (`flags` over them), the room and pieces made or found,
@@ -176,6 +186,7 @@ const SETUP = [
   }),
   step("setup", "A region's Ground can burn: grass catches from a fire beside it.", async (hand, ctx, { props, grass }, mine) => {
     if (!grass || !onPractice(ctx)) return;
+    keepSheet(ctx, grass);
     // Saved on the practice field by the panel itself; the next stage turns it off again.
     await panelOn(hand, ctx, grass, { mine, at: middle(FIELD) }, async () => {
       if (!(await openSection(hand, "ground"))) return;
