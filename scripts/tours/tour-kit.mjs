@@ -604,6 +604,17 @@ export async function regionPanel(hand, ctx, region) {
     return await waitFor(hand, PANEL);
   } finally { await shut(sheet); }
 }
+// A region's panel opened as regionPanel opens it, with the camera first on `at` when given (the panel opens by the
+// region on screen), a look inside (`look()`), then closed by its Close button however the step ends, while the run is
+// current: `mine` is the chapter's turn check (demoKit's mine(ctx), taken at the step's start), since a later step may
+// have opened a panel again.
+export async function panelOn(hand, ctx, region, { mine = () => true, at = null } = {}, look) {
+  try {
+    if (!region) return;
+    if (at) await lookAt(ctx, at);
+    if (await regionPanel(hand, ctx, region)) await look();
+  } finally { if (mine()) closePanel(); }
+}
 // A section of the panel opened by its title, unless it is open already. False when it is not there.
 export async function openSection(hand, id) {
   const sec = `${PANEL} [data-section="${id}"]`;

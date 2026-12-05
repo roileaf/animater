@@ -11,7 +11,7 @@
 import { ID } from "../core/model.mjs";
 import { kindFlags } from "../ui/region-panel-model.mjs";
 import { waterKindFlags } from "../engines/motion/region-steps.mjs";
-import { here, waitFor, point, piece, fieldBeside, SETTINGS, inSheet, walkTo, ends, lookAt, practiceToken, resetPracticeTokens, regionPanel, closePanel, openSection, panelSeg, panelSwitch, panelChoose, paced, PANEL, CLEAR, RAIN, SNOW } from "./tour-kit.mjs";
+import { here, waitFor, point, piece, fieldBeside, SETTINGS, inSheet, walkTo, ends, lookAt, practiceToken, resetPracticeTokens, panelOn, closePanel, openSection, panelSeg, panelSwitch, panelChoose, paced, PANEL, CLEAR, RAIN, SNOW } from "./tour-kit.mjs";
 import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -84,14 +84,6 @@ async function stage(hand, ctx) {
   await safe("Aria's ring", () => ringOff(ctx));
   ctx.clock({ hour: 11, weather: CLEAR, ground: { wet: 0, snow: 0, ice: 0 } });
 }
-// A region's panel opened from its sheet, a look inside (`look`), then closed by its Close button however the step
-// ends, while this run is current (a later step may have opened it again).
-async function panelOn(hand, ctx, doc, look) {
-  const mine = kit.mine(ctx);
-  try {
-    if (doc && (await regionPanel(hand, ctx, doc))) await look();
-  } finally { if (mine()) closePanel(); }
-}
 
 // ---- the chapter
 const SHOW = [
@@ -108,7 +100,7 @@ const SETUP = [
   { kind: "setup", say: "A region's panel, opened from its sheet, says what water it is: this pond becomes a deep river running north-east.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
-      await panelOn(hand, ctx, await first(pond, ctx), async () => {
+      await panelOn(hand, ctx, await first(pond, ctx), { mine: kit.mine(ctx) }, async () => {
         if (!(await openSection(hand, "water"))) return;
         await panelSeg(hand, "Kind of water", "river");
         await clickIf(hand, `${PANEL} .an-rp-compass[aria-label="Flows toward"] button[aria-label="North-east"]`);
@@ -125,7 +117,7 @@ const SETUP = [
   { kind: "setup", say: "Under More, the same panel lets water drip from above, and marks a coast or a waterfall.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
-      await panelOn(hand, ctx, await first(pond, ctx), async () => {
+      await panelOn(hand, ctx, await first(pond, ctx), { mine: kit.mine(ctx) }, async () => {
         if (!(await openSection(hand, "water"))) return;
         if (!(await clickIf(hand, `${PANEL} [data-section="water"] .an-rp-more[aria-expanded="false"]`))) return;
         for (const label of ["Coast waves and tide", "Waterfall spray"]) if (await waitFor(hand, SWITCH(label), 10)) await point(hand, SWITCH(label));

@@ -12,7 +12,7 @@
 import { ID } from "../core/model.mjs";
 import { kindFlags } from "../ui/region-panel-model.mjs";
 import { waterKindFlags } from "../engines/motion/region-steps.mjs";
-import { here, waitFor, point, piece, inSheet, lookAt, resetPracticeTokens, regionPanel, closePanel, openSection, panelSeg, panelSwitch, panelChoose, appOpen, closeApp, PANEL, CLEAR } from "./tour-kit.mjs";
+import { here, waitFor, point, piece, inSheet, resetPracticeTokens, panelOn, closePanel, openSection, panelSeg, panelSwitch, panelChoose, appOpen, closeApp, PANEL, CLEAR } from "./tour-kit.mjs";
 import { demoKit, clickIf } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 
@@ -56,26 +56,23 @@ async function plain(ctx, make, want) {
   if (change.length) await doc.update(Object.fromEntries(change.map(([k, v]) => [`flags.${ID}.${k}`, v])));
 }
 
-// Every step starts a new turn from the same field: the pieces there and plain, Aria and Brute home, a clear late morning.
+// Every step starts a new turn from the same field: no panel or steps window open, the pieces there and plain, Aria
+// and Brute home, a clear late morning.
 async function staged(hand, ctx) {
   kit.begin(ctx);
+  // A panel a cut step left open (its finally runs late, and no longer counts as current) is closed here.
+  closePanel();
   for (const [what, make] of [["the yard", yard], ["the inlet", inlet], ["the jetty", jetty], ["the stage", stage]]) await safe(what, () => make(ctx));
+  // So is the yard's steps window a cut Steps step left open.
+  await safe("the steps window", async () => { const doc = await first(yard, ctx); if (doc) await closeApp(`${ID}-steps-${doc.id}`); });
   await safe("the yard", () => plain(ctx, yard, PLAIN.yard));
   await safe("the jetty", () => plain(ctx, jetty, PLAIN.jetty));
   await safe("the stage", () => plain(ctx, stage, PLAIN.stage));
   await safe("the practice tokens", () => resetPracticeTokens(ctx));
   ctx.clock({ hour: 11, weather: CLEAR });
 }
-// A region's panel opened from its sheet with the camera on the region (the panel opens by it), a look inside (`look`),
-// then closed by its Close button however the step ends, while this run is current (a later step may have opened it).
-async function panelOn(hand, ctx, doc, made, look) {
-  const mine = kit.mine(ctx);
-  try {
-    if (!doc) return;
-    await lookAt(ctx, centre(made.shape));
-    if (await regionPanel(hand, ctx, doc)) await look();
-  } finally { if (mine()) closePanel(); }
-}
+// A region's panel (tour-kit panelOn) with the camera on the region first, since the panel opens by it on screen.
+const onPanel = (hand, ctx, doc, made, look) => panelOn(hand, ctx, doc, { mine: kit.mine(ctx), at: centre(made.shape) }, look);
 // A choice's options as the panel drew them, else none.
 const optionsOf = (sel) => [...(here(sel)?.options ?? [])].map((o) => o.value);
 
@@ -84,7 +81,7 @@ const SHOW = [
   { kind: "show", say: "Every region setting lives in one panel beside the map.",
     show: async (hand, ctx) => {
       await staged(hand, ctx);
-      await panelOn(hand, ctx, await first(yard, ctx), YARD, () => hand.pause(2500));
+      await onPanel(hand, ctx, await first(yard, ctx), YARD, () => hand.pause(2500));
     } },
 ];
 
@@ -92,7 +89,7 @@ const SETUP = [
   { kind: "setup", say: "Its heading moves it out of the way and has Foundry's own configuration a click away. The row below says what the region is, and the region follows at once.",
     show: async (hand, ctx) => {
       await staged(hand, ctx);
-      await panelOn(hand, ctx, await first(yard, ctx), YARD, async () => {
+      await onPanel(hand, ctx, await first(yard, ctx), YARD, async () => {
         const head = await waitFor(hand, `${PANEL} .an-rp-head`, 10);
         if (head) {
           // The heading drags with listeners on the document (region-panel.mjs startDrag).
@@ -110,7 +107,7 @@ const SETUP = [
   { kind: "setup", say: "Ground picks what the floor is made of and paints it over the map.",
     show: async (hand, ctx) => {
       await staged(hand, ctx);
-      await panelOn(hand, ctx, await first(yard, ctx), YARD, async () => {
+      await onPanel(hand, ctx, await first(yard, ctx), YARD, async () => {
         if (!(await openSection(hand, "ground"))) return;
         // Cobbles where the list has them, else its first floor of its own ("From the scene" is the empty one).
         const sel = `${PANEL} select[aria-label="Floor"]`, list = optionsOf(sel);
@@ -123,7 +120,7 @@ const SETUP = [
   { kind: "setup", say: "A region built out over water reads as a deck: old boards or a railed pier, with posts in the water.",
     show: async (hand, ctx) => {
       await staged(hand, ctx);
-      await panelOn(hand, ctx, await first(jetty, ctx), JETTY, async () => {
+      await onPanel(hand, ctx, await first(jetty, ctx), JETTY, async () => {
         if (!(await openSection(hand, "deck"))) return;
         await panelSeg(hand, "Built as", "railed");
         await hand.pause(1200);
@@ -136,7 +133,7 @@ const SETUP = [
       await staged(hand, ctx);
       const doc = await first(yard, ctx), id = doc ? `${ID}-steps-${doc.id}` : null, mine = kit.mine(ctx);
       try {
-        await panelOn(hand, ctx, doc, YARD, async () => {
+        await onPanel(hand, ctx, doc, YARD, async () => {
           if (!(await openSection(hand, "steps"))) return;
           if (await clickIf(hand, `${PANEL} .an-rp-steps button[data-step="1"]`)) await hand.pause(1400);
           // Edit steps closes the panel and opens the region's steps window.
@@ -151,7 +148,7 @@ const SETUP = [
   { kind: "setup", say: "Look gives every creature inside a Tokenshade look, and More softens the region's edge.",
     show: async (hand, ctx) => {
       await staged(hand, ctx);
-      await panelOn(hand, ctx, await first(yard, ctx), YARD, async () => {
+      await onPanel(hand, ctx, await first(yard, ctx), YARD, async () => {
         if (!(await openSection(hand, "look"))) return;
         // The first look the GM's Tokenshade offers ("None" is the empty one); none offered, only the list is shown.
         const sel = `${PANEL} select[aria-label="Animater look"]`, look = optionsOf(sel).find(Boolean);
@@ -166,7 +163,7 @@ const SETUP = [
   { kind: "setup", say: "A raised part of the map shows Height first: how high it stands and how its cliff looks.",
     show: async (hand, ctx) => {
       await staged(hand, ctx);
-      await panelOn(hand, ctx, await first(stage, ctx), STAGE, async () => {
+      await onPanel(hand, ctx, await first(stage, ctx), STAGE, async () => {
         if (!(await openSection(hand, "height"))) return;
         const field = `${PANEL} [data-section="height"] input[aria-label="Height"]`;
         for (let i = 0; i < 2; i++) {

@@ -211,6 +211,40 @@ test('a stop mid-step still closes the panel and the steps window', async () => 
   } finally { w.restore(); }
 });
 
+test('a step cut by Next or Back leaves no panel or steps window open: the next stage closes them', async () => {
+  const w = panelWorld();
+  try {
+    const [kinds, , , stepsStep] = SETUPS();
+    const pause = w.hand.pause;
+    // Mid-look, Next: the next step begins (its stage runs) while the cut step still sleeps; then the cut step wakes,
+    // no longer current, and its finally leaves the panel alone.
+    const cutWhen = (open) => {
+      let cut = false;
+      w.hand.pause = async (...a) => {
+        if (open() && !cut) {
+          cut = true;
+          w.hand.pause = pause;
+          await OPTIONS()[0].show(w.hand, w.ctx);
+          throw new Error('stopped');
+        }
+        return pause(...a);
+      };
+      return () => cut;
+    };
+    let was = cutWhen(() => w.panel.open);
+    await assert.rejects(kinds.show(w.hand, w.ctx), /stopped/);
+    assert.ok(was(), 'the step was cut with its panel open');
+    assert.equal(w.panel.open, false, 'closed by the next stage');
+    assert.equal(w.panel.closes, 1, 'by its Close button, once');
+    assert.equal(w.panel.removed, 0);
+    was = cutWhen(() => w.steps.app?.rendered);
+    await assert.rejects(stepsStep.show(w.hand, w.ctx), /stopped/);
+    assert.ok(was(), 'the steps step was cut with its window open');
+    assert.equal(w.steps.app.rendered, false, 'closed by the next stage');
+    assert.equal(w.steps.closes, 1, 'once');
+  } finally { w.restore(); }
+});
+
 test('the head drag uses document as its receiver', async () => {
   const w = panelWorld();
   try {

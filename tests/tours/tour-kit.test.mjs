@@ -1027,6 +1027,31 @@ test("regionPanel tracks a closer that clicks the panel's Close button", async (
   });
 });
 
+test("panelOn looks inside the region's panel, then closes it by its Close button only while the run is current", async () => {
+  const { panelOn } = await import('../../scripts/tours/tour-kit.mjs');
+  const page = panelPage();
+  await withGlobals({ document: page.document, canvas: undefined }, async () => {
+    const { hand } = fakeHand();
+    hand.click = async (sel) => { if (sel === '[id="RegionConfig-r"] [data-animater-open-panel]') page.panel = true; };
+    const ctx = { track: (a) => a };
+    let looked = 0;
+    await panelOn(hand, ctx, page.region, {}, async () => { looked++; assert.equal(page.panel, true, 'open while it looks'); });
+    assert.equal(looked, 1);
+    assert.equal(page.panel, false, 'closed after the look');
+    assert.equal(page.closeClicks, 1, 'by its Close button');
+    // Cut short (Next, Back, Stop): still closed.
+    await assert.rejects(panelOn(hand, ctx, page.region, {}, async () => { throw new Error('stopped'); }), /stopped/);
+    assert.equal(page.panel, false);
+    // A stale run (a later step began) leaves the panel to the step that opened it now.
+    await assert.rejects(panelOn(hand, ctx, page.region, { mine: () => false }, async () => { throw new Error('stopped'); }), /stopped/);
+    assert.equal(page.panel, true, 'left open');
+    page.panel = false;
+    // No region: no look, nothing thrown.
+    await panelOn(hand, ctx, null, {}, async () => { looked++; });
+    assert.equal(looked, 1);
+  });
+});
+
 test('panelSeg clicks the button with that data-value; panelSwitch, panelChoose and openSection find theirs by label', async () => {
   const { panelSeg, panelSwitch, panelChoose, openSection } = await import('../../scripts/tours/tour-kit.mjs');
   const on = new Set([
