@@ -125,7 +125,7 @@ for (const tour of ["flying", "shattering"]) {
   });
 }
 
-import { studioState, restoreStudio, stepSnapshot, restoreStep, finisherToursHTML, runFinisherTour } from "../../scripts/ui/finisher-tour.mjs";
+import { studioState, restoreStudio, stepSnapshot, restoreStep, finisherToursHTML, runFinisherTour, enterFinisherPractice } from "../../scripts/ui/finisher-tour.mjs";
 import { finishersPageHTML } from "../../scripts/ui/finisher-ui.mjs";
 import { installFakeDOM } from "../helpers/fake-dom.mjs";
 import { readFileSync } from "node:fs";
@@ -404,4 +404,33 @@ test("the Default finisher and a catalog Finisher dropdown never store the pract
 test("findInHTML: a ] inside a quoted attribute value is not mistaken for a class", () => {
   assert.equal(findInHTML('<i data-x="a].b"></i>', '[data-x="a].b"]').length, 1);
   assert.equal(findInHTML('<i class="b" data-x="a].c"></i>', 'i.b[data-x="a].c"]').length, 1);
+});
+
+test("enterFinisherPractice sets the practice draft and studio", () => {
+  const w = busyStudio();
+  let stopped = 0, renders = 0;
+  w.stopEditorPreview = () => { stopped++; };
+  w.render = () => { renders++; };
+  Object.assign(w, { page: "recipes", studioPlaying: true });
+  w.dirty.add(TOUR_PRACTICE_ID);
+  enterFinisherPractice(w, "shattering");
+  assert.equal(w.recipe().name, "Practice: Shattered");
+  assert.equal(w.dirty.has(TOUR_PRACTICE_ID), false, "never marked unsaved");
+  assert.deepEqual([w.page, w.studio, w.selected, w.studioTime, w.stageIndex, w.keyframeIndex, w.keyframeFocus, w.studioSettings, w.previewMode, w.studioPlaying, w.message],
+    ["finishers", true, TOUR_PRACTICE_ID, 0, 0, 0, false, false, "recipe", false, ""]);
+  assert.equal(stopped, 1, "a playing preview is stopped first");
+  assert.equal(renders, 1);
+  assert.ok(w.drafts.has("mine") && w.dirty.has("mine"), "the GM's own draft is left alone");
+});
+
+test("restoreStep keeps the page it is given", () => {
+  const w = busyStudio();
+  w.drafts.set(TOUR_PRACTICE_ID, practiceFinisher("flying"));
+  const snap = stepSnapshot(w);
+  Object.assign(w, { page: "flash", studio: false, selected: "mine" });
+  restoreStep(w, snap, "recipes");
+  assert.deepEqual([w.page, w.studio, w.selected], ["recipes", true, TOUR_PRACTICE_ID]);
+  Object.assign(w, { page: "flash", studio: false });
+  restoreStep(w, snap);
+  assert.equal(w.page, "finishers", "Finishers when no page is given");
 });

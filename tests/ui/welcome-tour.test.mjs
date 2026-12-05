@@ -43,8 +43,9 @@ test("chapters without steps are soon and are skipped by next", () => {
   assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion", "find-settings", "catalogs"] }).next, "recipe-studio", "then the written chapters in order");
   assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion", "find-settings", "catalogs", "recipe-studio"] }).next, "assets", "then the written chapters in order");
   assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion", "find-settings", "catalogs", "recipe-studio", "assets"] }).next, "tokenshade", "then the written chapters in order");
-  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion", "find-settings", "catalogs", "recipe-studio", "assets", "tokenshade"] }).next, "weather", "the unwritten ones are skipped");
-  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion", "find-settings", "catalogs", "recipe-studio", "assets", "tokenshade", "weather"] }).next, null);
+  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion", "find-settings", "catalogs", "recipe-studio", "assets", "tokenshade"] }).next, "finishers", "then the written chapters in order");
+  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion", "find-settings", "catalogs", "recipe-studio", "assets", "tokenshade", "finishers"] }).next, "weather", "the unwritten ones are skipped");
+  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion", "find-settings", "catalogs", "recipe-studio", "assets", "tokenshade", "finishers", "weather"] }).next, null);
   assert.equal(hubModel(CHAPTERS, {}).total, 37);
 });
 

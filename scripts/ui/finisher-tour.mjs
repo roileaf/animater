@@ -237,6 +237,15 @@ export function finisherToursHTML(open) {
   return `<span class="an-flash-guides an-finisher-guides"><button class="an-flash-guide" data-action="finisher-tours" aria-expanded="${!!open}" data-tooltip="Guided walkthroughs: watch a finisher being built, step by step">🎓 Show me ▾</button>${menu}</span>`;
 }
 
+// A Show me tour's practice finisher opened in the studio on Finishers, from its start.
+export function enterFinisherPractice(w, which) {
+  w.stopEditorPreview?.();
+  w.drafts.set(TOUR_PRACTICE_ID, practiceFinisher(which));
+  w.dirty.delete(TOUR_PRACTICE_ID);
+  Object.assign(w, { page: "finishers", studio: true, selected: TOUR_PRACTICE_ID, studioTime: 0, stageIndex: 0, keyframeIndex: 0, keyframeFocus: false, studioSettings: false, previewMode: "recipe", studioPlaying: false, message: "" });
+  w.render();
+}
+
 // One tour at a time. Unsaved work in the studio is kept: it is snapshotted here and put back when
 // the tour ends (Finish, Stop, Esc, a click elsewhere, or an error), together with the page.
 export async function runFinisherTour(w, tour = "flying", { lead } = {}) {
@@ -250,13 +259,7 @@ export async function runFinisherTour(w, tour = "flying", { lead } = {}) {
     back = true;
     try { restoreStudio(w, saved); } finally { w.touring = false; w.render(); }
   };
-  try {
-    w.stopEditorPreview?.();
-    w.drafts.set(TOUR_PRACTICE_ID, practiceFinisher(which));
-    w.dirty.delete(TOUR_PRACTICE_ID);
-    Object.assign(w, { page: "finishers", studio: true, selected: TOUR_PRACTICE_ID, studioTime: 0, stageIndex: 0, keyframeIndex: 0, keyframeFocus: false, studioSettings: false, previewMode: "recipe", studioPlaying: false, message: "" });
-    w.render();
-  } catch (error) { putBack(); throw error; }
+  try { enterFinisherPractice(w, which); } catch (error) { putBack(); throw error; }
   // A throw in the engine's own setup (or in its cleanup) still puts the studio back.
   try {
     await runTour({ root: w.root, steps: finisherSteps(which), lead, snapshot: () => stepSnapshot(w), restore: (snap) => restoreStep(w, snap), cleanup: putBack, surface: (hand) => studioSurface(w, hand) });

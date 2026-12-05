@@ -277,7 +277,7 @@ function finisherCardHTML(r, players, itemSummary, playerPicks) {
 let PRESET_GROUPS_HTML = null;
 function presetGroupsHTML() {
   const tile = (id) => { const p = FINISHER_PRESETS[id]; return `<button type="button" data-action="new-finisher" data-preset="${esc(id)}" data-tooltip="${esc(p.description)}" class="an-preset-tile">${presetGlyph(id)}<span>${esc(p.name)}</span></button>`; };
-  return (PRESET_GROUPS_HTML ??= Object.entries(FINISHER_PRESET_GROUPS).map(([name, ids]) => `<div class="an-preset-group"><h3 class="an-preset-heading">${esc(name)}</h3><div class="an-preset-tiles">${ids.filter((id) => FINISHER_PRESETS[id]).map(tile).join("")}</div></div>`).join(""));
+  return (PRESET_GROUPS_HTML ??= Object.entries(FINISHER_PRESET_GROUPS).map(([name, ids]) => `<div class="an-preset-group" data-preset-group="${esc(name)}"><h3 class="an-preset-heading">${esc(name)}</h3><div class="an-preset-tiles">${ids.filter((id) => FINISHER_PRESETS[id]).map(tile).join("")}</div></div>`).join(""));
 }
 
 export function finishersPageHTML(w, recipe) {
@@ -323,7 +323,7 @@ function appliesToHTML(r, itemSummary) {
 function availableToHTML(f, players) {
   const has = f.players ?? [], everyone = has.includes("*");
   const boxes = players.map((p) => `<label class="an-check"><input type="checkbox" data-finisher-player="${esc(p.id)}" ${has.includes(p.id) ? "checked" : ""} ${everyone ? "disabled" : ""}><i class="an-player-dot" style="background:${esc(p.color)}"></i>${esc(p.name)}</label>`).join("");
-  return `<div class="an-finisher-players"><span class="an-label">Available to</span><label class="an-check"><input type="checkbox" data-finisher-player="*" ${everyone ? "checked" : ""}>All players</label>${boxes}</div><p class="an-hint">Chosen players can pick this finisher for their own items in PF2e Combater's item sheet (needs the PF2e Combater module). A player's pick replaces Applies-to for that item; with no pick, Applies-to and the default finisher still play.</p>`;
+  return `<div class="an-finisher-players" data-finisher-players><span class="an-label">Available to</span><label class="an-check"><input type="checkbox" data-finisher-player="*" ${everyone ? "checked" : ""}>All players</label>${boxes}</div><p class="an-hint">Chosen players can pick this finisher for their own items in PF2e Combater's item sheet (needs the PF2e Combater module). A player's pick replaces Applies-to for that item; with no pick, Applies-to and the default finisher still play.</p>`;
 }
 
 // "Needs" only means something for a use or a killing blow (a critical is always critical):
