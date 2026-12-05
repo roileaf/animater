@@ -14,6 +14,7 @@ import { RECIPE_STUDIO_STEPS } from "./chapter-recipe-studio.mjs";
 import { ASSETS_STEPS } from "./chapter-assets.mjs";
 import { TOKENSHADE_STEPS } from "./chapter-tokenshade.mjs";
 import { FINISHERS_STEPS } from "./chapter-finishers.mjs";
+import { FLASH_SCREENS_STEPS } from "./chapter-flash-screens.mjs";
 
 // The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
 export const SURFACES = Object.freeze([
@@ -63,7 +64,7 @@ export const CHAPTERS = Object.freeze([
     surfaces: ["hud.tokenshade", "workspace.tokenshade"],
   }, TOKENSHADE_STEPS),
   chapter("finishers", "spells", "Finishers", "fa-solid fa-skull", 4, { surfaces: ["workspace.finishers"] }, FINISHERS_STEPS),
-  chapter("flash-screens", "spells", "Flash screens", "fa-solid fa-bolt-lightning", 5, { surfaces: ["workspace.flash"] }),
+  chapter("flash-screens", "spells", "Flash screens", "fa-solid fa-bolt-lightning", 5, { surfaces: ["workspace.flash"] }, FLASH_SCREENS_STEPS),
   chapter("cutscenes", "spells", "Cutscenes", "fa-solid fa-clapperboard", 5, { tools: ["toolCutscenes"], surfaces: ["editor.cutscene"] }),
   chapter("players-animations", "spells", "Players' animations", "fa-solid fa-users", 4, { rows: ["playerAccess"], surfaces: ["workspace.players"] }),
 

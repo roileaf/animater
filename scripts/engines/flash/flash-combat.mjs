@@ -337,6 +337,7 @@ export function flashScreens(host) {
     };
     const bar = document.createElement("div");
     bar.className = "animater-flash-pick";
+    bar.setAttribute("data-animater-flash-bar", "");
     // The world defaults (used when a combat picks nothing), behind the ⚙.
     // Several switched-on openings show as one entry; picking another replaces them.
     const defaultMenu = (event) => {
