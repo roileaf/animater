@@ -17,7 +17,7 @@
 // Bodies drawing flies, town life and the tavern's murmur are shown through the immersion demos, which draw whatever the
 // switches say: so off, nothing is shown; on, the demo plays.
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, tool, animaterControls, appOpen, closeApp, showTools, frame, spot, gesture, onPractice, api, piece, inSheet, shut, revealTab, practiceRoom, practiceToken, walkTo, offAndOn, panelOn, freshField, openSection, panelSwitch, closePanel, PANEL, CLEAR, sky } from "./tour-kit.mjs";
+import { here, waitFor, point, tool, animaterControls, appOpen, closeApp, showTools, frame, spot, gesture, onPractice, api, piece, inSheet, shut, revealTab, practiceRoom, practiceToken, walkTo, releaseAll, offAndOn, panelOn, freshField, openSection, panelSwitch, closePanel, PANEL, CLEAR, sky } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, ensure, onField } from "./tour-demo.mjs";
 import { optionFor } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -53,6 +53,7 @@ const SHY_DEER = Object.freeze([9, 9]), PAST = Object.freeze([12, 9]);
 // A square with nothing on it (no region, no token): where the HUD's closer presses.
 const AWAY = Object.freeze([1, 1]);
 const FIELD_VIEW = Object.freeze([14, 9, 0.5]);
+const POND_VIEW = Object.freeze([POND.left + (POND.w - 1) / 2, POND.top + (POND.h - 1) / 2, 0.8]);
 
 // A rectangle of squares (col, row its top left; w by h), in scene pixels.
 function area({ left, top, w, h }) {
@@ -60,6 +61,12 @@ function area({ left, top, w, h }) {
   return { type: "rectangle", x: a.x - half, y: a.y - half, width: w * SIZE(), height: h * SIZE() };
 }
 const middle = ({ left, top, w, h }) => spot(left + (w - 1) / 2, top + (h - 1) / 2);
+// The point of the pond nearest `p` (the view's middle), half a square inside its edge; its middle when there is no `p`.
+function pondNearest(p) {
+  if (!Number.isFinite(p?.x) || !Number.isFinite(p?.y)) return middle(POND);
+  const a = area(POND), m = SIZE() / 2;
+  return { x: Math.min(a.x + a.width - m, Math.max(a.x + m, p.x)), y: Math.min(a.y + a.height - m, Math.max(a.y + m, p.y)) };
+}
 const first = (docs) => [].concat(docs ?? [])[0] ?? null;
 
 // The pond and the meadow, each made once by its key (Back and Replay find them again).
@@ -173,27 +180,47 @@ async function slide(hand, ctx, key, value, ms = 700) {
 // a right press ends a pick it asks for, then a left press closes it (a scene change closes it by itself).
 const HUD = "#animater-animal-hud";
 const hudTracked = new WeakSet();
+// A press of ours on the map (`fn`, which says whether the map saw it) that lands over a region may open that region's
+// panel: one that came with it is closed, never one the GM already had open. A press cut short (Next, Back, Stop out of
+// its pause) leaves its note (`strays`) for the closer and the next stage, which close what it opened.
+const strays = new WeakSet();
+function strayGone(ctx, pressed = true) {
+  if (!strays.has(ctx)) return;
+  strays.delete(ctx);
+  if (pressed && here(PANEL)) closePanel();
+}
+async function ownPress(ctx, fn) {
+  if (!here(PANEL)) strays.add(ctx);
+  const pressed = await fn();
+  strayGone(ctx, pressed);
+  return pressed;
+}
 async function hudAway(ctx) {
+  strayGone(ctx);
   if (!onPractice(ctx)) return;
   try {
-    let pressed = false;
-    if (here(`${HUD} .an-ahud-pick`)) pressed = await gesture(null, [spot(...AWAY)], { button: 2 });
-    if (here(HUD)) pressed = (await gesture(null, [spot(...AWAY)], { button: 0 })) || pressed;
-    // (A press that reached the map over a region may have opened its panel.)
-    if (pressed) closePanel();
+    if (here(`${HUD} .an-ahud-pick`)) await ownPress(ctx, () => gesture(null, [spot(...AWAY)], { button: 2 }));
+    if (here(HUD)) await ownPress(ctx, () => gesture(null, [spot(...AWAY)], { button: 0 }));
   } catch (error) { kit.quiet("the animal HUD put away", error); }
 }
 // The HUD opened by a right press on an animal near `p` (scene pixels): at it, then a third of a square each way. True
-// once it came. A press that finds no animal goes on to the map, where over a region it opens that region's panel: put
-// away again at once (and by the closer, and by the next stage).
+// once it came. A press that finds no animal goes on to the map, where over a region it may open that region's panel:
+// put away again (ownPress).
 async function hudNear(hand, ctx, mine, p) {
   if (!p) return false;
-  if (!hudTracked.has(ctx)) { hudTracked.add(ctx); ctx.track?.({ close: async () => { closePanel(); await hudAway(ctx); } }); }
+  if (!hudTracked.has(ctx)) { hudTracked.add(ctx); ctx.track?.({ close: () => hudAway(ctx) }); }
   const d = SIZE() * 0.3;
   for (const [dx, dy] of [[0, 0], [d, 0], [-d, 0], [0, d], [0, -d]]) {
-    if (!(await gesture(hand, [{ x: p.x + dx, y: p.y + dy }], { button: 2, onlyIf: () => onPractice(ctx) && mine() }))) return false;
-    if (await waitFor(hand, HUD, 10)) return true;
-    closePanel();
+    let came = false, went = false;
+    await ownPress(ctx, async () => {
+      if (!(await gesture(hand, [{ x: p.x + dx, y: p.y + dy }], { button: 2, onlyIf: () => onPractice(ctx) && mine() }))) return false;
+      went = true;
+      came = !!(await waitFor(hand, HUD, 10));
+      // (A HUD that came took the press: the map never saw it.)
+      return !came;
+    });
+    if (came) return true;
+    if (!went) return false;
   }
   return false;
 }
@@ -441,14 +468,21 @@ const OPTIONS = [
     } finally { if (mine()) await doorBack(doorOf(ctx)); }
   }, { view: ROOM_VIEW }),
   opt(above, "wildlifeLocal", (hand, ctx) => offAndOn(hand, ctx, "wildlifeLocal")),
-  // Off, a hawk's cry is not heard; on, it is, and a duck on the pond.
-  opt(above, "wildlifeSounds", (hand, ctx) => offOn(hand, ctx, "wildlifeSounds", async (on) => {
-    debug(ctx, "a hawk", (d) => d.wildlife?.voice?.("hawkCry"));
-    await hand.pause(1500);
-    if (!on) return;
-    debug(ctx, "a duck", (d) => d.wildlife?.voice?.("duckQuack", middle(POND)));
-    await hand.pause(1500);
-  })),
+  // Off, a hawk's cry is not heard; on, it is, and a duck on the pond. The camera on the pond and nothing selected, so the
+  // GM hears from the middle of the view (a selected token would be the listener), and the duck where the pond is nearest
+  // to it: within its reach (12 squares).
+  opt(above, "wildlifeSounds", async (hand, ctx) => {
+    releaseAll();
+    await frame(ctx, ...POND_VIEW);
+    await offOn(hand, ctx, "wildlifeSounds", async (on) => {
+      debug(ctx, "a hawk", (d) => d.wildlife?.voice?.("hawkCry"));
+      await hand.pause(1500);
+      if (!on) return;
+      releaseAll();
+      debug(ctx, "a duck", (d) => d.wildlife?.voice?.("duckQuack", pondNearest(globalThis.canvas?.stage?.pivot)));
+      await hand.pause(1500);
+    });
+  }),
   opt(above, "firefliesLocal", async (hand, ctx) => {
     ctx.clock({ hour: 21.5, season: "summer", weather: WARM_NIGHT });
     await hand.pause(1200);
@@ -458,6 +492,8 @@ const OPTIONS = [
     await hours(hand, ctx, 4.5, 7);
     await offAndOn(hand, ctx, "dawnChorusLocal");
   }),
+  // The debug api has no body without its flies (the demo lays both, and a real body is found only with the switch on):
+  // off shows the field with nothing on it, on shows the arrows, the flies and the crows.
   opt(above, "carrionLocal", (hand, ctx) => onlyOn(hand, ctx, "carrionLocal", "aftermath")),
   // Brute grown huge walks past a deer: on, it runs (a noise near him makes sure it does); off, it stays.
   opt(above, "giantsScare", async (hand, ctx, mine) => {

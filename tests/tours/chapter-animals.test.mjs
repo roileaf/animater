@@ -21,11 +21,14 @@ const ANIMALS_TOOL = '[data-tool="animaterAnimals"]';
 // its id, a sheet on the scene and on every region and wall made (every selector inside an open sheet answers; a region
 // sheet's Animater button opens the region panel), and Animater's debug api recording each call (immersionDemo hands
 // back an undo that counts). The GM's user flags are spied on.
-function lifeWorld({ hudComes = true } = {}) {
+function lifeWorld({ hudComes = true, missOpensPanel = false } = {}) {
   const w = fakeWorld({ values: { toolAnimals: false, wildlifeLocal: false, verminLocal: false, townLifeLocal: false } });
   const calls = [], flagWrites = [], sceneUpdates = [], undos = [], contextMenus = [];
   const canvas = Object.assign(globalThis.canvas, fakeCanvas(), { scene: w.scene });
   canvas.dimensions.size = 100;
+  // The camera: the view's middle is the stage's pivot, moved by each pan.
+  canvas.stage = { pivot: { x: 0, y: 0 } };
+  canvas.animatePan = async (to) => { canvas.stage.pivot = { x: to.x, y: to.y }; };
   const apps = globalThis.foundry.applications.instances;
   const state = { aim: false, placed: 0, hud: false, pick: null, orders: [], regionPanel: false, panelPresses: [] };
   const view = canvas.app.view, dispatch = view.dispatchEvent.bind(view);
@@ -37,7 +40,7 @@ function lifeWorld({ hudComes = true } = {}) {
       else if (e.button === 0 && state.hud) state.hud = false;
       else if (e.button === 2) state.armed = true;
     }
-    if (e.type === 'pointerup' && e.button === 2 && state.armed) { state.armed = false; if (hudComes) state.hud = true; }
+    if (e.type === 'pointerup' && e.button === 2 && state.armed) { state.armed = false; if (hudComes) state.hud = true; else if (missOpensPanel) state.regionPanel = true; }
     return dispatch(e);
   };
   w.game.user.flags = { animater: { prefabs: [{ name: 'Inn' }], ownArt: [{ url: 'mine.webp' }] } };
@@ -46,7 +49,7 @@ function lifeWorld({ hudComes = true } = {}) {
   w.game.modules.get('animater').api.debug = {
     verminHere: (count) => { calls.push(['verminHere', count, canvas.scene?.id]); return count; },
     wildlife: {
-      voice: (kind, at) => { calls.push(['voice', kind, at, canvas.scene?.id]); },
+      voice: (kind, at) => { calls.push(['voice', kind, at, { pivot: { ...canvas.stage.pivot }, selected: canvas.tokens.controlled.length }, canvas.scene?.id]); },
       noise: (x, y, radius) => { calls.push(['noise', x, y, radius, canvas.scene?.id]); },
     },
     immersionDemo: (id) => { calls.push(['immersionDemo', id, canvas.scene?.id]); const undo = { id, n: 0 }; undos.push(undo); return { note: id, undo: () => { undo.n++; } }; },
@@ -249,6 +252,42 @@ test('Stop while the animal HUD asks for a spot ends the pick and closes the HUD
     assert.equal(w.state.pick, null, 'no pick left');
     assert.equal(w.state.hud, false, 'no HUD left');
     assert.deepEqual(w.state.orders.filter(([o]) => o === 'go'), [], 'no animal sent anywhere by the closer');
+  } finally { w.restore(); }
+});
+
+test('the duck quacks within its reach of the listener the engine uses: the view\'s middle, nothing selected', async () => {
+  const w = lifeWorld();
+  try {
+    // A token the GM had selected would be the listener instead.
+    w.aria.object.control();
+    await ANIMALS_STEPS.find((s) => s.row === 'wildlifeSounds').show(w.hand, w.ctx);
+    const ducks = w.calls.filter(([n, k]) => n === 'voice' && k === 'duckQuack');
+    assert.equal(ducks.length, 1, 'one duck, on the on pass');
+    const [, , at, { pivot, selected }] = ducks[0];
+    assert.equal(selected, 0, 'no token is the listener');
+    // duckQuack's reach in main.mjs's WILD_SOUND, in squares of 100 px.
+    const reach = Number(/duckQuack: \{[^}]*reach: (\d+)/.exec(readFileSync(new URL('../../scripts/main.mjs', import.meta.url), 'utf8'))[1]) * 100;
+    assert.ok(Math.hypot(at.x - pivot.x, at.y - pivot.y) < reach * 0.75, `the duck at ${at.x},${at.y} is well within ${reach} px of the view's middle ${pivot.x},${pivot.y}`);
+    const [pond] = w.tagged('animal-pond'), s = pond.shapes[0];
+    assert.ok(at.x > s.x && at.x < s.x + s.width && at.y > s.y && at.y < s.y + s.height, 'on the pond');
+  } finally { w.restore(); }
+});
+
+test('a region panel a missed right press opened is closed, one the GM had open is left', async () => {
+  const w = lifeWorld({ hudComes: false, missOpensPanel: true });
+  try {
+    const hudStep = ANIMALS_STEPS.filter((s) => s.kind === 'setup')[2];
+    await hudStep.show(w.hand, w.ctx);
+    assert.equal(w.state.regionPanel, false, 'the panel the press opened is closed again');
+    // The GM's own panel open before the press: the stage's freshField closes leftovers as every chapter's does, so the
+    // panel is opened after the stage (at the step's first pause, before its first right press), as the GM would mid-step.
+    const pause = w.hand.pause;
+    let opened = false;
+    w.hand.pause = async (...a) => { if (!opened) { opened = true; assert.ok(!w.did.some(([n]) => n === 'moveTo'), 'before any press'); w.state.regionPanel = true; } return pause(...a); };
+    w.did.length = 0;
+    await hudStep.show(w.hand, w.ctx);
+    assert.ok(opened);
+    assert.equal(w.state.regionPanel, true, "the GM's panel is left open");
   } finally { w.restore(); }
 });
 
