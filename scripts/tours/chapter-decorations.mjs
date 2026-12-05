@@ -111,10 +111,12 @@ const shutOurs = (ctx) => (asked.has(ctx) ? shutRepairs() : undefined);
 async function stage(ctx) {
   await freshField(kit, ctx);
   if (brushBarOurs(ctx)) closeBrushBar();
-  // Lay, never Lift: a step cut while Lift was picked leaves it remembered, and a stroke would then cut and upload.
-  setBrushLift(false);
   await shutOurs(ctx);
   if (!onPractice(ctx)) return false;
+  // Lay, never Lift: a step cut while Lift was picked leaves it remembered, and a stroke would then cut and upload. The
+  // bar's choices are snapshotted first (once a play), so Stop gives the GM back their own Lift.
+  trackBrushBar(ctx);
+  setBrushLift(false);
   if (ctx.scene.flags?.[ID]?.breakableProps !== true) await safe("Breakable props", () => ctx.scene.update({ [`flags.${ID}.breakableProps`]: true }));
   await safe("the plain meadow", () => plainMeadow(ctx));
   await safe("a clean field", () => brushRegionsGone(ctx));
