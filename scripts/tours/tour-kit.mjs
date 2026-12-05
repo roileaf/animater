@@ -144,49 +144,42 @@ export async function workspaceAt(hand, ctx, page) {
 }
 
 // ---- tokens on the practice scene
-// A demo on the canvas with the windows over it minimized, the tour's and the GM's alike (minimizing keeps their drafts;
-// nothing is re-rendered), all but `keep` (a window the demo points into, the settings beside it). Each comes back as it
-// was however the demo ends: Next, Back and Stop throw Interrupted out of its pauses. Seen live: the workspace a step
-// before had opened sat over the token, and the hover demo played unseen.
-// Only framed windows: the registry also holds Foundry's own frameless interface (sidebar, hotbar, controls). Their
-// animations are given a moment, not awaited: seen live, a minimize in a background tab never finished and held the step.
-// Interrupted steps overlap: the step before ends (its finally) while the next one's demo has begun, and Foundry's
-// minimize and maximize don't guard against each other (seen live: a minimize mid-maximize read the collapsed size as
-// the window's own and the window came back 52px tall). So a window minimized here is held by count, one hold per demo
-// running, and comes back only when the last lets go; its minimize and maximize run one after another, never at once.
-const SETTLE_MS = 1200;
-const capped = (p) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise((r) => setTimeout(r, SETTLE_MS))]);
-const held = new Map(), busy = new Map();
-const queue = (app, fn) => {
-  const next = capped(busy.get(app)).then(fn).catch(() => {});
-  busy.set(app, next);
-  void next.then(() => { if (busy.get(app) === next) busy.delete(app); });
-  return capped(next);
-};
-// Older windows (a system's item sheet, seen live with PF2e's) live in ui.windows and keep the flag as _minimized.
-const isMin = (a) => a.minimized ?? a._minimized ?? false;
+// A demo on the canvas with the windows over it hidden, the tour's and the GM's alike, all but `keep` (a window the demo
+// points into, the settings beside it). Each comes back as it was however the demo ends: Next, Back and Stop throw
+// Interrupted out of its pauses. Seen live: the workspace a step before had opened sat over the token, and the hover
+// demo played unseen.
+// Hidden, not minimized: Foundry's minimize animates through requestAnimationFrame, which stops in a tab that isn't
+// drawing, and its minimize and maximize don't guard against each other. Seen live, twice: a late minimize finished
+// after the maximize and the window came back 52px tall for good. visibility touches nothing of the window's own (its
+// size, its drafts, its state), and a hidden window takes no clicks.
+// Only framed windows: the registry also holds Foundry's own frameless interface (sidebar, hotbar, controls).
+// Interrupted steps overlap (the step before ends while the next one's demo has begun), so a window is held by count,
+// one hold per demo running, and shows again only when the last lets go.
+const held = new Map(), was = new Map();
+// Older windows (a system's item sheet, seen live with PF2e's) live in ui.windows, their element wrapped by jQuery.
+const elementOf = (a) => { const el = a?.element?.[0] ?? a?.element; return el?.style ? el : null; };
 export async function onCanvas(fn, { keep = [] } = {}) {
-  const v2 = [...(globalThis.foundry?.applications?.instances?.values?.() ?? [])]
-    .filter((a) => a?.rendered && a.hasFrame !== false && a.options?.window?.minimizable !== false);
-  const v1 = Object.values(globalThis.ui?.windows ?? {}).filter((a) => a?.rendered && a.options?.minimizable !== false && a.options?.popOut !== false);
-  // A window another demo holds is minimized by this module, not by the GM: held again.
-  const apps = [...new Set([...v2, ...v1])].filter((a) => (held.has(a) || !isMin(a)) && typeof a.minimize === "function" && !keep.includes(a));
-  for (const a of apps) held.set(a, (held.get(a) ?? 0) + 1);
+  const v2 = [...(globalThis.foundry?.applications?.instances?.values?.() ?? [])].filter((a) => a?.rendered && a.hasFrame !== false);
+  const v1 = Object.values(globalThis.ui?.windows ?? {}).filter((a) => a?.rendered && a.options?.popOut !== false);
+  const els = [...new Set([...v2, ...v1].filter((a) => !keep.includes(a)).map(elementOf).filter(Boolean))];
+  for (const el of els) {
+    const n = held.get(el) ?? 0;
+    if (!n) { was.set(el, el.style.visibility); el.style.visibility = "hidden"; }
+    held.set(el, n + 1);
+  }
   try {
-    await capped(Promise.all(apps.map((a) => queue(a, () => { if (held.has(a) && !isMin(a)) return a.minimize(); }))));
     return await fn();
   } finally {
-    const back = [];
-    for (const a of apps) {
-      const left = (held.get(a) ?? 1) - 1;
-      if (left > 0) { held.set(a, left); continue; }
-      held.delete(a);
-      back.push(queue(a, () => { if (!held.has(a) && a.rendered && isMin(a)) return a.maximize(); }));
+    for (const el of els) {
+      const left = (held.get(el) ?? 1) - 1;
+      if (left > 0) { held.set(el, left); continue; }
+      held.delete(el);
+      el.style.visibility = was.get(el) ?? "";
+      was.delete(el);
     }
-    await capped(Promise.all(back));
   }
 }
-export const hover =(token, on) => { if (token?.object) globalThis.Hooks?.callAll?.("hoverToken", token.object, on); };
+export const hover = (token, on) => { if (token?.object) globalThis.Hooks?.callAll?.("hoverToken", token.object, on); };
 export const toScreen = (p) => globalThis.canvas?.clientCoordinatesFromCanvas?.(p) ?? null;
 
 // ---- dialogs and the map
