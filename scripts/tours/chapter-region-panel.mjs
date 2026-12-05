@@ -12,7 +12,7 @@
 import { ID } from "../core/model.mjs";
 import { kindFlags } from "../ui/region-panel-model.mjs";
 import { waterKindFlags } from "../engines/motion/region-steps.mjs";
-import { here, waitFor, point, piece, inSheet, resetPracticeTokens, panelOn, closePanel, openSection, panelSeg, panelSwitch, panelChoose, appOpen, closeApp, PANEL, CLEAR } from "./tour-kit.mjs";
+import { here, waitFor, point, piece, inSheet, resetPracticeTokens, panelOn, freshField, openSection, panelSeg, panelSwitch, panelChoose, appOpen, closeApp, PANEL, CLEAR } from "./tour-kit.mjs";
 import { demoKit, clickIf } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 
@@ -59,10 +59,8 @@ async function plain(ctx, make, want) {
 // Every step starts a new turn from the same field: no panel or steps window open, the pieces there and plain, Aria
 // and Brute home, a clear late morning.
 async function staged(hand, ctx) {
-  kit.begin(ctx);
   // A panel a cut step left open (its finally runs late, and no longer counts as current) is closed here.
-  closePanel();
-  for (const [what, make] of [["the yard", yard], ["the inlet", inlet], ["the jetty", jetty], ["the stage", stage]]) await safe(what, () => make(ctx));
+  await freshField(kit, ctx, [["the yard", yard], ["the inlet", inlet], ["the jetty", jetty], ["the stage", stage]]);
   // So is the yard's steps window a cut Steps step left open.
   await safe("the steps window", async () => { const doc = await first(yard, ctx); if (doc) await closeApp(`${ID}-steps-${doc.id}`); });
   await safe("the yard", () => plain(ctx, yard, PLAIN.yard));

@@ -1136,3 +1136,21 @@ test('paced shows a pace setting at its quick end, then its slow end, then puts 
   assert.ok(clocks.some((c) => c.ground.ice === 1), 'done at the quick end');
   assert.ok(clocks.at(-1).ground.ice <= 0.1, 'barely begun at the slow end');
 });
+
+test('freshField begins a new turn, closes a panel a cut step left open, then makes each piece, going on past one that fails', async () => {
+  const { freshField } = await import('../../scripts/tours/tour-kit.mjs');
+  const order = [];
+  const kit = {
+    begin: (ctx) => order.push(['begin', ctx.id]),
+    safe: async (what, fn) => { try { return await fn(); } catch { order.push(['skipped', what]); return undefined; } },
+  };
+  const close = { click: () => order.push(['close']) };
+  await withGlobals({ document: { querySelector: (s) => (s === '.an-region-panel .an-rp-close[aria-label="Close"]' ? close : null) } }, async () => {
+    await freshField(kit, { id: 'play' }, [
+      ['the pond', (ctx) => order.push(['make', 'pond', ctx.id])],
+      ['the rock', () => { throw new Error('no scene'); }],
+      ['the ship', () => order.push(['make', 'ship'])],
+    ]);
+  });
+  assert.deepEqual(order, [['begin', 'play'], ['close'], ['make', 'pond', 'play'], ['skipped', 'the rock'], ['make', 'ship']]);
+});

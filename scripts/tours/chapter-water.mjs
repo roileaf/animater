@@ -11,7 +11,7 @@
 import { ID } from "../core/model.mjs";
 import { kindFlags } from "../ui/region-panel-model.mjs";
 import { waterKindFlags } from "../engines/motion/region-steps.mjs";
-import { here, waitFor, point, piece, fieldBeside, SETTINGS, inSheet, walkTo, ends, lookAt, practiceToken, resetPracticeTokens, panelOn, closePanel, openSection, panelSeg, panelSwitch, panelChoose, paced, PANEL, CLEAR, RAIN, SNOW } from "./tour-kit.mjs";
+import { here, waitFor, point, piece, fieldBeside, SETTINGS, inSheet, walkTo, ends, lookAt, practiceToken, resetPracticeTokens, panelOn, freshField, openSection, panelSeg, panelSwitch, panelChoose, paced, PANEL, CLEAR, RAIN, SNOW } from "./tour-kit.mjs";
 import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -44,9 +44,7 @@ const falls = region("falls", "Practice falls", rect(900, 200, 200, 200), { ...w
 const tile = (tag, src, box, flags) => (ctx) => piece(ctx, "Tile", tag, [{ texture: { src }, ...box, flags: { [ID]: flags } }]);
 const rock = tile("rock", "icons/svg/mountain.svg", { x: 2250, y: 800, width: 200, height: 200 }, { wavesBreak: true });
 const ship = tile("ship", "icons/svg/anchor.svg", { x: 2550, y: 500, width: 300, height: 200 }, { rocksWithSea: true });
-async function pieces(ctx) {
-  for (const [what, make] of [["the pond", pond], ["the river", river], ["the sea", sea], ["the waterfall", falls], ["the rock", rock], ["the ship", ship]]) await safe(what, () => make(ctx));
-}
+const PIECES = Object.freeze([["the pond", pond], ["the river", river], ["the sea", sea], ["the waterfall", falls], ["the rock", rock], ["the ship", ship]]);
 const first = async (make, ctx) => [].concat((await safe("a practice piece", () => make(ctx))) ?? [])[0] ?? null;
 
 // The pond as it was made: still water, no depth, way or current of its own, reflecting, no drips. The panel steps
@@ -65,20 +63,18 @@ async function ringOff(ctx) {
 }
 
 // Every step starts a new turn from the same late morning: no region panel left open (a step cut by Next or Back closes
-// its own only while it is current, and by then this run is), the camera back on the practice tokens after the show's
-// whole-field view, the pieces there, the pond plain, Aria and Brute home, eleven
+// its own only while it is current, and by then this run is), the pieces there, the camera back on the practice tokens
+// after the show's whole-field view, the pond plain, Aria and Brute home, eleven
 // o'clock under a clear sky with no wet, snow or ice on the ground. Every water look is drawn from Balanced quality up:
 // Full for the chapter, through the layer.
 async function stage(hand, ctx) {
-  kit.begin(ctx);
-  closePanel();
+  await freshField(kit, ctx, PIECES);
   if (wide.has(ctx)) {
     wide.delete(ctx);
     const edge = here(SETTINGS)?.getBoundingClientRect?.()?.left;
     await fieldBeside(ctx, Number.isFinite(edge) && edge > 0 ? edge : globalThis.innerWidth ?? 1600);
   }
   await fullQuality(ctx);
-  await pieces(ctx);
   await safe("the pond", () => plainPond(ctx));
   await safe("the practice tokens", () => resetPracticeTokens(ctx));
   await safe("Aria's ring", () => ringOff(ctx));

@@ -604,6 +604,14 @@ export async function regionPanel(hand, ctx, region) {
     return await waitFor(hand, PANEL);
   } finally { await shut(sheet); }
 }
+// How the stage of a chapter with region panels starts: a new turn of the chapter's play (`kit` is its demoKit, passed in
+// since tour-demo imports this file), no panel a cut step left open (its finally runs late and no longer counts as
+// current), then its practice pieces made or found again: [what, make(ctx)] pairs, one that fails noted and passed by.
+export async function freshField(kit, ctx, pieces = []) {
+  kit.begin(ctx);
+  closePanel();
+  for (const [what, make] of pieces) await kit.safe(what, () => make(ctx));
+}
 // A region's panel opened as regionPanel opens it, with the camera first on `at` when given (the panel opens by the
 // region on screen), a look inside (`look()`), then closed by its Close button however the step ends, while the run is
 // current: `mine` is the chapter's turn check (demoKit's mine(ctx), taken at the step's start), since a later step may
