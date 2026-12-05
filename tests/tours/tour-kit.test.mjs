@@ -498,12 +498,22 @@ test("optionStep copies the row's when and turns on the row's own local switch",
 test("optionStep with a field turns the row's world switch on first, and a switch already on is left alone", async () => {
   const w = fakeWorld({ values: { heroPointGlowLocal: true, heroPointGlow: false } });
   try {
-    const step = optionStep('players', 'heroPointGlow', 'mythicPointGlow', async () => {}, { explainOnly: true });
+    const step = optionStep('players', 'heroPointGlow', 'mythicPointGlow', async () => {});
     assert.equal(step.field, 'mythicPointGlow');
-    assert.equal(step.explainOnly, true);
     await step.show(fakeHand().hand, w.ctx);
     await step.show(fakeHand().hand, w.ctx);
     assert.deepEqual(w.sets, [['heroPointGlow', true]]);
+  } finally { w.restore(); }
+});
+
+test("an explain-only optionStep only points: it turns no switch on, local or world", async () => {
+  const w = fakeWorld({ values: { waitForDice: false, heroPointGlowLocal: false, heroPointGlow: false } });
+  try {
+    const own = optionStep('combat', 'waitForDice', null, async () => {}, { explainOnly: true });
+    assert.equal(own.explainOnly, true);
+    await own.show(fakeHand().hand, w.ctx);
+    await optionStep('players', 'heroPointGlow', 'mythicPointGlow', async () => {}, { explainOnly: true }).show(fakeHand().hand, w.ctx);
+    assert.deepEqual(w.sets, []);
   } finally { w.restore(); }
 });
 
