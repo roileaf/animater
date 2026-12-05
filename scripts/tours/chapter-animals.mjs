@@ -206,11 +206,13 @@ async function hudAway(ctx) {
 // The HUD opened by a right press on an animal near `p` (scene pixels): at it, then a third of a square each way. True
 // once it came. A press that finds no animal goes on to the map, where over a region it may open that region's panel:
 // put away again (ownPress).
-async function hudNear(hand, ctx, mine, p) {
+async function hudNear(hand, ctx, mine, p, { exact = false } = {}) {
   if (!p) return false;
   if (!hudTracked.has(ctx)) { hudTracked.add(ctx); ctx.track?.({ close: () => hudAway(ctx) }); }
   const d = SIZE() * 0.3;
-  for (const [dx, dy] of [[0, 0], [d, 0], [-d, 0], [0, d], [0, -d]]) {
+  for (const [dx, dy] of exact ? [[0, 0]] : [[0, 0], [d, 0], [-d, 0], [0, d], [0, -d]]) {
+    // Never on a token: a right press there is the token's own (Foundry's token HUD), not the animal's.
+    if (onToken({ x: p.x + dx, y: p.y + dy })) continue;
     let came = false, went = false;
     await ownPress(ctx, async () => {
       if (!(await gesture(hand, [{ x: p.x + dx, y: p.y + dy }], { button: 2, onlyIf: () => onPractice(ctx) && mine() }))) return false;
@@ -232,10 +234,20 @@ async function order(hand, ctx, mine, action, at) {
   await hand.pause(2500);
   return true;
 }
-// Round a token, off it (a right press on the token itself is the token's own): where an animal following it stands.
-const roundToken = (c) => (c ? [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => ({ x: c.x + x * SIZE() * 0.8, y: c.y + y * SIZE() * 0.8 })) : []);
-async function hudRound(hand, ctx, mine, c) {
-  for (const p of roundToken(c)) if (await hudNear(hand, ctx, mine, p)) return true;
+// Whether a scene point is on a token (its box, a little margin): the engine leaves such a right press to Foundry.
+const onToken = (p) => (globalThis.canvas?.tokens?.placeables ?? []).some((t) => t.visible !== false && p.x >= t.x - 4 && p.y >= t.y - 4 && p.x <= t.x + (t.w ?? SIZE()) + 4 && p.y <= t.y + (t.h ?? SIZE()) + 4);
+// Round a token, off it, where an animal following it stands: the engine stops it about a square short of the token, on
+// the side it came from (`from`), so that side first, a little either way and nearer and further; then the other sides.
+function roundToken(c, from) {
+  if (!c) return [];
+  const toward = from ? Math.atan2(from.y - c.y, from.x - c.x) : Math.PI / 2, out = [];
+  for (const turn of [0, 0.45, -0.45, 0.9, -0.9]) for (const r of [1, 1.3, 0.8, 1.6]) out.push({ x: c.x + Math.cos(toward + turn) * r * SIZE(), y: c.y + Math.sin(toward + turn) * r * SIZE() });
+  for (const turn of [Math.PI / 2, -Math.PI / 2, Math.PI]) out.push({ x: c.x + Math.cos(toward + turn) * SIZE(), y: c.y + Math.sin(toward + turn) * SIZE() });
+  return out.filter((p) => !onToken(p));
+}
+async function hudRound(hand, ctx, mine, c, from) {
+  // The points are close enough together (the engine picks within 0.45 of a square) to press each once.
+  for (const p of roundToken(c, from)) if (await hudNear(hand, ctx, mine, p, { exact: true })) return true;
   return false;
 }
 
@@ -388,9 +400,9 @@ const SETUP = [
         if (!(await hudNear(hand, ctx, mine, spot(...GO_TO)))) return;
         const a = centre(aria(ctx));
         if (!(await order(hand, ctx, mine, "follow", a))) return;
-        if (!(await hudRound(hand, ctx, mine, centre(aria(ctx))))) return;
+        if (!(await hudRound(hand, ctx, mine, centre(aria(ctx)), spot(...GO_TO)))) return;
         if (!(await order(hand, ctx, mine, "release"))) return;
-        if (await hudRound(hand, ctx, mine, centre(aria(ctx)))) await order(hand, ctx, mine, "remove");
+        if (await hudRound(hand, ctx, mine, centre(aria(ctx)), spot(...GO_TO))) await order(hand, ctx, mine, "remove");
       });
     } finally { if (mine()) await hudAway(ctx); }
   }),

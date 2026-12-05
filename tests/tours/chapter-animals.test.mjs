@@ -40,7 +40,8 @@ function lifeWorld({ hudComes = true, missOpensPanel = false } = {}) {
       else if (e.button === 0 && state.hud) state.hud = false;
       else if (e.button === 2) state.armed = true;
     }
-    if (e.type === 'pointerup' && e.button === 2 && state.armed) { state.armed = false; if (hudComes) state.hud = true; else if (missOpensPanel) state.regionPanel = true; }
+    if (e.type === 'pointerup' && e.button === 2 && state.armed) { state.armed = false; if (hudComes && (state.hudLimit === undefined || state.hudLimit-- > 0)) state.hud = true; else if (missOpensPanel) state.regionPanel = true; }
+    if (e.type === 'pointerdown' && e.button === 2) state.rightAt = [...(state.rightAt ?? []), { x: e.clientX, y: e.clientY }];
     return dispatch(e);
   };
   w.game.user.flags = { animater: { prefabs: [{ name: 'Inn' }], ownArt: [{ url: 'mine.webp' }] } };
@@ -252,6 +253,22 @@ test('Stop while the animal HUD asks for a spot ends the pick and closes the HUD
     assert.equal(w.state.pick, null, 'no pick left');
     assert.equal(w.state.hud, false, 'no HUD left');
     assert.deepEqual(w.state.orders.filter(([o]) => o === 'go'), [], 'no animal sent anywhere by the closer');
+  } finally { w.restore(); }
+});
+
+test('looking for the animal that follows Aria, no right press lands on a token (that would be Foundry\'s token HUD)', async () => {
+  const w = lifeWorld();
+  try {
+    // The tokens as the engine's tokenUnder sees them: their boxes where their documents stand (read at press time).
+    const box = (d) => ({ visible: true, get x() { return d.x; }, get y() { return d.y; }, w: 100 * (d.width ?? 1), h: 100 * (d.height ?? 1) });
+    globalThis.canvas.tokens.placeables = [box(w.aria), box(w.brute)];
+    // The deer's HUD and the Go spot's come; round Aria nothing answers, so the whole search is pressed.
+    w.state.hudLimit = 2;
+    await ANIMALS_STEPS.filter((s) => s.kind === 'setup')[2].show(w.hand, w.ctx);
+    const presses = w.state.rightAt ?? [];
+    assert.ok(presses.length > 4, 'the search round Aria was pressed');
+    const on = presses.filter((p) => globalThis.canvas.tokens.placeables.some((t) => p.x >= t.x && p.y >= t.y && p.x <= t.x + t.w && p.y <= t.y + t.h));
+    assert.deepEqual(on, [], 'no right press on a token');
   } finally { w.restore(); }
 });
 
