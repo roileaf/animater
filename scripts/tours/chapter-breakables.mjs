@@ -65,9 +65,18 @@ async function until(hand, fn, tries = 30) {
   return fn();
 }
 
-// ---- the sheets the chapter opens (closed unsaved; the next stage closes one a cut step left)
+// ---- the sheets the chapter opens (closed unsaved; the next stage closes one a cut step left). Each goes to the runner
+// once per play BEFORE its render: a Stop while it draws still closes it.
 const opened = new WeakMap();
-const keepSheet = (ctx, doc) => { if (doc?.sheet) { if (!opened.has(ctx)) opened.set(ctx, new Set()); opened.get(ctx).add(doc.sheet); } };
+function keepSheet(ctx, doc) {
+  const sheet = doc?.sheet;
+  if (!sheet) return;
+  if (!opened.has(ctx)) opened.set(ctx, new Set());
+  const mine = opened.get(ctx);
+  if (mine.has(sheet)) return;
+  mine.add(sheet);
+  ctx.track?.({ close: async () => { try { await sheet.close?.(); } catch { /* closed */ } } });
+}
 async function shutSheets(ctx) { for (const sheet of opened.get(ctx) ?? []) await shut(sheet); }
 // A wall or tile's configuration on the tab holding Animater's fieldset `set`, a look inside (`look(sel)`, `sel` the
 // fieldset's selector), closed unsaved however it ends, while the run is current.
@@ -117,11 +126,20 @@ async function hudPress(hand, ctx, tile) {
 
 // ---- Breach wall (main.mjs aimBreach): armed by its button, ended by any press on the map; a right press cancels it
 const armed = new WeakSet(), aimTracked = new WeakSet();
+// The engine keeps its aim to itself, so the play notes when it armed one and when its press ended it. A right press only
+// while this play's aim is armed and the practice scene is on screen (a scene change tears the aim down by itself).
 const cancelAim = () => gesture(null, [spot(1, 1)], { button: 2 });
 async function disarm(ctx) {
   if (!armed.has(ctx)) return;
   armed.delete(ctx);
+  if (!onPractice(ctx)) return;
   try { await cancelAim(); } catch { /* no canvas */ }
+}
+// ---- what the Decorations chapter's brush laid on this field (its own decoration regions, not tour pieces): taken off
+// again, so the room does not stand among another chapter's strokes.
+async function strokesGone(ctx) {
+  const ids = [...(ctx.scene?.regions ?? [])].filter((d) => d?.flags?.[ID]?.decor && d.flags[ID].tourPiece === undefined).map((d) => d.id);
+  if (ids.length && onPractice(ctx)) await ctx.scene.deleteEmbeddedDocuments?.("Region", ids);
 }
 
 // ---- the Tidy up palette and the Repair broken props confirm (DialogV2s found by their titles)
@@ -156,8 +174,10 @@ async function stage(ctx) {
   const own = ctx.scene.flags?.[ID] ?? {}, want = { breakableProps: true, breakWalls: true, propMissChance: 25 };
   const change = Object.fromEntries(Object.entries(want).filter(([k, v]) => own[k] !== v).map(([k, v]) => [`flags.${ID}.${k}`, v]));
   if (Object.keys(change).length) await safe("the Breaking switches", () => ctx.scene.update(change));
+  await safe("a field clear of brush strokes", () => strokesGone(ctx));
   const pieces = await field(ctx);
-  if (hurt(ctx, pieces)) await safe("the repair", () => api()?.debug?.repairProps?.());
+  // repairProps acts on the scene on screen: asked only while that is still the practice scene.
+  if (hurt(ctx, pieces) && onPractice(ctx)) await safe("the repair", () => api()?.debug?.repairProps?.());
   await showTools(ctx, ["toolRepairProps", "toolBreachWall"]);
   await frame(ctx, L + 4, T + 3, 0.8);
   return pieces;
@@ -266,12 +286,12 @@ const SETUP = [
       if (await hudPress(hand, ctx, props.barrel)) await hand.pause(1200);
     } finally { if (mine()) hudOff(); }
   }),
-  step("setup", "The GM's Shift+right-click on a door smashes it; players right-click to force it, pick its lock or attack it.", async (hand, ctx, { walls }) => {
+  step("setup", "The GM's Shift+right-click on a door smashes it; players right-click to force it, pick its lock or attack it.", async (hand, ctx, { walls }, mine) => {
     const mid = middle(walls.door);
     if (!mid || !onPractice(ctx)) return;
     await onField(async () => {
-      // Always with Shift: the GM's own smash, never a Force open.
-      await gesture(hand, [mid], { button: 2, shiftKey: true });
+      // Always with Shift: the GM's own smash, never a Force open. Checked again once the hand is there.
+      await gesture(hand, [mid], { button: 2, shiftKey: true, onlyIf: () => onPractice(ctx) && mine() });
       await hand.pause(1500);
       if (!wallBroken(walls.door)) await breakWall(hand, ctx, walls.door, { kind: "smash" });
       else await hand.pause(1200);
@@ -290,9 +310,8 @@ const SETUP = [
       await hand.pause(600);
       if (!onPractice(ctx)) return;
       await onField(async () => {
-        // The press breaches the wall and ends the aim.
-        await gesture(hand, [at]);
-        armed.delete(ctx);
+        // The press breaches the wall and ends the aim (only once the hand is there, still on the practice scene and current).
+        if (await gesture(hand, [at], { onlyIf: () => onPractice(ctx) && mine() })) armed.delete(ctx);
         await hand.pause(2000);
       });
     } finally { if (mine()) await disarm(ctx); }

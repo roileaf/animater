@@ -37,6 +37,12 @@ function breakWorld({ systemId = 'pf2e' } = {}) {
   canvas.tokens.activate = () => { layers.push('tokens'); };
   w.scene.tiles = [];
   w.scene.tiles.get = (id) => w.scene.tiles.find((t) => t.id === id);
+  const deleted = [];
+  w.scene.deleteEmbeddedDocuments = async (type, ids) => {
+    deleted.push([type, ids]);
+    if (type === 'Region') w.scene.regions = w.scene.regions.filter((d) => !ids.includes(d.id));
+    return ids;
+  };
   const sheets = [];
   const sheetOf = (id) => { const s = { id, rendered: false, async render() { s.rendered = true; return s; }, async close() { s.rendered = false; } }; sheets.push(s); return s; };
   w.scene.sheet = sheetOf('SceneConfig-practice');
@@ -106,7 +112,7 @@ function breakWorld({ systemId = 'pf2e' } = {}) {
   Object.defineProperty(globalThis, 'ui', { value: ui, configurable: true, writable: true });
   const restore = () => { if (savedUi) Object.defineProperty(globalThis, 'ui', savedUi); else delete globalThis.ui; w.restore(); };
   const tagged = (list, tag) => list.filter((d) => d.flags?.animater?.tourPiece === tag);
-  return { ...w, canvas, log, calls, flagWrites, renders, layers, state, sheets, tidy, confirm, hand, did, ids, tagged, restore };
+  return { ...w, canvas, log, calls, deleted, flagWrites, renders, layers, state, sheets, tidy, confirm, hand, did, ids, tagged, restore };
 }
 const clicksOf = (w) => w.did.filter(([n]) => n === 'click').map(([, s]) => s);
 
@@ -292,5 +298,73 @@ test('a Breach wall aim a cut step left armed is cancelled by the next stage', a
     await assert.rejects(BREAKABLES_STEPS[9].show(w.hand, w.ctx), /cut/);
     assert.equal(w.state.aim, false);
     assert.equal(w.log.filter(([k, type, button]) => k === 'view' && type === 'pointerdown' && button === 2).length, 1, 'cancelled once: the late finally leaves it');
+  } finally { w.restore(); }
+});
+
+// ---- fix round 1
+test('a config sheet is with the runner before it draws: a Stop mid-render still closes it', async () => {
+  const w = breakWorld();
+  try {
+    await BREAKABLES_STEPS[0].show(w.hand, w.ctx);
+    const [door] = w.tagged(w.scene.walls, 'door');
+    const sheet = door.sheet;
+    let finish = null;
+    sheet.render = () => new Promise((resolve) => { finish = () => { sheet.rendered = true; resolve(sheet); }; });
+    const run = BREAKABLES_STEPS[3].show(w.hand, w.ctx);
+    for (let i = 0; i < 50 && !finish; i++) await new Promise((r) => setImmediate(r));
+    assert.ok(finish, 'the door config is drawing');
+    const closers = [...w.tracked];
+    finish();
+    // Stop: the runner closes what it held while the sheet drew (openSheet tracks it only after the render).
+    assert.ok(!closers.includes(sheet), 'openSheet had not tracked it yet');
+    for (const c of closers) await c?.close?.();
+    assert.equal(sheet.rendered, false, 'the door config closed');
+    await run.catch(() => {});
+  } finally { w.restore(); }
+});
+
+test("the stage takes the Decorations brush strokes off the field, keeping tour pieces and the GM's regions", async () => {
+  const w = breakWorld();
+  try {
+    await w.scene.createEmbeddedDocuments('Region', [
+      { name: 'Decorations', flags: { animater: { decor: { on: true, brushed: [{ kind: 'oak' }] } } } },
+      { name: 'Animater practice meadow', flags: { animater: { decor: { on: true }, tourPiece: 'meadow' } } },
+      { name: "The GM's weather", flags: { animater: { weather: 'rain' } } },
+    ]);
+    await BREAKABLES_STEPS[0].show(w.hand, w.ctx);
+    assert.deepEqual(w.scene.regions.map((r) => r.name).sort(), ['Animater practice meadow', "The GM's weather"]);
+    assert.equal(w.deleted.length, 1);
+  } finally { w.restore(); }
+});
+
+test('the repair, the presses on the map and the aim cancel wait for the practice scene', async () => {
+  const w = breakWorld();
+  try {
+    await BREAKABLES_STEPS[6].show(w.hand, w.ctx);
+    // The scene changes while the stage makes its pieces: no repairProps on whatever is on screen then.
+    const make = w.scene.createEmbeddedDocuments, gm = { id: 'the-gms-own' };
+    w.scene.createEmbeddedDocuments = async (...a) => make(...a);
+    const before = w.calls.filter(([n]) => n === 'repairProps').length;
+    const place = w.canvas.dimensions;
+    w.canvas.animatePan = async () => {};
+    const field = w.scene.walls;
+    Object.defineProperty(w.scene, 'walls', { configurable: true, get() { w.canvas.scene = gm; return field; } });
+    await BREAKABLES_STEPS[1].show(w.hand, w.ctx);
+    assert.equal(w.calls.filter(([n]) => n === 'repairProps').length, before, 'no repair off the practice scene');
+    Object.defineProperty(w.scene, 'walls', { configurable: true, writable: true, value: field });
+    w.canvas.scene = w.scene;
+    w.canvas.dimensions = place;
+    // The scene changes while the hand travels to the door: no right press.
+    const presses = () => w.log.filter(([k, type]) => k === 'view' && type === 'pointerdown').length;
+    let n = presses();
+    w.hand.moveTo = async () => { w.canvas.scene = gm; };
+    await BREAKABLES_STEPS[8].show(w.hand, w.ctx);
+    assert.equal(presses(), n, 'no press once the scene changed');
+    // Breach wall: the scene changes on the way to the wall: no left press, and no right press to cancel either (a
+    // scene change tears the aim down by itself).
+    w.canvas.scene = w.scene;
+    n = presses();
+    await BREAKABLES_STEPS[9].show(w.hand, w.ctx);
+    assert.equal(presses(), n, 'no press off the practice scene');
   } finally { w.restore(); }
 });

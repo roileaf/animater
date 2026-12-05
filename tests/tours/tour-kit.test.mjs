@@ -1321,6 +1321,20 @@ test('gesture without a hand still dispatches its press on the view (a closer ca
   });
 });
 
+test('gesture calls its press off when onlyIf says no once the hand is there, and says whether it pressed', async () => {
+  const { gesture } = await import('../../scripts/tours/tour-kit.mjs');
+  const { events, over } = mapWorld();
+  await withGlobals(over, async () => {
+    const { hand, did } = fakeHand();
+    let ok = true;
+    hand.moveTo = async (...a) => { did.push(['moveTo', ...a]); ok = false; };
+    assert.equal(await gesture(hand, [{ x: 100, y: 100 }], { onlyIf: () => ok }), false);
+    assert.equal(events.length, 0, 'nothing dispatched');
+    assert.equal(await gesture(hand, [{ x: 100, y: 100 }], { onlyIf: () => true }), true);
+    assert.ok(events.some(([, t]) => t === 'pointerdown'));
+  });
+});
+
 test('practiceRoom makes its walls once per key, with the door, the glass window and the breakable wall on square corners', async () => {
   const { practiceRoom, practiceProp, PRACTICE_ROOM } = await import('../../scripts/tours/tour-kit.mjs');
   const w = fakeWorld();

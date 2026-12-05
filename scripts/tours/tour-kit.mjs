@@ -892,14 +892,17 @@ export async function wheelAt(hand, p, deltaY) {
 // with the hand following, then the release; one point is a click. Next, Back or Stop mid-stroke (Interrupted out of a
 // pause) still lets go where it got to, so no stroke is left held. Modifiers as the brush reads them (Shift rubs out or
 // keeps to the grid, Ctrl mixes). With no hand (a closer cancelling an aim with a right press) the events go out at once.
-export async function gesture(hand, points, { button = 0, shiftKey = false, ctrlKey = false, ms = 900 } = {}) {
+// `onlyIf`, asked once the hand is over the first point, can still call the press off (the scene changed meanwhile).
+// True when the press went out.
+export async function gesture(hand, points, { button = 0, shiftKey = false, ctrlKey = false, ms = 900, onlyIf = null } = {}) {
   const view = viewOf();
-  if (!view || !points?.length) return;
+  if (!view || !points?.length) return false;
   const screen = points.map(toScreen);
-  if (screen.some((s) => !s)) return;
+  if (screen.some((s) => !s)) return false;
   const fields = (s) => ({ button, buttons: button === 2 ? 2 : 1, pointerId: 1, clientX: s.x, clientY: s.y, shiftKey, ctrlKey });
   const [a] = screen;
   await hand?.moveTo?.(a, 500);
+  if (onlyIf && !onlyIf()) return false;
   view.dispatchEvent?.(mapEvent("pointermove", { ...fields(a), buttons: 0 }));
   view.dispatchEvent?.(mapEvent("pointerdown", fields(a)));
   let at = a;
@@ -919,6 +922,7 @@ export async function gesture(hand, points, { button = 0, shiftKey = false, ctrl
     hand?.setDown?.(false);
     view.dispatchEvent?.(mapEvent("pointerup", { ...fields(at), buttons: 0 }));
   }
+  return true;
 }
 // A key pressed on the page (the brush's keys: Enter lays a path, 1 to 6 change its tools), or on `target` (a field's own
 // keys, such as Enter in the brush bar's search, which listens on the field). Never Escape: the tour engine takes that as
