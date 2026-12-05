@@ -15121,6 +15121,7 @@ function fullWorkspaceHost() {
       previewLensDown: (o) => lensPreview?.down(o),
       previewLensWake: (o) => lensPreview?.wake(o),
       stopLensPreview: () => lensPreview?.stop(),
+      previewBleed: (o) => previewBleed(o),
       lensPreviewBusy: () => lensPreview?.busy() ?? false,
       previewCreatureMovement: tokenId=>showcaseTools.movement(tokenId),
       openMovementSounds,
@@ -20093,9 +20094,10 @@ const BLEED_ID = "animater-bleed";
 // version that calls them something else simply keeps its colour, and the other five looks are unaffected.
 const BLEED_CHROME = ["#ui-left", "#ui-right", "#ui-top", "#ui-bottom", "#sidebar", "#hotbar", "#controls", "#players", "#navigation"];
 let bleedLayer = null, bleedShudderUntil = 0;
+let bleedPreviewHurt = null, bleedPreviewTimer = null;
 const bleedWorldOn = () => shakeSetting("interfaceBleed", true) !== false;
 const bleedLocalOn = () => shakeSetting("interfaceBleedLocal", true) !== false;
-const bleedAllowed = () => bleedWorldOn() && bleedLocalOn() && game.user?.isGM !== true && allowsTokenFx(localQuality());
+const bleedAllowed = () => bleedWorldOn() && bleedLocalOn() && (game.user?.isGM !== true || bleedPreviewHurt !== null) && allowsTokenFx(localQuality());
 const bleedStrengthNow = () => {
   const own = Number(shakeSetting("interfaceBleedStrength", 1));
   return Number.isFinite(own) ? Math.max(0, Math.min(1.5, own)) : 1;
@@ -20169,7 +20171,7 @@ const bleedPaint = () => {
   if (!bleedAllowed()) { bleedClear(); return; }
   const looks = bleedLooksNow();
   if (!bleedWanted(looks)) { bleedClear(); return; }
-  const frame = bleedFrame({ hurt: bleedHurtOf(bleedMine()?.actor), strength: bleedStrengthNow(), looks });
+  const frame = bleedFrame({ hurt: bleedPreviewHurt ?? bleedHurtOf(bleedMine()?.actor), strength: bleedStrengthNow(), looks });
   const el = bleedLayerMake();
   if (!el) return;
   el.style.setProperty("--an-bleed-edge", String(frame.edge));
@@ -20235,6 +20237,19 @@ const bleedJolt = (strength) => {
     requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
+};
+// The GM never sees bleed on their own creature, so the welcome tour asks for a look: a held hurt level and one splash,
+// still ruled by the same switches and quality, then let go.
+const previewBleed = (o) => {
+  const { hurt = 0.75, from = "left", heavy = false, ms = 4000 } = o ?? {};
+  clearTimeout(bleedPreviewTimer);
+  bleedPreviewTimer = null;
+  bleedPreviewHurt = Math.max(0, Math.min(1, Number(hurt) || 0));
+  if (!bleedAllowed()) { bleedPreviewHurt = null; bleedClear(); return false; }
+  bleedPaint();
+  bleedSplash(from, heavy, Math.random());
+  bleedPreviewTimer = setTimeout(() => { bleedPreviewTimer = null; bleedPreviewHurt = null; bleedPaint(); }, Math.max(0, Number(ms) || 0));
+  return true;
 };
 // What the player's own creature was on, so a change can be read as a blow rather than a number.
 const bleedSeen = new Map();
