@@ -181,6 +181,7 @@ import { installTourSettings } from "./shell/tour-settings.mjs";
 import { installTourLocal, tourSequence } from "./shell/tour-local.mjs";
 import { actingGM, actingGMId, tourSpares } from "./shell/tour-acting.mjs";
 import { isTouring, onTourChange } from "./shell/tour-session.mjs";
+import { registerTourDemo } from "./shell/tour-demos.mjs";
 import { withPracticePlayer, practicePlayer, seatedAsPlayer } from "./shell/tour-player.mjs";
 import { afterTour, holdNotice } from "./shell/tour-hold.mjs";
 import { tourClock, mixCalendarWeather, onTourClockChange } from "./shell/tour-clock.mjs";
@@ -9251,6 +9252,7 @@ function playArrival(scene) {
   };
   requestAnimationFrame(step);
 }
+registerTourDemo("arrival", playArrival);
 // Only on arriving: a scene drawn again under the party's feet (a wall edited, a light moved) is not an arrival.
 Hooks.on("canvasReady", () => {
   const id = canvas?.scene?.id ?? null;

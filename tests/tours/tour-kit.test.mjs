@@ -777,3 +777,48 @@ test("fieldBeside keeps the tokens clear of what floats on the map's left (contr
     assert.equal(mapLeftEdge(500), 300);
   });
 });
+
+test('piece makes its documents once and finds them by tag on the second call', async () => {
+  const { piece } = await import('../../scripts/tours/tour-kit.mjs');
+  const w = fakeWorld();
+  try {
+    const first = await piece(w.ctx, 'Wall', 'kit-wall', [{ c: [0, 0, 100, 0] }, { c: [100, 0, 100, 100], flags: { animater: { material: 'brick' } } }]);
+    assert.equal(first.length, 2);
+    assert.deepEqual(first.map((d) => d.flags.animater.tourPiece), ['kit-wall', 'kit-wall']);
+    assert.equal(first[1].flags.animater.material, 'brick', 'the flag is merged in, not put over the data');
+    const again = await piece(w.ctx, 'Wall', 'kit-wall', [{ c: [0, 0, 100, 0] }]);
+    assert.deepEqual(again, first, 'found again by its tag, in order');
+    assert.equal(w.made.filter(([t]) => t === 'Wall').length, 2, 'made once');
+    // Another tag is another piece.
+    const other = await piece(w.ctx, 'Wall', 'kit-other', [{ c: [5, 5, 6, 6] }]);
+    assert.equal(other.length, 1);
+    assert.equal(w.made.filter(([t]) => t === 'Wall').length, 3);
+    // No scene: nothing, and nothing thrown.
+    assert.deepEqual(await piece({}, 'Wall', 'kit-wall', [{ c: [0, 0, 1, 1] }]), []);
+  } finally { w.restore(); }
+});
+
+test('openSheet tracks the sheet and clicks the named tab', async () => {
+  const { openSheet } = await import('../../scripts/tours/tour-kit.mjs');
+  const rendered = [], tracked = [];
+  const sheet = { id: 'SceneConfig-p', async render(options) { rendered.push(options); } };
+  const document = { querySelector: (sel) => (sel.startsWith('[id="SceneConfig-p"]') ? { closest: () => null } : null), querySelectorAll: () => [] };
+  await withGlobals({ document }, async () => {
+    const { hand, did } = fakeHand();
+    const ctx = { track: (a) => { tracked.push(a); return a; } };
+    const root = await openSheet(hand, ctx, { sheet }, { tab: 'animater', options: { pageId: 'pg1' } });
+    assert.equal(root, '[id="SceneConfig-p"]');
+    assert.deepEqual(rendered, [{ force: true, pageId: 'pg1' }]);
+    assert.deepEqual(tracked, [sheet]);
+    assert.ok(did.some(([n, sel]) => n === 'click' && sel === '[id="SceneConfig-p"] nav [data-tab="animater"]'));
+    // A document with no sheet: null, nothing thrown.
+    assert.equal(await openSheet(hand, ctx, {}), null);
+  });
+  await withGlobals({ document: { querySelector: () => null, querySelectorAll: () => [] } }, async () => {
+    const { hand, did } = fakeHand();
+    const ctx = { track: (a) => { tracked.push(a); return a; } };
+    assert.equal(await openSheet(hand, ctx, { sheet }, { tab: 'animater' }), null);
+    assert.equal(tracked.at(-1), sheet, 'a sheet that came late still closes with the tour');
+    assert.ok(!did.some(([n]) => n === 'click'), 'no click into a sheet that is not there');
+  });
+});

@@ -468,6 +468,39 @@ export async function practiceWall(ctx, c) {
   const [made] = (await ctx.scene?.createEmbeddedDocuments?.("Wall", [{ c, flags: { [ID]: { tourWall: true } } }])) ?? [];
   return made ?? null;
 }
+// The practice scene's embedded documents of a type (a Wall, an AmbientLight, a Tile...), as a list.
+const EMBEDDED = Object.freeze({ Wall: "walls", AmbientLight: "lights", AmbientSound: "sounds", Tile: "tiles", Region: "regions", Token: "tokens", Drawing: "drawings", Note: "notes" });
+function embedded(scene, type) {
+  const list = scene?.[EMBEDDED[type]] ?? scene?.getEmbeddedCollection?.(type);
+  return list ? [...list] : [];
+}
+// A chapter's practice pieces on the practice scene, made once per tag (Back and Replay find them again by their
+// `tourPiece` flag instead of stacking copies): `data` is the list of documents to make, the flag merged into each.
+// Returns them in order; an empty list when there is no scene.
+export async function piece(ctx, type, tag, data) {
+  const scene = ctx?.scene;
+  if (!scene) return [];
+  const found = embedded(scene, type).filter((d) => d?.flags?.[ID]?.tourPiece === tag);
+  if (found.length) return found;
+  const tagged = data.map((d) => ({ ...d, flags: { ...d.flags, [ID]: { ...d.flags?.[ID], tourPiece: tag } } }));
+  return (await scene.createEmbeddedDocuments?.(type, tagged)) ?? [];
+}
+// A document's own sheet (a scene, wall, light, tile, region or journal sheet) opened with `options`, handed to the
+// runner at once (so one that comes late still closes with the tour), and on its `tab` when one is named: its root
+// selector, else null when it never came.
+export async function openSheet(hand, ctx, document, { tab, options = {} } = {}) {
+  const sheet = document?.sheet;
+  if (!sheet?.render) return null;
+  await sheet.render({ force: true, ...options });
+  ctx.track?.(sheet);
+  const root = `[id="${sheet.id}"]`;
+  if (!(await waitFor(hand, root))) return null;
+  if (tab) {
+    if (!(await waitFor(hand, `${root} [data-tab="${tab}"]`, 10))) return root;
+    await hand.click(`${root} nav [data-tab="${tab}"]`);
+  }
+  return root;
+}
 // The hand only moves an overlay and never makes hover events: these go to the element itself (a card's hover look).
 export function hoverEl(el, on) {
   if (!el?.dispatchEvent) return;
