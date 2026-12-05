@@ -144,5 +144,28 @@ export async function workspaceAt(hand, ctx, page) {
 }
 
 // ---- tokens on the practice scene
-export const hover = (token, on) => { if (token?.object) globalThis.Hooks?.callAll?.("hoverToken", token.object, on); };
+// A demo on the canvas with the windows over it minimized, the tour's and the GM's alike (minimizing keeps their drafts;
+// nothing is re-rendered), all but `keep` (a window the demo points into, the settings beside it). Each comes back as it
+// was however the demo ends: Next, Back and Stop throw Interrupted out of its pauses. Seen live: the workspace a step
+// before had opened sat over the token, and the hover demo played unseen.
+// Only framed windows: the registry also holds Foundry's own frameless interface (sidebar, hotbar, controls). Their
+// animations are given a moment, not awaited: seen live, a minimize in a background tab never finished and held the step.
+const SETTLE_MS = 700;
+const settle = (fn) => Promise.race([Promise.resolve().then(fn).catch(() => {}), new Promise((r) => setTimeout(r, SETTLE_MS))]);
+// Older windows (a system's item sheet, seen live with PF2e's) live in ui.windows and keep the flag as _minimized.
+const isMin = (a) => a.minimized ?? a._minimized ?? false;
+export async function onCanvas(fn, { keep = [] } = {}) {
+  const v2 = [...(globalThis.foundry?.applications?.instances?.values?.() ?? [])]
+    .filter((a) => a?.rendered && a.hasFrame !== false && a.options?.window?.minimizable !== false);
+  const v1 = Object.values(globalThis.ui?.windows ?? {}).filter((a) => a?.rendered && a.options?.minimizable !== false && a.options?.popOut !== false);
+  const apps = [...new Set([...v2, ...v1])].filter((a) => !isMin(a) && typeof a.minimize === "function" && !keep.includes(a));
+  try {
+    await settle(() => Promise.all(apps.map((a) => settle(() => a.minimize()))));
+    return await fn();
+  } finally {
+    const back = apps.filter((a) => a.rendered && isMin(a));
+    await settle(() => Promise.all(back.map((a) => settle(() => a.maximize()))));
+  }
+}
+export const hover =(token, on) => { if (token?.object) globalThis.Hooks?.callAll?.("hoverToken", token.object, on); };
 export const toScreen = (p) => globalThis.canvas?.clientCoordinatesFromCanvas?.(p) ?? null;

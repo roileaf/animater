@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { waitFor, quietly, offAndOn, values, workspaceAt, appOpen, WORKSPACE } from '../../scripts/tours/tour-kit.mjs';
+import { waitFor, quietly, offAndOn, values, workspaceAt, appOpen, WORKSPACE, onCanvas } from '../../scripts/tours/tour-kit.mjs';
 import { fakeHand, withGlobals } from '../helpers/tour-chapter-checks.mjs';
 
 test('waitFor gives null after its tries', async () => {
@@ -174,4 +174,51 @@ test('after a Stop ctx.set throws: the put-back swallows it and the interruption
   stopped = false;
   await withGlobals(w.over, () => assert.rejects(values(interrupting(1800, () => { stopped = true; }), ctx, 'a', [false], 1800), Interrupted));
   assert.deepEqual(w.sets, [['a', false], ['a', false]], 'only the demo writes landed');
+});
+
+// A window that minimizes and comes back, recording both.
+const win = (log, name, { minimized = false, rendered = true } = {}) => ({
+  name, rendered, minimized,
+  async minimize() { this.minimized = true; log.push(`min ${name}`); },
+  async maximize() { this.minimized = false; log.push(`max ${name}`); },
+});
+
+test('onCanvas minimizes the windows over the canvas for the demo, all but keep, and brings back only those', async () => {
+  const log = [];
+  const work = win(log, 'workspace'), keep = win(log, 'settings'), already = win(log, 'sheet', { minimized: true }), gone = win(log, 'closed', { rendered: false });
+  const sidebar = { ...win(log, 'sidebar'), hasFrame: false }, fixed = { ...win(log, 'fixed'), options: { window: { minimizable: false } } };
+  const apps = new Map([['a', work], ['b', keep], ['c', already], ['d', gone], ['e', sidebar], ['f', fixed]]);
+  await withGlobals({ foundry: { applications: { instances: apps } } }, async () => {
+    assert.equal(await onCanvas(async () => { log.push('demo'); return 7; }, { keep: [keep] }), 7);
+  });
+  assert.deepEqual(log, ['min workspace', 'demo', 'max workspace']);
+  assert.equal(already.minimized, true, 'a window the GM had minimized stays so');
+});
+
+test('onCanvas brings the windows back when the demo is interrupted, and skips one closed meanwhile', async () => {
+  const log = [];
+  const work = win(log, 'workspace'), sheet = win(log, 'sheet');
+  await withGlobals({ foundry: { applications: { instances: new Map([['a', work], ['b', sheet]]) } } }, async () => {
+    await assert.rejects(onCanvas(async () => { sheet.rendered = false; throw new Interrupted(); }), Interrupted);
+  });
+  assert.deepEqual(log, ['min workspace', 'min sheet', 'max workspace']);
+});
+
+test('onCanvas also minimizes an older window from ui.windows (a system item sheet)', async () => {
+  const log = [];
+  const sheet = { rendered: true, _minimized: false, options: { minimizable: true, popOut: true },
+    async minimize() { this._minimized = true; log.push('min sheet'); }, async maximize() { this._minimized = false; log.push('max sheet'); } };
+  await withGlobals({ foundry: { applications: { instances: new Map() } }, ui: { windows: { 7: sheet } } }, async () => {
+    await onCanvas(async () => { log.push('demo'); });
+  });
+  assert.deepEqual(log, ['min sheet', 'demo', 'max sheet']);
+});
+
+test('onCanvas does not wait on a minimize that never finishes', async () => {
+  const stuck = { rendered: true, minimized: false, minimize: () => new Promise(() => {}), maximize: () => new Promise(() => {}) };
+  await withGlobals({ foundry: { applications: { instances: new Map([['a', stuck]]) } } }, async () => {
+    const t0 = Date.now();
+    assert.equal(await onCanvas(async () => 'played'), 'played');
+    assert.ok(Date.now() - t0 < 2000, 'went on within the settle time');
+  });
 });

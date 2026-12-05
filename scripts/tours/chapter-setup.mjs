@@ -7,7 +7,7 @@
 // so it is only pointed at.
 import { ID } from "../core/model.mjs";
 import { starterRecipes } from "../core/presets.mjs";
-import { here, waitFor, point, workspaceAt, WORKSPACE } from "./tour-kit.mjs";
+import { here, waitFor, point, workspaceAt, WORKSPACE, onCanvas } from "./tour-kit.mjs";
 
 const api = () => globalThis.game?.modules?.get?.(ID)?.api;
 const appById = (id) => globalThis.foundry?.applications?.instances?.get?.(id);
@@ -61,8 +61,11 @@ const SHOW = [
     await point(hand, DEPS);
     aim(ctx);
     const ember = starterRecipes().find((r) => r.name === "Ember shot");
-    try { if (ember) await api()?.preview?.(ember); } catch { /* no JB2A, or nothing to play it from */ }
-    await hand.pause(2600);
+    // The workspace would hide the cast: minimized for it, then back.
+    await onCanvas(async () => {
+      try { if (ember) await api()?.preview?.(ember); } catch { /* no JB2A, or nothing to play it from */ }
+      await hand.pause(2600);
+    });
   }),
 ];
 

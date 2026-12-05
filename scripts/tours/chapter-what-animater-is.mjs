@@ -8,7 +8,7 @@
 import { ID } from "../core/model.mjs";
 import { starterRecipes } from "../core/presets.mjs";
 import { tourSequence } from "../shell/tour-local.mjs";
-import { doc, read, here, waitFor, point, settingsAside, quietly, offAndOn, tool, animaterControls, workspaceAt, WORKSPACE, hover, toScreen } from "./tour-kit.mjs";
+import { doc, read, here, waitFor, point, settingsAside, quietly, offAndOn, tool, animaterControls, workspaceAt, WORKSPACE, hover, toScreen, onCanvas } from "./tour-kit.mjs";
 
 const api = () => globalThis.game?.modules?.get?.(ID)?.api;
 const appById = (id) => globalThis.foundry?.applications?.instances?.get?.(id);
@@ -60,8 +60,11 @@ const SHOW = [
   step("show", "Aria casts at Brute and Animater plays it: spells, strikes and conditions animate by themselves.", async (hand, ctx) => {
     aim(ctx);
     const ember = starterRecipes().find((r) => r.name === "Ember shot");
-    try { if (ember) await api()?.preview?.(ember); } catch { /* no JB2A, or nothing to play it from */ }
-    await hand.pause(2600);
+    // Windows the GM had open would hide the cast.
+    await onCanvas(async () => {
+      try { if (ember) await api()?.preview?.(ember); } catch { /* no JB2A, or nothing to play it from */ }
+      await hand.pause(2600);
+    });
   }),
 ];
 
@@ -104,22 +107,25 @@ const SETUP = [
     const { aria } = pair(ctx);
     // The tooltip is a setting of this screen's: on for the demo, through the tour's layer.
     if (read("hoverExplain") === false) await quietly(ctx, "hoverExplain", true);
-    await glowOn(hand, aria, 7000);
-    const at = aria?.object?.center && toScreen(aria.object.center);
-    if (at) await hand.moveTo(at, 700);
-    // Next, Back or Stop during a pause interrupts the step: the Shift is let go and the hover ends all the same, so
-    // neither the tooltip nor the looks panel sits over the next step.
-    let held = false;
-    try {
-      hover(aria, true);
-      await hand.pause(2200);
-      shift("keydown");
-      held = true;
-      await hand.pause(2000);
-    } finally {
-      if (held) shift("keyup");
-      hover(aria, false);
-    }
+    // The workspace and the sheet the steps before opened would hide the token.
+    await onCanvas(async () => {
+      await glowOn(hand, aria, 7000);
+      const at = aria?.object?.center && toScreen(aria.object.center);
+      if (at) await hand.moveTo(at, 700);
+      // Next, Back or Stop during a pause interrupts the step: the Shift is let go and the hover ends all the same, so
+      // neither the tooltip nor the looks panel sits over the next step.
+      let held = false;
+      try {
+        hover(aria, true);
+        await hand.pause(2200);
+        shift("keydown");
+        held = true;
+        await hand.pause(2000);
+      } finally {
+        if (held) shift("keyup");
+        hover(aria, false);
+      }
+    });
   }),
   step("setup", "Activity lists every automatic play on this screen: what played, what didn't, and the fix.", async (hand, ctx) => {
     if (!(await workspaceAt(hand, ctx, "activity"))) return;
@@ -139,13 +145,16 @@ const SETUP = [
 const OPTIONS = [
   { kind: "option", row: "hoverExplain", show: async (hand, ctx) => {
     gmWorkspace(ctx);
-    await settingsAside(ctx, "interface");
+    const settings = await settingsAside(ctx, "interface");
     const { aria } = pair(ctx);
-    await glowOn(hand, aria, 8000);
-    try {
-      hover(aria, true);
-      await offAndOn(hand, ctx, "hoverExplain", { off: 1800, on: 2200 });
-    } finally { hover(aria, false); }
+    // Only the settings stay up, beside the token.
+    await onCanvas(async () => {
+      await glowOn(hand, aria, 8000);
+      try {
+        hover(aria, true);
+        await offAndOn(hand, ctx, "hoverExplain", { off: 1800, on: 2200 });
+      } finally { hover(aria, false); }
+    }, { keep: [settings] });
   } },
 ];
 
