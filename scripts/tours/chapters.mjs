@@ -16,6 +16,7 @@ import { TOKENSHADE_STEPS } from "./chapter-tokenshade.mjs";
 import { FINISHERS_STEPS } from "./chapter-finishers.mjs";
 import { FLASH_SCREENS_STEPS } from "./chapter-flash-screens.mjs";
 import { CUTSCENES_STEPS } from "./chapter-cutscenes.mjs";
+import { PLAYERS_ANIMATIONS_STEPS } from "./chapter-players-animations.mjs";
 
 // The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
 export const SURFACES = Object.freeze([
@@ -67,7 +68,7 @@ export const CHAPTERS = Object.freeze([
   chapter("finishers", "spells", "Finishers", "fa-solid fa-skull", 4, { surfaces: ["workspace.finishers"] }, FINISHERS_STEPS),
   chapter("flash-screens", "spells", "Flash screens", "fa-solid fa-bolt-lightning", 5, { surfaces: ["workspace.flash"] }, FLASH_SCREENS_STEPS),
   chapter("cutscenes", "spells", "Cutscenes", "fa-solid fa-clapperboard", 5, { tools: ["toolCutscenes"], surfaces: ["editor.cutscene"] }, CUTSCENES_STEPS),
-  chapter("players-animations", "spells", "Players' animations", "fa-solid fa-users", 4, { rows: ["playerAccess"], surfaces: ["workspace.players"] }),
+  chapter("players-animations", "spells", "Players' animations", "fa-solid fa-users", 4, { rows: ["playerAccess"], surfaces: ["workspace.players"] }, PLAYERS_ANIMATIONS_STEPS),
 
   // Creatures
   chapter("combat-drama", "creatures", "Combat drama", "fa-solid fa-bolt", 6, {

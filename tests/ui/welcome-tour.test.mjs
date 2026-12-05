@@ -46,8 +46,9 @@ test("chapters without steps are soon and are skipped by next", () => {
   assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion", "find-settings", "catalogs", "recipe-studio", "assets", "tokenshade"] }).next, "finishers", "then the written chapters in order");
   assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion", "find-settings", "catalogs", "recipe-studio", "assets", "tokenshade", "finishers"] }).next, "flash-screens", "then the written chapters in order");
   assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion", "find-settings", "catalogs", "recipe-studio", "assets", "tokenshade", "finishers", "flash-screens"] }).next, "cutscenes", "then the written chapters in order");
-  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion", "find-settings", "catalogs", "recipe-studio", "assets", "tokenshade", "finishers", "flash-screens", "cutscenes"] }).next, "weather", "the unwritten ones are skipped");
-  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion", "find-settings", "catalogs", "recipe-studio", "assets", "tokenshade", "finishers", "flash-screens", "cutscenes", "weather"] }).next, null);
+  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion", "find-settings", "catalogs", "recipe-studio", "assets", "tokenshade", "finishers", "flash-screens", "cutscenes"] }).next, "players-animations", "then the written chapters in order");
+  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion", "find-settings", "catalogs", "recipe-studio", "assets", "tokenshade", "finishers", "flash-screens", "cutscenes", "players-animations"] }).next, "weather", "the unwritten ones are skipped");
+  assert.equal(hubModel(CHAPTERS, { watched: ["what-animater-is", "setup", "immersion", "find-settings", "catalogs", "recipe-studio", "assets", "tokenshade", "finishers", "flash-screens", "cutscenes", "players-animations", "weather"] }).next, null);
   assert.equal(hubModel(CHAPTERS, {}).total, 37);
 });
 

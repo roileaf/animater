@@ -181,6 +181,7 @@ import { installTourSettings } from "./shell/tour-settings.mjs";
 import { installTourLocal, tourSequence } from "./shell/tour-local.mjs";
 import { actingGM, actingGMId, tourSpares } from "./shell/tour-acting.mjs";
 import { isTouring, onTourChange } from "./shell/tour-session.mjs";
+import { withPracticePlayer, practicePlayer, seatedAsPlayer } from "./shell/tour-player.mjs";
 import { afterTour, holdNotice } from "./shell/tour-hold.mjs";
 import { tourClock, mixCalendarWeather, onTourClockChange } from "./shell/tour-clock.mjs";
 import { openWelcomeTour, shouldAutoOpen } from "./ui/welcome-tour.mjs";
@@ -11092,7 +11093,7 @@ const receiveFinished = (data) => {
 const ownPlayerRecipes = () => clone(game.user?.getFlag?.(ID, "playerRecipes")?.recipes ?? []);
 // The player whose animations the GM has open in the Studio, if any.
 let reviewing = null;
-const reviewedUser = () => (game.user?.isGM && reviewing ? game.users?.get(reviewing) ?? null : null);
+const reviewedUser = () => (game.user?.isGM && reviewing ? game.users?.get(reviewing) ?? (practicePlayer()?.id === reviewing ? practicePlayer() : null) : null);
 const enabled = () => hotSetting("automatic");
 // Players' approved recipes play for their own characters even when the GM's
 // automatic playback is off.
@@ -15183,16 +15184,16 @@ function fullWorkspaceHost() {
       if (!game.user.isGM) throw Error("Only a GM can choose how the default finisher ends.");
       await game.settings.set(ID, DEFAULT_FINISHER_ENDING, Object.hasOwn(FINISHER_ENDINGS, ending) ? ending : "");
     },
-    recipes: () => { const user = reviewedUser(); return user ? clone(user.getFlag(ID, "playerRecipes")?.recipes ?? []) : game.user.isGM ? recipes() : ownPlayerRecipes(); },
-    get playerMode() { return !game.user.isGM || Boolean(reviewedUser()); },
+    recipes: () => { if (seatedAsPlayer()) return clone(practicePlayer()?.getFlag(ID, "playerRecipes")?.recipes ?? []); const user = reviewedUser(); return user ? clone(user.getFlag(ID, "playerRecipes")?.recipes ?? []) : game.user.isGM ? recipes() : ownPlayerRecipes(); },
+    get playerMode() { return !game.user.isGM || Boolean(reviewedUser()) || seatedAsPlayer(); },
     approvalState: (recipe) => { const user = game.user.isGM ? reviewedUser() : game.user; return user ? approvalState(recipe, playerDecisions()[user.id], playerAccess()) : null; },
     // "off", "approval" or "free": what players may do (the GM's Player animations setting).
     playerAccess: () => playerAccess(),
     // The GM's own recipes, read-only, for a player to copy from (finishers and document layers stay the GM's).
-    gmRecipes: () => (game.user.isGM && !reviewedUser() ? [] : recipes().filter((r) => !r.finisher && r.lifecycle !== "document")),
+    gmRecipes: () => (game.user.isGM && !reviewedUser() && !seatedAsPlayer() ? [] : recipes().filter((r) => !r.finisher && r.lifecycle !== "document")),
     reviewing: () => { const user = reviewedUser(); return user ? { userId: user.id, userName: user.name } : null; },
-    review: (userId) => { reviewing = game.user.isGM && userId && game.users?.get(userId) ? userId : null; },
-    playerSubmissions: () => (game.user.isGM ? playerSubmissions(Array.from(game.users?.contents ?? []), playerDecisions(), playerAccess()) : []),
+    review: (userId) => { reviewing = game.user.isGM && userId && (game.users?.get(userId) || practicePlayer()?.id === userId) ? userId : null; },
+    playerSubmissions: () => (game.user.isGM ? playerSubmissions(withPracticePlayer(Array.from(game.users?.contents ?? [])), playerDecisions(), playerAccess()) : []),
     decidePlayerRecipe: async (userId, recipe, status) => {
       if (!game.user.isGM) throw Error('Only a GM can approve player animations.');
       await game.settings.set(ID, 'playerApprovals', decide(playerDecisions(), userId, recipe, status));
@@ -15338,6 +15339,8 @@ function fullWorkspaceHost() {
       persistentStates?.schedule();
     },
     async save(data) {
+      // The GM seated as the welcome tour's practice player: saved into its memory, never the world (shell/tour-player.mjs).
+      if (seatedAsPlayer()) return practicePlayer()?.setFlag(ID, "playerRecipes", { schema: 1, recipes: validatePlayerRecipes(data) });
       // A player saves their own recipes; each new version waits for the GM.
       if (!game.user.isGM) {
         if (!playerLibraryOpen(playerAccess())) throw Error("Your GM has turned off player animations.");
