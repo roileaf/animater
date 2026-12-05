@@ -7,6 +7,7 @@ import { ID, validateRecipe } from "../core/model.mjs";
 import { Interrupted } from "../ui/tour-engine.mjs";
 import { JB2A_MODULES } from "../engines/camera/lens-friend-hit.mjs";
 import { TOUR_PRACTICE_ID, studioState, restoreStudio, stepSnapshot, restoreStep } from "../ui/finisher-tour.mjs";
+import { PRACTICE_FLAG, PRACTICE_OWNER } from "../shell/cutscene-practice-scene.mjs";
 
 export const doc = () => globalThis.document;
 export const read = (key) => { try { return globalThis.game?.settings?.get?.(ID, key); } catch { return undefined; } };
@@ -161,7 +162,8 @@ export function enterStudio(ctx, page, draft) {
   if (!saved.has(w)) {
     const state = studioState(w);
     saved.set(w, state);
-    ctx.borrow?.(() => { restoreStudio(w, state); w.render(); });
+    // Chapters stay open and the GM may close the window meanwhile: only a workspace still on screen is put back.
+    ctx.borrow?.(() => { if (workspaceOf() !== w) return; restoreStudio(w, state); w.render(); });
   }
   // Held before anything changes: after Stop it throws Interrupted and the GM's studio is left as the tour put it back.
   ctx.hold?.("studio", { snapshot: () => stepSnapshot(w), restore: (s) => restoreStep(w, s, page) });
@@ -252,8 +254,11 @@ export async function creature(ctx, { name, x, y, type } = {}) {
   const there = tokenNamed(ctx, name);
   if (there) return there;
   const types = globalThis.game?.system?.documentTypes?.Actor ?? {};
+  // An actor made before a token that failed (a Replay since) is used again, not made twice. Only this GM's practice ones.
+  const me = globalThis.game?.user?.id;
+  const made = globalThis.game?.actors?.find?.((a) => a.name === name && a.flags?.[ID]?.[PRACTICE_FLAG] && a.flags[ID][PRACTICE_OWNER] === me);
   try {
-    const actor = await ctx.doc("Actor", { name, type: type ?? (["npc", "character"].find((t) => t in types) ?? Object.keys(types)[0]), img: "icons/svg/mystery-man.svg" });
+    const actor = made ?? await ctx.doc("Actor", { name, type: type ?? (["npc", "character"].find((t) => t in types) ?? Object.keys(types)[0]), img: "icons/svg/mystery-man.svg" });
     if (!actor) return null;
     const [token] = await ctx.scene.createEmbeddedDocuments("Token", [{ name, actorId: actor.id, actorLink: true, x: x * 100, y: y * 100, texture: { src: "icons/svg/mystery-man.svg" } }]);
     return token ?? null;

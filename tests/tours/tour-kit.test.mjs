@@ -392,6 +392,32 @@ test("enterStudio keeps the GM's drafts: the borrowed redraw puts the GM's draft
   });
 });
 
+test('enterStudio puts nothing back into a workspace the GM closed during the chapter', async () => {
+  const w = fakeWorkspace();
+  const borrowed = [];
+  const ctx = { borrow: (fn) => borrowed.push(fn), hold() {}, track() {} };
+  const instances = new Map([['animater-workspace', { workspace: w }]]);
+  await withGlobals({ foundry: { applications: { instances } } }, async () => {
+    enterStudio(ctx, 'recipes', standIn());
+    instances.clear();
+    const renders = w.renders;
+    for (const redraw of borrowed) await redraw();
+    assert.equal(w.renders, renders, 'a closed window is not redrawn (it would reopen)');
+  });
+});
+
+test('creature uses the practice actor already made when its token failed before', async () => {
+  const docs = [];
+  const actor = { id: 'a1', name: 'Goblin', flags: { animater: { practice: true, practiceOwner: 'u1' } } };
+  const scene = { tokens: [], createEmbeddedDocuments: async (type, list) => list };
+  const ctx = { scene, doc: async (type, data) => { docs.push(data); return { id: 'new', ...data }; } };
+  await withGlobals({ game: { user: { id: 'u1' }, actors: [actor], system: { documentTypes: { Actor: { npc: {} } } } } }, async () => {
+    const token = await creature(ctx, { name: 'Goblin', x: 1, y: 1 });
+    assert.equal(token.actorId, 'a1');
+    assert.equal(docs.length, 0, 'no second actor');
+  });
+});
+
 test('pair finds Aria and Brute; aim controls one and targets the other', () => {
   const log = [];
   const tok = (name) => ({ name, object: { control: (o) => log.push(['control', name, o]), setTarget: (on, o) => log.push(['target', name, on, o]) } });
