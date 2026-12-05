@@ -95,7 +95,7 @@ const SETUP = [
   { kind: "setup", say: "A scene can keep a sun of its own on its sheet's Animater tab: here it is fixed, then moved round.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
-      await inSheet(hand, ctx, ctx.scene, { tab: "animater", mine: kit.mine(ctx) },async (root) => {
+      await inSheet(hand, ctx, ctx.scene, { tab: "animater", mine: kit.mine(ctx) }, async (root) => {
         const group = `${root} fieldset.animater-sun[data-scene-group="sun"]`;
         if (!(await waitFor(hand, group, 10))) return;
         // The dial is dragged with pointer capture, which no made-up pointer can take: the hand shows it, and the sun is
@@ -114,7 +114,7 @@ const SETUP = [
       await stage(hand, ctx);
       const tree = await first(oak, ctx);
       if (!tree) return;
-      await inSheet(hand, ctx, tree, { tab: "overhead", mine: kit.mine(ctx) },async (root) => {
+      await inSheet(hand, ctx, tree, { tab: "overhead", mine: kit.mine(ctx) }, async (root) => {
         // Older cores keep the field on the Appearance tab.
         if (!here(`${root} .tab[data-tab="overhead"]`)) await clickIf(hand, `${root} nav [data-tab="appearance"]`, 3);
         const pick = `${root} select${FIELD("sunlight")}`;
@@ -131,7 +131,7 @@ const SETUP = [
       const { walls } = (await safe("the house", () => house(ctx))) ?? {};
       const wall = walls?.[0];
       if (!wall) return;
-      await inSheet(hand, ctx, wall, { mine: kit.mine(ctx) },async (root) => {
+      await inSheet(hand, ctx, wall, { mine: kit.mine(ctx) }, async (root) => {
         const off = `${root} input${FIELD("noShadow")}`;
         if (!(await waitFor(hand, off, 10))) return;
         await point(hand, off);

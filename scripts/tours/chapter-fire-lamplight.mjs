@@ -9,7 +9,7 @@
 // without saving. The Flames button sets every light of the scene on screen, so it is pressed only while that is the
 // practice scene. Option steps carry no `say` (their caption is the setting's own).
 import { ID } from "../core/model.mjs";
-import { read, here, waitFor, point, quietly, tool, piece, inSheet, room, trackDialog, appOf, showTool, dark, controlsGroup, CLEAR, WINDY } from "./tour-kit.mjs";
+import { here, waitFor, point, tool, piece, inSheet, room, trackDialog, appOf, showTool, dark, controlsGroup, CLEAR, WINDY } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -38,27 +38,28 @@ async function pieces(ctx) {
 }
 const first = async (make, ctx) => [].concat((await safe("a practice piece", () => make(ctx))) ?? [])[0] ?? null;
 
-// Every step starts a new turn from the same night: the pieces there, the practice scene dark, ten at night under a
-// clear sky.
+// Every step starts a new turn from the same night: the pieces there, every light a plain fire again (so Replay and
+// Back show the setups change them each time), Full quality (flames are not drawn below Balanced; the layer gives the
+// GM's quality back when the tour ends), the practice scene dark, ten at night under a clear sky.
 async function stage(hand, ctx) {
   kit.begin(ctx);
   await pieces(ctx);
+  await plainLights(ctx);
+  await fullQuality(ctx);
   await safe("the darkness", () => dark(ctx, 0.75));
   ctx.clock({ hour: 22, weather: CLEAR });
+}
+// The four practice lights with no fire kind or sparks of their own (only those that have one are written).
+async function plainLights(ctx) {
+  for (const make of [torch, brazier, campfire, lamp]) {
+    const doc = await first(make, ctx);
+    if (doc?.flags?.[ID]?.fireKind || doc?.flags?.[ID]?.sparks) await flamesOf(doc, { fireKind: "", sparks: "" });
+  }
 }
 // Whether this screen shows the practice scene: the Flames button sets the lights of the scene on screen.
 const onPractice = (ctx) => !!ctx.scene && globalThis.canvas?.scene?.id === ctx.scene.id;
 // A light's Animater flags, written as its configuration's Save would.
 const flamesOf = (doc, flags) => safe("the light's flame", () => doc.update(Object.fromEntries(Object.entries(flags).map(([k, v]) => [`flags.${ID}.${k}`, v]))));
-// Flames are not drawn below Balanced quality: a flame demo plays at Full (through the layer), and the GM's quality
-// comes back after it, while this run is current (a later step's own demo may hold it at Full by then).
-async function atFull(ctx, fn) {
-  const was = read("quality"), mine = kit.mine(ctx);
-  await fullQuality(ctx);
-  try { return await fn(); } finally {
-    if (mine() && was !== undefined && read("quality") !== was) { try { await quietly(ctx, "quality", was); } catch { /* stopped: the layer restores it */ } }
-  }
-}
 // The scene controls back on the group the GM had open (the Flames button lives in the lighting group).
 async function controlsBack(name) {
   if (!name || globalThis.ui?.controls?.control?.name === name) return;
@@ -72,7 +73,7 @@ const SHOW = [
   { kind: "show", say: "Torches and fires burn as painted flames.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
-      await atFull(ctx, () => onField(() => hand.pause(2500)));
+      await onField(() => hand.pause(2500));
     } },
 ];
 
@@ -82,23 +83,18 @@ const SETUP = [
       await stage(hand, ctx);
       const fire = await first(torch, ctx);
       if (!fire) return;
-      // Plain first, so Replay shows the change again.
-      if (fire.flags?.[ID]?.fireKind || fire.flags?.[ID]?.sparks) await flamesOf(fire, { fireKind: "", sparks: "" });
-      const mine = kit.mine(ctx);
       // The configuration previews the light as it changes: the flames show from the first click.
-      await atFull(ctx, async () => {
-        await inSheet(hand, ctx, fire, { tab: "animation", mine }, async (root) => {
-          const kind = `${root} .animater-seg[aria-label="Fire"] button[data-seg="lantern"]`;
-          if (!(await waitFor(hand, kind, 10))) return;
-          await hand.click(kind);
-          await hand.pause(700);
-          await clickIf(hand, `${root} .animater-seg[aria-label="Sparks"] button[data-seg="true"]`, 3);
-          await hand.pause(1200);
-        });
-        // What Save would have kept, on the practice light.
-        await flamesOf(fire, { fireKind: "lantern", sparks: "true" });
-        await onField(() => hand.pause(2200));
+      await inSheet(hand, ctx, fire, { tab: "animation", mine: kit.mine(ctx) }, async (root) => {
+        const kind = `${root} .animater-seg[aria-label="Fire"] button[data-seg="lantern"]`;
+        if (!(await waitFor(hand, kind, 10))) return;
+        await hand.click(kind);
+        await hand.pause(700);
+        await clickIf(hand, `${root} .animater-seg[aria-label="Sparks"] button[data-seg="true"]`, 3);
+        await hand.pause(1200);
       });
+      // What Save would have kept, on the practice light.
+      await flamesOf(fire, { fireKind: "lantern", sparks: "true" });
+      await onField(() => hand.pause(2200));
     } },
   { kind: "setup", say: "The <b>Flames</b> button in the lighting controls gives many lights the same fire at once: every light here when none is selected.",
     show: async (hand, ctx) => {
@@ -121,7 +117,7 @@ const SETUP = [
         await hand.pause(900);
         // The tool sets the lights itself, on the scene on screen: only while that is still the practice scene.
         if (onPractice(ctx) && here(APPLY)) await hand.click(APPLY);
-        await atFull(ctx, () => onField(() => hand.pause(2400)));
+        await onField(() => hand.pause(2400));
       } finally {
         // The dialog is this run's own; closing it answers nothing.
         if (dialog?.rendered) { try { await dialog.close?.(); } catch { /* closed */ } }
@@ -157,10 +153,10 @@ const SETUP = [
 ];
 
 // An option step: the Light tab beside the field, the night staged, then the clock as the demo asks and the demo on the
-// field, at Full quality (atFull).
+// field.
 const opt = (row, field, demo, { clock = null, ...more } = {}) => optionStep(TAB, row, field, async (hand, ctx) => {
   if (clock) ctx.clock(clock);
-  await atFull(ctx, () => onField(() => demo(hand, ctx)));
+  await onField(() => demo(hand, ctx));
 }, { stage, ...more });
 // Off with a look, then on with a look, then back to what it was.
 const flip = (key, { off = 1800, on = 2200 } = {}) => (hand, ctx) => offOn(hand, ctx, key, (lit) => hand.pause(lit ? on : off));

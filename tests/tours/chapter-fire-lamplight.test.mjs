@@ -27,7 +27,10 @@ function fireWorld({ values = {} } = {}) {
   const make = w.scene.createEmbeddedDocuments;
   w.scene.createEmbeddedDocuments = async (type, data) => {
     const docs = await make.call(w.scene, type, data);
-    if (type === 'AmbientLight') w.scene.lights.push(...docs);
+    if (type === 'AmbientLight') {
+      w.scene.lights.push(...docs);
+      for (const d of docs) { const update = d.update; d.updates = []; d.update = async (c) => { d.updates.push(c); return update.call(d, c); }; }
+    }
     for (const d of docs) { d.sheet = sheetOf(`${type}Config-${d.id}`); sheets.push(d.sheet); }
     return docs;
   };
@@ -113,7 +116,7 @@ test('its steps run on a fake hand and ctx without throwing and only ever write 
     assert.ok(w.did.some(([n, sel, v]) => n === 'choose' && sel === `${FLAMES} select[name="fireKind"]` && v === 'brazier'));
     assert.ok(w.did.some(([n, sel, v]) => n === 'choose' && String(sel).endsWith('select[name="flags.animater.window"]') && v === 'roseWindow'));
     // What each setup left on the practice pieces.
-    assert.equal(w.light('torch').flags.animater.fireKind, 'brazier', 'the Flames tool came after the torch was made a lantern');
+    assert.ok(w.light('torch').updates.some((u) => u['flags.animater.fireKind'] === 'lantern'), 'the torch was made a lantern');
     assert.ok(w.lightWrites.some(([, , c]) => c['flags.animater.fireKind'] === 'brazier' && c['flags.animater.sparks'] === 'true'), 'the tool set brazier and sparks');
     const pane = w.walls('house').find((x) => x.flags.animater.window);
     assert.equal(pane?.flags.animater.window, 'roseWindow');
@@ -121,8 +124,9 @@ test('its steps run on a fake hand and ctx without throwing and only ever write 
     for (const s of w.sheets) assert.equal(s.rendered, false, `${s.id} is closed`);
     assert.equal(w.dialog.rendered, false);
     assert.equal(w.controls.control.name, 'tokens');
-    // The settings it showed are put back.
-    for (const [key, value] of Object.entries(VALUES)) assert.equal(w.values[key], value, `${key} put back`);
+    // The settings it showed are put back; quality stays at Full until the tour ends (the layer gives it back).
+    for (const [key, value] of Object.entries(VALUES)) if (key !== 'quality') assert.equal(w.values[key], value, `${key} put back`);
+    assert.equal(w.values.quality, 'full');
     assertNoForbidden(w.did);
   } finally { w.restore(); }
 });
@@ -185,23 +189,41 @@ test('the Flames dialog only ever changes practice lights', async () => {
   } finally { w.restore(); }
 });
 
-test('every flame demo plays at Full quality through ctx.set, and the GM quality comes back after it', async () => {
-  const flames = FIRE_LAMPLIGHT_STEPS.filter((s) => !(s.kind === 'setup' && s.say.includes('window')));
-  assert.equal(flames.length, 6, 'the show, the light and Flames setups, and the three options');
-  for (const step of flames) {
-    const w = fireWorld({ values: { quality: 'low' } });
-    try {
-      await step.show(w.hand, w.ctx);
-      const quality = w.sets.filter(([k]) => k === 'quality').map(([, v]) => v);
-      assert.deepEqual(quality, ['full', 'low'], `${step.kind} ${step.row ?? ''} ${step.field ?? ''}: up to Full, then back`);
-      assert.equal(w.values.quality, 'low');
-    } finally { w.restore(); }
-  }
-  // Already at Full: nothing written.
-  const w = fireWorld({ values: { quality: 'full' } });
+test('the flame demos play at Full quality through ctx.set, and the GM quality is back once the chapter ends', async () => {
+  const w = fireWorld({ values: { quality: 'low' } });
   try {
-    await FIRE_LAMPLIGHT_STEPS[0].show(w.hand, w.ctx);
-    assert.ok(!w.sets.some(([k]) => k === 'quality'));
+    // The tour's settings layer: ctx.set writes over the GM's settings, which read through it while the tour runs and
+    // are the GM's own again once it ends.
+    const real = { ...w.values }, layer = new Map();
+    w.game.settings.get = (ns, key) => (layer.has(key) ? layer.get(key) : real[key]);
+    w.ctx.set = async (key, value) => { w.sets.push([key, value]); layer.set(key, value); return value; };
+    // The quality seen at every look of every step (each step's stage comes before its first pause).
+    const seen = [];
+    const pause = w.hand.pause;
+    w.hand.pause = async (...a) => { seen.push(w.game.settings.get('animater', 'quality')); return pause(...a); };
+    await runTwice(FIRE_LAMPLIGHT_STEPS, w.hand, w.ctx);
+    assert.ok(seen.length > 0 && seen.every((q) => q === 'full'), 'Full at every look');
+    assert.deepEqual(w.sets.filter(([k]) => k === 'quality').map(([, v]) => v), ['full'], 'raised once, never written back by a step');
+    assert.equal(real.quality, 'low', "the GM's own setting is never written");
+    layer.clear();
+    assert.equal(w.game.settings.get('animater', 'quality'), 'low', 'back to the GM once the chapter ends');
+  } finally { w.restore(); }
+});
+
+test('every step starts from plain lights, so Replay of the Flames step changes them again', async () => {
+  const w = fireWorld();
+  try {
+    const [show, , flames] = FIRE_LAMPLIGHT_STEPS;
+    await flames.show(w.hand, w.ctx);
+    assert.ok(['torch', 'brazier', 'campfire', 'lamp'].every((tag) => w.light(tag).flags.animater.fireKind === 'brazier'), 'the tool made every light a brazier');
+    const before = w.lightWrites.length;
+    await flames.show(w.hand, w.ctx);
+    assert.ok(w.lightWrites.length > before, 'Replay applies the tool again');
+    await show.show(w.hand, w.ctx);
+    for (const tag of ['torch', 'brazier', 'campfire', 'lamp']) {
+      assert.equal(w.light(tag).flags.animater.fireKind, '', `${tag} plain again`);
+      assert.equal(w.light(tag).flags.animater.sparks, '', `${tag} without sparks again`);
+    }
   } finally { w.restore(); }
 });
 
