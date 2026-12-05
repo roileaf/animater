@@ -1,0 +1,44 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { beginTour, endTour } from '../../scripts/shell/tour-session.mjs';
+import { setTourClock, tourClock, clearTourClock, mixCalendarWeather } from '../../scripts/shell/tour-clock.mjs';
+
+test('tourClock is null outside a tour', () => {
+  endTour();
+  setTourClock({ hour: 12 });
+  assert.equal(tourClock(), null);
+  clearTourClock();
+});
+
+test('tourClock is null while touring until something is set', () => {
+  beginTour('gm1');
+  assert.equal(tourClock(), null);
+  endTour();
+});
+
+test('set values read back while touring and clear on endTour', () => {
+  beginTour('gm1');
+  setTourClock({ hour: 21, season: 'winter' });
+  setTourClock({ weather: { id: 'snow' } });
+  assert.deepEqual(tourClock(), { hour: 21, season: 'winter', weather: { id: 'snow' } });
+  setTourClock({ weather: null });
+  assert.deepEqual(tourClock(), { hour: 21, season: 'winter' });
+  endTour();
+  assert.equal(tourClock(), null);
+  beginTour('gm1');
+  assert.equal(tourClock(), null, 'a new tour starts with a clean clock');
+  endTour();
+});
+
+test('with a tour weather set, the calendar weather mix-in is skipped', () => {
+  let asked = 0;
+  const calendar = () => { asked++; return { id: 'rain' }; };
+  assert.deepEqual(mixCalendarWeather({ weather: { id: 'snow' } }, calendar), { id: 'snow' });
+  assert.equal(asked, 0);
+  // A tour clock without a weather: the calendar's is still left out, the scene's own stands alone.
+  assert.equal(mixCalendarWeather({ hour: 3 }, calendar), null);
+  assert.equal(asked, 0);
+  // No tour clock: the calendar's, as ever.
+  assert.deepEqual(mixCalendarWeather(null, calendar), { id: 'rain' });
+  assert.equal(asked, 1);
+});

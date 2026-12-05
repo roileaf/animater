@@ -181,6 +181,7 @@ import { installTourSettings } from "./shell/tour-settings.mjs";
 import { installTourLocal, tourSequence } from "./shell/tour-local.mjs";
 import { actingGM, actingGMId } from "./shell/tour-acting.mjs";
 import { isTouring } from "./shell/tour-session.mjs";
+import { tourClock, mixCalendarWeather } from "./shell/tour-clock.mjs";
 const soundPeaks = new Map();
 // What "choose your immersion" is showing (ui/immersion-setup.mjs): values that count on this screen while it is open, never saved.
 const settingPreview = new Map();
@@ -1611,7 +1612,8 @@ const clockNow = ({ real = false } = {}) => {
     const hours = d.hoursPerDay || 24, minutes = d.minutesPerHour || 60, seconds = d.secondsPerMinute || 60;
     // A cutscene's sun shows its own hour of the day on this screen while it plays (cutsceneWorld.preview); what is
     // written for real (darkness, the ground) asks for the real clock.
-    const day = !real && cutsceneHour !== null ? cutsceneHour / 24 : ((c.hour ?? 0) + ((c.minute ?? 0) + (c.second ?? 0) / seconds) / minutes) / hours;
+    const tourHour = real ? null : tourClock()?.hour ?? null;
+    const day = tourHour !== null ? tourHour / 24 : !real && cutsceneHour !== null ? cutsceneHour / 24 : ((c.hour ?? 0) + ((c.minute ?? 0) + (c.second ?? 0) / seconds) / minutes) / hours;
     let rise = 0.25, set = 0.75, moon = 0;
     const okHours = (v) => Number.isFinite(v) && v >= 0 && v <= hours;
     // The calendar chosen in Animater settings → Sun (automatic: Calendaria, else Simple Calendar Reborn, else Foundry).
@@ -1643,7 +1645,7 @@ const clockNow = ({ real = false } = {}) => {
     try { if (hotSetting("moonLight") === false) moon = 0; } catch { /* not registered yet */ }
     // Clouds: the scene's own weather (Animater's, by its bare name), else Calendaria's now, else whatever the scene has.
     const tunedCover = weatherTuneNow().cover;
-    const sky = weatherOffIn(canvas?.scene) ? 1 : tunedCover !== null ? Math.max(0.15, 1 - tunedCover) : skyClear(sceneWeatherId(weatherWordOf(canvas?.scene)) || ((calendaria && ask(() => calendaria.getCurrentWeather?.())) || dateWeatherNow()) || weatherWordOf(canvas?.scene) || null);
+    const sky = weatherOffIn(canvas?.scene) ? 1 : tunedCover !== null ? Math.max(0.15, 1 - tunedCover) : skyClear(sceneWeatherId(weatherWordOf(canvas?.scene)) || mixCalendarWeather(tourClock(), () => (calendaria && ask(() => calendaria.getCurrentWeather?.())) || dateWeatherNow()) || weatherWordOf(canvas?.scene) || null);
     return { day, sunrise: rise, sunset: set, moon, sky };
   } catch { return null; }
 };
@@ -2674,7 +2676,8 @@ const dateWeek = () => {
   const days = forecastDays({ from: clock.day, days: 7, climate, season: seasonNow(), seed: dateSeed() });
   return { days: days.map((parts, d) => ({ name: clock.name(d), parts: parts.map((id) => weatherLabel(id)) })), now: Math.floor(clock.hour / BLOCK_HOURS) };
 };
-const calendarWeather = (zone = null) => {
+const calendarWeather = (zone = null) => mixCalendarWeather(tourClock(), () => calendarWeatherOf(zone));
+const calendarWeatherOf = (zone) => {
   const api = globalThis.CALENDARIA?.api;
   try { const own = (zone && api?.getCurrentWeather?.(zone)) || api?.getCurrentWeather?.(); if (own) return own; } catch { /* not ready */ }
   return dateWeatherNow();
@@ -8238,6 +8241,8 @@ const surfaceLifeOn = () => cloudsOn() || glintsOn() || mistOn() || wetOn() || s
 // The season: Calendaria's, else Simple Calendar Reborn's, else unknown.
 const seasonNow = () => {
   try {
+    const touring = tourClock()?.season;
+    if (touring) return touring;
     const calendaria = globalThis.CALENDARIA?.api?.getCurrentSeason?.();
     if (calendaria) return seasonOf(calendaria);
     return seasonOf(globalThis.SimpleCalendar?.api?.getCurrentSeason?.() ?? null);
