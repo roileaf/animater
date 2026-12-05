@@ -49,19 +49,37 @@ export async function settingsAside(ctx, tabId) {
   await fieldBeside(ctx, Number.isFinite(edge) && edge > 0 ? edge : left);
   return app;
 }
-// Where the open map starts, left of `right`: on a few rows through the middle of the screen, walking left from `right`
-// while the map itself (#board) is under the pointer, until Foundry's controls or whatever another module floats there
-// (a calendar) is. 0 where nothing can be measured.
-export function mapLeftEdge(right) {
+// The open stretch of map left of `right`, on a few rows through the middle of the screen: on each row the widest run
+// where the map itself (#board) shows, between what covers it (the sidebar or a floated panel on the right, Foundry's
+// controls or what another module floats on the left, such as a calendar). A row whose widest run is under a quarter
+// of the way to `right` is skipped (a window still fading out over the map, such as the welcome tour's own as a
+// chapter starts).
+// At least 200 px wide; { start: 0, end: right } where nothing can be measured.
+export function mapSpan(right) {
   const at = globalThis.document?.elementFromPoint?.bind(globalThis.document);
-  if (!at) return 0;
+  if (!at) return { start: 0, end: right };
   const h = globalThis.innerHeight ?? 900;
-  let edge = 0;
+  let start = 0, end = right, seen = false;
   for (const y of [0.35, 0.5, 0.65].map((f) => Math.round(h * f))) {
-    for (let x = right - 16; x >= 0; x -= 16) if (at(x, y)?.id !== "board") { edge = Math.max(edge, x + 16); break; }
+    let best = null, runEnd = null;
+    for (let x = right - 16; x >= -16; x -= 16) {
+      const board = x >= 0 && at(x, y)?.id === "board";
+      if (board && runEnd === null) runEnd = x + 16;
+      if (!board && runEnd !== null) {
+        if (!best || runEnd - (x + 16) > best.end - best.start) best = { start: x + 16, end: runEnd };
+        runEnd = null;
+      }
+    }
+    if (!best || best.end - best.start < Math.max(150, right * 0.25)) continue;
+    seen = true;
+    start = Math.max(start, best.start);
+    end = Math.min(end, best.end);
   }
-  return Math.min(edge, Math.max(0, right - 200));
+  if (!seen) return { start: 0, end: right };
+  return { start: Math.min(start, Math.max(0, end - 200)), end };
 }
+// Where the open map starts, left of `right`.
+export const mapLeftEdge = (right) => mapSpan(right).start;
 // The camera on the practice tokens, centred in the open map left of `left` (the settings window's edge), zoomed so
 // they fit there. Only while this screen shows the practice scene.
 export async function fieldBeside(ctx, left, { ms = 600 } = {}) {
@@ -73,8 +91,8 @@ export async function fieldBeside(ctx, left, { ms = 600 } = {}) {
   const xs = tokens.flatMap((t) => [t.x, t.x + (t.width ?? 1) * grid]), ys = tokens.flatMap((t) => [t.y, t.y + (t.height ?? 1) * grid]);
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   const w = globalThis.innerWidth ?? 1600, h = globalThis.innerHeight ?? 900;
-  const start = mapLeftEdge(left);
-  const free = Math.max(200, left - start);
+  const { start, end } = mapSpan(left);
+  const free = Math.max(200, end - start);
   // Close enough to see them, with a margin of two squares round them, never past full size.
   const scale = Math.min(1, (free * 0.9) / (x1 - x0 + 4 * grid), (h * 0.8) / (y1 - y0 + 4 * grid));
   // The tokens' centre lands in the middle of the open stretch (start + free / 2 on screen), so the view's centre sits
@@ -89,8 +107,8 @@ export async function lookAt(ctx, p, { ms = 600, scale: zoom = null } = {}) {
   const canvas = globalThis.canvas;
   if (!p || !canvas?.animatePan || !ctx?.scene || canvas.scene?.id !== ctx.scene.id) return null;
   const w = globalThis.innerWidth ?? 1600, edge = here(SETTINGS)?.getBoundingClientRect?.()?.left;
-  const right = Number.isFinite(edge) && edge > 0 ? edge : w, start = mapLeftEdge(right), scale = zoom || canvas.stage?.scale?.x || 1;
-  const target = { x: p.x + (w / 2 - (start + (right - start) / 2)) / scale, y: p.y, ...(zoom ? { scale: zoom } : {}), duration: ms };
+  const { start, end } = mapSpan(Number.isFinite(edge) && edge > 0 ? edge : w), scale = zoom || canvas.stage?.scale?.x || 1;
+  const target = { x: p.x + (w / 2 - (start + (end - start) / 2)) / scale, y: p.y, ...(zoom ? { scale: zoom } : {}), duration: ms };
   try { await canvas.animatePan(target); } catch (err) { if (err instanceof Interrupted) throw err; }
   return target;
 }

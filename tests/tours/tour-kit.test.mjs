@@ -1154,3 +1154,30 @@ test('freshField begins a new turn, closes a panel a cut step left open, then ma
   });
   assert.deepEqual(order, [['begin', 'play'], ['close'], ['make', 'pond', 'play'], ['skipped', 'the rock'], ['make', 'ship']]);
 });
+
+test("mapSpan skips what covers the map on the right (the sidebar, a floated panel) before it measures", async () => {
+  const { mapSpan, fieldBeside } = await import('../../scripts/tours/tour-kit.mjs');
+  const scene = { id: 'p', grid: { size: 100 }, tokens: [{ x: 1000, y: 800 }, { x: 1500, y: 800 }] };
+  // The map shows from x 300 to x 1280; the sidebar covers the rest on the right.
+  const document = { elementFromPoint: (x) => ({ id: x >= 300 && x < 1280 ? 'board' : 'sidebar' }) };
+  await withGlobals({ innerWidth: 1600, innerHeight: 900, document, canvas: { scene: { id: 'p' }, stage: { scale: { x: 1 } }, animatePan: async () => {} } }, async () => {
+    assert.deepEqual(mapSpan(1600), { start: 304, end: 1280 });
+    const t = await fieldBeside({ scene }, 1600, { ms: 0 });
+    // Their centre (1300) lands in the middle of 304..1280 (792), on the map.
+    assert.ok(Math.abs((1300 - t.x) * t.scale + 800 - 792) < 1e-6);
+  });
+});
+
+test("mapSpan measures the widest open run and skips a row a fading window leaves only a sliver of", async () => {
+  const { mapSpan } = await import('../../scripts/tours/tour-kit.mjs');
+  // Middle row: a window still fading out covers 200..1380, the map shows 1380..1550 beside it. Other rows: the map
+  // shows 300..1550 (the sidebar from 1550).
+  const document = { elementFromPoint: (x, y) => ({ id: x >= 300 && x < 1550 && !(y === 450 && x >= 200 && x < 1380) ? 'board' : 'cover' }) };
+  await withGlobals({ innerWidth: 1600, innerHeight: 900, document }, async () => {
+    assert.deepEqual(mapSpan(1600), { start: 304, end: 1552 });
+  });
+  // Every row a sliver: nothing measured, the whole width counts.
+  await withGlobals({ innerWidth: 1600, innerHeight: 900, document: { elementFromPoint: (x) => ({ id: x >= 1400 && x < 1550 ? 'board' : 'cover' }) } }, async () => {
+    assert.deepEqual(mapSpan(1600), { start: 0, end: 1600 });
+  });
+});

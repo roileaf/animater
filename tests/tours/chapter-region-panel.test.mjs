@@ -245,7 +245,7 @@ test('a step cut by Next or Back leaves no panel or steps window open: the next 
   } finally { w.restore(); }
 });
 
-test('the head drag uses document as its receiver', async () => {
+test('the head drag sends its moves from the head itself (they bubble to the document; sent from the document, Foundry throws)', async () => {
   const w = panelWorld();
   try {
     await SETUPS()[0].show(w.hand, w.ctx);
@@ -253,7 +253,7 @@ test('the head drag uses document as its receiver', async () => {
     assert.ok(drag, 'the head is dragged');
     const [, head, to, , options] = drag;
     assert.ok(head, 'the head element');
-    assert.equal(options.receiver, globalThis.document);
+    assert.equal(options.receiver, head);
     assert.equal(to.x, 400 + 100 - 200, '200 px left of its centre');
   } finally { w.restore(); }
 });

@@ -90,9 +90,11 @@ const SETUP = [
       await onPanel(hand, ctx, await first(yard, ctx), YARD, async () => {
         const head = await waitFor(hand, `${PANEL} .an-rp-head`, 10);
         if (head) {
-          // The heading drags with listeners on the document (region-panel.mjs startDrag).
+          // The heading drags with listeners on the document (region-panel.mjs startDrag): the moves and the release are
+          // sent from the heading and bubble up to them. Sent from the document itself, Foundry's own pointerup handler
+          // reads a target with no element under it and throws.
           const r = head.getBoundingClientRect();
-          await hand.drag(head, { x: r.left + r.width / 2 - 200, y: r.top + r.height / 2 }, 900, { receiver: globalThis.document });
+          await hand.drag(head, { x: r.left + r.width / 2 - 200, y: r.top + r.height / 2 }, 900, { receiver: head });
         }
         await point(hand, `${PANEL} .an-rp-config`);
         for (const kind of ["Water", "Ground"]) {
