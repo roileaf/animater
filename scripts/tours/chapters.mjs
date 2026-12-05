@@ -19,6 +19,7 @@ import { CUTSCENES_STEPS } from "./chapter-cutscenes.mjs";
 import { PLAYERS_ANIMATIONS_STEPS } from "./chapter-players-animations.mjs";
 import { COMBAT_DRAMA_STEPS } from "./chapter-combat-drama.mjs";
 import { BOSS_ENTRANCE_STEPS } from "./chapter-boss-entrance.mjs";
+import { BLOOD_STEPS } from "./chapter-blood.mjs";
 
 // The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
 export const SURFACES = Object.freeze([
@@ -84,7 +85,7 @@ export const CHAPTERS = Object.freeze([
   chapter("blood", "creatures", "Blood", "fa-solid fa-droplet", 4, {
     rows: ["bloodColorsMenu", "bloodTrail", "woundBloodAmount", "bloodOnPortraits"],
     tools: ["toolClearBlood", "toolSplatBlood", "toolBakeBlood"], surfaces: ["menu.bloodColours", "token.blood"],
-  }),
+  }, BLOOD_STEPS),
   chapter("movement-life", "creatures", "Movement and creature life", "fa-solid fa-person-running", 5, {
     rows: ["motionPriority", "afterimages", "idleLife", "idleBreathing", "idleHover", "cameraShake"],
     surfaces: ["token.movementSounds", "token.voice", "token.breath", "token.light"],
