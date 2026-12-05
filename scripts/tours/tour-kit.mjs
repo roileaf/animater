@@ -133,14 +133,26 @@ export async function values(hand, ctx, key, list, ms = 2200) {
 
 // ---- the Animater controls' buttons and the windows they open
 export const tool = (name) => `[data-tool="${name}"]`;
-// The controls redraw after the click, and on a scene just loaded the first click can be lost to a redraw already under
+// A group of the scene controls opened (`name`, as its data-control), and one of its tools (`waitTool`) waited for. The
+// controls redraw after the click, and on a scene just loaded the first click can be lost to a redraw already under
 // way (seen live: the tools never came and the step showed nothing), so the tools are waited for and the click tried twice.
-export async function animaterControls(hand, waitTool = "animaterWeather") {
-  for (let tries = 0; tries < 2 && here('[data-control="animater"]') && !here(tool(waitTool)); tries++) {
-    await hand.click('[data-control="animater"]');
+export async function controlsGroup(hand, name, waitTool) {
+  const group = `[data-control="${name}"]`;
+  for (let tries = 0; tries < 2 && here(group) && !here(tool(waitTool)); tries++) {
+    await hand.click(group);
     await waitFor(hand, tool(waitTool), 20);
   }
 }
+export function animaterControls(hand, waitTool = "animaterWeather") { return controlsGroup(hand, "animater", waitTool); }
+// A control button the GM hid ("Show the ... button") shown for the demo, through the layer (their choice comes back
+// when the tour ends), and the controls drawn again so it is there.
+export async function showTool(ctx, key) {
+  if (read(key) !== false) return;
+  await quietly(ctx, key, true);
+  try { await globalThis.ui?.controls?.render?.({ reset: true }); } catch { /* no controls */ }
+}
+// The practice scene's darkness (0 day to 1 night).
+export const dark = (ctx, level) => ctx?.scene?.update?.({ "environment.darknessLevel": level });
 const appById = (id) => globalThis.foundry?.applications?.instances?.get?.(id);
 export const closeApp = async (id) => { try { await appById(id)?.close?.(); } catch { /* closed */ } };
 // A window opened from the controls: waited for, and handed to the runner so it closes with the tour (left open after a

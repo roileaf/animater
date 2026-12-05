@@ -899,3 +899,48 @@ test('sky and the demo weathers live in the kit, the weather chapter importing t
   assert.equal(weather.CLEAR, kit.CLEAR, 'the weather chapter hands on the same ones');
   assert.equal(weather.RAIN, kit.RAIN);
 });
+
+test('showTool sets a hidden tool through ctx.set and re-renders the controls', async () => {
+  const { showTool } = await import('../../scripts/tours/tour-kit.mjs');
+  const values = { toolFlames: false, toolShown: true };
+  const renders = [], sets = [];
+  const ctx = { set: async (k, v) => { sets.push([k, v]); values[k] = v; } };
+  const game = { settings: { get: (ns, k) => values[k], set: () => { throw new Error('a tour never writes a setting'); } } };
+  const ui = { controls: { render: async (options) => { renders.push(options); } } };
+  await withGlobals({ game, ui, document: { querySelector: () => null, querySelectorAll: () => [] } }, async () => {
+    await showTool(ctx, 'toolFlames');
+    assert.deepEqual(sets, [['toolFlames', true]]);
+    assert.deepEqual(renders, [{ reset: true }]);
+    // A button already shown is left alone.
+    await showTool(ctx, 'toolShown');
+    assert.deepEqual(sets, [['toolFlames', true]]);
+    assert.equal(renders.length, 1);
+  });
+});
+
+test('controlsGroup opens a group and waits for its tool; animaterControls is the Animater group', async () => {
+  const { controlsGroup, animaterControls } = await import('../../scripts/tours/tour-kit.mjs');
+  const on = new Set(['[data-control="lighting"]', '[data-control="animater"]']);
+  await withGlobals({ document: { querySelector: (s) => (on.has(s) ? {} : null), querySelectorAll: () => [] } }, async () => {
+    const { hand, did } = fakeHand();
+    hand.click = async (sel) => { did.push(['click', sel]); if (sel === '[data-control="lighting"]') on.add('[data-tool="animaterFlames"]'); };
+    await controlsGroup(hand, 'lighting', 'animaterFlames');
+    assert.deepEqual(did.filter(([n]) => n === 'click').map(([, s]) => s), ['[data-control="lighting"]']);
+    // Already open: no click.
+    await controlsGroup(hand, 'lighting', 'animaterFlames');
+    assert.equal(did.filter(([n]) => n === 'click').length, 1);
+    // A tool that never comes: two tries, then on.
+    await animaterControls(hand, 'animaterWeather');
+    assert.deepEqual(did.filter(([n]) => n === 'click').map(([, s]) => s).slice(1), ['[data-control="animater"]', '[data-control="animater"]']);
+  });
+});
+
+test('dark sets the practice scene darkness through its update', async () => {
+  const { dark } = await import('../../scripts/tours/tour-kit.mjs');
+  const w = fakeWorld();
+  try {
+    await dark(w.ctx, 0.75);
+    assert.equal(w.scene.environment.darknessLevel, 0.75);
+    assert.equal(await dark({}, 0.5), undefined, 'no scene: nothing, and nothing thrown');
+  } finally { w.restore(); }
+});
