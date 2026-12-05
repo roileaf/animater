@@ -70,7 +70,7 @@ function world({ gmWorkspace = false, pf2e = true, foreign = false, recent = '["
 
   const w = Object.assign(fakeWorkspace(), { page: 'recipes', selected: null, studio: false, isStudio() { return false; }, recipe() { return null; } });
   if (gmWorkspace) {
-    Object.assign(w, { page: 'tokenshade' });
+    Object.assign(w, { page: 'tokenshade', message: 'GM note' });
     w.tokenshadeStudio = fakeStudio({ library: 'tokenshade-custom', search: 'glow', draft: { kind: 'tokenfx', fxLibrary: 'tokenshade-custom', fxPreset: 'My glow' }, openGroups: new Set(['Looks']), tether: 'chain', background: 'dark', zoom: 1.4 });
   }
   const elements = new Map();
@@ -80,7 +80,12 @@ function world({ gmWorkspace = false, pf2e = true, foreign = false, recent = '["
       options: [{ value: '' }, { value: 'glow' }, { value: 'blur' }],
       getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 10 }), scrollIntoView() {}, closest: () => null,
       dispatchEvent(e) { this.events.push(e.type); return true; },
-      click() { this.events.push('click'); if (sel === '[data-animater-hud="tokenshade"]') state.palette = !state.palette; },
+      click() {
+        this.events.push('click');
+        if (sel === '[data-animater-hud="tokenshade"]') state.palette = !state.palette;
+        // Apply to selected tokens, as the studio would: a look in each selected token's flags.
+        if (/studio-apply"]$/.test(sel)) for (const t of canvas.tokens.controlled) void t.document.setFlag?.('animater', 'appliedLooks', [{ id: 'look-2', name: 'Applied', stage: {} }]);
+      },
     });
     return elements.get(sel);
   };
@@ -116,7 +121,7 @@ function world({ gmWorkspace = false, pf2e = true, foreign = false, recent = '["
   };
   const canvas = {
     clientCoordinatesFromCanvas: (p) => p,
-    tokens: { controlled: [], hud: { bind(o) { binds.push(o); }, async close() { binds.push('close'); } } },
+    tokens: { controlled: [], hud: { object: null, bind(o) { binds.push(o); this.object = o; }, async close() { binds.push('close'); this.object = null; } } },
   };
   const ctx = {
     scene,
@@ -147,6 +152,7 @@ function studioHand(x) {
     if (/studio-import-open/.test(sel)) studio().importing = !studio().importing;
     if ((m = /studio-tether"\]\[data-style="(\w+)"/.exec(sel))) studio().tether = m[1];
     if (/> summary$/.test(sel)) { const g = /data-studio-group="([^"]+)"/.exec(sel); if (g) studio().openGroups.add(g[1]); }
+    if (/fx-preset-save/.test(sel)) x.w.message = 'Saved “Practice look” to My presets.';
     if (/fx-preset-save/.test(sel)) Object.assign(studio(), { library: 'tokenshade-custom', draft: { kind: 'tokenfx', fxLibrary: 'tokenshade-custom', fxPreset: 'Practice look' } });
     if (sel === '[data-animater-hud="tokenshade"]') x.state.palette = !x.state.palette;
     if ((m = /\[data-ts-apply="([^"]+)"\]/.exec(sel))) {
@@ -154,7 +160,6 @@ function studioHand(x) {
       await x.aria.setFlag('animater', 'appliedLooks', [{ id: 'look-1', name: m[1].split('|')[1], stage: {} }]);
     }
     if (/\[data-ts-remove="look-1"\]/.test(sel)) await x.aria.unsetFlag('animater', 'appliedLooks');
-    if (/studio-apply/.test(sel)) for (const t of x.canvas.tokens.controlled) await t.document.setFlag?.('animater', 'appliedLooks', [{ id: 'look-2', name: 'Applied', stage: {} }]);
     if (/studio-unapply/.test(sel)) for (const t of x.canvas.tokens.controlled) await t.document.unsetFlag?.('animater', 'appliedLooks');
   };
   hand.choose = async (sel, v) => {
@@ -178,6 +183,7 @@ async function play(x, steps = stepsFor(x)) {
   return { did, direct };
 }
 const clicks = (did, re) => did.filter(([n, s]) => n === 'click' && typeof s === 'string' && re.test(s));
+const applied = (x) => x.el('#animater-workspace [data-action="studio-apply"]').events.includes('click');
 const studioView = (s) => ({ library: s.library, search: s.search, draft: s.draft, live: s.live, background: s.background, zoom: s.zoom, openGroups: [...s.openGroups], tether: s.tether, importing: !!s.importing });
 
 test('claims and covers the look tab in order', () => {
@@ -249,7 +255,7 @@ test('runs on fakes, writes only through ctx', async () => {
   assert.ok(clicks(did, /details\[data-studio-group="Follows the game"\] \[data-action="studio-pick"\]/).length >= 1);
   const live = did.filter(([n, s]) => n === 'choose' && /data-studio-live="hpLost"/.test(s)).map(([, , v]) => v);
   assert.deepEqual(live.slice(0, 2), ['0.8', '0']);
-  assert.ok(clicks(did, /studio-apply/).length >= 1 && clicks(did, /studio-unapply/).length >= 1);
+  assert.ok(applied(x) && clicks(did, /studio-unapply/).length >= 1);
   assert.ok(!clicks(did, /studio-add|studio-canvas"/).length, 'Add to animation and Preview on the canvas are only pointed at');
   assert.ok(clicks(did, /studio-shuffle/).length >= 4, 'twice, twice over');
   assert.ok(clicks(did, /studio-import-open/).length >= 2, 'opened and closed');
@@ -269,9 +275,11 @@ test('the GM\'s studio is back as it was after every step and at the end', async
   const before = structuredClone(studioView(x.w.tokenshadeStudio));
   await play(x);
   assert.deepEqual(studioView(x.w.tokenshadeStudio), before);
+  assert.equal(x.w.message, 'GM note', 'Saved to My presets does not linger');
   assert.ok(!x.tracked.some((a) => a?.id === 'animater-workspace'), "the GM's workspace is never tracked");
   await withGlobals({ ...x.over, game: x.game, document: x.document }, () => { for (const fn of x.borrowed) fn(); });
   assert.deepEqual(studioView(x.w.tokenshadeStudio), before);
+  assert.equal(x.w.message, 'GM note');
 });
 
 test('a studio the tour made goes with the tour', async () => {
@@ -299,7 +307,7 @@ test('the HUD\'s recent list in localStorage is put back', async () => {
 test('Apply is only pointed at when a token that is not practice is selected', async () => {
   const x = world({ foreign: true });
   const { did } = await play(x);
-  assert.ok(!clicks(did, /studio-apply/).length);
+  assert.ok(!applied(x));
   assert.ok(did.some(([n]) => n === 'moveTo'), 'pointed at instead');
 });
 
@@ -339,6 +347,85 @@ test('a HUD step cut short after the click takes the look off Aria and closes th
   assert.equal(x.aria.flags.animater?.appliedLooks, undefined);
   assert.equal(x.binds.at(-1), 'close');
   assert.equal(x.state.palette, false, 'the palette shut by its own button');
+});
+test('a HUD click cut short mid-way still takes the look off Aria', async () => {
+  const x = world();
+  const step = TOKENSHADE_STEPS.find((s) => /token's HUD/.test(s.say));
+  const { hand } = studioHand(x);
+  const { click } = hand;
+  // The look lands, then the click's own pause is cut.
+  hand.click = async (sel) => { await click(sel); if (/data-ts-apply=/.test(sel)) throw new Interrupted(); };
+  await withGlobals({ ...x.over, game: x.game, document: x.document }, () => assert.rejects(step.show(hand, x.ctx), Interrupted));
+  assert.equal(x.aria.flags.animater?.appliedLooks, undefined);
+});
+
+// A run held asleep in its first pause after a click matching `re`, until cut (Interrupted) or let go.
+function gatedAt(x, re) {
+  const { hand, did } = studioHand(x);
+  let release, reachedNow, dead = false, gated = false;
+  const gate = new Promise((r) => { release = r; }), reached = new Promise((r) => { reachedNow = r; });
+  const guard = (fn) => async (...args) => { if (dead) throw new Interrupted(); return fn(...args); };
+  const { pause } = hand;
+  for (const k of ['click', 'moveTo', 'press', 'choose', 'type']) hand[k] = guard(hand[k]);
+  hand.pause = guard(async (n) => {
+    await pause(n);
+    if (gated || !did.some(([a, s]) => a === 'click' && re.test(s))) return;
+    gated = true;
+    reachedNow();
+    if ((await gate) === 'cut') { dead = true; throw new Interrupted(); }
+  });
+  return { hand, reached, cut: () => release('cut'), go: () => release('go') };
+}
+test('Replay: the cut run\'s late finally leaves the new run\'s palette and look alone', async () => {
+  const x = world();
+  const step = TOKENSHADE_STEPS.find((s) => /token's HUD/.test(s.say));
+  const A = gatedAt(x, /data-ts-apply=/), B = gatedAt(x, /data-ts-apply=/);
+  await withGlobals({ ...x.over, game: x.game, document: x.document }, async () => {
+    const a = step.show(A.hand, x.ctx);
+    await A.reached;
+    const b = step.show(B.hand, x.ctx);
+    await B.reached;
+    A.cut();
+    await assert.rejects(a, Interrupted);
+    assert.ok(x.aria.flags.animater?.appliedLooks?.length, 'the new run\'s look is still on Aria');
+    assert.equal(x.state.palette, true, 'its palette still open');
+    assert.equal(x.canvas.tokens.hud.object, x.aria.object, 'its HUD still up');
+    B.go();
+    await b;
+  });
+  assert.equal(x.aria.flags.animater?.appliedLooks, undefined, 'the new run cleans up after itself');
+  assert.equal(x.state.palette, false);
+  assert.equal(x.binds.at(-1), 'close');
+});
+test('Next: the step after a cut HUD run owns its clean-up, and Aria ends clean', async () => {
+  const x = world();
+  const hudStep = TOKENSHADE_STEPS.find((s) => /token's HUD/.test(s.say));
+  const next = TOKENSHADE_STEPS.find((s) => /every library/.test(s.say));
+  const A = gatedAt(x, /data-ts-apply=/);
+  await withGlobals({ ...x.over, game: x.game, document: x.document }, async () => {
+    const a = hudStep.show(A.hand, x.ctx);
+    await A.reached;
+    assert.ok(x.aria.flags.animater?.appliedLooks?.length);
+    await next.show(studioHand(x).hand, x.ctx);
+    assert.equal(x.aria.flags.animater?.appliedLooks, undefined, 'the next step took the look off');
+    assert.equal(x.state.palette, false, 'and shut the palette');
+    assert.equal(x.canvas.tokens.hud.object, null, 'and closed the HUD');
+    A.cut();
+    await assert.rejects(a, Interrupted);
+  });
+  assert.equal(x.aria.flags.animater?.appliedLooks, undefined);
+});
+test('the HUD is closed only while it is Aria\'s', async () => {
+  const x = world();
+  const step = TOKENSHADE_STEPS.find((s) => /token's HUD/.test(s.say));
+  const { hand } = studioHand(x);
+  const { click } = hand;
+  const gmToken = { document: { id: 'gm-token' } };
+  // The GM opens the HUD on a token of theirs while the hand works.
+  hand.click = async (sel) => { await click(sel); if (/data-ts-remove=/.test(sel)) x.canvas.tokens.hud.bind(gmToken); };
+  await withGlobals({ ...x.over, game: x.game, document: x.document }, () => step.show(hand, x.ctx));
+  assert.equal(x.canvas.tokens.hud.object, gmToken, 'the GM\'s HUD stays');
+  assert.ok(!x.binds.includes('close'));
 });
 test('a studio step cut short leaves the GM\'s studio as it was', async () => {
   const x = world({ gmWorkspace: true });

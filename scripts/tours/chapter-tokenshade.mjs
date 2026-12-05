@@ -65,6 +65,17 @@ function noteRecent(ctx) {
   });
 }
 const hud = () => globalThis.canvas?.tokens?.hud ?? null;
+// The HUD this play bound to Aria and has not closed yet (a run cut short by Next leaves it to the next step).
+const hudLeft = new WeakSet();
+// The palette shut by its own button when this play opened it (it would open again with the next HUD on Aria), then
+// the HUD, only while it is still Aria's (never a HUD the GM has since opened on another token).
+async function closeAriaHud(ctx, { palette = true } = {}) {
+  hudLeft.delete(ctx);
+  const aria = pair(ctx).aria;
+  if (!aria?.object || hud()?.object !== aria.object) return;
+  if (palette && here(PALETTE)) { try { here(HUD_BUTTON)?.click?.(); } catch { /* gone */ } }
+  try { await hud()?.close?.(); } catch { /* closed */ }
+}
 
 // ---- the studio's own state: noted once per play and studio (the first note wins), put back around every step
 const studioOf = (w = workspaceOf()) => w?.tokenshadeStudio ?? null;
@@ -92,22 +103,32 @@ function noteStudio(ctx) {
   if (!seen) notes.set(ctx, seen = new WeakMap());
   let note = seen.get(w);
   if (!note) {
-    note = { had: !!w.tokenshadeStudio, studio: null, view: null };
+    // The workspace's message line too: Save as my preset and an import say so there.
+    note = { had: !!w.tokenshadeStudio, studio: null, view: null, message: w.message ?? "" };
     seen.set(w, note);
     ctx.borrow?.(() => studioEnd(w, note));
   }
   if (!note.studio && w.tokenshadeStudio) { note.studio = w.tokenshadeStudio; note.view = viewOf(note.studio); }
   return note;
 }
-// Before and after a step: the studio as noted, redrawn when anything changed and its page is showing.
+// The workspace's message as noted; true when it differed.
+function messageBack(w, note) {
+  if ((w.message ?? "") === note.message) return false;
+  w.message = note.message;
+  return true;
+}
+// Before and after a step: the studio and the message as noted, redrawn when anything changed and the page is showing.
 function studioBack(ctx) {
   const w = workspaceOf(), note = w && notes.get(ctx)?.get(w), s = studioOf(w);
-  if (!note?.studio || s !== note.studio) return;
-  if (putBack(s, note.view) && w.page === "tokenshade") { try { w.render?.(); } catch { /* not on screen */ } }
+  if (!note) return;
+  let changed = messageBack(w, note);
+  if (note.studio && s === note.studio && putBack(s, note.view)) changed = true;
+  if (changed && w.page === "tokenshade") { try { w.render?.(); } catch { /* not on screen */ } }
 }
-// The tour's end: a studio the tour made goes (made afresh next time), the GM's is put back.
+// The tour's end: the message as noted; a studio the tour made goes (made afresh next time), the GM's is put back.
 function studioEnd(w, note) {
   if (workspaceOf() !== w) return;
+  messageBack(w, note);
   const s = studioOf(w);
   if (!s) return;
   if (!note.had) {
@@ -151,18 +172,44 @@ const practiceOnly = (ctx) => {
   const controlled = [...(globalThis.canvas?.tokens?.controlled ?? [])];
   return controlled.length > 0 && controlled.every((t) => t?.document?.parent === ctx.scene && [...(ctx.scene?.tokens ?? [])].includes(t.document));
 };
+// Apply to selected tokens: the hand goes to it and presses, and the button is clicked only if the selection is still
+// practice tokens alone at that moment (the GM may select another token while the hand moves). True when clicked.
+async function applySelected(hand, ctx) {
+  const apply = act("studio-apply");
+  if (!here(apply)) return false;
+  await point(hand, apply);
+  const el = here(apply);
+  if (!el || !practiceOnly(ctx)) return false;
+  el.click();
+  return true;
+}
+
+// A look the HUD or Apply put on Aria (a practice token) taken off again.
+const clearAria = async (ctx) => {
+  const { aria } = pair(ctx);
+  if (aria?.flags?.[ID]?.[APPLIED_FLAG]) await tryDoc(() => aria.unsetFlag(ID, APPLIED_FLAG));
+};
 
 // ---- the chapter's steps. Back and Replay start the next run while a cut-short one still sleeps in a pause: a run
-// counts as stale once a later step of the same play has begun, and its late put-back is skipped.
+// counts as stale once a later step of the same play has begun, and its late put-back and clean-up are skipped. The
+// later run owns them instead: every step starts from the noted studio and with no look left on Aria (and the
+// practice scene, Aria with it, goes when the tour ends). `live()` says whether this run is still the latest.
 const turns = new WeakMap();
+const begin = async (ctx) => {
+  const mine = (turns.get(ctx) ?? 0) + 1;
+  turns.set(ctx, mine);
+  noteStudio(ctx);
+  studioBack(ctx);
+  const live = () => turns.get(ctx) === mine;
+  if (hudLeft.has(ctx)) await closeAriaHud(ctx);
+  await clearAria(ctx);
+  return live;
+};
 const step = (kind, say, run) => ({
   kind, say,
   show: async (hand, ctx) => {
-    const mine = (turns.get(ctx) ?? 0) + 1;
-    turns.set(ctx, mine);
-    noteStudio(ctx);
-    studioBack(ctx);
-    try { await run(hand, ctx); } finally { if (turns.get(ctx) === mine) studioBack(ctx); }
+    const live = await begin(ctx);
+    try { await run(hand, ctx, live); } finally { if (live()) studioBack(ctx); }
   },
 });
 
@@ -178,17 +225,21 @@ const SHOW = [
 ];
 
 const SETUP = [
-  step("setup", "The palette on the token's HUD: hover to try a look, click to put it on, × to take it off.", async (hand, ctx) => {
+  step("setup", "The palette on the token's HUD: hover to try a look, click to put it on, × to take it off.", async (hand, ctx, live) => {
     await looksOn(ctx);
     const { aria } = pair(ctx);
     if (!aria?.object || !hud()) return;
     noteRecent(ctx);
-    let tried = null, applied = false;
+    let tried = null, applied = false, opened = false;
     await onCanvas(async () => {
       try {
-        try { hud().bind(aria.object); } catch { return; }
+        try { hud().bind(aria.object); hudLeft.add(ctx); } catch { return; }
         if (!(await waitFor(hand, HUD_BUTTON))) return;
-        if (!here(PALETTE)) await hand.click(HUD_BUTTON);
+        if (!here(PALETTE)) {
+          // Counted as opened from the moment the click starts: cut during it, the palette is still shut again.
+          opened = true;
+          await hand.click(HUD_BUTTON);
+        }
         if (!(await waitFor(hand, `${PALETTE} [data-ts-apply]`, 20))) return;
         const third = all(`${PALETTE} [data-ts-apply]`)[2] ?? all(`${PALETTE} [data-ts-apply]`).at(-1);
         const key = third?.dataset?.tsApply;
@@ -201,8 +252,9 @@ const SETUP = [
         hoverEl(tried, false);
         tried = null;
         const before = new Set(all(`${PALETTE} [data-ts-remove]`).map((c) => c.dataset?.tsRemove));
-        await hand.click(look);
+        // Counted as applied from the moment the click starts: cut during it, the look still comes off.
         applied = true;
+        await hand.click(look);
         await hand.pause(1500);
         // The chip the click added: the new one, else the one named after the look.
         const name = key.split("|").slice(1).join("|");
@@ -218,11 +270,13 @@ const SETUP = [
         await hand.pause(900);
       } finally {
         hoverEl(tried, false);
-        // Cut short after the click: the look comes off Aria again (a practice token).
-        if (applied) await tryDoc(() => aria.unsetFlag?.(ID, APPLIED_FLAG));
-        // The palette shut by its own button (it would open again with the next HUD on Aria), then the HUD.
-        if (here(PALETTE)) { try { here(HUD_BUTTON)?.click?.(); } catch { /* gone */ } }
-        try { await hud()?.close?.(); } catch { /* closed */ }
+        // A run cut short whose step has begun again (Replay) or moved on leaves the screen and Aria to the later
+        // run, which starts by taking any look off Aria.
+        if (live()) {
+          // Cut short after the click: the look comes off Aria again (a practice token).
+          if (applied) await clearAria(ctx);
+          await closeAriaHud(ctx, { palette: opened });
+        }
       }
     });
   }),
@@ -251,24 +305,23 @@ const SETUP = [
     await hand.choose(slider, "0");
     await hand.pause(1200);
   }),
-  step("setup", "Apply to selected puts it on your tokens; Add to animation makes it a recipe stage.", async (hand, ctx) => {
+  step("setup", "Apply to selected puts it on your tokens; Add to animation makes it a recipe stage.", async (hand, ctx, live) => {
     await looksOn(ctx);
     if (!(await studioPage(hand, ctx))) return;
     aim(ctx);
     const apply = act("studio-apply");
     if (!(await waitFor(hand, apply, 10))) return;
-    if (practiceOnly(ctx)) {
-      let on = false;
-      try {
-        await hand.click(apply);
-        on = true;
+    let on = false;
+    try {
+      on = await applySelected(hand, ctx);
+      if (on) {
         await hand.pause(2000);
         if (await waitFor(hand, act("studio-unapply"), 10)) { await hand.click(act("studio-unapply")); on = false; }
-      } finally {
-        // Cut short: the look comes off Aria again (a practice token).
-        if (on) await tryDoc(() => pair(ctx).aria?.unsetFlag?.(ID, APPLIED_FLAG));
       }
-    } else await point(hand, apply);
+    } finally {
+      // Cut short: the look comes off Aria again (a practice token), unless a later run owns Aria by now.
+      if (on && live()) await clearAria(ctx);
+    }
     await point(hand, act("studio-add"));
     await hand.pause(900);
   }),
@@ -409,8 +462,7 @@ const removeLook = async (scout) => { if (scout?.flags?.[ID]?.[APPLIED_FLAG]) aw
 async function liveLook(hand, ctx, scout) {
   if (await studioPage(hand, ctx)) {
     scoutAims(ctx);
-    if (practiceOnly(ctx) && (await pickIn(hand, LIVE_GROUP)) && (await waitFor(hand, act("studio-apply"), 10))) {
-      await hand.click(act("studio-apply"));
+    if (practiceOnly(ctx) && (await pickIn(hand, LIVE_GROUP)) && (await waitFor(hand, act("studio-apply"), 10)) && (await applySelected(hand, ctx))) {
       await hand.pause(600);
       if (tokenNamed(ctx, SCOUT.name)?.flags?.[ID]?.[APPLIED_FLAG]) return;
     }
@@ -435,10 +487,7 @@ const localOf = (row) => SETTINGS_TABS.flatMap((t) => t.rows).find((r) => r.worl
 const option = (row, field, demo, { explainOnly = false, prepare = null } = {}) => ({
   kind: "option", row, ...(field ? { field } : {}), ...(explainOnly ? { explainOnly: true } : {}),
   show: async (hand, ctx) => {
-    const mine = (turns.get(ctx) ?? 0) + 1;
-    turns.set(ctx, mine);
-    noteStudio(ctx);
-    studioBack(ctx);
+    const live = await begin(ctx);
     try {
       const settings = await settingsAside(ctx, "look");
       await looksOn(ctx);
@@ -450,7 +499,7 @@ const option = (row, field, demo, { explainOnly = false, prepare = null } = {}) 
       aim(ctx);
       if (prepare) await prepare(hand, ctx, scout);
       await onCanvas(() => demo(hand, ctx, scout), { keep: [settings].filter(Boolean) });
-    } finally { if (turns.get(ctx) === mine) studioBack(ctx); }
+    } finally { if (live()) studioBack(ctx); }
   },
 });
 

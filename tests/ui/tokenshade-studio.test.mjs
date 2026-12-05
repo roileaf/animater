@@ -64,3 +64,23 @@ test('a valued condition\'s stronger steps sit with the condition; place looks h
   for (const n of ['Dying', 'Dying 4', 'Trembling 3', 'Wounded 2']) assert.equal(presetGroup(n, []), 'Conditions', n);
   for (const n of ['Haunted ground', 'Heat shimmer', 'Cold mist']) assert.equal(presetGroup(n, []), 'Places', n);
 });
+
+test("folding the Travel tab's section leaves the preset sections alone (groupsTouched)", () => {
+  const listen = (group) => ({ open: true, dataset: { studioGroup: group }, listeners: {}, addEventListener(type, fn) { this.listeners[type] = fn; } });
+  const travel = listen("Travel looks"), looks = listen("Looks");
+  const w = workspace();
+  const studio = new TokenshadeStudio(w);
+  w.root = { querySelector: () => null, querySelectorAll: (s) => (s === "[data-studio-group]" ? [studio.library === "travel" ? travel : looks] : []) };
+  studio.library = "travel";
+  studio.mount();
+  studio.stop();
+  assert.equal(travel.listeners.toggle, undefined, "no toggle watch on the Travel section");
+  assert.ok(!studio.groupsTouched);
+  assert.ok(!studio.openGroups.has("Travel looks"));
+  studio.library = "tokenshade";
+  studio.mount();
+  studio.stop();
+  looks.open = false;
+  looks.listeners.toggle();
+  assert.equal(studio.groupsTouched, true, "a preset section still counts");
+});
