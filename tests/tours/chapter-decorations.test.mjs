@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chapterById } from '../../scripts/tours/chapters.mjs';
 import { DECORATIONS_STEPS } from '../../scripts/tours/chapter-decorations.mjs';
-import { rememberedChoices, restoreChoices } from '../../scripts/ui/decor-brush-bar.mjs';
+import { rememberedChoices, restoreChoices, setBrushLift, brushChoices } from '../../scripts/ui/decor-brush-bar.mjs';
 import { fakeWorld, runTwice } from '../helpers/tour-world.mjs';
 import { fakeHand, fakeCanvas, assertCaptions, assertNoForbidden, withGlobals } from '../helpers/tour-chapter-checks.mjs';
 
@@ -30,7 +30,7 @@ function decorWorld({ values = {} } = {}) {
   const canvas = Object.assign(globalThis.canvas, fakeCanvas(), { scene: w.scene, level: { id: 'level1' } });
   const log = [];
   const view = canvas.app.view, dispatch = view.dispatchEvent.bind(view);
-  view.dispatchEvent = (e) => { log.push(['view', e.type, e.shiftKey === true]); return dispatch(e); };
+  view.dispatchEvent = (e) => { log.push(['view', e.type, e.shiftKey === true, brushChoices().lift === true]); return dispatch(e); };
   const deleted = [];
   w.scene.tiles = [];
   w.scene.deleteEmbeddedDocuments = async (type, ids) => {
@@ -91,6 +91,8 @@ function decorWorld({ values = {} } = {}) {
     const opener = sheets.find((s) => s.rendered && sel === `[id="${s.id}"] [data-animater-open-panel]`);
     if (opener) { state.region = w.scene.regions.find((r) => r.sheet === opener) ?? null; state.panel = true; }
     if (sel === BRUSH) state.bar = true;
+    if (sel === LIFT) setBrushLift(true);
+    if (sel === LAY) setBrushLift(false);
     if (sel === REPAIR) { repair.rendered = true; globalThis.foundry.applications.instances.set(repair.id, repair); }
     if (sel === `[id="${repair.id}"] button[data-action="yes"]`) { repair.rendered = false; calls.push(['repaired']); }
     el.click();
@@ -264,6 +266,49 @@ test('each step starts from the same meadow, and what the brush laid outside it 
     assert.deepEqual(meadow.flags.animater.decorBroken, []);
     assert.deepEqual(w.scene.regions.map((r) => r.name).sort(), ['Animater practice meadow', 'The GM\'s weather'], 'the painted decorations went, other regions stayed');
     assert.equal(w.meadows().length, 1);
+  } finally { w.restore(); }
+});
+
+test('a step cut with Lift picked leaves Lay: the meadow brush never presses the map while Lift is remembered', async () => {
+  const w = decorWorld();
+  const before = rememberedChoices();
+  try {
+    // Next right after the Lift click: the step's next pause throws out of it.
+    const pause = w.hand.pause;
+    let cut = false;
+    w.hand.pause = async (ms) => { if (!cut && w.log.some(([n, s]) => n === 'click' && s === LIFT)) { cut = true; throw new Error('next'); } return pause(ms); };
+    await assert.rejects(DECORATIONS_STEPS[4].show(w.hand, w.ctx), /next/);
+    assert.ok(cut, 'cut after Lift was picked');
+    assert.equal(brushChoices().lift, false, "the step's finally put Lay back");
+    // Even with Lift left remembered (a late finally that no longer counts), step 7 turns it off before its strokes.
+    setBrushLift(true);
+    const from = w.log.length;
+    await DECORATIONS_STEPS[6].show(w.hand, w.ctx);
+    const downs = w.log.slice(from).filter(([n, type]) => n === 'view' && type === 'pointerdown');
+    assert.ok(downs.length >= 2, 'the meadow was stroked');
+    assert.ok(downs.every(([, , , lift]) => lift === false), 'no press on the map while Lift is remembered');
+  } finally { restoreChoices(before); w.restore(); }
+});
+
+test('a stroke is refused while Lift is remembered', async () => {
+  const w = decorWorld();
+  const before = rememberedChoices();
+  try {
+    // Lift picked mid-step by something the chapter did not see: the bar steps lay nothing.
+    w.hand.click = ((press) => async (sel) => { await press(sel); if (sel.startsWith(BAR)) setBrushLift(true); })(w.hand.click);
+    await DECORATIONS_STEPS[1].show(w.hand, w.ctx);
+    assert.ok(!w.log.some(([n, type]) => n === 'view' && type === 'pointerdown'), 'no press while Lift is remembered');
+  } finally { restoreChoices(before); w.restore(); }
+});
+
+test('the break uses the keys this screen can break when the debug api lists them', async () => {
+  const w = decorWorld();
+  try {
+    w.game.modules.get('animater').api.debug.decorBreakable = (id) => { w.calls.push(['decorBreakable', id]); return ['bush:3']; };
+    await DECORATIONS_STEPS[6].show(w.hand, w.ctx);
+    const [meadow] = w.meadows();
+    assert.ok(w.calls.some(([n, id, key]) => n === 'breakDecor' && id === meadow.id && key === 'bush:3'));
+    assert.ok(!w.calls.some(([n]) => n === 'decorKeys'), 'decorKeys only as the fallback');
   } finally { w.restore(); }
 });
 

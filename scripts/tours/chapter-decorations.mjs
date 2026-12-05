@@ -18,6 +18,7 @@ import { ID } from "../core/model.mjs";
 import { here, waitFor, point, piece, frame, spot, gesture, keyTo, showTools, openBrushBar, closeBrushBar, brushBarOurs, trackBrushBar, onPractice, api, panelOn, freshField, openSection, panelSeg, dialogOpen, BRUSH_BAR, PANEL } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, onField } from "./tour-demo.mjs";
 import { freshDecor } from "../engines/motion/decor-regions.mjs";
+import { setBrushLift, brushChoices } from "../ui/decor-brush-bar.mjs";
 
 // The chapter's turns and warnings (tour-demo.mjs).
 const kit = demoKit("Decorations");
@@ -52,8 +53,9 @@ async function ctrlClick(hand, sel) {
 }
 
 // ---- the map, only while it is the practice scene's
+// Never while Lift from map is remembered: a press would cut the map's picture out and upload it.
 async function stroke(hand, ctx, squares, opts = {}) {
-  if (!onPractice(ctx)) return false;
+  if (!onPractice(ctx) || brushChoices().lift === true) return false;
   await gesture(hand, squares.map(([col, row]) => spot(col, row)), { ms: 1200, ...opts });
   await hand.pause(500);
   return true;
@@ -109,6 +111,8 @@ const shutOurs = (ctx) => (asked.has(ctx) ? shutRepairs() : undefined);
 async function stage(ctx) {
   await freshField(kit, ctx);
   if (brushBarOurs(ctx)) closeBrushBar();
+  // Lay, never Lift: a step cut while Lift was picked leaves it remembered, and a stroke would then cut and upload.
+  setBrushLift(false);
   await shutOurs(ctx);
   if (!onPractice(ctx)) return false;
   if (ctx.scene.flags?.[ID]?.breakableProps !== true) await safe("Breakable props", () => ctx.scene.update({ [`flags.${ID}.breakableProps`]: true }));
@@ -200,13 +204,19 @@ const SETUP = [
     await setBar(hand, '[data-prop="contents"]', "");
   }),
   // Never a press on the map here: with Lift picked a click cuts the map's picture out and uploads it.
-  barStep("Lift from map cuts a thing out of the map's own picture and lets it stand, sway and break. This field has no picture, so here are its choices.", async (hand) => {
-    if (!(await decorTab(hand, "lift"))) return;
-    for (const sel of ['[data-lift-stands="tree"]', '[data-lift-tree="pine"]', '[data-lift-breaks="plant"]', '[data-lift-stands="waist"]', '[data-lift-breaks="wood"]']) {
-      if (await pick(hand, sel)) await hand.pause(600);
+  barStep("Lift from map cuts a thing out of the map's own picture and lets it stand, sway and break. This field has no picture, so here are its choices.", async (hand, ctx) => {
+    const mine = kit.mine(ctx);
+    try {
+      if (!(await decorTab(hand, "lift"))) return;
+      for (const sel of ['[data-lift-stands="tree"]', '[data-lift-tree="pine"]', '[data-lift-breaks="plant"]', '[data-lift-stands="waist"]', '[data-lift-breaks="wood"]']) {
+        if (await pick(hand, sel)) await hand.pause(600);
+      }
+      await pick(hand, '[data-decor-mode="lay"]');
+      await hand.pause(400);
+    } finally {
+      // Lay put back however the step ends (Next, Back or Stop cut it with Lift picked), while the run is current.
+      if (mine()) setBrushLift(false);
     }
-    await pick(hand, '[data-decor-mode="lay"]');
-    await hand.pause(400);
   }, { explainOnly: true }),
   panelStep("A region's <b>Decorations</b> section scatters them for you: where, how dense, how big, which kinds.", async (hand) => {
     if (await panelSeg(hand, "Where", "cave")) await hand.pause(900);
@@ -228,6 +238,8 @@ const SETUP = [
     if (onPractice(ctx) && here(PANEL_SEL("[data-decor-brush]"))) {
       try {
         trackBrushBar(ctx);
+        // The region's locked brush hides Lay and Lift but still reads Lift: off before any stroke.
+        setBrushLift(false);
         if (await clickIf(hand, PANEL_SEL("[data-decor-brush]"), 5) && (await waitFor(hand, BRUSH_BAR, 20))) {
           await onField(async () => {
             await stroke(hand, ctx, [[4, 10], [9, 10]]);

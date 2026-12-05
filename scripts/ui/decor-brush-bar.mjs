@@ -176,6 +176,8 @@ export const restoreChoices = (snapshot) => { if (!snapshot) return; const back 
  *  as saved on each brushed entry (`prop`); Burst only with Black powder. Remembered per kind. */
 export const brushPropFor = (kind) => Object.fromEntries(decorPropRows(kind, remembered.props[kind] ?? {}).filter((r) => r.value !== '' && (r.key !== 'burst' || remembered.props[kind]?.burst !== undefined)).map((r) => [r.key, r.value]));
 /** Sets one breaking choice for a kind ('' for Automatic). */
+/** Lift from map picked or not (the welcome tour puts Lay back so a stroke never lifts): read by brushChoices().lift. */
+export const setBrushLift = (on) => { remembered.lift = on === true; };
 export const setBrushProp = (kind, key, value) => { const now = { ...(remembered.props[kind] ?? {}) }; if (value === '' || value === undefined) delete now[key]; else now[key] = value; remembered.props[kind] = now; };
 // How the decorations it lays are turned: null for every one its own way, else an angle in radians (Shift+wheel, 15° a step).
 export const BRUSH_TURN_STEP = Math.PI / 12;
