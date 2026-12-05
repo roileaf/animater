@@ -28,6 +28,7 @@ import { SUN_SHADOWS_STEPS } from "./chapter-sun-shadows.mjs";
 import { FIRE_LAMPLIGHT_STEPS } from "./chapter-fire-lamplight.mjs";
 import { WATER_STEPS } from "./chapter-water.mjs";
 import { REGION_PANEL_STEPS } from "./chapter-region-panel.mjs";
+import { FLOOR_REGIONS_STEPS } from "./chapter-floor-regions.mjs";
 
 // The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
 export const SURFACES = Object.freeze([
@@ -133,7 +134,7 @@ export const CHAPTERS = Object.freeze([
   }, REGION_PANEL_STEPS),
   chapter("floor-regions", "map", "Floor regions (experimental)", "fa-solid fa-layer-group", 3, {
     rows: ["experimentalWaterRegions"], surfaces: ["panel.floorRegions"],
-  }),
+  }, FLOOR_REGIONS_STEPS),
   chapter("caves", "map", "Caves and underground", "fa-solid fa-dungeon", 6, {
     rows: ["caveMist", "caveFungus", "caveCrystals", "caveLava", "caveWebs", "caveWet", "caveSteam", "caveFoul", "caveSoot", "caveEyes", "caveMoths", "cavePebbles", "caveRubble",
       "caveSkylight", "fireHaze", "fireSmoke", "roomSmoke", "lampEmbers", "torchDraft", "fireSounds", "lampMotes", "ceilingDust", "drips", "drafts"],
