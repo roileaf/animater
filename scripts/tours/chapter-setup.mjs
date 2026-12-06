@@ -98,10 +98,15 @@ const SETUP = [
     await hand.click(page("setup"));
     await waitFor(hand, DEPS);
   }),
+  // FXMaster's switch is on the Setup page only while FXMaster is active, so the caption names it only then.
+  step("setup", "Tokenshade filters can join catalog animations, with a switch of their own.", async (hand, ctx) => {
+    if (!(await setupPage(hand, ctx))) return;
+    await twice(hand, ctx, fx("catalogTokenFx"), "catalogTokenFx", 900);
+  }, { when: (env) => !env?.modules?.has?.("fxmaster") }),
   step("setup", "Tokenshade filters and FXMaster scene effects can join catalog animations, each with its own switch.", async (hand, ctx) => {
     if (!(await setupPage(hand, ctx))) return;
     for (const key of ["catalogTokenFx", "catalogSceneFx"]) await twice(hand, ctx, fx(key), key, 900);
-  }),
+  }, { when: (env) => !!env?.modules?.has?.("fxmaster") }),
   step("setup", "Your own recipes can play automatically too, beside the catalogs.", async (hand, ctx) => {
     if (!(await setupPage(hand, ctx))) return;
     await twice(hand, ctx, at('[data-action="automation"]'), "automatic", 1200);

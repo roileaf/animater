@@ -2285,7 +2285,9 @@ export class Workspace {
   }
   catalogFxControlsHTML(env) {
     const state=this.host.catalogFxSettings?.()??{token:true,scene:true},fx=this.host.fxCatalog?.()??{};
-    return [['token','catalogTokenFx','Tokenshade filters','Shader effects on the token',fx.tokenReady],['scene','catalogSceneFx','FXMaster scene effects','Scene effects · GM playback',fx.sceneReady]].map(([kind,key,name,detail,ready])=>`<section class="an-settings-card"><div><h3>${name} in catalog animations</h3><p>${detail} · ${ready?'Available':'Provider unavailable'}</p></div><button data-action="catalog-fx-toggle" data-setting="${key}" data-fx-kind="${kind}" class="an-toggle ${state[kind]?'is-on':''}" role="switch" aria-label="Catalog: ${name}" aria-checked="${state[kind]}" ${env.demo||!this.host.setCatalogFxSetting?'disabled':''}>${state[kind]?'On':'Off'}</button></section>`).join('');
+    // FXMaster's card only where FXMaster is active: without it the switch could do nothing (the settings window hides
+    // an absent module's rows the same way). Roi: "we removed fxmaster no?" for a card reading "Provider unavailable".
+    return [['token','catalogTokenFx','Tokenshade filters','Shader effects on the token',fx.tokenReady],...(fx.sceneReady?[['scene','catalogSceneFx','FXMaster scene effects','Scene effects · GM playback',true]]:[])].map(([kind,key,name,detail,ready])=>`<section class="an-settings-card"><div><h3>${name} in catalog animations</h3><p>${detail} · ${ready?'Available':'Provider unavailable'}</p></div><button data-action="catalog-fx-toggle" data-setting="${key}" data-fx-kind="${kind}" class="an-toggle ${state[kind]?'is-on':''}" role="switch" aria-label="Catalog: ${name}" aria-checked="${state[kind]}" ${env.demo||!this.host.setCatalogFxSetting?'disabled':''}>${state[kind]?'On':'Off'}</button></section>`).join('');
   }
   // New recipe: the two kinds behave differently, so the author picks one up front.
   lastingRecipesAvailable() {

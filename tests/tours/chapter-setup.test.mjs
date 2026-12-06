@@ -65,7 +65,8 @@ test('its steps run on a fake hand and ctx with no direct writes', async () => {
   assert.ok(clicked(did, /\[data-action="use-every-catalog"\]/));
   assert.ok(clicked(did, /\[data-action="restore-starters"\]/));
   assert.ok(clicked(did, /\[data-action="page"\]\[data-page="recipes"\]/), 'the added starters are shown');
-  assert.equal(did.filter(([n, sel]) => n === 'click' && /catalog-fx-toggle.*catalogTokenFx/.test(sel)).length, 2, 'Tokenshade filters off, then back');
+  // (Every step runs here, the FXMaster and no-FXMaster versions both: Tokenshade twice in each.)
+  assert.equal(did.filter(([n, sel]) => n === 'click' && /catalog-fx-toggle.*catalogTokenFx/.test(sel)).length, 4, 'Tokenshade filters off, then back');
   assert.equal(did.filter(([n, sel]) => n === 'click' && /catalog-fx-toggle.*catalogSceneFx/.test(sel)).length, 2, 'FXMaster off, then back');
   assert.equal(did.filter(([n, sel]) => n === 'click' && /\[data-action="automation"\]/.test(sel)).length, 2, 'own recipes off, then back');
 });
@@ -195,4 +196,14 @@ test("the Setup page's dependency grid has its data hook", () => {
 
 test('captions', () => {
   assertCaptions(SETUP_STEPS);
+});
+
+// The Setup page shows FXMaster's switch only while FXMaster is active, so only then does a caption name it.
+test('FXMaster is named and switched only where FXMaster is active', () => {
+  const shown = (mods) => SETUP_STEPS.filter((s) => !s.when || s.when({ modules: new Set(mods) }));
+  const without = shown([]), withIt = shown(['fxmaster']);
+  assert.ok(!without.some((s) => /FXMaster/.test(s.say)), 'no caption names it without it');
+  assert.ok(without.some((s) => /Tokenshade filters can join/.test(s.say)));
+  assert.equal(withIt.filter((s) => /Tokenshade/.test(s.say)).length, 1, 'one switch step either way');
+  assert.ok(withIt.some((s) => /FXMaster scene effects/.test(s.say)));
 });

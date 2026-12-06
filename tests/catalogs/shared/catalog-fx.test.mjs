@@ -112,6 +112,9 @@ test('condition filters remain document-linked; temporary previews retain finite
  assert.equal(planRecipe(concealed,media(concealed),{source,targets:[]}).find(s=>s.kind==='tokenfx').duration,6000);
  const w=Object.create(Workspace.prototype);w.host={fxCatalog:()=>fxCatalog,catalogFxSettings:()=>({token:false,scene:true}),setCatalogFxSetting:()=>{}};
  const html=w.catalogFxControlsHTML({});assert.match(html,/Catalog: Tokenshade/);assert.match(html,/Catalog: FXMaster/);assert.match(html,/catalogTokenFx[\s\S]*?aria-checked="false"/);
+ // Roi: "we removed fxmaster no?" Without FXMaster active its card is gone, not a dead switch saying "Provider unavailable".
+ w.host={...w.host,fxCatalog:()=>({...fxCatalog,sceneReady:false})};
+ const bare=w.catalogFxControlsHTML({});assert.match(bare,/Catalog: Tokenshade/);assert.doesNotMatch(bare,/FXMaster|catalogSceneFx|Provider unavailable/);
  assert.match(w.optionalFxControlsHTML(s,1),/Filter stays while the condition or effect is on the token/);
 });
 
