@@ -28,12 +28,30 @@ export async function waitFor(hand, selector, tries = 30) {
   }
   return null;
 }
-// The hand goes to an element and presses it, without clicking: the value is set through ctx.set, not the window.
-export async function point(hand, selector) {
-  const el = here(selector);
+// An element (or a selector's) made visible where it sits: every <details> round it opened (the settings window keeps
+// grouped extras folded under a heading), a settings row folded away by its own switch shown (the window is redrawn or
+// closed when the tour ends), then scrolled to the middle of its window. The element, or null.
+export function reveal(target) {
+  const el = !target ? null : typeof target === "string" ? here(target) : target;
   if (!el) return null;
-  el.scrollIntoView?.({ block: "nearest" });
+  const inExtras = !!el.closest?.(".an-set-extras");
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (p.tagName === "DETAILS" && !p.open) p.open = true;
+    if (inExtras && p.classList?.contains?.("an-set-folded")) p.classList.remove("an-set-folded");
+  }
+  el.scrollIntoView?.({ block: "center", inline: "nearest" });
+  return el;
+}
+// Whether an element takes up room on screen (not inside something hidden).
+const shown = (r) => !!r && (r.width > 0 || r.height > 0);
+// The hand goes to an element and presses it, without clicking: the value is set through ctx.set, not the window. The
+// element is revealed first; one that still shows nowhere is not pointed at (the hand never presses empty space).
+export async function point(hand, selector) {
+  const el = reveal(selector);
+  if (!el) return null;
+  await hand.pause?.(150);
   const r = el.getBoundingClientRect?.();
+  if (r && !shown(r)) return null;
   if (r) await hand.moveTo({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, 700);
   await hand.press();
   return el;

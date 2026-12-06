@@ -1363,3 +1363,66 @@ test('practiceRoom makes its walls once per key, with the door, the glass window
     assert.deepEqual(p1.flags.animater.prop, { material: 'stone', style: 'topple' });
   } finally { w.restore(); }
 });
+
+// A small element tree: a settings row (folded by its switch or not) holding a grouped extra inside a closed <details>.
+function settingsTree({ folded = true, size = 20 } = {}) {
+  const node = (tag, cls = [], parent = null) => {
+    const set = new Set(cls);
+    const n = { tagName: tag, open: false, parentElement: parent, classList: { contains: (c) => set.has(c), remove: (c) => set.delete(c), has: (c) => set.has(c) }, scrolled: null };
+    return n;
+  };
+  const win = node('DIV', ['animater-settings']);
+  const row = node('DIV', folded ? ['an-set-row', 'an-set-folded'] : ['an-set-row'], win);
+  const extras = node('DIV', ['an-set-extras'], row);
+  const details = node('DETAILS', ['an-set-fold'], extras);
+  const input = node('INPUT', [], details);
+  // It shows only once its group is open and its row unfolded.
+  input.getBoundingClientRect = () => (details.open && !row.classList.has('an-set-folded') ? { left: 900, top: 400, width: size, height: size } : { left: 0, top: 0, width: 0, height: 0 });
+  input.closest = (sel) => (sel === '.an-set-extras' ? extras : null);
+  input.scrollIntoView = (o) => { input.scrolled = o; };
+  return { win, row, details, input };
+}
+
+test('reveal opens the group an extra sits in, unfolds its row and scrolls it to the middle', async () => {
+  const { reveal } = await import('../../scripts/tours/tour-kit.mjs');
+  const t = settingsTree();
+  assert.equal(reveal(t.input), t.input);
+  assert.equal(t.details.open, true, 'its <details> opened');
+  assert.equal(t.row.classList.has('an-set-folded'), false, 'its row unfolded');
+  assert.equal(t.input.scrolled?.block, 'center');
+  assert.equal(reveal(null), null);
+});
+
+test('point reveals a hidden control before the hand goes there, and never presses where nothing shows', async () => {
+  const { point } = await import('../../scripts/tours/tour-kit.mjs');
+  const t = settingsTree();
+  const { hand, did } = fakeHand();
+  await withGlobals({ document: { querySelector: (s) => (s === '#x' ? t.input : null) } }, async () => {
+    assert.equal(await point(hand, '#x'), t.input);
+  });
+  const moves = did.filter(([n]) => n === 'moveTo');
+  assert.equal(moves.length, 1);
+  assert.deepEqual(moves[0][1], { x: 910, y: 410 }, 'the hand went to the control itself, not the corner of the screen');
+  // Something that shows nowhere even revealed (zero size): no move, no press.
+  const gone = settingsTree();
+  gone.input.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0 });
+  const h2 = fakeHand();
+  await withGlobals({ document: { querySelector: () => gone.input } }, async () => {
+    assert.equal(await point(h2.hand, '#x'), null);
+  });
+  assert.deepEqual(h2.did.filter(([n]) => n === 'moveTo' || n === 'press'), []);
+});
+
+test('an option step brings its row into view before the demo', async () => {
+  const tab = (await import('../../scripts/ui/settings-window.mjs')).SETTINGS_TABS.find((t) => t.rows.some((r) => r.extras?.length));
+  const raw = tab.rows.find((r) => r.extras?.length), key = rowKey(raw), row = { id: key };
+  const asked = [], scrolled = [];
+  const el = { scrollIntoView: (o) => scrolled.push(o), closest: () => null, parentElement: null };
+  const step = optionStep(tab.id, key, null, async () => { asked.push(scrolled.length); }, { explainOnly: true });
+  const { hand } = fakeHand();
+  await withGlobals({ document: { querySelector: (s) => { asked.push(s); return String(s).includes(`[data-row="${row.id}"]`) ? el : null; } }, innerWidth: 1600, innerHeight: 900 }, async () => {
+    await step.show(hand, { openSettings: async () => null });
+  });
+  assert.ok(asked.some((s) => typeof s === 'string' && s.includes(`[data-row="${row.id}"]`)), 'the row looked up');
+  assert.equal(asked.at(-1), 1, 'scrolled into view before the demo ran');
+});

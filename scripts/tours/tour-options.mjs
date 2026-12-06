@@ -4,7 +4,7 @@
 // imported SETTINGS_TABS would make every chapter module run before tour-kit's own constants exist (seen: "Cannot
 // access 'WORKSPACE' before initialization"). tour-kit comes first here, and a chapter only calls optionStep, a function
 // declaration, while its module is read; the rows are looked up when a step is shown or filtered.
-import { read, settingsAside, quietly, setting } from "./tour-kit.mjs";
+import { read, settingsAside, quietly, setting, reveal, control, SETTINGS } from "./tour-kit.mjs";
 import { SETTINGS_TABS } from "../ui/settings-window.mjs";
 
 // A SETTINGS_TABS row is claimed by its world key, else its local key, else its menu or id (menu, checklist and mirror
@@ -31,6 +31,9 @@ export function optionStep(tab, row, field, demo, { stage, explainOnly = false, 
       const { local, world } = explainOnly ? {} : rowOf(row) ?? {};
       if (local && read(local) === false) await quietly(ctx, local, true);
       if (field && world && read(world) === false) await setting(hand, ctx, world, true);
+      // The row the caption is about in view (its extra opened out of its group), whatever the demo then points at.
+      // (A drawn row's data-row is its key: world, else local, else menu or id, as rowKey.)
+      reveal(field ? control(field) : `${SETTINGS} [data-row="${row}"]`);
       await demo(hand, ctx);
     },
   };

@@ -49,7 +49,9 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
     const press = async () => { setDown(true); await pause(220); setDown(false); };
     const click = async (selector) => {
       const el = root.querySelector(selector); if (!el) throw new Interrupted();
-      el.scrollIntoView({ block: "nearest" }); await pause(150);
+      // Out of a folded group first (a closed <details> round it), then into the middle of its window.
+      for (let p = el.parentElement; p; p = p.parentElement) if (p.tagName === "DETAILS" && !p.open) p.open = true;
+      el.scrollIntoView({ block: "center", inline: "nearest" }); await pause(150);
       await moveTo(center(el)); await press(); el.click(); await pause(500);
     };
     // `receiver` gets the moves and the release: window (Flash), or the dragged element itself
