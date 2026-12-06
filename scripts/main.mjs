@@ -6164,7 +6164,9 @@ const fireBlast = (p, kind, radius, variant = null) => {
   if (game.user.isGM && blastsBreak()) void propSafe("blast breaks", () => breakWithBlast(canvas.scene, { centre: { x: blast.x, y: blast.y }, radius, damageType: variant?.base ?? kind }));
 };
 let blastSquares = 2;
-const aimBlast = (kind, variant = null) => {
+// The ring's size as the GM left it before a tour, back when it ends (the Energy blast chapter scrolls it and aims the Practice spark).
+{ let before = null; onTourChange((touring) => { if (touring) before ??= blastSquares; else if (before !== null) { blastSquares = before; before = null; } }); }
+const aimBlast =(kind, variant = null) => {
   const type = blastType(kind), look = variant ? variantLook(variant) : type, tone = (c) => (Math.round(c[0] * 255) << 16) | (Math.round(c[1] * 255) << 8) | Math.round(c[2] * 255);
   if (variant?.squares) blastSquares = variant.squares;
   if (aimOnMap({ squares: blastSquares, setSquares: (s) => { blastSquares = s; }, line: tone(look.b), fill: tone(look.a), fire: (p, radius) => fireBlast(p, kind, radius, variant) }))
