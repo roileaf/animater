@@ -767,6 +767,115 @@ const KINDS = {
     }
     return out;
   } },
+  // Floor cover's own pieces for the floors that had only leaves and scraps (floor-cover.mjs): shells and dune grass on sand,
+  // shavings on wood, rust flakes and loose nuts on metal, broken glass, chips of ice, clods of earth. Seen from above.
+  shells: { label: 'Seashells', size: 0.65, height: 0.03, paint(g, s, rng, o) {
+    const colors = ['#e8d6bc', '#f0c8b0', '#dcc08e', '#ecdcc8', '#d8a890'], out = [];
+    for (let i = 0; i < 2 + Math.floor(rng() * 3); i++) {
+      const a = rng() * 6.28, d = Math.sqrt(rng()) * s * 0.5, x = Math.cos(a) * d, y = Math.sin(a) * d, r = s * (0.26 + rng() * 0.12), turn = rng() * 6.28, base = pick(rng, colors);
+      if (rng() < 0.6) {
+        // A scallop: a ribbed fan on a little hinge.
+        const pts = []; for (let k = 0; k <= 10; k++) { const t = turn - 1.1 + (k / 10) * 2.2, rr = r * (1 + 0.06 * Math.cos(k * Math.PI)); pts.push([x + Math.cos(t) * rr, y + Math.sin(t) * rr]); }
+        pts.push([x + Math.cos(turn + 1.7) * r * 0.22, y + Math.sin(turn + 1.7) * r * 0.22], [x + Math.cos(turn + Math.PI) * r * 0.18, y + Math.sin(turn + Math.PI) * r * 0.18], [x + Math.cos(turn - 1.7) * r * 0.22, y + Math.sin(turn - 1.7) * r * 0.22]);
+        inked(g, rng, pts, base, o, { sharp: true, band: 0.3, lit: 0.12, ink: 1 });
+        for (let k = 1; k < 7; k++) { const t = turn - 1.1 + (k / 7) * 2.2; line(g, [[x - Math.cos(turn) * r * 0.1, y - Math.sin(turn) * r * 0.1], [x + Math.cos(t) * r * 0.92, y + Math.sin(t) * r * 0.92]], 'rgba(90,60,40,0.45)', Math.max(0.5, o.ink * 0.5)); }
+        out.push(pts);
+      } else {
+        // A whorl: a snail's shell, its spiral drawn in.
+        const pts = blob(rng, x, y, r * 0.8, r * 0.62, 10, 0.06, turn);
+        inked(g, rng, pts, shade(base, -0.05), o, { band: 0.35, lit: 0.12, ink: 1 });
+        const sp = []; for (let k = 0; k < 26; k++) { const t = turn + k * 0.42, rr = r * 0.62 * (1 - k / 28); sp.push([x + Math.cos(t) * rr, y + Math.sin(t) * rr * 0.8]); }
+        line(g, sp, 'rgba(70,44,28,0.6)', Math.max(0.6, o.ink * 0.7));
+        out.push(pts);
+      }
+    }
+    return out;
+  } },
+  duneGrass: { label: 'Dune grass', size: 0.7, height: 0.35, paint(g, s, rng, o) {
+    const [base, tip] = o.season === 'winter' ? ['#5a5636', '#b0a678'] : o.season === 'autumn' ? ['#6a6a30', '#d4bc78'] : ['#5a7038', '#c8c88a'], out = [];
+    speckle(g, rng, 0, 0, s * 0.35, s * 0.3, 30, ['#c8b07a', '#d8c08a', '#b09868'], o.unit * 0.008);
+    for (let i = 0; i < 14; i++) {
+      const a = -1.2 + (rng() - 0.5) * 4.2, len = s * (0.6 + rng() * 0.4), bend = (rng() - 0.5) * 0.9;
+      blade(g, (rng() - 0.5) * s * 0.1, (rng() - 0.5) * s * 0.1, a, len, o.unit * 0.014, bend, base, tip, o.ink * 0.4);
+      out.push([[0, 0], [Math.cos(a) * len, Math.sin(a) * len], [1, 1]]);
+    }
+    return out;
+  } },
+  shavings: { label: 'Wood shavings', size: 0.7, height: 0, flat: true, paint(g, s, rng, o) {
+    const woods = ['#d8b07a', '#c89a62', '#e4c08c', '#b88650'];
+    speckle(g, rng, 0, 0, s * 0.7, s * 0.55, 60, ['#c8a06a', '#d8b884', '#a88050'], o.unit * 0.007);
+    for (let i = 0; i < 4 + Math.floor(rng() * 4); i++) {
+      // A curl: a ribbon wound a turn or so, its inner edge shadowed.
+      const a = rng() * 6.28, d = Math.sqrt(rng()) * s * 0.6, x = Math.cos(a) * d, y = Math.sin(a) * d, r = s * (0.15 + rng() * 0.1), t0 = rng() * 6.28, turns = 3 + rng() * 3, col = pick(rng, woods);
+      const sp = []; for (let k = 0; k <= 18; k++) { const t = t0 + (k / 18) * turns, rr = r * (1 - k / 30); sp.push([x + Math.cos(t) * rr, y + Math.sin(t) * rr]); }
+      line(g, sp, INK, s * 0.075 + o.ink); line(g, sp, col, s * 0.06); line(g, sp.slice(0, 9), shade(col, 0.3), s * 0.02);
+    }
+    return null;
+  } },
+  rustFlakes: { label: 'Rust flakes', size: 0.6, height: 0, flat: true, paint(g, s, rng, o) {
+    const rusts = ['#8a3e1a', '#a4521e', '#6e3014', '#b8682a'];
+    speckle(g, rng, 0, 0, s * 0.7, s * 0.6, 80, ['#7a3a18', '#9a4e20', '#5a2810'], o.unit * 0.008);
+    for (let i = 0; i < 6 + Math.floor(rng() * 5); i++) {
+      const a = rng() * 6.28, d = Math.sqrt(rng()) * s * 0.65, x = Math.cos(a) * d, y = Math.sin(a) * d, r = s * (0.08 + rng() * 0.08);
+      const pts = blob(rng, x, y, r, r * (0.5 + rng() * 0.4), 6, 0.4);
+      poly(g, pts); g.fillStyle = pick(rng, rusts); g.fill(); g.strokeStyle = 'rgba(30,12,4,0.7)'; g.lineWidth = Math.max(0.5, o.ink * 0.5); g.stroke();
+    }
+    return null;
+  } },
+  bolts: { label: 'Nuts and bolts', size: 0.55, height: 0.04, paint(g, s, rng, o) {
+    const steels = ['#8a8e90', '#a0a4a4', '#76797a'], out = [];
+    for (let i = 0; i < 2 + Math.floor(rng() * 3); i++) {
+      const a = rng() * 6.28, d = Math.sqrt(rng()) * s * 0.5, x = Math.cos(a) * d, y = Math.sin(a) * d, r = s * (0.2 + rng() * 0.08), turn = rng() * 6.28;
+      const steel = rng() < 0.3 ? mix(pick(rng, steels), '#8a4a24', 0.45) : pick(rng, steels);
+      const hex = Array.from({ length: 6 }, (_, k) => [x + Math.cos(turn + k * 1.047) * r, y + Math.sin(turn + k * 1.047) * r]);
+      if (rng() < 0.5) {
+        // A bolt lying on its side: the shaft first, the head over its end.
+        const len = r * (2.2 + rng()), ex = x + Math.cos(turn) * len, ey = y + Math.sin(turn) * len;
+        line(g, [[x, y], [ex, ey]], INK, r * 0.75 + o.ink); line(g, [[x, y], [ex, ey]], shade(steel, -0.1), r * 0.62);
+        for (let k = 1; k < 6; k++) { const t = 0.3 + (k / 6) * 0.7, px = x + (ex - x) * t, py = y + (ey - y) * t, nx = -Math.sin(turn) * r * 0.3, ny = Math.cos(turn) * r * 0.3; line(g, [[px - nx, py - ny], [px + nx, py + ny]], 'rgba(30,30,30,0.5)', Math.max(0.5, o.ink * 0.4)); }
+      }
+      inked(g, rng, hex, steel, o, { sharp: true, band: 0.35, lit: 0.18, ink: 1 });
+      g.beginPath(); g.arc(x, y, r * 0.42, 0, 6.283); g.fillStyle = 'rgba(28,26,24,0.85)'; g.fill();
+      out.push(hex);
+    }
+    return out;
+  } },
+  shards: { label: 'Broken glass', size: 0.65, height: 0.02, paint(g, s, rng, o) {
+    const out = [];
+    for (let i = 0; i < 3 + Math.floor(rng() * 4); i++) {
+      const a = rng() * 6.28, d = Math.sqrt(rng()) * s * 0.6, x = Math.cos(a) * d, y = Math.sin(a) * d, r = s * (0.16 + rng() * 0.14), turn = rng() * 6.28, n = 3 + Math.floor(rng() * 2);
+      const pts = Array.from({ length: n }, (_, k) => { const t = turn + (k / n) * 6.28 + (rng() - 0.5) * 0.8, rr = r * (0.5 + rng() * 0.6); return [x + Math.cos(t) * rr, y + Math.sin(t) * rr]; });
+      poly(g, pts); g.fillStyle = 'rgba(214,240,246,0.72)'; g.fill(); g.strokeStyle = 'rgba(20,36,40,0.95)'; g.lineWidth = Math.max(0.6, o.ink * 0.7); g.stroke();
+      // The glint along one edge: a bright line, as the glass catches the light.
+      line(g, [pts[0], pts[1]].map(([px, py]) => [px + (x - px) * 0.18, py + (y - py) * 0.18]), 'rgba(255,255,255,0.85)', Math.max(0.6, o.ink * 0.8));
+      out.push(pts);
+    }
+    return out;
+  } },
+  iceChips: { label: 'Ice chips', size: 0.65, height: 0.06, paint(g, s, rng, o) {
+    const out = [];
+    for (let i = 0; i < 3 + Math.floor(rng() * 4); i++) {
+      const a = rng() * 6.28, d = Math.sqrt(rng()) * s * 0.6, x = Math.cos(a) * d, y = Math.sin(a) * d, r = s * (0.12 + rng() * rng() * 0.16), turn = rng() * 6.28, n = 4 + Math.floor(rng() * 3);
+      const pts = Array.from({ length: n }, (_, k) => { const t = turn + (k / n) * 6.28, rr = r * (0.7 + rng() * 0.4); return [x + Math.cos(t) * rr, y + Math.sin(t) * rr]; });
+      const facet = [pts[0], pts[1], [x, y]]; poly(g, pts); g.fillStyle = pick(rng, ['#dcf0f8', '#cfe8f4', '#e6f4fa']); g.fill(); poly(g, facet); g.fillStyle = 'rgba(110,160,190,0.45)'; g.fill(); poly(g, pts); g.strokeStyle = 'rgba(36,70,92,0.9)'; g.lineWidth = Math.max(0.7, o.ink * 0.9); g.lineJoin = 'round'; g.stroke();
+      line(g, [pts[0], [x, y], pts[Math.floor(n / 2)]], 'rgba(255,255,255,0.7)', Math.max(0.5, o.ink * 0.5));
+      out.push(pts);
+    }
+    return out;
+  } },
+  clods: { label: 'Clods of earth', size: 0.6, height: 0.08, paint(g, s, rng, o) {
+    const earths = o.wet ? ['#4a3420', '#56402a', '#3e2c1a'] : ['#7e5e3a', '#8e6c46', '#6e5232'], out = [];
+    speckle(g, rng, 0, 0, s * 0.6, s * 0.5, 40, ['#4a3420', '#6a4c2e', '#3a2816'], o.unit * 0.009);
+    for (let i = 0; i < 3 + Math.floor(rng() * 4); i++) {
+      const a = rng() * 6.28, d = Math.sqrt(rng()) * s * 0.5, x = Math.cos(a) * d, y = Math.sin(a) * d, r = s * (0.14 + rng() * 0.12);
+      const pts = blob(rng, x, y, r, r * (0.7 + rng() * 0.25), 9, 0.3);
+      painted(g, rng, pts, pick(rng, earths), o, { band: 0.3, lit: 0.12, ink: 1 });
+      // A root hair or a blade of grass still in it.
+      if (rng() < 0.4) line(g, [[x, y], [x + (rng() - 0.5) * r * 2.4, y + (rng() - 0.5) * r * 2.4]], rng() < 0.5 ? '#5a6a2a' : '#8a7050', Math.max(0.6, o.ink * 0.6));
+      out.push(pts);
+    }
+    return out;
+  } },
   leaves: { label: 'Leaf litter', size: 1.0, height: 0, flat: true, paint(g, s, rng, o) {
     const sets = o.season === 'autumn' ? ['#9a4a1a', '#b8782a', '#7a2e12', '#a8862e'] : ['#4e3e20', '#665230', '#3e3018', '#5e5a2a'], count = o.season === 'autumn' ? 70 : 34;
     for (let i = 0; i < count; i++) { const a = rng() * 6.28, d = Math.sqrt(rng()) * s * 0.85; leaf(g, Math.cos(a) * d, Math.sin(a) * d, o.unit * (0.06 + rng() * 0.04), rng() * 6.28, pick(rng, sets), o.ink * 0.6); }

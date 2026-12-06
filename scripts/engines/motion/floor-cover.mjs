@@ -8,25 +8,26 @@
 //   loose: something lying on the floor (leaves, a pebble, a scrap of paper). Shoved out from under the feet and along the way
 //          the creature goes, it slides, turns and stops where friction stops it, and stays there.
 //   drift: something floating (lily pads, debris). Shoved like a loose one, it bobs and drifts slowly back to where it lay.
+//   still: something growing flat on the floor (moss, lichen): walked over, it stays as it is.
 
 import { seeded, DECOR_KINDS } from './decor-paint.mjs';
 
-export const COVER_WAYS = Object.freeze(['part', 'loose', 'drift']);
+export const COVER_WAYS = Object.freeze(['part', 'loose', 'drift', 'still']);
 // Each floor's fill: [decor kind, share, way, look for its painter, size (1 the kit's own)]. `perSquare` how many to a grid square at full amount;
 // `slide` how far a loose piece glides (1 on most floors, far more on ice and glass).
 export const FLOOR_COVER = Object.freeze({
   grass: { perSquare: 9, slide: 1, fill: [['grass', 6, 'part'], ['plumes', 1.3, 'part'], ['buttercups', 0.8, 'part'], ['poppies', 0.45, 'part'], ['forgetMeNots', 0.35, 'part'], ['meadowSpecks', 1, 'part'], ['flowers', 0.8, 'part'], ['fern', 0.5, 'part'], ['twigs', 0.35, 'loose'], ['leaves', 0.3, 'loose']] },
-  dirt: { perSquare: 1.6, slide: 1, fill: [['grass', 2, 'part'], ['plumes', 0.8, 'part'], ['pebbles', 2, 'loose'], ['leaves', 1.2, 'loose'], ['twigs', 0.8, 'loose']] },
-  sand: { perSquare: 0.6, slide: 1.2, fill: [['grass', 2, 'part'], ['agave', 0.7, 'part'], ['pebbles', 1, 'loose'], ['feathers', 0.3, 'loose']] },
+  dirt: { perSquare: 1.8, slide: 1, fill: [['clods', 2, 'loose'], ['grass', 1.6, 'part'], ['plumes', 0.6, 'part'], ['pebbles', 1.4, 'loose'], ['twigs', 0.8, 'loose'], ['leaves', 0.7, 'loose']] },
+  sand: { perSquare: 0.9, slide: 1.2, fill: [['duneGrass', 2.2, 'part'], ['shells', 1.4, 'loose'], ['agave', 0.35, 'part'], ['pebbles', 0.6, 'loose'], ['feathers', 0.2, 'loose']] },
   snow: { perSquare: 0.7, slide: 1.4, fill: [['grass', 2.5, 'part', { season: 'winter', snow: 1 }], ['pebbles', 1, 'loose', { snow: 1 }], ['leaves', 0.6, 'loose', { season: 'autumn', snow: 0.5 }]] },
   water: { perSquare: 2.5, slide: 1, fill: [['reeds', 3, 'part'], ['cattails', 1.5, 'part'], ['lilyPads', 2, 'drift'], ['waterDebris', 0.6, 'drift']] },
   mud: { perSquare: 1.6, slide: 0.5, fill: [['reeds', 2, 'part', { wet: 1 }], ['cattails', 1, 'part', { wet: 1 }], ['grass', 1.5, 'part', { wet: 1 }], ['leaves', 1, 'loose', { wet: 1 }]] },
   pebbles: { perSquare: 4, slide: 0.8, fill: [['pebbles', 6, 'loose'], ['grass', 1, 'part']] },
-  stone: { perSquare: 0.7, slide: 1.3, fill: [['leaves', 2, 'loose', { season: 'autumn' }], ['grass', 1, 'part'], ['pebbles', 0.8, 'loose']] },
-  wood: { perSquare: 0.5, slide: 1.4, fill: [['papers', 1, 'loose', {}, 0.45], ['feathers', 1, 'loose'], ['leaves', 0.8, 'loose', { season: 'autumn' }]] },
-  metal: { perSquare: 0.4, slide: 1.6, fill: [['papers', 1, 'loose', {}, 0.45], ['leaves', 1, 'loose', { season: 'autumn' }], ['pebbles', 0.6, 'loose']] },
-  ice: { perSquare: 0.5, slide: 4, fill: [['pebbles', 1.5, 'loose', { frozen: true, snow: 0.6 }], ['leaves', 1, 'loose', { season: 'winter', frozen: true }], ['feathers', 0.4, 'loose']] },
-  glass: { perSquare: 0.35, slide: 3, fill: [['leaves', 1.2, 'loose', { season: 'autumn' }], ['papers', 0.8, 'loose', {}, 0.45], ['feathers', 0.6, 'loose']] },
+  stone: { perSquare: 0.9, slide: 1.3, fill: [['moss', 1.4, 'still', {}, 0.75], ['lichen', 1, 'still', {}, 0.65], ['leaves', 0.5, 'loose', { season: 'autumn' }, 0.55], ['grass', 0.8, 'part'], ['pebbles', 0.8, 'loose']] },
+  wood: { perSquare: 0.6, slide: 1.4, fill: [['shavings', 2, 'loose'], ['papers', 0.6, 'loose', {}, 0.45], ['feathers', 0.4, 'loose'], ['leaves', 0.5, 'loose', { season: 'autumn' }]] },
+  metal: { perSquare: 0.6, slide: 1.6, fill: [['rustFlakes', 1.6, 'still'], ['bolts', 1.2, 'loose'], ['papers', 0.5, 'loose', {}, 0.45], ['leaves', 0.4, 'loose', { season: 'autumn' }]] },
+  ice: { perSquare: 0.6, slide: 4, fill: [['iceChips', 2, 'loose'], ['pebbles', 0.8, 'loose', { frozen: true, snow: 0.6 }], ['leaves', 0.6, 'loose', { season: 'winter', frozen: true }], ['feathers', 0.2, 'loose']] },
+  glass: { perSquare: 0.45, slide: 3, fill: [['shards', 2, 'loose'], ['leaves', 0.6, 'loose', { season: 'autumn' }], ['papers', 0.4, 'loose', {}, 0.45]] },
   lava: { perSquare: 0.6, slide: 1, fill: [['glowShrooms', 2, 'part'], ['mushrooms', 1, 'part'], ['bones', 0.8, 'loose'], ['pebbles', 1.2, 'loose']] },
 });
 
@@ -91,6 +92,7 @@ export function stepCover(pieces, creatures = [], { dt = 1 / 60, grid = 100, sli
   const t = Math.min(0.05, Math.max(0, dt));
   if (!t) return pieces;
   for (const p of pieces) {
+    if (p.way === 'still') continue;
     const radius = p.size * grid * 0.5;
     if (p.way === 'part') {
       // Where the creatures would push its tips: away from each within reach, harder the nearer.
@@ -171,4 +173,26 @@ export function coverSway(time, seed, { strength = 0, angle = 0 } = {}) {
   const phase = (seed % 997) * 0.37, wave = Math.sin(time * 1.4 + phase) * 0.35 + Math.sin(time * 3.3 + phase * 1.7) * 0.12;
   const lean = Math.min(0.45, 0.32 * strength * (0.75 + wave));
   return { x: Math.cos(angle) * lean, y: Math.sin(angle) * lean };
+}
+
+// Each floor's usual colour, for a floor Animater paints itself (no map under it to read the colour from).
+export const FLOOR_TONES = Object.freeze({
+  grass: [74, 92, 40], dirt: [110, 80, 50], sand: [196, 168, 110], snow: [220, 228, 236], water: [34, 64, 64], mud: [72, 54, 36], pebbles: [120, 108, 92],
+  stone: [110, 108, 100], wood: [104, 70, 42], metal: [98, 102, 106], ice: [150, 186, 204], glass: [40, 84, 86], lava: [84, 62, 50],
+});
+// How far the cover is pulled toward its floor's colour (0 its own colours, 1 the floor's hue throughout): enough that it reads
+// as part of the painting under it, not stuck on top, while a poppy is still red.
+// (0.3: once grass is drawn as fine blades and moss as grain its colour is mostly its own; the floor's only leans it.)
+export const COVER_TINT = 0.3;
+// Quieter than the decorations (Roi: the cover is the floor's texture, not things standing on it): fainter shadows, a little see-through.
+export const COVER_QUIET = Object.freeze({ shadow: 0.12, alpha: 0.88 });
+/**
+ * The tint that pulls a piece toward its floor's colour (pure), as 0xRRGGBB for a sprite's tint (which multiplies): the floor's
+ * hue at full brightness, mixed with white by how little it pulls, so the piece takes the floor's hue without going darker.
+ */
+export function coverTint(colour, strength = COVER_TINT) {
+  if (!Array.isArray(colour) || !(strength > 0)) return 0xffffff;
+  const top = Math.max(1, ...colour.slice(0, 3)), k = Math.min(1, strength);
+  const [r, g, b] = colour.slice(0, 3).map((c) => Math.round(255 - (255 - (c / top) * 255) * k));
+  return (r << 16) | (g << 8) | b;
 }

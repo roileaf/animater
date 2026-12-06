@@ -687,6 +687,52 @@ const dripstone = (g, rng, o, cx, cy, R, tiers, tone0, h) => {
 const crackLine = (rng, from, t, len, n) => { const pts = [from]; let c = from; for (let k = 1; k <= n; k++) { const d = t + (rng() - 0.5) * 1.1; c = [c[0] + Math.cos(d) * len / n, c[1] + Math.sin(d) * len / n]; pts.push(c); } return pts; };
 const crackShape = (pts, w) => { const n = pts.length - 1, side = (e) => pts.map(([x, y], k) => { const d = Math.atan2(pts[Math.min(n, k + 1)][1] - pts[Math.max(0, k - 1)][1], pts[Math.min(n, k + 1)][0] - pts[Math.max(0, k - 1)][0]), ww = w * Math.sin((k / n) * Math.PI) * (0.6 + ((k * 7) % 5) * 0.14); return [x - Math.sin(d) * ww * e, y + Math.cos(d) * ww * e]; }); return [...side(1), ...side(-1).reverse()]; };
 
+// A piece's part filled in its own colour, a little shadow pooled under it and its thin line in that colour darkened (no black ink).
+// Hair-thin blades and grain (look.blades): grass the way a hand-painted map draws it, dozens of fine blades with no line round
+// them, dark at the root and light at the tip, coming up out of an uneven clump; moss and lichen as a speckled grain, not a blob.
+const hairBlade = (g, c, t, len, w, root, tip, bend) => {
+  const n = 5, mid = Array.from({ length: n + 1 }, (_, k) => { const u = (k / n) * len, tt = t + bend * (k / n) ** 1.6; return [c[0] + Math.cos(tt) * u, c[1] + Math.sin(tt) * u, tt]; });
+  const side = (e) => mid.map(([x, y, tt], k) => { const ww = w * (1 - k / n); return [x - Math.sin(tt) * ww * e, y + Math.cos(tt) * ww * e]; });
+  // (Root to tip in steps, each length of the blade a little lighter: no gradient, which the richer finish keeps for its one board.)
+  const L = side(1), R = side(-1); for (let k = 0; k < n; k++) { pathOf(g, [L[k], L[k + 1], R[k + 1], R[k]], true); g.fillStyle = mix(root, tip, (k / (n - 1)) ** 0.8); g.fill(); }
+};
+// A clump of hair blades: roots along an uneven crescent or patch, each blade leaning out from the clump's middle.
+const hairClump = (g, s, rng, colour, { count = 64, reach = 0.66, width = 0.02, lean = null } = {}) => {
+  const out = [], arc = rng() < 0.5, a0 = rng() * 6.283, span = 1.6 + rng() * 2;
+  const root = mix(colour, '#0c0904', 0.55), tip = mix(colour, '#eae6a0', 0.58);
+  const feet = Array.from({ length: count }, () => { if (arc) { const t = a0 + (rng() - 0.5) * span, d = s * (0.2 + rng() * 0.12); return [Math.cos(t) * d, Math.sin(t) * d * 0.8]; } const t = rng() * 6.283, d = Math.sqrt(rng()) * s * 0.22; return [Math.cos(t) * d, Math.sin(t) * d * 0.8]; });
+  feet.sort((p, q) => p[1] - q[1]);
+  for (const c of feet) { const out0 = Math.atan2(c[1], c[0]), t = lean == null ? out0 + (rng() - 0.5) * 1.4 : lean + (rng() - 0.5) * 1.2, len = s * reach * (0.45 + rng() * 0.55), v = varied(colour, rng, 1.6); hairBlade(g, c, t, len, s * width * (0.7 + rng() * 0.6), mix(root, v, 0.25), mix(tip, v, 0.3), (rng() - 0.5) * 0.9); }
+  // (No outline given back: fine blades cast no shadow of a round clump, which showed as a grey disc under each.)
+  return out;
+};
+// Grain in a ragged patch: thickest in the middle, thinning out at its edge, no line round it.
+const grainPatch = (g, rng, cx, cy, rx, ry, colours, count, size) => {
+  for (let i = 0; i < count; i++) { const t = rng() * 6.283, d = Math.pow(rng(), 0.7), wob = 1 + Math.sin(t * 3 + cx) * 0.18 + Math.sin(t * 5 + cy) * 0.1; if (d > wob * (0.75 + rng() * 0.25)) continue; const x = cx + Math.cos(t) * d * rx, y = cy + Math.sin(t) * d * ry; g.globalAlpha = 0.7 + 0.3 * (1 - d); disc(g, x, y, Math.max(0.5, size * (0.5 + rng())), colours[Math.floor(rng() * colours.length)]); }
+  g.globalAlpha = 1;
+};
+const HAIR = {
+  grass(g, s, rng, o) { return hairClump(g, s, rng, o.green); },
+  plumes(g, s, rng, o) {
+    // Seeding grass: the same fine blades gone straw, with a few feathery heads of tiny grains near their tips.
+    const gold = o.season === 'winter' ? '#9a8a62' : o.season === 'spring' ? '#a4a050' : '#b89a52', straw = hexOf(mix(gold, o.green, 0.3)), out = hairClump(g, s, rng, straw, { count: 40, reach: 0.78, width: 0.014 });
+    for (let i = 0; i < 6; i++) { const t = rng() * 6.283, d = s * (0.45 + rng() * 0.3), c = [Math.cos(t) * d, Math.sin(t) * d]; for (let k = 0; k < 9; k++) { const u = k / 8; g.globalAlpha = 0.7; disc(g, c[0] - Math.cos(t) * u * s * 0.12 + (rng() - 0.5) * s * 0.03, c[1] - Math.sin(t) * u * s * 0.12 + (rng() - 0.5) * s * 0.03, Math.max(0.5, s * 0.014), hexOf(mix(gold, '#ece0b0', 0.35))); } }
+    g.globalAlpha = 1; return out;
+  },
+  duneGrass(g, s, rng, o) { const straw = o.season === 'winter' ? '#a69c72' : o.season === 'autumn' ? '#c4ae6e' : '#9aa868'; return hairClump(g, s, rng, straw, { count: 34, reach: 0.9, width: 0.014, lean: -1.2 }); },
+  moss(g, s, rng, o) {
+    const MOSS = o.season === 'winter' ? '#5a5e40' : hexOf(mix(inSeason(o, '#4a6e2e'), '#6a6a52', 0.1)), dark = hexOf(shade(MOSS, -0.5)), pale = hexOf(mix(MOSS, '#d4dc8a', 0.45));
+    const out = []; for (let k = 0; k < 3; k++) { const c = [(rng() - 0.5) * s * 0.7, (rng() - 0.5) * s * 0.6], rx = s * (0.3 + rng() * 0.3), ry = rx * (0.6 + rng() * 0.3); grainPatch(g, rng, c[0], c[1], rx, ry, [dark, dark, MOSS, MOSS, hexOf(shade(MOSS, -0.15))], 1300, s * 0.03); grainPatch(g, rng, c[0], c[1], rx * 0.75, ry * 0.75, [pale], 260, s * 0.018); }
+    return out;
+  },
+  lichen(g, s, rng, o) {
+    const out = []; for (let i = 0; i < 6; i++) { const t = rng() * 6.283, d = Math.sqrt(rng()) * s * 0.55, c = [Math.cos(t) * d, Math.sin(t) * d], r = s * (0.12 + rng() * 0.14), col = i % 5 === 4 ? '#c09a52' : '#b4bea0', dim = hexOf(shade(col, -0.25));
+      for (const k of [1, 0.72, 0.46, 0.22]) { const n = Math.round(70 * k + 10); for (let j = 0; j < n; j++) { const u = rng() * 6.283, rr = r * k * (0.9 + rng() * 0.18); g.globalAlpha = 0.7 + rng() * 0.3; disc(g, c[0] + Math.cos(u) * rr, c[1] + Math.sin(u) * rr * 0.9, Math.max(0.6, s * 0.016 * (0.6 + rng())), k === 1 ? dim : col); } }
+      g.globalAlpha = 1; }
+    return out;
+  },
+};
+const kitFill = (g, pts, col, o, sharp = false) => { under(g, pts, o, 0.25); pathOf(g, pts, sharp); g.fillStyle = col; g.fill(); thinLine(g, pts, sharp, col, o, 0.8); };
 const RICH = {
   barrel(g, s, rng, o, pal) {
     // From straight above a barrel is rings: its belly widest and lowest, a hoop round it, its staves leaning in to
@@ -2035,6 +2081,7 @@ const RICH = {
   // The meadow's extras (floor-cover.mjs fills a grass floor with them): golden plumes, buttercups, forget-me-nots, poppies,
   // tiny flowers in the grass and fallen twigs.
   plumes(g, s, rng, o, pal) {
+    if (o.blades) return HAIR.plumes(g, s, rng, o);
     // Golden grass: dry blades splaying out, a feathered seed head on most.
     const out = [circle(0, 0, s * 0.24, 12)], gold = o.season === 'winter' ? '#9a8a62' : o.season === 'spring' ? '#b4a246' : '#d29a40';
     for (let i = 0; i < 22; i++) {
@@ -2086,7 +2133,98 @@ const RICH = {
     }
     return out;
   },
+  // Floor cover's pieces for the floors that had only leaves and scraps: shells and dune grass, shavings, rust and loose
+  // nuts, broken glass, ice chips, clods of earth.
+  shells(g, s, rng, o, pal) {
+    // Seashells: a ribbed scallop or two and a snail's whorl, pale on the sand.
+    const out = [];
+    for (let i = 0; i < 2 + Math.floor(rng() * 3); i++) {
+      const t = rng() * 6.283, d = Math.sqrt(rng()) * s * 0.5, x = Math.cos(t) * d, y = Math.sin(t) * d, r = s * (0.26 + rng() * 0.12), a = rng() * 6.283, col = varied(['#e8d6bc', '#f0c8b0', '#dcc08e'][i % 3], rng, 1.2);
+      if (rng() < 0.6) {
+        const pts = []; for (let k = 0; k <= 10; k++) { const u = a - 1.1 + (k / 10) * 2.2; pts.push([x + Math.cos(u) * r, y + Math.sin(u) * r]); }
+        pts.push([x + Math.cos(a + Math.PI) * r * 0.2, y + Math.sin(a + Math.PI) * r * 0.2]);
+        kitFill(g, pts, col, o, true);
+        for (let k = 1; k < 7; k++) { const u = a - 1.1 + (k / 7) * 2.2; line(g, [[x, y], [x + Math.cos(u) * r * 0.92, y + Math.sin(u) * r * 0.92]], 'rgba(90,60,40,0.45)', Math.max(0.5, o.ink * 0.5)); }
+        out.push(pts);
+      } else {
+        const pts = oval(x, y, r * 0.8, r * 0.62, a, 14); kitFill(g, pts, col, o, false);
+        const sp = []; for (let k = 0; k < 26; k++) { const u = a + k * 0.42, rr = r * 0.62 * (1 - k / 28); sp.push([x + Math.cos(u) * rr, y + Math.sin(u) * rr * 0.8]); }
+        line(g, sp, 'rgba(70,44,28,0.6)', Math.max(0.6, o.ink * 0.7)); out.push(pts);
+      }
+    }
+    return out;
+  },
+  duneGrass(g, s, rng, o, pal) {
+    if (o.blades) return HAIR.duneGrass(g, s, rng, o);
+    // Dune grass: a loose clump of long thin pale blades, leaning one way.
+    const out = [circle(0, 0, s * 0.2, 12)], straw = o.season === 'winter' ? '#a69c72' : o.season === 'autumn' ? '#c4ae6e' : '#9aa868';
+    for (let i = 0; i < 14; i++) bladeAt(g, o, [(rng() - 0.5) * s * 0.1, (rng() - 0.5) * s * 0.1], -1.2 + (rng() - 0.5) * 4.2, s * (0.6 + rng() * 0.4), s * 0.03, varied(straw, rng, 1.6), (rng() - 0.5) * 1, 0.3 + rng() * 0.4);
+    return out;
+  },
+  shavings(g, s, rng, o, pal) {
+    // Wood shavings: pale curls and a dusting of sawdust.
+    const out = [], wood = pal.wood ?? '#d0a46c';
+    for (let i = 0; i < 50; i++) disc(g, (rng() - 0.5) * s * 1.3, (rng() - 0.5) * s * 1.1, Math.max(0.5, s * 0.012), varied('#c8a06a', rng, 1.4));
+    for (let i = 0; i < 4 + Math.floor(rng() * 4); i++) {
+      const t = rng() * 6.283, d = Math.sqrt(rng()) * s * 0.6, x = Math.cos(t) * d, y = Math.sin(t) * d, r = s * (0.15 + rng() * 0.1), t0 = rng() * 6.283, turns = 3 + rng() * 3, col = varied(hexOf(shade(wood, 0.2)), rng, 1.3);
+      const sp = []; for (let k = 0; k <= 18; k++) { const u = t0 + (k / 18) * turns, rr = r * (1 - k / 30); sp.push([x + Math.cos(u) * rr, y + Math.sin(u) * rr]); }
+      line(g, sp, mix(col, '#0c0904', 0.6), Math.max(1.2, s * 0.06)); line(g, sp, col, Math.max(0.8, s * 0.048)); out.push(circle(x, y, r, 8));
+    }
+    return out;
+  },
+  rustFlakes(g, s, rng, o, pal) {
+    // Rust flakes: little curled scales of rust and a reddish dust.
+    const out = [];
+    for (let i = 0; i < 60; i++) disc(g, (rng() - 0.5) * s * 1.3, (rng() - 0.5) * s * 1.2, Math.max(0.5, s * 0.014), varied('#7a3a18', rng, 1.5));
+    for (let i = 0; i < 6 + Math.floor(rng() * 5); i++) { const t = rng() * 6.283, d = Math.sqrt(rng()) * s * 0.65, r = s * (0.08 + rng() * 0.08), pts = blob(rng, Math.cos(t) * d, Math.sin(t) * d, r, r * (0.5 + rng() * 0.4), 6, 0.4); kitFill(g, pts, varied('#9a4a1e', rng, 1.5), o, true); out.push(pts); }
+    return out;
+  },
+  bolts(g, s, rng, o, pal) {
+    // Nuts and bolts: hex nuts and a bolt or two on their side, a few rusted.
+    const out = [], steel = pal.metal ?? '#8a8e90';
+    for (let i = 0; i < 2 + Math.floor(rng() * 3); i++) {
+      const t = rng() * 6.283, d = Math.sqrt(rng()) * s * 0.5, x = Math.cos(t) * d, y = Math.sin(t) * d, r = s * (0.2 + rng() * 0.08), a = rng() * 6.283, col = rng() < 0.3 ? mix(steel, '#8a4a24', 0.45) : varied(steel, rng, 1.2);
+      if (rng() < 0.5) { const len = r * (2.2 + rng()), e = [x + Math.cos(a) * len, y + Math.sin(a) * len]; line(g, [[x, y], e], mix(col, '#0c0904', 0.6), r * 0.75); line(g, [[x, y], e], col, r * 0.6); }
+      const hex = Array.from({ length: 6 }, (_, k) => [x + Math.cos(a + k * 1.047) * r, y + Math.sin(a + k * 1.047) * r]);
+      kitFill(g, hex, col, o, true); disc(g, x, y, r * 0.42, 'rgba(28,26,24,0.85)'); out.push(hex);
+    }
+    return out;
+  },
+  shards(g, s, rng, o, pal) {
+    // Broken glass: clear angular shards, each with a glint along an edge.
+    const out = [];
+    for (let i = 0; i < 3 + Math.floor(rng() * 4); i++) {
+      const t = rng() * 6.283, d = Math.sqrt(rng()) * s * 0.6, x = Math.cos(t) * d, y = Math.sin(t) * d, r = s * (0.16 + rng() * 0.14), a = rng() * 6.283, n = 3 + Math.floor(rng() * 2);
+      const pts = Array.from({ length: n }, (_, k) => { const u = a + (k / n) * 6.283 + (rng() - 0.5) * 0.8, rr = r * (0.5 + rng() * 0.6); return [x + Math.cos(u) * rr, y + Math.sin(u) * rr]; });
+      pathOf(g, pts, true); g.fillStyle = 'rgba(214,240,246,0.72)'; g.fill(); g.strokeStyle = 'rgba(20,36,40,0.95)'; g.lineWidth = Math.max(0.6, o.ink * 0.7); g.stroke();
+      line(g, [pts[0], pts[1]].map(([px, py]) => [px + (x - px) * 0.18, py + (y - py) * 0.18]), 'rgba(255,255,255,0.85)', Math.max(0.6, o.ink * 0.8)); out.push(pts);
+    }
+    return out;
+  },
+  iceChips(g, s, rng, o, pal) {
+    // Ice chips: broken pale-blue chunks, lit along their faces.
+    const out = [];
+    for (let i = 0; i < 3 + Math.floor(rng() * 4); i++) {
+      const t = rng() * 6.283, d = Math.sqrt(rng()) * s * 0.6, x = Math.cos(t) * d, y = Math.sin(t) * d, r = s * (0.12 + rng() * rng() * 0.16), a = rng() * 6.283, n = 4 + Math.floor(rng() * 3);
+      const pts = Array.from({ length: n }, (_, k) => { const u = a + (k / n) * 6.283, rr = r * (0.7 + rng() * 0.4); return [x + Math.cos(u) * rr, y + Math.sin(u) * rr]; });
+      const facet = [pts[0], pts[1], [x, y]]; kitFill(g, pts, varied('#d6ecf6', rng, 1.1), o, true); pathOf(g, facet, true); g.fillStyle = 'rgba(110,160,190,0.45)'; g.fill(); line(g, [pts[0], [x, y], pts[Math.floor(n / 2)]], 'rgba(255,255,255,0.7)', Math.max(0.5, o.ink * 0.5)); out.push(pts);
+    }
+    return out;
+  },
+  clods(g, s, rng, o, pal) {
+    // Clods of earth: dark lumps with crumbs round them, a root hair in some.
+    const out = [], earth = o.wet ? '#4a3420' : '#7e5e3a';
+    for (let i = 0; i < 40; i++) disc(g, (rng() - 0.5) * s * 1.2, (rng() - 0.5) * s, Math.max(0.5, s * 0.016), varied('#4a3420', rng, 1.4));
+    for (let i = 0; i < 3 + Math.floor(rng() * 4); i++) {
+      const t = rng() * 6.283, d = Math.sqrt(rng()) * s * 0.5, x = Math.cos(t) * d, y = Math.sin(t) * d, r = s * (0.14 + rng() * 0.12), pts = blob(rng, x, y, r, r * (0.7 + rng() * 0.25), 9, 0.3);
+      kitFill(g, pts, varied(earth, rng, 1.3), o, false);
+      if (rng() < 0.4) line(g, [[x, y], [x + (rng() - 0.5) * r * 2.4, y + (rng() - 0.5) * r * 2.4]], rng() < 0.5 ? '#5a6a2a' : '#8a7050', Math.max(0.6, o.ink * 0.6));
+      out.push(pts);
+    }
+    return out;
+  },
   grass(g, s, rng, o, pal) {
+    if (o.blades) return HAIR.grass(g, s, rng, o);
     // A tuft of grass.
     const out = [circle(0, 0, s * 0.24, 12)];
     for (let i = 0; i < 26; i++) bladeAt(g, o, [(rng() - 0.5) * s * 0.16, (rng() - 0.5) * s * 0.16], rng() * 6.283, s * (0.45 + rng() * 0.45), s * 0.05, varied(o.green, rng, 2), (rng() - 0.5) * 1.1, 0.2 + rng() * 0.4);
@@ -2099,6 +2237,7 @@ const RICH = {
     return out;
   },
   moss(g, s, rng, o, pal) {
+    if (o.blades) return HAIR.moss(g, s, rng, o);
     // A carpet of moss: cushion against cushion, deeper green between them, ragged at its edge.
     const a = rng() * 6.28, bed = blob(rng, 0, 0, s * 0.84, s * 0.7, 30, 0.3, a), MOSS = o.season === 'winter' ? '#5a6a3e' : inSeason(o, '#4e7032');
     pathOf(g, bed, false); g.fillStyle = hexOf(shade(MOSS, -0.3)); g.fill();
@@ -2140,6 +2279,7 @@ const RICH = {
     return out;
   },
   lichen(g, s, rng, o, pal) {
+    if (o.blades) return HAIR.lichen(g, s, rng, o);
     // Lichen on stone: crusted rosettes, grey-green and a rust-orange, each ringed where it has grown outward.
     const out = [];
     for (let i = 0; i < 9; i++) { const t = rng() * 6.283, d = Math.sqrt(rng()) * s * 0.6, c = [Math.cos(t) * d, Math.sin(t) * d], r = s * (0.12 + rng() * 0.16), col = varied(i % 4 === 3 ? '#c08a3a' : '#9aa88a', rng, 1.5), patch = blob(rng, c[0], c[1], r, r * 0.86, 14, 0.3); out.push(patch);
@@ -2466,6 +2606,14 @@ const MORE = {
   poppies: { label: 'Poppies', set: 'growing', size: 0.55, height: 0.3, uses: [] },
   meadowSpecks: { label: 'Tiny flowers', set: 'growing', size: 0.7, height: 0, flat: true, uses: [] },
   twigs: { label: 'Fallen twigs', set: 'wood', size: 0.6, height: 0.03, uses: ['wood'] },
+  shells: { label: 'Seashells', set: 'growing', size: 0.65, height: 0.03, uses: [] },
+  duneGrass: { label: 'Dune grass', set: 'growing', size: 0.7, height: 0.35, uses: [] },
+  shavings: { label: 'Wood shavings', set: 'wood', size: 0.7, height: 0, flat: true, uses: ['wood'] },
+  rustFlakes: { label: 'Rust flakes', set: 'stone', size: 0.6, height: 0, flat: true, uses: [] },
+  bolts: { label: 'Nuts and bolts', set: 'stone', size: 0.55, height: 0.04, uses: ['metal'] },
+  shards: { label: 'Broken glass', set: 'stone', size: 0.65, height: 0.02, uses: [] },
+  iceChips: { label: 'Ice chips', set: 'stone', size: 0.65, height: 0.06, uses: [] },
+  clods: { label: 'Clods of earth', set: 'growing', size: 0.6, height: 0.08, uses: [] },
   flowers: { label: 'Wildflowers', set: 'growing', size: 0.8, height: 0, flat: true, uses: ['cloth'] },
   moss: { label: 'Moss', set: 'growing', size: 1.2, height: 0, flat: true, uses: [] },
   leaves: { label: 'Leaf litter', set: 'growing', size: 1, height: 0, flat: true, uses: [] },
@@ -2531,7 +2679,7 @@ export function paintKitPiece(id, seed, px, look = {}, make = (w, h) => (typeof 
   const outlines = (rich ? RICH[id] : k.paint)(g, size / 2, rng, o, pal);
   // Deeper darks (o.depth): beside a hand-painted piece at the same size, ours sat in a narrow band of middle tones.
   // The picture laid softly over itself pulls its darks down and its lights up.
-  if (rich && o.depth) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'soft-light'; g.globalAlpha = 0.55; g.drawImage(canvas, 0, 0); g.restore(); }
+  if (rich && o.depth && !(o.blades && HAIR[id])) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'soft-light'; g.globalAlpha = 0.55; g.drawImage(canvas, 0, 0); g.restore(); }
   if (rich) {
     // Rain: everything but water goes darker while wet, and dries back (as paintDecor does for the old painters).
     if (o.wet > 0 && !old?.water) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = `rgba(10,14,18,${0.3 * Math.min(1, o.wet)})`; g.fillRect(0, 0, w, w); g.restore(); }
