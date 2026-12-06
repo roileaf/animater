@@ -441,7 +441,7 @@ let idleLife;
 let woundedLooks;
 const localQuality=()=>{try{return hotSetting('quality');}catch{return 'full';}};
 // Mirror this client's choice so the client that starts an animation can route optional layers.
-const syncQuality=()=>{const value=localQuality(),user=game.user;if(typeof user?.getFlag==='function'&&typeof user.setFlag==='function'&&user.getFlag('animater','quality')!==value)void Promise.resolve(user.setFlag('animater','quality',value)).catch(()=>{});};
+const syncQuality=()=>{if(isTouring())return;const value=localQuality(),user=game.user;if(typeof user?.getFlag==='function'&&typeof user.setFlag==='function'&&user.getFlag('animater','quality')!==value)void Promise.resolve(user.setFlag('animater','quality',value)).catch(()=>{});};
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 let runtime, app, showcaseTools, bossPanel;
 registerTriggerEngine();
