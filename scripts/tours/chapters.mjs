@@ -40,6 +40,7 @@ import { ANIMALS_STEPS } from "./chapter-animals.mjs";
 import { MOMENTS_STEPS } from "./chapter-moments.mjs";
 import { ENERGY_BLAST_STEPS } from "./chapter-energy-blast.mjs";
 import { INTERFACE_STEPS } from "./chapter-interface.mjs";
+import { OTHER_MODULES_STEPS } from "./chapter-other-modules.mjs";
 
 // The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
 export const SURFACES = Object.freeze([
@@ -176,7 +177,7 @@ export const CHAPTERS = Object.freeze([
   }, INTERFACE_STEPS),
   chapter("other-modules", "table", "Other modules", "fa-solid fa-puzzle-piece", 3, {
     rows: ["effectLightsReveal", "splatterSync", "aaTakeover", "aaFillGaps", "taTakeover", "taFillGaps"],
-  }),
+  }, OTHER_MODULES_STEPS),
 ]);
 
 export const chapterById = (id) => CHAPTERS.find((c) => c.id === id);
