@@ -3,6 +3,7 @@ import { viewedRegions } from './core/viewed-regions.mjs';
 import { undergroundChoices, undergroundOf } from './core/underground.mjs';
 import { clearedOwn, hasOwn, overLevel } from './ui/level-scope.mjs';
 import { uuid } from "./core/uuid.mjs";
+import { displaceMovement } from "./core/displace-move.mjs";
 import * as npcAbilities from './catalogs/pf2e/npc-abilities.mjs';
 import * as sfNpcAbilities from './catalogs/sf2e/sf2e-npc-actions.mjs';
 import * as dndNpcAbilities from './catalogs/dnd5e/dnd5e-npc-actions.mjs';
@@ -2933,7 +2934,7 @@ const placeFlyoverToken = async (call) => {
     // landed standing on its nose (2026-11-25).
     const turn = call.art && call.turn && proto?.lockRotation !== true ? { rotation: tokenRotation(call) } : {};
     const ground = { elevation: canvas.level?.elevation?.base ?? 0, movementAction: "walk" };
-    if (waiting) await waiting.update({ ...at, hidden: false, ...turn, ...ground }, { animate: false, teleport: true });
+    if (waiting) { const change = { ...at, hidden: false, ...turn, ...ground }; await waiting.update(change, { animate: false, movement: displaceMovement([{ _id: waiting.id, ...change }], () => waiting) }); }
     else await scene.createEmbeddedDocuments("Token", [{ ...(await actor.getTokenDocument({ ...at, hidden: false, ...turn, ...ground })).toObject() }]);
   } catch (e) { console.warn("Animater flyover: its token was not placed.", e?.message ?? e); }
 };
@@ -4258,7 +4259,7 @@ const landingFree = (doc) => (x, y, id) => {
 // What a passenger's own update carries beside its place: the carrier it is riding, so a passenger whose carrier has
 // lost its list can still be found and put down (orphanRiders, below).
 const ridingFlag = (carrierId) => ({ [`flags.${ID}.${CARRIER_RIDING}`]: carrierId });
-const landedFlag = () => ({ [`flags.${ID}.-=${CARRIER_RIDING}`]: null });
+const landedFlag = () => withDeletes({ [`flags.${ID}.-=${CARRIER_RIDING}`]: null }, propDel());
 const carrierSaving = new Set();
 // `to` is where the carrier is going. Foundry v14 fires updateToken before the document itself moves: the change holds the
 // new place and doc.x still the old one, so a plan read off the document put everyone exactly where they already were.
@@ -4269,7 +4270,7 @@ const rideCarrier = async (doc, to = doc, { show = false } = {}) => {
   carrierSaving.add(doc.id);
   try {
     const plan = ridePlan(aboard, to, { stow: stowOf(doc), show, sort: doc.sort }).map((p) => ({ ...p, ...ridingFlag(doc.id) }));
-    await doc.parent.updateEmbeddedDocuments("Token", plan, { animater: { carrying: true }, animate: false, teleport: true });
+    await doc.parent.updateEmbeddedDocuments("Token", plan, { animater: { carrying: true }, animate: false, movement: displaceMovement(plan, (id) => doc.parent.tokens.get(id)) });
     if (aboard.length !== aboardOf(doc).length) await doc.setFlag(ID, ABOARD, aboard);
   } catch (err) { ui.notifications?.warn(`Animater: the wagon's passengers did not follow it (${err?.message ?? err})`); }
   finally { carrierSaving.delete(doc.id); }
@@ -4333,7 +4334,7 @@ const loadCarrier = async (doc) => {
     // Getting on is the moment visibility is settled — hidden if the GM asked for that, otherwise as visible as they
     // were standing in the road, which also brings back anyone an older build had hidden by getting in.
     const plan = ridePlan(riding, doc, { stow: stowOf(doc), show: true, sort: doc.sort }).map((p) => ({ ...p, ...ridingFlag(doc.id) }));
-    await doc.parent.updateEmbeddedDocuments("Token", plan, { animater: { carrying: true }, animate: false, teleport: true });
+    await doc.parent.updateEmbeddedDocuments("Token", plan, { animater: { carrying: true }, animate: false, movement: displaceMovement(plan, (id) => doc.parent.tokens.get(id)) });
     await doc.setFlag(ID, ABOARD, riding);
     // Said plainly, because one stray press on the wrong HUD turns a crate into a carrier and takes the party with it.
     // Anyone the limit left standing is named in the same breath, or they are simply missing when the wagon pulls away.
@@ -4353,7 +4354,7 @@ const unloadCarrier = async (doc, where = doc) => {
   try {
     const down = landPlan(aboard, where, { grid: canvas?.grid?.size ?? 100, free: landingFree(doc), square: squareGrid(), toward: unloadToward(where) })
       .map((p) => ({ ...p, ...landedFlag() }));
-    await doc.parent.updateEmbeddedDocuments("Token", down, { animater: { carrying: true }, teleport: true });
+    await doc.parent.updateEmbeddedDocuments("Token", down, { animater: { carrying: true }, movement: displaceMovement(down, (id) => doc.parent.tokens.get(id)) });
     try { await doc.unsetFlag(ID, ABOARD); } catch { /* the carrier itself has gone: they are down, which is what matters */ }
     ui.notifications?.info(`Animater: ${aboard.length} back on their feet.`);
   } catch (err) { ui.notifications?.warn(`Animater: they are still aboard (${err?.message ?? err})`); }
@@ -5652,7 +5653,7 @@ const bringCeilingDown = async ({ x, y, radius } = {}) => {
   return true;
 };
 // Clear rubble takes the burrow holes that stay with it.
-const clearRubble = async () => { if (!game.user?.isGM || !canvas?.scene) return false; localHoles = []; holeQueue = []; showKeptHoles(); await canvas.scene.update({ [`flags.${ID}.-=rubble`]: null, [`flags.${ID}.-=burrowHoles`]: null }); return true; };
+const clearRubble = async () => { if (!game.user?.isGM || !canvas?.scene) return false; localHoles = []; holeQueue = []; showKeptHoles(); await canvas.scene.update(withDeletes({ [`flags.${ID}.-=rubble`]: null, [`flags.${ID}.-=burrowHoles`]: null }, propDel())); return true; };
 // The cave-in on the Animater controls (GM), where the GM is during play: Cave-in arms a click on the map, a dusty ring following the pointer to show
 // where and how wide; the click brings the ceiling down there (Shift: a bigger fall); Escape or a right click lets it
 // go. Clear rubble asks first, then takes every cave-in's rubble away.
