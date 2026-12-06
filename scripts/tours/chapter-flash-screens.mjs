@@ -12,7 +12,7 @@
 import { flashSurface, flashTourSteps, enterFlashPractice } from "../ui/flash-tour.mjs";
 import { Interrupted } from "../ui/tour-engine.mjs";
 import { manualPrompts } from "../engines/flash/flash-model.mjs";
-import { doc, here, waitFor, point, read, quietly, workspaceAt, workspaceOf, WORKSPACE } from "./tour-kit.mjs";
+import { doc, here, waitFor, point, read, quietly, workspaceAt, workspaceOf, windowsBack, WORKSPACE } from "./tour-kit.mjs";
 
 const PRACTICE = "tour-practice";
 const FLASH_TRACKER = "flashTrackerMenus";
@@ -192,10 +192,18 @@ function noteTracker(ctx) {
   trackers.add(ctx);
   const sidebar = globalThis.ui?.sidebar, tracker = globalThis.ui?.combat;
   const tab = sidebar?.tabGroups?.primary ?? sidebar?.activeTab ?? null, viewed = tracker?.viewed ?? null;
+  const folded = sidebar?.expanded === false;
   ctx.borrow?.(() => {
+    if (folded) { try { if (sidebar.expanded) (sidebar.collapse ?? (() => sidebar.toggleExpanded?.(false))).call(sidebar); } catch { /* as it is */ } }
     try { if (tracker && tracker.viewed !== viewed) { tracker.viewed = viewed; tracker.render?.(); } } catch { /* closed */ }
     try { if (tab && (sidebar.tabGroups?.primary ?? sidebar.activeTab) !== tab) sidebar.changeTab?.(tab, "primary"); } catch { /* as it is */ }
   });
+}
+// The sidebar opened out (Foundry folds it to its tab icons): the tracker's ⚡ bar shows only on an open sidebar.
+function openSidebar() {
+  const sidebar = globalThis.ui?.sidebar;
+  if (!sidebar || sidebar.expanded !== false) return;
+  try { (sidebar.expand ?? (() => sidebar.toggleExpanded?.(true))).call(sidebar); } catch { /* as it is */ }
 }
 // A screen the ▶ can play without asking for names (a {manual} word opens a dialog): the first offered one.
 function playable(id) {
@@ -279,6 +287,13 @@ const PAGE_STEPS = [
     await hand.click(screenTab);
     const opacity = ws('input[data-flash-field="backdrop.opacity"]');
     if (await waitFor(hand, opacity, 10)) await hand.choose(opacity, "0.4");
+    // The Screen tab held long enough to read: its backdrop picture and its music, pointed at (seen live: the step ended
+    // as the tab came, and the next step opened on it).
+    for (const key of ["backdrop.media", "sound.volume"]) {
+      const sel = ws(`[data-flash-field="${key}"]`);
+      if (here(sel)) { await point(hand, sel); await hand.pause(900); }
+    }
+    await hand.pause(600);
   }),
   step("setup", "Fill-in words put the actor's or the attack's name in the text.", async (hand, ctx, live) => {
     const e = await practice(hand, ctx, null);
@@ -299,15 +314,19 @@ const PAGE_STEPS = [
       if (live() && e.showHelp) { e.showHelp = false; redraw(e); }
     }
   }),
+  // The workspace put away first (windowsBack): it sat over the sidebar and the step showed the flash editor, never the
+  // tracker (seen live). The sidebar is opened out when the GM had it folded, and folded again when the tour ends.
   step("setup", "In the Combat Tracker, the ⚡ bar picks this fight's start and end screens.", async (hand, ctx) => {
     // The bar shows with its setting on: turned on through the layer.
     if (read(FLASH_TRACKER) === false) await quietly(ctx, FLASH_TRACKER, true);
     const combat = await practiceCombat(ctx);
     if (!combat) return;
+    await windowsBack(ctx);
     noteTracker(ctx);
     const tracker = globalThis.ui?.combat;
     try {
       if (tracker) tracker.viewed = combat;
+      openSidebar();
       globalThis.ui?.sidebar?.changeTab?.("combat", "primary");
       await tracker?.render?.();
     } catch (error) { quiet("the Combat Tracker", error); }

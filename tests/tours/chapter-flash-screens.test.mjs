@@ -314,3 +314,22 @@ test('markup hooks for the chapter live in flash-editor and flash-combat', () =>
   const ws = readFileSync(new URL('../../scripts/ui/workspace.mjs', import.meta.url), 'utf8');
   assert.ok(/\bthis\.flashEditor\b/.test(ws), 'the workspace holds the editor as flashEditor');
 });
+
+// Seen live: the step about the Combat Tracker showed the flash editor, the workspace over the sidebar.
+test('the tracker step puts the workspace away and opens out a folded sidebar, folded again at the end', async () => {
+  const x = world();
+  const closed = [];
+  const app = x.over.foundry.applications.instances.get('animater-workspace');
+  app.close = async (o) => { closed.push(o); app.rendered = false; };
+  x.sidebar.expanded = false;
+  x.sidebar.expand = function () { this.expanded = true; };
+  x.sidebar.collapse = function () { this.expanded = false; };
+  // The chapter opened the workspace before (a page step), so it is the tour's own.
+  await runSteps(x, FLASH_SCREENS_STEPS.slice(-2, -1), 1);
+  app.rendered = true;
+  await runSteps(x, FLASH_SCREENS_STEPS.slice(-1), 1);
+  assert.deepEqual(closed, [{ force: true }], "the tour's workspace closed before the tracker shows");
+  assert.equal(x.sidebar.expanded, true, 'the sidebar opened out');
+  await withGlobals(x.over, () => { for (const fn of x.borrowed) fn(); });
+  assert.equal(x.sidebar.expanded, false, "the GM's folded sidebar folded again");
+});
