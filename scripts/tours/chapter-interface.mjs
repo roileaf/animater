@@ -11,7 +11,8 @@
 // made on the practice scene through ctx.scene. Blasts and moments go off only while this screen shows the practice
 // scene. A workspace the tour opens is tracked by workspaceAt; one the GM had open is borrowed and put back.
 import { ID } from "../core/model.mjs";
-import { read, point, tool, control, SETTINGS, animaterControls, showTools, lookAt, onPractice, api, quietly, setting, settingsAside, workspaceAt, workspaceOf, pair, selectOnly, releaseAll, resetPracticeTokens } from "./tour-kit.mjs";
+import { WALL_THICK } from "../engines/motion/wall-paint.mjs";
+import { read, point, tool, control, SETTINGS, animaterControls, showTools, lookAt, fieldBeside, settingsEdge, onPractice, api, quietly, setting, settingsAside, workspaceAt, workspaceOf, pair, selectOnly, releaseAll, resetPracticeTokens } from "./tour-kit.mjs";
 import { demoKit, ensure, onField } from "./tour-demo.mjs";
 import { optionStep, rowOf } from "./tour-options.mjs";
 
@@ -25,6 +26,10 @@ const { safe } = kit;
 const MID = Object.freeze({ x: 1300, y: 850 });
 const FIELD = Object.freeze({ x: 1400, y: 850 });
 const WINDOW_C = Object.freeze([1800, 650, 1800, 1050]);
+// What the option steps frame with Aria and Brute (fieldBeside's focus, scene pixels): the blast and shockwave round the
+// midpoint, and the practice window.
+const BLAST_FOCUS = Object.freeze({ x0: MID.x - 250, y0: MID.y - 250, x1: MID.x + 250, y1: MID.y + 250 });
+const WINDOW_FOCUS = Object.freeze({ x0: WINDOW_C[0], y0: WINDOW_C[1], x1: WINDOW_C[2], y1: WINDOW_C[3] });
 const SHOCK = Object.freeze({ kind: "shock", where: "point", x: MID.x, y: MID.y, radius: 250 });
 const PULSE = Object.freeze({ kind: "pulse", where: "screen" });
 // The quality levels shown, in order (Off draws nothing, so it is not one of them).
@@ -46,13 +51,14 @@ async function blastsOn(ctx) {
   for (const key of ["energyBlast", "energyBlastLocal"]) await ensure(ctx, key, true);
 }
 
-// ---- the practice window: a glass window wall (CLOSING_WINDOWS), found again by its tourWall flag. Made once, only on
-// the practice scene, through ctx.scene; its icon is drawn when it is made (createWall).
+// ---- the practice window: a glass window wall (CLOSING_WINDOWS), painted (a bare wall draws nothing on the token
+// layer: seen live, the icon whose look the step sets stood alone in the grass), found again by its tourWall flag. Made
+// once, only on the practice scene, through ctx.scene; its icon is drawn when it is made (createWall).
 async function windowWall(ctx) {
   if (!onPractice(ctx)) return null;
   const found = [...(ctx.scene?.walls ?? [])].find((w) => w?.flags?.[ID]?.tourWall === true);
   if (found) return found;
-  const [made = null] = (await ctx.scene.createEmbeddedDocuments("Wall", [{ c: [...WINDOW_C], flags: { [ID]: { window: "glassWindow", tourWall: true } } }])) ?? [];
+  const [made = null] = (await ctx.scene.createEmbeddedDocuments("Wall", [{ c: [...WINDOW_C], flags: { [ID]: { window: "glassWindow", tourWall: true, material: "dressed", age: 0, thick: WALL_THICK } } }])) ?? [];
   return made;
 }
 
@@ -126,7 +132,7 @@ const OPTIONS = [
       moment(ctx, SHOCK);
       await hand.pause(2600);
     }));
-  }),
+  }, { focus: BLAST_FOCUS }),
   // A checklist row with no setting of its own: its caption is the row's own title and about (SETTINGS_TABS, read when
   // shown). Moments, then Energy blast: hidden, the controls opened again, then shown again.
   { ...option("controlButtons", null, async (hand, ctx) => {
@@ -160,7 +166,8 @@ const OPTIONS = [
     const pick = (who) => { if (!onPractice(ctx) || !mine()) return; if (who) selectOnly(who); else releaseAll(); };
     try {
       await onField(async () => {
-        if (wall) await lookAt(ctx, FIELD, { ms: 300 });
+        // The settings window is hidden for the demo: Aria, Brute and the window framed across the whole map.
+        if (wall) await fieldBeside(ctx, settingsEdge(), { ms: 300, focus: WINDOW_FOCUS });
         for (const [value, who] of [["usual", null], ["faint", aria], ["faint", brute], ["near", aria]]) {
           pick(who);
           await setting(hand, ctx, "windowIcons", value);
@@ -169,7 +176,7 @@ const OPTIONS = [
       });
       if (was !== undefined && was !== "near") await setting(hand, ctx, "windowIcons", was);
     } finally { if (mine() && onPractice(ctx)) releaseAll(); }
-  })),
+  }), { focus: WINDOW_FOCUS }),
   // Explain only: the speed-ups make no visible difference by design (the hint says so); the real comparison is
   // api.sequencerSpeedups.benchmark(), about a minute, too long for a step. The switch off and on, the recheck at 10
   // frames then 30, then each back as it was; nothing is played.

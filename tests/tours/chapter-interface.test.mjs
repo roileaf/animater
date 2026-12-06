@@ -185,7 +185,8 @@ test('one practice window wall, made once, on the practice scene', async () => {
     const walls = w.made.filter(([type]) => type === 'Wall');
     assert.equal(walls.length, 1, 'made once over two runs');
     assert.deepEqual(walls[0][1].c, [1800, 650, 1800, 1050]);
-    assert.deepEqual(walls[0][1].flags, { animater: { window: 'glassWindow', tourWall: true } });
+    // Painted (a bare wall draws nothing on the token layer, only its icon showed): a stone wall with the glass in it.
+    assert.deepEqual(walls[0][1].flags, { animater: { window: 'glassWindow', tourWall: true, material: 'dressed', age: 0, thick: 0.17 } });
     assert.equal(w.scene.walls.length, 1);
     const values = w.sets.filter(([k]) => k === 'windowIcons').map(([, v]) => v);
     assert.deepEqual(values, ['usual', 'faint', 'faint', 'near', 'usual', 'usual', 'faint', 'faint', 'near', 'usual']);
@@ -235,5 +236,23 @@ test('no step\'s say repeats a hint', () => {
     if (step.kind === 'option') { assert.equal(step.say, undefined); continue; }
     const plain = step.say.replace(/<[^>]+>/g, '').toLowerCase();
     for (const hint of hints) assert.ok(!plain.includes(hint), `"${plain}" repeats "${hint}"`);
+  }
+});
+
+// Seen live: the window icons' step framed only the tokens beside the settings window, and its demo re-centred on the
+// field at the old zoom: the practice window sat at the edge.
+test('the blast and the practice window are framed after the stage, and again across the map for the icons demo', async () => {
+  for (const key of ['quality', 'windowIcons']) {
+    const w = interfaceWorld();
+    try {
+      const pans = [];
+      globalThis.canvas.animatePan = async (t) => { pans.push(t); };
+      w.scene.grid = { size: 100 };
+      await optionOf(key).show(w.hand, w.ctx);
+      const stagePan = pans.findLastIndex((p) => p.scale === undefined);
+      assert.ok(stagePan >= 0, `${key}: the stage centres the field`);
+      assert.ok(pans.slice(stagePan + 1).some((p) => Number.isFinite(p.scale)), `${key}: framed again on its piece after the stage`);
+      if (key === 'windowIcons') assert.ok(Number.isFinite(pans.at(-1).scale), 'the icons demo frames the tokens and the window, not the field at the old zoom');
+    } finally { w.restore(); }
   }
 });
