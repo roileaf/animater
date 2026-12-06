@@ -41,7 +41,8 @@ const walk = (dir) => readdirSync(dir).flatMap((name) => {
   return statSync(p).isDirectory() ? walk(p) : p.endsWith('.mjs') ? [p] : [];
 });
 
-// Per file: `activeGM.isSelf` / `activeGM.id` reads, any other `.isSelf` read, and the acting tests called without a doc.
+// Per file: `activeGM.isSelf` / `activeGM.id` and `user.isActiveGM` reads, any other `.isSelf` read, and the acting tests
+// called without a doc.
 function sitesOf(file) {
   const src = readFileSync(file, 'utf8');
   const ast = acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'module', locations: true, allowHashBang: true });
@@ -54,6 +55,8 @@ function sitesOf(file) {
       if (onGM) at(node, out.gm);
       else if (node.property.name === 'isSelf') at(node, out.self);
     }
+    // game.user.isActiveGM is the same check from the user's side (the old tracks, thin ice and town-life sites used it).
+    if (node.type === 'MemberExpression' && !node.computed && node.property.name === 'isActiveGM') at(node, out.gm);
     if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && ['actingGM', 'leadGM', 'actingGMId'].includes(node.callee.name)) {
       const first = node.arguments[0];
       if (!first || (first.type === 'Literal' && first.value === null)) at(node, out.world);

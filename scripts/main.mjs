@@ -5412,13 +5412,13 @@ const drawTracks = (force = false) => {
 const writeTracks = async () => {
   trackWriteTimer = null;
   const scene = canvas?.scene, fresh = trackWaiting; trackWaiting = [];
-  if (!scene || !fresh.length || !game.user?.isActiveGM) return;
+  if (!scene || !fresh.length || !actingGM(scene)) return;
   const { mode, hours, steps } = tracksOf(scene); if (mode === "off") return;
   try { await scene.setFlag(ID, "tracks", pruneTracks([...steps, ...fresh], game.time?.worldTime ?? 0, hours)); } catch (e) { console.warn("Animater old tracks:", e.message); }
 };
 Hooks.on("moveToken", (doc, movement) => {
   try {
-    if (!game.user?.isActiveGM || !canvas?.ready || doc.parent?.id !== canvas.scene?.id || !doc.actor) return;
+    if (!actingGM(canvas?.scene) || !canvas?.ready || doc.parent?.id !== canvas.scene?.id || !doc.actor) return;
     const { mode } = tracksOf(canvas.scene); if (mode === "off" || !hotSetting("oldTracks")) return;
     const grid = canvas.grid.size, base = canvas.level?.elevation?.base ?? 0, size = Math.max(0.5, Number(doc.width) || 1), mid = (w) => ({ x: w.x + ((w.width ?? doc.width) * grid) / 2, y: w.y + ((w.height ?? doc.height) * grid) / 2 });
     let gait = trackGait.get(doc.id) ?? { left: 0, side: 1 };
@@ -5477,7 +5477,7 @@ const judgeIce = (doc, { size, grid, base, regions, squares }) => {
 };
 Hooks.on("moveToken", (doc, movement) => {
   try {
-    if (!game.user?.isActiveGM || !canvas?.ready || doc?.parent?.id !== canvas.scene?.id) return;
+    if (!actingGM(canvas?.scene) || !canvas?.ready || doc?.parent?.id !== canvas.scene?.id) return;
     const regions = iceRegionsHere(); if (!regions.length) return;
     // The creature's size by name: Small and Medium both stand in one square, and the ice tells them apart. (No actor is
     // wanted here, unlike the footprints' hook above: a token placed without one still has a footprint, and what the ice
@@ -7793,7 +7793,7 @@ const OLD_TOWN = { quiet: { pigeons: 5, hens: 3, cats: 1 }, busy: { pigeons: 8, 
 const oldTownCounts = (flags = {}) => { const set = OLD_TOWN[flags.townLife]; return set ? Object.fromEntries(Object.entries(set).filter(([kind]) => exactCountOf(flags[kind]) === null)) : null; };
 Hooks.on("canvasReady", () => {
   const scene = canvas?.scene, counts = oldTownCounts(scene?.flags?.[ID]);
-  if (!counts || !game.user?.isActiveGM) return;
+  if (!counts || !actingGM(scene)) return;
   void scene.update({ [`flags.${ID}`]: counts }).then(() => scene.unsetFlag(ID, "townLife")).catch((e) => console.warn("Animater: moving Town life to the Animals panel", e));
 });
 const townLevel = () => sceneTownWant()?.level ?? null;
