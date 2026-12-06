@@ -101,7 +101,8 @@ test('a search interrupted mid-step (Next, Back or Stop) is still cleared', asyn
     const probe = world();
     await withGlobals(probe.over, () => step.show(probe.hand, probe.ctx));
     if (!probe.did.some(([n]) => n === 'type')) continue;
-    w.hand.pause = async (ms) => { if (ms >= 1500) throw new Interrupted(); };
+    // Cut at the first pause once the words are typed (Next, Back or Stop while the matches show).
+    w.hand.pause = async () => { if (w.did.some(([n]) => n === 'type')) throw new Interrupted(); };
     await withGlobals(w.over, () => assert.rejects(step.show(w.hand, w.ctx), Interrupted));
     assert.equal(w.search.value, '');
     assert.deepEqual(w.search.events.at(-1), ['input', '']);
@@ -136,4 +137,27 @@ test("the settings window's search has its data hook", () => {
 
 test('captions', () => {
   assertCaptions(FIND_SETTINGS_STEPS);
+});
+
+// Seen live: "rain" seemed to find only the first topic, the Preview step pointed at the screen's corner with nothing
+// played, and the fold demo showed nothing folding (the hand never pressed the switch).
+test('a search points at each topic it found, the Preview is pressed with the window hidden, the fold follows a press', async () => {
+  const w = world();
+  const heads = [{ getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }) }, { getBoundingClientRect: () => ({ left: 0, top: 40, width: 10, height: 10 }) }];
+  w.over.document.querySelectorAll = (sel) => (/an-set-has-hits \.an-set-panel-head/.test(sel) ? heads : []);
+  const settingsEl = { style: { visibility: '' }, contains: () => true };
+  w.over.foundry.applications.instances.set('animater-settings', { rendered: true, hasFrame: true, element: settingsEl });
+  const during = [];
+  const click = w.hand.click;
+  w.hand.click = async (sel) => { if (/data-preview/.test(sel)) during.push(settingsEl.style.visibility); return click(sel); };
+  await withGlobals(w.over, async () => {
+    await FIND_SETTINGS_STEPS[0].show(w.hand, w.ctx);
+    await FIND_SETTINGS_STEPS.find((s) => /Preview button/.test(s.say)).show(w.hand, w.ctx);
+    await FIND_SETTINGS_STEPS.find((s) => /fold away/.test(s.say)).show(w.hand, w.ctx);
+  });
+  const moves = w.did.filter(([n]) => n === 'moveTo').map(([, p]) => p);
+  assert.ok(moves.some((p) => p.y === 45), "the second topic's heading pointed at");
+  assert.deepEqual(during, [''], 'the press peeks the window back for itself');
+  assert.equal(settingsEl.style.visibility, '', 'and the window is back after the preview');
+  assert.ok(w.sets.filter(([k]) => k === 'groundMarks').length >= 2, 'the switch set off and on');
 });
