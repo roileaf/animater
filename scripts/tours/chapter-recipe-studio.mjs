@@ -13,7 +13,7 @@ import { validateRecipe } from "../core/model.mjs";
 import { encodeShareCode } from "../core/recipe-share.mjs";
 import { center } from "../ui/tour-engine.mjs";
 import { TOUR_PRACTICE_ID, studioSurface, SEL, kfDot, kfDiamond } from "../ui/finisher-tour.mjs";
-import { doc, here, waitFor, point, workspaceAt, workspaceOf, WORKSPACE, enterStudio, previewRecipe, onCanvas, aim } from "./tour-kit.mjs";
+import { doc, here, waitFor, point, workspaceAt, workspaceOf, WORKSPACE, enterStudio, previewRecipe, onCanvas, withPeek, aim, fieldBeside, settingsEdge } from "./tour-kit.mjs";
 
 const ws = (sel) => `${WORKSPACE} ${sel}`;
 const act = (name, more = "") => ws(`[data-action="${name}"]${more}`);
@@ -145,13 +145,20 @@ async function practice(hand, ctx, { list = false } = {}) {
   }
   return (await waitFor(hand, ws(".an-studio"), 20)) ? w : null;
 }
+// The workspace's notice line cleared as a step begins, as enterStudio clears it on entering: seen live, "Stage deleted.
+// Save recipe to apply." from the right-click step stayed on through the steps after it, down to the recipe list.
+function quiet(w) {
+  if (!w?.message) return;
+  w.message = "";
+  try { w.render?.(); } catch { /* closed */ }
+}
 const studioStep = (say, body) => ({
   kind: "setup", say, surface: recipeSurface,
-  show: async (hand, ctx) => { const w = await practice(hand, ctx); if (w) await body(withSurface(hand, ctx), ctx, w); },
+  show: async (hand, ctx) => { const w = await practice(hand, ctx); if (w) { quiet(w); await body(withSurface(hand, ctx), ctx, w); } },
 });
 const listStep = (say, body) => ({
   kind: "setup", say, surface: recipeSurface,
-  show: async (hand, ctx) => { const w = await practice(hand, ctx, { list: true }); if (w) await body(hand, ctx, w); },
+  show: async (hand, ctx) => { const w = await practice(hand, ctx, { list: true }); if (w) { quiet(w); await body(hand, ctx, w); } },
 });
 
 // ---- small moves
@@ -227,7 +234,6 @@ async function paste(hand, sel, text) {
 }
 
 // ---- part B's moves
-const appById = (id) => globalThis.foundry?.applications?.instances?.get?.(id);
 const MOTION = inspector('select[data-field="motion"]');
 const field = (key, tag = "") => inspector(`${tag}[data-field="${key}"]`);
 const recipeField = (key, tag = "") => ws(`${SEL.settings} ${tag}[data-field="${key}"]`);
@@ -293,6 +299,9 @@ const SHOW = [
     show: async (hand, ctx) => {
       aim(ctx);
       await onCanvas(async () => {
+        // The camera on Aria and Brute across the whole map (no settings window in this chapter): the cast on her, the
+        // bolt between them and the burst on him all in view.
+        await fieldBeside(ctx, settingsEdge());
         void previewRecipe(practiceCopy());
         await hand.pause(2600);
       });
@@ -502,17 +511,20 @@ const SETUP = [
     aim(ctx);
     const preview = act("preview");
     if (!(await waitFor(hand, preview, 10))) return;
-    // The workspace tucks itself away while it plays (blocking clicks until done); other windows are hidden over it.
+    // Every window hidden while it plays, the workspace too (it tucks itself away as it plays, but not when the GM
+    // turned that off, and seen live it still covered the map), peeking back only for the press; the camera on Aria,
+    // selected, and Brute, targeted, so the play is seen on the map, not only in the window's monitor.
     await onCanvas(async () => {
       try {
-        await hand.click(preview);
+        await fieldBeside(ctx, settingsEdge());
+        await withPeek(preview, () => hand.click(preview));
         await hand.pause(300);
         for (let i = 0; i < 60 && workspaceOf()?.busy; i++) await hand.pause(100);
       } finally {
         // Cut short or still going after 6 s: Stop my effects ends it and brings the window back.
         if (workspaceOf()?.busy) here(act("stop"))?.click?.();
       }
-    }, { keep: [appById("animater-workspace")].filter(Boolean) });
+    });
     if (await waitFor(hand, act("play"), 20)) await point(hand, act("play"));
   }),
 ];

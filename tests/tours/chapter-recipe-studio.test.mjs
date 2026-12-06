@@ -323,3 +323,29 @@ test('Back after enterStudio lands on the Recipes page', async () => {
   assert.equal(x.w.studio, true);
   assert.equal(x.w.selected, 'tour-practice');
 });
+
+test('Local preview plays on the map with the workspace hidden, peeking back only for the press', async () => {
+  const x = world({ gmWorkspace: true });
+  const wsEl = { style: { visibility: '' }, contains: (el) => /#animater-workspace/.test(el?.sel ?? '') };
+  x.over.foundry.applications.instances.get('animater-workspace').element = wsEl;
+  const step = RECIPE_STUDIO_STEPS.find((s) => /Local preview plays it/.test(s.say));
+  const { hand } = fakeHand();
+  const seen = [];
+  const { click, pause } = hand;
+  hand.click = async (sel) => { if (/data-action="preview"\]$/.test(sel)) seen.push(['press', wsEl.style.visibility]); return click(sel); };
+  hand.pause = async (n) => { if (seen.length === 1) seen.push(['play', wsEl.style.visibility]); return pause(n); };
+  await withGlobals({ ...x.over, game: x.game, document: x.document }, () => step.show(hand, x.ctx));
+  assert.deepEqual(seen, [['press', ''], ['play', 'hidden']], 'seen for the press, hidden while it plays');
+  assert.equal(wsEl.style.visibility, '', 'back once it has played');
+});
+
+test('a step clears the notice a step before left in the workspace', async () => {
+  const x = world();
+  const { hand } = fakeHand();
+  await withGlobals({ ...x.over, game: x.game, document: x.document }, async () => {
+    await RECIPE_STUDIO_STEPS.find((s) => /Eight tracks/.test(s.say)).show(hand, x.ctx);
+    x.w.message = 'Stage deleted. Save recipe to apply.';
+    await RECIPE_STUDIO_STEPS.find((s) => /Drag a clip/.test(s.say)).show(hand, x.ctx);
+  });
+  assert.equal(x.w.message, '');
+});
