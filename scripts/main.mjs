@@ -4,6 +4,7 @@ import { undergroundChoices, undergroundOf } from './core/underground.mjs';
 import { clearedOwn, hasOwn, overLevel } from './ui/level-scope.mjs';
 import { uuid } from "./core/uuid.mjs";
 import { displaceMovement } from "./core/displace-move.mjs";
+import { simpleWeatherKey, simpleWeatherOf, SIMPLE_WEATHER_ID, SIMPLE_WEATHER_SETTING } from "./integrations/simple-weather.mjs";
 import * as npcAbilities from './catalogs/pf2e/npc-abilities.mjs';
 import * as sfNpcAbilities from './catalogs/sf2e/sf2e-npc-actions.mjs';
 import * as dndNpcAbilities from './catalogs/dnd5e/dnd5e-npc-actions.mjs';
@@ -2801,9 +2802,39 @@ const dateClock = () => {
 };
 // (Each world its own weather: the same date in another world rolls differently.)
 const dateSeed = () => [...String(game.world?.id ?? "")].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7);
+// Simple Weather's weather for today (integrations/simple-weather.mjs), when it is on: what it rolled, in its own words
+// (English, read through its translations), as one of Animater's. Held until its setting is written (it is read by the
+// sky every few frames, and a setting read is a copy).
+let simpleWeatherHeld;
+Hooks.on("updateSetting", (setting) => {
+  if (setting?.key !== `${SIMPLE_WEATHER_ID}.${SIMPLE_WEATHER_SETTING}`) return;
+  simpleWeatherHeld = undefined;
+  try { heightShadowsSoon(); } catch { /* not drawn */ }
+  try { if (weatherPanelApp?.rendered) void weatherPanelApp.render(); } catch { /* not open */ }
+});
+const simpleWeatherNow = () => {
+  if (simpleWeatherHeld !== undefined) return simpleWeatherHeld;
+  let out = null;
+  try {
+    if (game.modules.get(SIMPLE_WEATHER_ID)?.active) {
+      const data = game.settings.get(SIMPLE_WEATHER_ID, SIMPLE_WEATHER_SETTING), key = simpleWeatherKey(data);
+      if (key) {
+        const english = foundry.utils.getProperty(game.i18n?._fallback ?? {}, key), here = game.i18n?.localize?.(key);
+        out = simpleWeatherOf(data, typeof english === "string" ? english : here && here !== key ? here : "");
+      }
+    }
+  } catch { out = null; }
+  // (Before the game is ready its words may not be loaded yet: asked again then.)
+  if (game.ready) simpleWeatherHeld = out;
+  return out;
+};
 const dateWeatherNow = () => {
+  if (!dateWeatherSource()) return null;
+  // Simple Weather's own, when it has rolled one, before any Animater makes from the date.
+  const simple = simpleWeatherNow();
+  if (simple) return simple;
   const climate = dateClimate(), clock = dateClock();
-  if (climate === "off" || !dateWeatherSource() || !clock) return null;
+  if (climate === "off" || !clock) return null;
   const made = forecastWeather({ day: clock.day, hour: clock.hour, climate, season: seasonNow(), seed: dateSeed() });
   return { ...made, label: weatherLabel(made.id) };
 };
@@ -6459,6 +6490,8 @@ const openWeatherPanel = () => {
       const scene = canvas?.scene; let weather = null;
       try { weather = calendarWeather(); } catch { /* not ready */ }
       const name = weather ? (weather.label ? game.i18n.localize(weather.label) : weather.id) : "", from = dateWeatherSource();
+      // Simple Weather's weather: named as its own, and no climate to pick while it gives one.
+      if (weather?.source === SIMPLE_WEATHER_ID) return { calendar: { name, detail: "From Simple Weather", source: "Simple Weather" }, dateWeather: null, stormDark: scene?.flags?.[ID]?.stormDark ?? null };
       return { calendar: name ? { name, ...(from ? { detail: `Made from ${from === "Simple Calendar Reborn" ? "Simple Calendar Reborn's date" : "the game date"}`, source: "Animater" } : {}) } : null, dateWeather: from ? { climate: dateClimate(), from, week: dateWeek() } : null, stormDark: scene?.flags?.[ID]?.stormDark ?? null };
     },
     note: () => (undergroundScene() && !skyOpenRegions.length ? "This scene is underground: weather only shows in regions marked Open to the sky." : !weatherMapOn() ? 'Weather on the map is off in the Animater settings, so this will not show.' : ""),
