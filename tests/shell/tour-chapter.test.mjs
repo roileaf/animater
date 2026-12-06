@@ -262,6 +262,61 @@ test('option steps take their caption from the setting registration', () => {
   assert.doesNotThrow(() => steps[1].show('hand'), 'a step without a show does nothing');
 });
 
+test('two chapters started at once play one: the second is refused before anything is cleared or made', async () => {
+  const chapter = chapterOf([{ kind: 'show', say: 'One', show: async () => {} }]);
+  const w = world();
+  try {
+    const first = playChapter('ch1', w.ops, { find: find(chapter), run });
+    const second = playChapter('ch1', w.ops, { find: find(chapter), run });
+    assert.equal(await second, 'stopped', 'the double click is refused');
+    await settle();
+    assert.equal(w.log.filter((l) => l === 'make').length, 1, 'one practice scene');
+    assert.equal(w.log.filter((l) => l === 'begin').length, 1, 'one session');
+    w.button('stop').click();
+    assert.equal(await first, 'stopped');
+    // Released once the first has begun and ended: the next start plays.
+    const again = playChapter('ch1', w.ops, { find: find(chapter), run });
+    await settle();
+    assert.equal(isTouring(), true);
+    w.button('stop').click();
+    await again;
+  } finally { w.restore(); }
+});
+
+test('after a reload mid-chapter, the leftover practice scene is never the one to return to, and goes once left', async () => {
+  const chapter = chapterOf([{ kind: 'show', say: 'One', show: async () => {} }]);
+  const stale = flagged('stale', 'gm1');
+  const w = world({ leftovers: { scenes: [stale] } });
+  try {
+    // F5 during a chapter: Foundry loads the GM straight back onto their practice scene.
+    w.canvas.scene = stale;
+    globalThis.game.scenes.active = globalThis.game.scenes.get('old');
+    const result = playChapter('ch1', w.ops, { find: find(chapter), run });
+    await settle();
+    assert.ok(!w.log.includes('delete scenes stale'), 'not cleared while it is on the canvas');
+    w.button('stop').click();
+    await result;
+    assert.equal(w.canvas.scene.id, 'old', 'back on the active scene, not the stale practice one');
+    assert.deepEqual(w.log.slice(-3), ['go old', 'drop prac', 'drop stale'], 'the stale practice scene is dropped once left');
+  } finally { w.restore(); }
+});
+
+test("another GM's practice scene on the canvas is skipped as the return scene but never deleted", async () => {
+  const chapter = chapterOf([{ kind: 'show', say: 'One', show: async () => {} }]);
+  const theirs = flagged('theirs', 'gm2');
+  const w = world({ leftovers: { scenes: [theirs] } });
+  try {
+    w.canvas.scene = theirs;
+    globalThis.game.scenes.active = globalThis.game.scenes.get('old');
+    const result = playChapter('ch1', w.ops, { find: find(chapter), run });
+    await settle();
+    w.button('stop').click();
+    await result;
+    assert.equal(w.canvas.scene.id, 'old');
+    assert.ok(!w.log.includes('drop theirs'));
+  } finally { w.restore(); }
+});
+
 test('leftover practice scenes and docs of this user are cleared before starting', async () => {
   const chapter = chapterOf([{ kind: 'show', say: 'One', show: async () => {} }]);
   const w = world({ leftovers: {

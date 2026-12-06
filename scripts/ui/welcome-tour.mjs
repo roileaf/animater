@@ -62,27 +62,33 @@ export function setAutoOpen(on) {
 
 // A card click: load the chapter player (only when a card is clicked; the literal import() is what the release scan,
 // tools/release-files.mjs, follows to ship shell/tour-chapter.mjs) and play. A player that cannot load is a warning, not a throw.
+// One at a time: the cards stay live while the hub fades, so a second click before the chapter ends is ignored.
+let inFlight = false;
 export async function playFromHub(id, {
   load = () => import("../shell/tour-chapter.mjs"),
   warn = (message) => globalThis.ui?.notifications?.warn(message),
   close = () => hub?.close?.(),
   reopen = openWelcomeTour,
 } = {}) {
-  let player;
-  try { ({ playChapter: player } = await load()); }
-  catch (error) {
-    console.warn("Animater | welcome tour: could not load the chapter player", error);
-    warn("Animater: this tour chapter could not be started.");
-    return false;
-  }
-  // The hub steps aside before the chapter plays (playChapter resolves only when the tour ends) and returns after it.
-  await close();
-  try { await player(id); return true; }
-  catch (error) {
-    console.warn("Animater | welcome tour: could not play a chapter", error);
-    warn("Animater: this tour chapter could not be started.");
-    return false;
-  } finally { reopen(); }
+  if (inFlight) return false;
+  inFlight = true;
+  try {
+    let player;
+    try { ({ playChapter: player } = await load()); }
+    catch (error) {
+      console.warn("Animater | welcome tour: could not load the chapter player", error);
+      warn("Animater: this tour chapter could not be started.");
+      return false;
+    }
+    // The hub steps aside before the chapter plays (playChapter resolves only when the tour ends) and returns after it.
+    await close();
+    try { await player(id); return true; }
+    catch (error) {
+      console.warn("Animater | welcome tour: could not play a chapter", error);
+      warn("Animater: this tour chapter could not be started.");
+      return false;
+    } finally { reopen(); }
+  } finally { inFlight = false; }
 }
 
 export function welcomeWindow(ApplicationV2) {

@@ -4,7 +4,7 @@
 // go, the GM is back on the scene they were viewing and the practice scene is deleted.
 import { ID } from "../core/model.mjs";
 import { beginTour, endTour, isTouring } from "./tour-session.mjs";
-import { PRACTICE_OPS, clearPracticeScenes } from "./cutscene-practice-scene.mjs";
+import { PRACTICE_OPS, PRACTICE_OWNER, clearPracticeScenes, isPractice } from "./cutscene-practice-scene.mjs";
 import { makePractice, clearPracticeDocs } from "./practice-docs.mjs";
 import { tourWrites, resetTourWrites } from "./tour-settings.mjs";
 import { setTourClock, replaceTourClock, tourClock } from "./tour-clock.mjs";
@@ -105,22 +105,42 @@ const attempt = async (what, fn) => {
   try { return await fn(); } catch (err) { console.warn(`Animater | tour: ${what} failed`, err); return undefined; }
 };
 
+// A chapter on its way in (clearing leftovers, before the session begins): claimed at once, before any await, so a
+// second start (a double click on a card, Play next while the hub fades) is refused instead of running unsealed beside
+// the first.
+let starting = false;
+
+// The scene to come back to: the one on this screen, unless that is a practice scene (a reload in the middle of a
+// chapter lands the GM back on it), then the active one, never a practice scene. With the practice scene left over, when
+// it is this user's own (another GM's is theirs to clear).
+export function returnScene(game = globalThis.game, viewing = globalThis.canvas?.scene ?? null) {
+  const practice = isPractice(viewing);
+  const me = game?.user?.id;
+  const stale = practice && (viewing.flags[ID][PRACTICE_OWNER] ?? me) === me ? viewing : null;
+  const active = game?.scenes?.active ?? null;
+  const fallback = active && !isPractice(active) ? active.id : null;
+  return { beforeId: viewing && !practice ? viewing.id : fallback, stale };
+}
+
 export async function playChapter(id, ops = PRACTICE_OPS, { find = chapterById, run = runTour } = {}) {
   const chapter = find(id);
   const game = globalThis.game;
   // The tour is the GM's: a player is never offered it, and cannot start one.
-  if (game?.user?.isGM !== true || !chapter?.steps?.length || isTouring()) return "stopped";
-  await attempt("clearing old practice scenes", () => clearPracticeScenes());
-  await attempt("clearing old practice documents", () => clearPracticeDocs());
-  // The scene to come back to: the one on this screen, else the active one.
-  const beforeId = globalThis.canvas?.scene?.id ?? game.scenes?.active?.id ?? null;
+  if (game?.user?.isGM !== true || !chapter?.steps?.length || isTouring() || starting) return "stopped";
+  starting = true;
+  let beforeId = null, stale = null, env = null;
+  try {
+    await attempt("clearing old practice scenes", () => clearPracticeScenes());
+    await attempt("clearing old practice documents", () => clearPracticeDocs());
+    ({ beforeId, stale } = returnScene(game));
+    env = tourEnv();
+    beginTour(game.user.id);
+  } finally { starting = false; }
   let practice = null, result = "stopped", stage = "make", live = false;
   // Redraws of windows the GM already had open (a workspace), run once the tour has ended.
   const redraws = [];
   // Editors a step holds (ctx.hold): snapshotted before each step with the settings and clock, put back by Back/Replay.
   const holds = new Map();
-  const env = tourEnv();
-  beginTour(game.user.id);
   try {
     practice = await ops.make();
     stage = "go";
@@ -195,6 +215,8 @@ export async function playChapter(id, ops = PRACTICE_OPS, { find = chapterById, 
     const before = beforeId ? ops.scene(beforeId) : null;
     if (before && before.id !== practice?.id) await attempt("returning to the scene", () => ops.go(before));
     if (practice) await attempt("deleting the practice scene", () => ops.drop(practice));
+    // A practice scene left by a reload, which the GM stood on at the start: deleted once this screen is off it.
+    if (stale && stale.id !== practice?.id && globalThis.canvas?.scene?.id !== stale.id) await attempt("deleting an old practice scene", () => ops.drop(stale));
     // The weather's ground state is kept per scene on this screen: the practice scene's goes with it.
     if (practice?.id) await attempt("forgetting the practice ground", () => globalThis.localStorage?.removeItem?.(`${ID}.ground.${game.world?.id}.${practice.id}`));
   }

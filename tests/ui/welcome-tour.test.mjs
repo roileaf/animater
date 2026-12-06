@@ -199,6 +199,25 @@ test("a card click closes the hub, plays the chapter, and reopens the hub when i
   assert.deepEqual(log, ["close", "play x", "ended", "reopen"]);
 });
 
+test("a second card click while a chapter is starting or playing is ignored", async () => {
+  const log = [];
+  let end;
+  const ended = new Promise((r) => { end = r; });
+  const opts = {
+    load: async () => ({ playChapter: async (id) => { log.push(`play ${id}`); await ended; } }),
+    close: () => log.push("close"), reopen: () => log.push("reopen"), warn: () => assert.fail("no warning"),
+  };
+  const first = playFromHub("x", opts);
+  assert.equal(await playFromHub("y", opts), false, "a double click before the hub fades");
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(await playFromHub("y", opts), false, "Play next while the chapter plays");
+  end();
+  assert.equal(await first, true);
+  assert.deepEqual(log, ["close", "play x", "reopen"]);
+  const again = playFromHub("z", { ...opts, load: async () => ({ playChapter: async (id) => { log.push(`play ${id}`); } }) });
+  assert.equal(await again, true, "free again once it ended");
+});
+
 test("a chapter player that cannot load warns and leaves the hub open", async () => {
   const log = [], warned = [];
   const ok = await playFromHub("x", { load: async () => { throw new Error("nope"); }, close: () => log.push("close"), reopen: () => log.push("reopen"), warn: (m) => warned.push(m) });
