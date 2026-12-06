@@ -55,6 +55,24 @@ test("Back restores the snapshot taken before the previous step; Replay restores
   } finally { t.dom.restore(); }
 });
 
+test("the caption moves to the top while the hand goes under it, and back when the hand goes under it there", async () => {
+  const where = [];
+  const t = start([{ say: "One", show: async (hand) => {
+    const cap = t.dom.caption();
+    // Bottom middle (the usual place), or top middle with is-top: 600 wide, 50 tall, on a 1200 x 800 screen.
+    cap.getBoundingClientRect = () => (cap.classList.contains("is-top") ? { left: 300, right: 900, top: 28, bottom: 78, width: 600, height: 50 } : { left: 300, right: 900, top: 722, bottom: 772, width: 600, height: 50 });
+    await hand.moveTo({ x: 100, y: 300 }, 0); where.push(cap.classList.contains("is-top"));
+    await hand.moveTo({ x: 600, y: 740 }, 0); where.push(cap.classList.contains("is-top"));
+    await hand.moveTo({ x: 600, y: 400 }, 0); where.push(cap.classList.contains("is-top"));
+    await hand.moveTo({ x: 650, y: 60 }, 0); where.push(cap.classList.contains("is-top"));
+  } }]);
+  try {
+    await settle(900);
+    assert.deepEqual(where, [false, true, true, false], "away from the hand only when it would cover the point");
+    t.button("stop").click(); await t.done;
+  } finally { t.dom.restore(); }
+});
+
 test("Stop ends the tour: cleanup once, cursor, caption and listeners gone", async () => {
   const t = start([{ say: "One", show: async () => { t.state.value = "changed"; } }]);
   try {

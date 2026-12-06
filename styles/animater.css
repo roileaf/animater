@@ -2621,6 +2621,8 @@ body.an-scrubbing, body.an-scrubbing * { cursor: ew-resize !important; user-sele
 .an-tour-caption .an-tour-step { flex: none; padding: 2px 8px; border-radius: 999px; background: #9e8aff; color: #1b1530; font-size: 11px; font-weight: 700; }
 .an-tour-caption button { flex: none; width: auto; height: 28px; padding: 0 10px; font-size: 12px; }
 .an-tour-caption { max-width: min(760px, 94vw); }
+/* Moved to the top while the tour hand works under its usual place (tour-engine.mjs dodge). */
+.an-tour-caption.is-top { bottom: auto; top: 28px; }
 .an-tour-caption .an-tour-text { flex: 1; }
 .an-tour-caption .an-tour-nav { display: flex; gap: 4px; flex: none; }
 .an-tour-caption .an-tour-nav button { height: 28px; min-height: 28px; padding: 0 10px; font-size: 12px; border-radius: 7px; }

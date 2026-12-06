@@ -36,7 +36,18 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
 
   // ---- the virtual hand (each demonstration has a run number; Back/Next/Replay/Stop interrupt it)
   let pos = { x: innerWidth / 2, y: innerHeight / 2 };
-  const place = (p, ms) => { cursor.style.transition = `transform ${ms}ms cubic-bezier(.4,.1,.2,1)`; cursor.style.transform = `translate(${p.x}px, ${p.y}px)`; pos = p; };
+  // The caption out of the hand's way: a point under it (or just round it) sends it to the other edge of the screen,
+  // top or bottom, unless it would cover the point there too. Otherwise the hand would press the caption, not what lies
+  // beneath it (seen: a token or a spot on the map near the bottom middle).
+  const ROOM = 24;
+  const under = (p) => {
+    const r = caption.getBoundingClientRect?.();
+    return !!r && (r.width > 0 || r.height > 0) && p.x >= r.left - ROOM && p.x <= r.right + ROOM && p.y >= r.top - ROOM && p.y <= r.bottom + ROOM;
+  };
+  const flip = () => { if (caption.classList.contains("is-top")) caption.classList.remove("is-top"); else caption.classList.add("is-top"); };
+  const dodge = (p) => { if (!under(p)) return; flip(); if (under(p)) flip(); };
+  const place = (p, ms) => {
+    dodge(p); cursor.style.transition = `transform ${ms}ms cubic-bezier(.4,.1,.2,1)`; cursor.style.transform = `translate(${p.x}px, ${p.y}px)`; pos = p; };
   place(pos, 0);
   // A step may bring its own surface (the welcome tour plays the finisher, flash and cutscene editors' steps in one
   // tour): the hand's find then reveals through that one.
