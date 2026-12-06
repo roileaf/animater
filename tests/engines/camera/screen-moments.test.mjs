@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import {
   MOMENTS, WHERES, TETHERS, SWAYS, PRESETS, MOMENT_MOST, MOMENT_RISE_MS, BOARD_REST,
   momentCall, momentOver, momentsLeft, momentAudience, momentReach, screenFrom, momentMacro,
@@ -281,7 +282,9 @@ test("a moment can be heard as well as seen", () => {
   assert.equal(momentCall("shock", { at: 0, heard: "trombone" }).heard, null);
 
   const heard = momentSound(momentCall("shock", { at: 0, strength: 1, where: "point", x: 10, y: 20 }), { random: () => 0 });
-  assert.match(heard.file, /^assets\/sounds\/underground\/cave-in\//);
+  // From Foundry's root, where the audio engine looks (a bare assets/… path was a 404 in Foundry).
+  assert.match(heard.file, /^modules\/animater\/assets\/sounds\/underground\/cave-in\//);
+  for (const { files: lib } of Object.values(MOMENT_SOUNDS)) for (const f of lib) assert.ok(existsSync(new URL(`../../../${f}`, import.meta.url)), `${f} is in the module`);
   assert.deepEqual(heard.at, { x: 10, y: 20 }, "heard from where it happened");
   assert.ok(heard.volume > 0.9);
   assert.ok(momentSound(momentCall("shock", { at: 0, strength: 0.1 }), { random: () => 0 }).volume < heard.volume);
