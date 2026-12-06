@@ -287,3 +287,24 @@ test('markup hooks for the chapter live in finisher-ui', () => {
   const ws = readFileSync(new URL('../../scripts/ui/workspace.mjs', import.meta.url), 'utf8');
   for (const name of ['selectedWeapon', 'weaponMode']) assert.ok(new RegExp(`\\bthis\\.${name}\\b`).test(ws), name);
 });
+
+test('without JB2A the Show me steps enter the practice finisher with core art, its name kept (never a Missing asset box)', async () => {
+  const x = world();
+  const jb2a = (r) => r.stages.some((s) => (s.assets ?? []).some((a) => /^jb2a\.|modules\/jb2a/i.test(a)));
+  assert.ok(jb2a(practiceFinisher('flying')), 'the practice finisher itself uses JB2A art');
+  const reused = FINISHERS_STEPS.filter((s) => s.reused);
+  await runSteps(x, reused.slice(0, 1), 1);
+  const draft = x.w.drafts.get('tour-practice');
+  assert.equal(draft.name, practiceFinisher('flying').name, 'still known as the flying tour\'s draft');
+  assert.ok(!jb2a(draft), 'core art in the studio');
+});
+
+test('the show frames Aria and Brute before the finishers play on them', async () => {
+  const x = world();
+  const pans = [];
+  x.over.canvas = { ...x.over.canvas, scene: x.ctx.scene, animatePan: async (o) => { pans.push(o); } };
+  await withGlobals(x.over, () => FINISHERS_STEPS[0].show(fakeHand().hand, x.ctx));
+  assert.equal(pans.length, 1, 'framed once, before the previews');
+  assert.ok(Math.abs(pans[0].x - 1550) < 1 && Math.abs(pans[0].y - 850) < 1, 'on Aria, Brute and where he is flung');
+  assert.ok(x.previews.length === 2);
+});

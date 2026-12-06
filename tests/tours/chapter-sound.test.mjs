@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chapterById } from '../../scripts/tours/chapters.mjs';
-import { SOUND_STEPS, SURFACE_STRIKE } from '../../scripts/tours/chapter-sound.mjs';
+import { SOUND_STEPS, SURFACE_STRIKE, FIELD, ROOM_BOX } from '../../scripts/tours/chapter-sound.mjs';
 import { STRIKE } from '../../scripts/tours/tour-kit.mjs';
 import { Interrupted } from '../../scripts/ui/tour-engine.mjs';
 import { SETTINGS_TABS } from '../../scripts/ui/settings-window.mjs';
@@ -13,6 +13,18 @@ const rowKey = (row) => row.world ?? row.local ?? row.menu ?? row.id;
 const OPTIONS = () => SOUND_STEPS.filter((s) => s.kind === 'option');
 const keyOf = (s) => s.field ?? s.row;
 const step = (row) => SOUND_STEPS.find((s) => s.row === row);
+// The practice scene able to delete what a stage takes away (the shared fake world makes and updates only): the
+// deletions, in order.
+function deletes(w) {
+  const done = [];
+  w.scene.deleteEmbeddedDocuments = async (type, ids) => {
+    done.push([type, ids]);
+    const list = type === 'Wall' ? w.scene.walls : type === 'Region' ? w.scene.regions : w.scene.tokens;
+    for (const id of ids) { const i = list.findIndex((d) => d.id === id); if (i >= 0) list.splice(i, 1); }
+    return ids;
+  };
+  return done;
+}
 // What an option step sets through ctx.set when it is not its own row's key.
 const SETS = { volumes: 'weatherVolume' };
 
@@ -61,22 +73,22 @@ test('steps run twice with no direct writes', async () => {
   } finally { w.restore(); }
 });
 
-test('the wall is made once, silent outside the wall demos', async () => {
+test('the wall is a painted stone wall made by the demos that hear it, and gone at the next stage', async () => {
   const w = fakeWorld();
   try {
-    await runTwice(SOUND_STEPS, fakeHand().hand, w.ctx);
-    const walls = w.made.filter(([t, d]) => t === 'Wall' && d.flags?.animater?.tourWall);
-    assert.equal(walls.length, 1);
-    assert.deepEqual(walls[0][1].c, [1300, 500, 1300, 1200]);
-    const sounds = [];
-    const wall = w.scene.walls.find((x) => x.flags?.animater?.tourWall);
-    const update = wall.update;
-    wall.update = async function (c) { sounds.push(c.sound); return update.call(this, c); };
+    const deleted = deletes(w);
     await step('muffleWalls').show(fakeHand().hand, w.ctx);
-    assert.deepEqual(sounds, [20], 'the muffle demo makes the wall block sound');
-    await step('footstepRange').show(fakeHand().hand, w.ctx);
-    assert.deepEqual(sounds, [20, 0], 'the next stage lets sound through again');
+    await step('muffleWalls').show(fakeHand().hand, w.ctx);
+    const walls = () => w.scene.walls.filter((x) => x.flags?.animater?.tourWall);
+    assert.equal(walls().length, 1, 'one wall: Replay finds it taken away and makes it again');
+    assert.deepEqual(walls()[0].c, [1300, 500, 1300, 1200]);
+    assert.equal(walls()[0].flags.animater.material, 'dressed', 'painted, so it shows on the token layer');
     assert.ok(w.sets.some(([k, v]) => k === 'footstepAcoustics' && v === true), 'the muffle demo turns footstep acoustics on');
+    await step('footstepRange').show(fakeHand().hand, w.ctx);
+    assert.deepEqual(walls(), [], 'the next stage takes it away');
+    assert.ok(deleted.some(([type]) => type === 'Wall'));
+    await step('footstepAcoustics').show(fakeHand().hand, w.ctx);
+    assert.equal(walls().length, 1, 'the acoustics demo has its wall too');
   } finally { w.restore(); }
 });
 
@@ -97,26 +109,27 @@ test('Aria is the listener in every walking demo', async () => {
   } finally { w.restore(); }
 });
 
-test('the practice room: four closed sound-blocking walls, made once, blocking only in its demo', async () => {
+test('the practice room: four closed, painted, sound-blocking walls, made by its demo and gone at the next stage', async () => {
   const w = fakeWorld();
   try {
-    await runTwice(SOUND_STEPS, fakeHand().hand, w.ctx);
-    const made = w.made.filter(([t, d]) => t === 'Wall' && Number.isInteger(d.flags?.animater?.tourRoom));
-    assert.deepEqual(made.map(([, d]) => d.flags.animater.tourRoom), [0, 1, 2, 3], 'each wall once, by index');
-    const cs = made.map(([, d]) => d.c);
+    deletes(w);
+    await step('roomAcoustics').show(fakeHand().hand, w.ctx);
+    await step('roomAcoustics').show(fakeHand().hand, w.ctx);
+    const room = () => w.scene.walls.filter((x) => Number.isInteger(x.flags?.animater?.tourRoom));
+    assert.deepEqual(room().map((d) => d.flags.animater.tourRoom), [0, 1, 2, 3], 'each wall once, by index');
+    const cs = room().map((d) => d.c);
     for (let i = 0; i < 4; i++) assert.deepEqual(cs[i].slice(2), cs[(i + 1) % 4].slice(0, 2), 'the ring is closed');
     const xs = cs.flatMap((c) => [c[0], c[2]]), ys = cs.flatMap((c) => [c[1], c[3]]);
     const area = ((Math.max(...xs) - Math.min(...xs)) / 100) * ((Math.max(...ys) - Math.min(...ys)) / 100);
     assert.ok(area > 120, 'big enough to be heard as a hall');
-    for (const t of [w.aria, w.brute]) assert.ok(t.x > Math.min(...xs) && t.x + 400 < Math.max(...xs) && t.y > Math.min(...ys) && t.y < Math.max(...ys), `${t.name} and his walk inside`);
-    const room = () => w.scene.walls.filter((x) => Number.isInteger(x.flags?.animater?.tourRoom)).map((x) => x.sound);
-    assert.deepEqual(room(), [0, 0, 0, 0], 'the last stage lets sound through');
-    await step('roomAcoustics').show(fakeHand().hand, w.ctx);
-    assert.deepEqual(room(), [20, 20, 20, 20], 'the room demo blocks sound');
+    // Their home squares (the demo has walked Brute on): Aria at 1000, Brute at 1500, both on row 8.
+    for (const [name, x, y] of [['Aria', 1000, 800], ['Brute', 1500, 800]]) assert.ok(x > Math.min(...xs) && x + 400 < Math.max(...xs) && y > Math.min(...ys) && y < Math.max(...ys), `${name} and his walk inside`);
+    assert.deepEqual(room().map((x) => x.sound), [20, 20, 20, 20], 'the room demo blocks sound');
+    assert.ok(room().every((x) => x.flags.animater.material === 'dressed' && x.flags.animater.thick > 0), 'painted walls: seen on the token layer');
     assert.ok(w.sets.some(([k, v]) => k === 'roomAcoustics' && v === true));
     await step('footstepSounds').show(fakeHand().hand, w.ctx);
-    assert.deepEqual(room(), [0, 0, 0, 0], 'the next stage lets it through again');
-    assert.equal(w.scene.walls.length, 5, 'still four room walls and the tour wall');
+    assert.deepEqual(room(), [], 'the next stage takes the room away');
+    assert.equal(w.scene.walls.length, 0, 'no tour wall is left either');
   } finally { w.restore(); }
 });
 
@@ -232,4 +245,56 @@ test('explain-only is exactly creatureIdleSounds and creatureVoiceFolder', () =>
 
 test('no say repeats a hint', () => {
   assertCaptions(SOUND_STEPS);
+});
+
+// ---- what each step shows is in view, on a clean floor
+// The camera's pans on the fake canvas, and whether a pan shows a box whole. The screen is a narrow 1000 x 900 (as the
+// open map beside the settings window is): framed on the tokens alone, a demo east of Brute would be cut off.
+function pans(w) {
+  const list = [];
+  globalThis.canvas.animatePan = async (o) => { list.push(o); };
+  globalThis.innerWidth = 1000; globalThis.innerHeight = 900;
+  // The settings window opened beside the field stands at the screen's right edge: the whole 1000 px is open map.
+  w.ctx.openSettings = async () => ({ element: { style: {}, classList: { toggle() {} }, getBoundingClientRect: () => ({ left: 1000 }) }, setPosition() {} });
+  const restore = w.restore;
+  w.restore = () => { delete globalThis.innerWidth; delete globalThis.innerHeight; restore(); };
+  return list;
+}
+const shows = (pan, { x0, y0, x1, y1 }) => !!pan?.scale && pan.x - 500 / pan.scale <= x0 && pan.x + 500 / pan.scale >= x1 && pan.y - 450 / pan.scale <= y0 && pan.y + 450 / pan.scale >= y1;
+// The api's floor cleaning recorded: floor blood wiped, ground marks cleared (with their options).
+function floorCalls(w) {
+  const cleared = [], marks = [];
+  Object.assign(w.game.modules.get('animater').api, { debug: { floorBlood: { clear: () => cleared.push(1), hit() {} } }, clearGroundMarks: (o) => marks.push(o) });
+  return { cleared, marks };
+}
+
+test('every step frames Brute\'s walks and the wall, the room demo its whole ring, and every stage cleans the floor here', async () => {
+  const w = fakeWorld();
+  try {
+    deletes(w);
+    const list = pans(w);
+    const { marks } = floorCalls(w);
+    assert.deepEqual(FIELD, { x0: 1000, y0: 500, x1: 1900, y1: 1200 }, 'Aria, the wall and Brute out to square 18');
+    for (const s of SOUND_STEPS) {
+      list.length = 0;
+      await s.show(fakeHand().hand, w.ctx);
+      const box = s.row === 'roomAcoustics' ? ROOM_BOX : FIELD;
+      assert.ok(list.some((p) => shows(p, box)), `${s.row ?? s.say} frames what it plays on`);
+    }
+    assert.ok(marks.length >= SOUND_STEPS.length && marks.every((o) => o?.everyone === false), 'the footprints of earlier walks cleared here only');
+  } finally { w.restore(); }
+});
+
+test('the hit sounds window stands aside while its hits play', async () => {
+  const w = fakeWorld();
+  try {
+    const placed = [];
+    const app = { id: 'animater-hit-sounds', rendered: true, position: { width: 480 }, setPosition: (p) => placed.push(p), async close() { app.rendered = false; } };
+    globalThis.foundry.applications.instances.set(app.id, app);
+    const was = globalThis.document.querySelector;
+    const el = () => ({ click() {}, scrollIntoView() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }), closest: () => null, dataset: {} });
+    globalThis.document.querySelector = (sel) => (sel.includes('hitSoundsMenu') || sel.startsWith('#animater-hit-sounds') ? el() : was(sel));
+    await step('hitSoundsMenu').show(fakeHand().hand, w.ctx);
+    assert.deepEqual(placed, [{ left: 1600 - 480 - 20, top: 60 }], 'moved to the right side of the screen');
+  } finally { w.restore(); }
 });

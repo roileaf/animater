@@ -149,3 +149,75 @@ test('explain-only is exactly motionPriority and earthSpells', () => {
 test('no say repeats a hint', () => {
   assertCaptions(MOVEMENT_LIFE_STEPS);
 });
+
+// ---- what each step shows is in view, on a clean floor
+// The camera's pans on the fake canvas, and whether a pan shows a box whole. The screen is a narrow 1000 x 900 (as the
+// open map beside the settings window is): framed on the tokens alone, a demo east of Brute would be cut off.
+function pans(w) {
+  const list = [];
+  globalThis.canvas.animatePan = async (o) => { list.push(o); };
+  globalThis.innerWidth = 1000; globalThis.innerHeight = 900;
+  // The settings window opened beside the field stands at the screen's right edge: the whole 1000 px is open map.
+  w.ctx.openSettings = async () => ({ element: { style: {}, classList: { toggle() {} }, getBoundingClientRect: () => ({ left: 1000 }) }, setPosition() {} });
+  const restore = w.restore;
+  w.restore = () => { delete globalThis.innerWidth; delete globalThis.innerHeight; restore(); };
+  return list;
+}
+const shows = (pan, { x0, y0, x1, y1 }) => !!pan?.scale && pan.x - 500 / pan.scale <= x0 && pan.x + 500 / pan.scale >= x1 && pan.y - 450 / pan.scale <= y0 && pan.y + 450 / pan.scale >= y1;
+// The api's floor cleaning recorded: floor blood wiped, ground marks cleared (with their options).
+function floorCalls(w) {
+  const cleared = [], marks = [];
+  Object.assign(w.game.modules.get('animater').api, { debug: { floorBlood: { clear: () => cleared.push(1), hit() {} } }, clearGroundMarks: (o) => marks.push(o) });
+  return { cleared, marks };
+}
+// The practice scene able to delete what a stage takes away (the shared fake world makes and updates only).
+function deletes(w) {
+  const done = [];
+  w.scene.deleteEmbeddedDocuments = async (type, ids) => {
+    done.push([type, ids]);
+    const list = type === 'Wall' ? w.scene.walls : type === 'Region' ? w.scene.regions : w.scene.tokens;
+    for (const id of ids) { const i = list.findIndex((d) => d.id === id); if (i >= 0) list.splice(i, 1); }
+    return ids;
+  };
+  return done;
+}
+// Aria's square to the giant's three squares east of Brute's, and the pond under his walk.
+const FIELD = { x0: 1000, y0: 800, x1: 2400, y1: 1400 };
+const option = (row, field) => OPTIONS().find((s) => s.row === row && s.field === field);
+
+test('the pond the ripples step makes is gone at the next stage, and every stage cleans the floor here', async () => {
+  const w = fakeWorld();
+  try {
+    deletes(w);
+    const { marks } = floorCalls(w);
+    await option('cameraShake', 'giantRipples').show(fakeHand().hand, w.ctx);
+    assert.ok(w.scene.regions.some((r) => r.name === 'Animater practice pond'), 'the step has its pond');
+    await option('cameraShake', 'earthSpells').show(fakeHand().hand, w.ctx);
+    assert.deepEqual(w.scene.regions, [], 'the next stage took it away');
+    assert.ok(marks.length >= 2 && marks.every((o) => o?.everyone === false), "the giant's footprints cleared here only");
+  } finally { w.restore(); }
+});
+
+test('every option step frames the giant\'s walk and the pond, and the show frames it too', async () => {
+  const w = fakeWorld();
+  try {
+    const list = pans(w);
+    for (const s of [MOVEMENT_LIFE_STEPS[0], ...OPTIONS()]) {
+      list.length = 0;
+      await s.show(fakeHand().hand, w.ctx);
+      assert.ok(list.some((p) => shows(p, FIELD)), `${keyOf(s) ?? s.say} frames the field`);
+    }
+  } finally { w.restore(); }
+});
+
+test('idle life, breathing, breath and hover are seen close on Aria', async () => {
+  const w = fakeWorld();
+  try {
+    const list = pans(w);
+    for (const [row, field] of [['idleLife'], ['idleLife', 'idleLifeStrength'], ['idleLife', 'breathVapor'], ['idleBreathing'], ['idleHover']]) {
+      list.length = 0;
+      await option(row, field).show(fakeHand().hand, w.ctx);
+      assert.ok(list.some((p) => p.scale >= 1.5 && Math.abs(p.x - 1050) < 1 && Math.abs(p.y - 850) < 1), `${field ?? row} close on Aria`);
+    }
+  } finally { w.restore(); }
+});

@@ -97,3 +97,61 @@ test('the Damage showcase is claimed by combat-drama', () => {
 test('no say repeats a hint', () => {
   assertCaptions(COMBAT_DRAMA_STEPS);
 });
+
+// ---- what each step shows is in view, on a clean floor
+// The camera's pans on the fake canvas, and whether a pan shows a box whole. The screen is a narrow 1000 x 900 (as the
+// open map beside the settings window is): framed on the tokens alone, a demo east of Brute would be cut off.
+function pans(w) {
+  const list = [];
+  globalThis.canvas.animatePan = async (o) => { list.push(o); };
+  globalThis.innerWidth = 1000; globalThis.innerHeight = 900;
+  // The settings window opened beside the field stands at the screen's right edge: the whole 1000 px is open map.
+  w.ctx.openSettings = async () => ({ element: { style: {}, classList: { toggle() {} }, getBoundingClientRect: () => ({ left: 1000 }) }, setPosition() {} });
+  const restore = w.restore;
+  w.restore = () => { delete globalThis.innerWidth; delete globalThis.innerHeight; restore(); };
+  return list;
+}
+const shows = (pan, { x0, y0, x1, y1 }) => !!pan?.scale && pan.x - 500 / pan.scale <= x0 && pan.x + 500 / pan.scale >= x1 && pan.y - 450 / pan.scale <= y0 && pan.y + 450 / pan.scale >= y1;
+// The api's floor cleaning recorded: floor blood wiped, ground marks cleared (with their options).
+function floorCalls(w) {
+  const cleared = [], marks = [];
+  Object.assign(w.game.modules.get('animater').api, { debug: { floorBlood: { clear: () => cleared.push(1), hit() {} } }, clearGroundMarks: (o) => marks.push(o) });
+  return { cleared, marks };
+}
+// Aria's square to the two squares east of Brute's he limps.
+const FIELD = { x0: 1000, y0: 700, x1: 1900, y1: 1000 };
+
+test('every stage cleans the floor on this screen only (the first hit\'s speckles never stay round Brute)', async () => {
+  const w = fakeWorld();
+  try {
+    const { cleared, marks } = floorCalls(w);
+    for (const s of COMBAT_DRAMA_STEPS.slice(0, 3)) await s.show(fakeHand().hand, w.ctx);
+    assert.ok(cleared.length >= 3);
+    assert.ok(marks.length >= 3 && marks.every((o) => o?.everyone === false), 'nothing sent');
+  } finally { w.restore(); }
+});
+
+test('the show frames the field, and Aria walks up to Brute and lands three blows, the last dropping him', async () => {
+  const w = fakeWorld();
+  try {
+    const list = pans(w);
+    await COMBAT_DRAMA_STEPS[0].show(fakeHand().hand, w.ctx);
+    assert.ok(list.some((p) => shows(p, FIELD)), 'framed');
+    assert.ok(w.aria.updates.some((u) => u.x === 1400), "Aria steps to Brute's side");
+    const strikes = w.plays.filter(([r, c]) => r.id === 'animater-tour-strike' && c.source === w.aria);
+    assert.equal(strikes.length, 3, 'three blows');
+    assert.equal(w.brute.actor.system.attributes.hp.value, 0, 'the last blow drops him');
+  } finally { w.restore(); }
+});
+
+test('every option step frames the field', async () => {
+  const w = fakeWorld();
+  try {
+    const list = pans(w);
+    for (const s of OPTIONS()) {
+      list.length = 0;
+      await s.show(fakeHand().hand, w.ctx);
+      assert.ok(list.some((p) => shows(p, FIELD)), `${keyOf(s)} frames the field`);
+    }
+  } finally { w.restore(); }
+});

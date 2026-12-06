@@ -8,10 +8,16 @@
 // animation the light step gives Aria), clears the practice scene's cold, and closes both sheets without saving. Only
 // the breath and light step submits a sheet: Aria's own (a practice token), whose actor breathes so her breath shows. Settings go through ctx.set; option steps carry no
 // `say` (their caption is the setting's own).
+//
+// Every step frames what it shows (seen live: breathing, idle life and hover were tried on 35 px tokens beside the
+// settings window, and the giant walked off under it): the giant's walk and the pond are the option steps' focus, the
+// small looks on Aria are seen close, the stage cleans the floor (tour-kit cleanFloor: the giant's footprints) and takes
+// the practice pond away again.
 import { ID } from "../core/model.mjs";
 import {
   read, here, waitFor, point, control, quietly, offAndOn, values,
   practiceCreature, practiceToken, resetPracticeTokens, walk, tokenSheet, revealTab, playHere, RUSH, practiceRegion,
+  cleanFloor, fieldBeside, settingsEdge, lookAt,
 } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, ensure, onField, closeSheet } from "./tour-demo.mjs";
 import { optionStep, rowOf } from "./tour-options.mjs";
@@ -19,6 +25,14 @@ import { optionStep, rowOf } from "./tour-options.mjs";
 const TAB = "motion";
 const POND = "Animater practice pond";
 const rect = (x, y, width, height) => ({ type: "rectangle", x, y, width, height });
+// What the chapter's steps play on, in scene pixels: Aria's square (x 1000), her rush, and Brute's square (x 1500)
+// grown to a 3x3 giant walking up to three squares east, with the pond under his walk.
+const FIELD = Object.freeze({ x: 1000, y: 800, w: 1400, h: 600 });
+const view = (ctx, { right = settingsEdge() } = {}) => fieldBeside(ctx, right, { focus: FIELD });
+// The open map's right edge while a token sheet stands aside (tour-kit asidePosition: 560 wide, 20 from the edge).
+const besideSheet = () => (globalThis.innerWidth ?? 1600) - 600;
+// The camera close on a token: breathing, idle life, hover and breath are a few pixels on a token seen whole-field.
+const closeOn = (ctx, token, scale = 1.6) => (token ? lookAt(ctx, { x: token.x + 50 * (token.width ?? 1), y: token.y + 50 * (token.height ?? 1) }, { scale, ms: 500 }) : null);
 const SOUNDS = "details.animater-movement-sounds";
 const SOUND = (key) => `[name="flags.${ID}.movementSound.${key}"]`;
 const FLAG = (key) => `[name="flags.${ID}.${key}"]`;
@@ -41,10 +55,18 @@ async function coldOff(ctx) {
   const Gone = globalThis.foundry?.data?.operators?.ForcedDeletion;
   await ctx.scene.update(Gone ? { [`flags.${ID}.cold`]: new Gone() } : { [`flags.${ID}.-=cold`]: null });
 }
+// The practice pond the ripples step makes under the giant's walk, gone again (left, it lay on the field for the
+// earth spells step after it).
+async function dropPond(ctx) {
+  const ids = [...(ctx.scene?.regions ?? [])].filter((r) => r.name === POND).map((r) => r.id);
+  if (ids.length) await safe("taking the practice pond away", () => ctx.scene.deleteEmbeddedDocuments?.("Region", ids));
+}
 // Every step starts from the same field: both tokens back on one square, walking, unlit and without tour flags, Aria
-// with a practice NPC actor, the scene not cold and both sheets closed.
+// with a practice NPC actor, the scene not cold, both sheets closed, a clean floor and no pond.
 async function stage(hand, ctx) {
   kit.begin(ctx);
+  await cleanFloor(ctx);
+  await dropPond(ctx);
   await closeSheet(brute(ctx));
   await closeSheet(aria(ctx));
   await resetPracticeTokens(ctx);
@@ -79,6 +101,7 @@ const SHOW = [
   { kind: "show", say: "Creatures breathe while they wait, a giant's steps shake the view, and a dash leaves afterimages.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
+      await view(ctx);
       for (const key of ["idleLife", "idleBreathing", "cameraShake", "afterimages"]) await ensureRow(ctx, key);
       await ensure(ctx, "footfallTremor");
       await onField(async () => {
@@ -96,6 +119,7 @@ const SETUP = [
   { kind: "setup", say: "A token's sheet holds its movement sounds: gait, body, weight and tremor, with four steps to try.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
+      await view(ctx, { right: besideSheet() });
       const b = brute(ctx);
       if (!b) return;
       const root = await tokenSheet(hand, ctx, b, "appearance");
@@ -128,6 +152,7 @@ const SETUP = [
   { kind: "setup", say: "Its voice is picked there too.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
+      await view(ctx, { right: besideSheet() });
       const b = brute(ctx);
       if (!b) return;
       const root = await tokenSheet(hand, ctx, b, "appearance");
@@ -168,27 +193,32 @@ const SETUP = [
       // Saved on the practice token only; the next stage drops the flags and the light.
       await clickIf(hand, `${root} button[type="submit"]`, 5);
       await coldOn(ctx);
+      // Her breath on the left, no shadow and the lantern: seen close, with the sheet out of the way.
+      await closeOn(ctx, a);
       await onField(() => hand.pause(3000));
       await closeSheet(a);
     } },
 ];
 
-const opt = (row, field, demo, more = {}) => optionStep(TAB, row, field, demo, { stage, ...more });
+const opt = (row, field, demo, more = {}) => optionStep(TAB, row, field, demo, { stage, focus: () => FIELD, ...more });
 const explain = (row, field) => opt(row, field, async (hand) => { await point(hand, control(field ?? row)); await hand.pause(1500); }, { explainOnly: true });
 
 const OPTIONS = [
   explain("motionPriority", null),
   opt("afterimages", null, (hand, ctx) => offOn(hand, ctx, "afterimages", () => rush(hand, ctx))),
-  opt("idleLife", null, (hand, ctx) => onField(() => offAndOn(hand, ctx, "idleLife", { off: 2000, on: 3000 }))),
-  opt("idleLife", "idleLifeStrength", (hand, ctx) => onField(() => values(hand, ctx, "idleLifeStrength", [0.5, 2]))),
+  // Idle life, breath and hover are small: each is seen close on Aria.
+  opt("idleLife", null, async (hand, ctx) => { await closeOn(ctx, aria(ctx)); await onField(() => offAndOn(hand, ctx, "idleLife", { off: 2000, on: 3000 })); }),
+  opt("idleLife", "idleLifeStrength", async (hand, ctx) => { await closeOn(ctx, aria(ctx)); await onField(() => values(hand, ctx, "idleLifeStrength", [0.5, 2])); }),
   opt("idleLife", "breathVapor", async (hand, ctx) => {
     await coldOn(ctx);
+    await closeOn(ctx, aria(ctx));
     await onField(() => offAndOn(hand, ctx, "breathVapor"));
   }),
-  opt("idleBreathing", null, (hand, ctx) => onField(() => offAndOn(hand, ctx, "idleBreathing"))),
+  opt("idleBreathing", null, async (hand, ctx) => { await closeOn(ctx, aria(ctx)); await onField(() => offAndOn(hand, ctx, "idleBreathing")); }),
   opt("idleHover", null, async (hand, ctx) => {
     const a = aria(ctx);
     if (a) await safe("Aria's flight", () => a.update({ movementAction: "fly" }));
+    await closeOn(ctx, a);
     await onField(() => offAndOn(hand, ctx, "idleHover"));
   }),
   opt("cameraShake", null, (hand, ctx) => offOn(hand, ctx, "cameraShake", () => giantWalks(hand, ctx, 2))),

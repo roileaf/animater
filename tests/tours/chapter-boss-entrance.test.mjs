@@ -84,7 +84,8 @@ test('the crown step cut short sends its stop for everyone only while the play i
       w.ctx.hold = () => { if (stopped) throw new Interrupted(); };
       const { hand } = fakeHand();
       const pause = hand.pause;
-      hand.pause = async (ms) => { if (ms === 7000) throw new Interrupted(); return pause(ms); };
+      // Cut while the card is seen (the look after it came: the arrival is waited for in tenths first).
+      hand.pause = async (ms) => { if (ms === 3500) throw new Interrupted(); return pause(ms); };
       await assert.rejects(step.show(hand, w.ctx), Interrupted);
       assert.equal(everyone(), sends, stopped ? 'only the stage\'s, before the cut' : 'the stage\'s and the cut step\'s');
     }
@@ -93,4 +94,66 @@ test('the crown step cut short sends its stop for everyone only while the play i
 
 test('no say repeats a hint', () => {
   assertCaptions(BOSS_ENTRANCE_STEPS);
+});
+
+// ---- what each step shows is in view, on a clean floor
+// The camera's pans on the fake canvas, and whether a pan shows a box whole. The screen is a narrow 1000 x 900 (as the
+// open map beside the settings window is): framed on the tokens alone, a demo east of Brute would be cut off.
+function pans(w) {
+  const list = [];
+  globalThis.canvas.animatePan = async (o) => { list.push(o); };
+  globalThis.innerWidth = 1000; globalThis.innerHeight = 900;
+  // The settings window opened beside the field stands at the screen's right edge: the whole 1000 px is open map.
+  w.ctx.openSettings = async () => ({ element: { style: {}, classList: { toggle() {} }, getBoundingClientRect: () => ({ left: 1000 }) }, setPosition() {} });
+  const restore = w.restore;
+  w.restore = () => { delete globalThis.innerWidth; delete globalThis.innerHeight; restore(); };
+  return list;
+}
+const shows = (pan, { x0, y0, x1, y1 }) => !!pan?.scale && pan.x - 500 / pan.scale <= x0 && pan.x + 500 / pan.scale >= x1 && pan.y - 450 / pan.scale <= y0 && pan.y + 450 / pan.scale >= y1;
+// The api's floor cleaning recorded: floor blood wiped, ground marks cleared (with their options).
+function floorCalls(w) {
+  const cleared = [], marks = [];
+  Object.assign(w.game.modules.get('animater').api, { debug: { floorBlood: { clear: () => cleared.push(1), hit() {} } }, clearGroundMarks: (o) => marks.push(o) });
+  return { cleared, marks };
+}
+// The Boss entrance panel on the page (every control in it answers), and the title card once `card()` says it shows.
+function withPanel(w, card = () => false) {
+  const q = globalThis.document.querySelector;
+  const el = () => ({ click() {}, disabled: false, checked: true, open: true, scrollIntoView() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }), closest: () => null, dataset: {} });
+  globalThis.document.querySelector = (sel) => q(sel) ?? (sel.startsWith('.animater-boss-panel') || sel.startsWith('[data-tool="animaterBossEntrance"]') || sel.startsWith('[data-control') ? el() : sel === '.animater-boss-entrance' && card() ? el() : null);
+}
+
+test('every stage frames Brute where he arrives and cleans the floor here', async () => {
+  const w = fakeWorld();
+  try {
+    const list = pans(w);
+    const { marks } = floorCalls(w);
+    for (const s of BOSS_ENTRANCE_STEPS) {
+      list.length = 0;
+      await s.show(fakeHand().hand, w.ctx);
+      assert.ok(list.some((p) => shows(p, { x0: 1300, y0: 600, x1: 1800, y1: 1100 })), `${s.say} frames Brute`);
+    }
+    assert.ok(marks.length >= BOSS_ENTRANCE_STEPS.length && marks.every((o) => o?.everyone === false));
+  } finally { w.restore(); }
+});
+
+test('the six looks: each preview waits for its title card, then lets it be seen before Stop', async () => {
+  const w = fakeWorld();
+  try {
+    let shown = false;
+    withPanel(w, () => shown);
+    const { hand, did } = fakeHand();
+    // The card comes once the arrival has run a while (a few tenths in).
+    let tenths = 0;
+    hand.pause = async (ms) => { did.push(['pause', ms]); if (ms === 100 && ++tenths % 5 === 0) shown = true; };
+    hand.click = async (sel) => { did.push(['click', sel]); if (/data-bp-(preview|stop)/.test(sel)) { shown = false; tenths = 0; } };
+    await BOSS_ENTRANCE_STEPS.find((s) => s.say === 'Six title card looks.').show(hand, w.ctx);
+    const looks = did.map(([n, v], i) => (n === 'pause' && v === 2200 ? i : -1)).filter((i) => i >= 0);
+    assert.equal(looks.length, DESIGNS.length, 'one look per design');
+    for (const i of looks) {
+      const before = did.slice(0, i).reverse();
+      const sinceClick = before.findIndex(([n, s]) => n === 'click' && /data-bp-preview/.test(s));
+      assert.ok(before.slice(0, sinceClick).some(([n, v]) => n === 'pause' && v === 100), 'waited for the card after Preview');
+    }
+  } finally { w.restore(); }
 });

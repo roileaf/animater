@@ -10,10 +10,16 @@
 // (resetPracticeTokens drops ridingOn) and the wagon on its square as a plain wagon. Only the wagon's own sheet is
 // ever submitted; closing a sheet never saves. Settings go through ctx.set; option steps carry no `say` (their caption
 // is the setting's own).
+//
+// Every step frames the wagon's road (seen live: the wagon was driven under the settings window and the token sheet
+// covered the look it was given): the option steps take it as their focus, the show and setup steps frame it in the
+// open map (beside the token sheet when one stands aside), the sheet is closed before the look, and the stage cleans
+// the floor (tour-kit cleanFloor: the riders' footprints).
 import { ID } from "../core/model.mjs";
 import {
   read, here, waitFor, point, quietly, setting, tool, animaterControls,
   practiceToken, resetPracticeTokens, selectOnly, releaseAll, tokenSheet, revealTab, tokenHud, showField,
+  cleanFloor, fieldBeside, settingsEdge, lookAt, toScreen,
 } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, ensure, onField, closeSheet } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
@@ -21,6 +27,12 @@ import { optionStep } from "./tour-options.mjs";
 const TAB = "scenes";
 export const WAGON = "Animater practice wagon";
 const HOME = Object.freeze({ x: 1200, y: 1100 });
+// The wagon's road, in scene pixels: Aria (x 1000) and Brute (x 1500) on row 8, the wagon from its square (x 1200, row
+// 11) to where its rides take it (x 1800, two squares long), and where a rider is dragged off.
+const ROAD = Object.freeze({ x: 1000, y: 800, w: 1100, h: 400 });
+const view = (ctx, { right = settingsEdge() } = {}) => fieldBeside(ctx, right, { focus: ROAD });
+// The open map's right edge while a token sheet stands aside (tour-kit asidePosition: 560 wide, 20 from the edge).
+const besideSheet = () => (globalThis.innerWidth ?? 1600) - 600;
 const TOOL = "animaterCarry";
 const CARRY = `#token-hud [data-action="${ID}-carry"]`;
 const FIELD = (key) => `[name="flags.${ID}.${key}"]`;
@@ -74,6 +86,7 @@ async function stage(hand, ctx) {
   kit.begin(ctx);
   releaseAll();
   hudOff();
+  await cleanFloor(ctx);
   const w = await wagon(ctx);
   await closeSheet(w);
   if (w && aboardOf(w).length) await safe("the wagon's list", () => w.update(Object.fromEntries([forget("aboard")])));
@@ -146,6 +159,7 @@ const SHOW = [
   { kind: "show", say: "Aria and Brute climb aboard the wagon and ride along with it.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
+      await view(ctx);
       await ensure(ctx, "carriers");
       await loadViaHud(hand, ctx);
       const w = wagonHere(ctx);
@@ -161,6 +175,7 @@ const SETUP = [
   { kind: "setup", say: "A token's sheet makes it a carrier: what kind, how it looks, how many fit, and whether riders ride out of sight.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
+      await view(ctx, { right: besideSheet() });
       await ensure(ctx, "carriers");
       const w = wagonHere(ctx);
       if (!w) return;
@@ -176,12 +191,15 @@ const SETUP = [
       if (here(stow) && !here(stow).checked) await hand.tick(stow);
       // Saved on the practice wagon only; the next stage makes it a plain wagon again.
       await clickIf(hand, `${root} button[type="submit"]`, 5);
-      await onField(() => hand.pause(2500));
+      // The sheet closed before the look (seen live: it covered the boat it had just made), and the boat seen close.
       await closeSheet(w);
+      await lookAt(ctx, { x: w.x + 100, y: w.y + 50 }, { scale: 1.2, ms: 500 });
+      await onField(() => hand.pause(2500));
     } },
   { kind: "setup", say: "With riders selected, the people button on the carrier's HUD takes them aboard, and lets them out again.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
+      await view(ctx);
       await ensure(ctx, "carriers");
       await loadViaHud(hand, ctx);
       const w = wagonHere(ctx);
@@ -196,6 +214,7 @@ const SETUP = [
   { kind: "setup", say: "The <b>Carrier</b> button in the Animater controls works on the token you have targeted.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
+      await view(ctx);
       await ensure(ctx, "carriers");
       await ensure(ctx, "toolCarry");
       await loadViaHud(hand, ctx);
@@ -220,12 +239,20 @@ const SETUP = [
   { kind: "setup", say: "Drag a rider off and it gets out.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
+      await view(ctx);
       await ensure(ctx, "carriers");
       await loadViaHud(hand, ctx);
       const w = wagonHere(ctx), a = aria(ctx);
       if (!w || !a) return;
       await onField(async () => {
-        await safe("Aria's step off", () => a.update({ x: w.x + 500 }));
+        // The hand takes her from the wagon and carries her clear as she moves (seen live: she only jumped, the hand
+        // resting on the HUD).
+        const from = toScreen({ x: a.x + 50, y: a.y + 50 });
+        if (from) await hand.moveTo?.(from, 600);
+        const off = safe("Aria's step off", () => a.update({ x: w.x + 500 }));
+        const to = toScreen({ x: w.x + 550, y: a.y + 50 });
+        if (to) await hand.moveTo?.(to, 900);
+        await off;
         await hand.pause(2000);
       });
     } },
@@ -237,7 +264,7 @@ const asCarrier = (hand, ctx) => showField(hand, ctx, wagonHere(ctx), { tab: "ap
 const opt = (row, field, demo, more = {}) => optionStep(TAB, row, field, async (hand, ctx) => {
   if (!field && (row === "carriers" || row === "carrierSounds")) await asCarrier(hand, ctx);
   await demo(hand, ctx);
-}, { stage, ...more });
+}, { stage, focus: () => ROAD, ...more });
 
 const OPTIONS = [
   // The people button on the wagon's HUD goes with the switch: the HUD shown without it (the hand presses nothing: the

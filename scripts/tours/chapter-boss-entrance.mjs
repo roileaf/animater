@@ -8,9 +8,14 @@
 // for everyone" sends about the practice scene, which the tour mutes. The panel is a floating div, not a window: it goes
 // to ctx.track as a closer that stops the entrance for everyone while the tour is still on (the stop send has no scene,
 // and is muted only while touring), then closes the panel and lets go of the selection.
+//
+// Every stage frames Brute in the open map, puts away a workspace a step before left open (windowsBack: the Creature
+// showcase), and cleans the floor (tour-kit cleanFloor). A preview with its title card waits for the card (it follows
+// the arrival, which takes seconds: seen live, Stop came before any of the six looks had shown) and lets it be seen.
 import {
   read, here, waitFor, point, quietly, tool, live, animaterControls, workspaceAt, workspaceOf, WORKSPACE, onCanvas, api,
   practiceCreature, practiceToken, restoreCreatures, resetPracticeTokens, selectOnly, releaseAll, tokenHud,
+  cleanFloor, fieldBeside, settingsEdge,
 } from "./tour-kit.mjs";
 import { demoKit, clickIf } from "./tour-demo.mjs";
 
@@ -21,6 +26,10 @@ const ENERGY = (k) => P(`button[data-bp-energy="${k}"]`);
 const FIELD = (k) => P(`[data-bp="${k}"]`);
 const MORE = P("details.an-boss-more");
 const PREVIEW = P("[data-bp-preview]"), PLAY = P("[data-bp-play]"), STOP = P("[data-bp-stop]"), CLOSE = P("[data-bp-close]");
+// The title card on screen (integrations/creature-showcase.mjs overlay).
+const CARD = ".animater-boss-entrance";
+// How long a card is waited for after the arrival began, in tenths of a second (an arrival runs a few seconds).
+const CARD_WAIT = 80;
 const CROWN = '#token-hud [data-action="animater-boss"]';
 const TOOL = "animaterBossEntrance";
 // The six title card looks, in the panel's own order (held to BOSS_CARDS by the chapter's test).
@@ -47,17 +56,23 @@ function trackPanel(ctx) {
   ctx.track?.({ close: () => { attempt(() => api()?.stopBossEntrance?.({ everyone: true })); closePanel(); attempt(releaseAll); } });
 }
 
+// What the steps play on, in scene pixels: Brute's square (x 1500, row 8) and two squares round it, where he arrives.
+const ARRIVAL = Object.freeze({ x: 1300, y: 600, w: 500, h: 500 });
 // Every step starts from the same field: Brute back with a practice NPC actor at full health and not a boss, no entrance
-// playing, the panel closed, the showcase stopped and nothing selected.
+// playing, the panel closed, the showcase stopped and put away, a clean floor, nothing selected, and Brute framed in
+// the open map (the panel floats at the bottom right).
 async function stage(hand, ctx) {
   kit.begin(ctx);
   attempt(() => api()?.stopBossEntrance?.({ everyone: true }));
   closePanel();
   stopShowcase();
+  await kit.windowsBack(ctx);
+  await cleanFloor(ctx);
   await resetPracticeTokens(ctx);
   await practiceCreature(ctx, "Brute");
   await restoreCreatures(ctx);
   releaseAll();
+  await fieldBeside(ctx, settingsEdge(), { focus: ARRIVAL });
 }
 
 // The panel's Title card fold open (a summary click shuts an open one).
@@ -85,14 +100,18 @@ async function pick(hand, sel) {
   await hand.click(sel);
   return true;
 }
-// The panel's Preview, a look at the field, then its Stop. Cut short, the entrance on this screen stops anyway (only
-// while no later step has begun: a late stop would cut the next step's entrance).
-async function preview(hand, ctx, ms) {
+// The panel's Preview, a look at the field, then its Stop. With `card: true` the look waits for the title card first
+// (it follows the arrival) and `ms` is how long the card is seen. Cut short, the entrance on this screen stops anyway
+// (only while no later step has begun: a late stop would cut the next step's entrance).
+async function preview(hand, ctx, ms, { card = false } = {}) {
   const mine = kit.mine(ctx);
   let done = false;
   try {
     if (!(await clickIf(hand, PREVIEW, 5))) { done = true; return; }
-    await onCanvas(() => hand.pause(ms));
+    await onCanvas(async () => {
+      if (card) await waitFor(hand, CARD, CARD_WAIT);
+      await hand.pause(ms);
+    });
     if (here(STOP) && !here(STOP).disabled) await hand.click(STOP);
     done = true;
   } finally {
@@ -145,7 +164,7 @@ const SETUP = [
       await openMore(hand);
       if (here(FIELD("design"))) await hand.choose(FIELD("design"), "crest");
       if (here(FIELD("title"))) await hand.type(FIELD("title"), "Brute the Unbroken");
-      await preview(hand, ctx, 7000);
+      await preview(hand, ctx, 3500, { card: true });
     } },
   { kind: "setup", say: "Each way of arriving, and each energy, looks different.",
     show: async (hand, ctx) => {
@@ -171,7 +190,7 @@ const SETUP = [
       for (const design of DESIGNS) {
         if (!here(FIELD("design"))) return;
         await hand.choose(FIELD("design"), design);
-        await preview(hand, ctx, 2200);
+        await preview(hand, ctx, 2200, { card: true });
       }
     } },
   { kind: "setup", say: "The crown on a creature's token HUD opens the same panel. <b>Play for everyone</b> also makes it a boss, and in a tour only you see it.",
@@ -190,7 +209,8 @@ const SETUP = [
       let done = false;
       try {
         if (await clickIf(hand, PLAY, 5)) {
-          await onCanvas(() => hand.pause(7000));
+          // The arrival, then the card once he has arrived (the caption's "in a tour only you see it").
+          await onCanvas(async () => { await waitFor(hand, CARD, CARD_WAIT); await hand.pause(3500); });
           if (here(STOP) && !here(STOP).disabled) await hand.click(STOP);
         }
         done = true;

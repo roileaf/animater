@@ -8,11 +8,15 @@
 // finisher, a saved preset and a catalog link are settings (defaultFinisher, defaultFinisherEnding, recipes), written
 // at once through game.settings.set, which the tour layers: Back and Replay put them back with the layer, and the
 // layer drops them when the tour ends. A preset draft a step opened goes again; the weapon a step selected is put back.
+//
+// Without JB2A the practice finishers are entered and played with core art in place of JB2A's (tour-kit standInFor:
+// seen live, every preview showed the workspace's grey "Missing asset" box where Brute should have been hit). The show
+// frames Aria and Brute in the open map before the finishers play on them.
 import { BY_DAMAGE_TYPE } from "../engines/finishers/finisher-presets.mjs";
 import { ID, FINISHER_ENDINGS } from "../core/model.mjs";
 import { TOUR_PRACTICE_ID, finisherSteps, practiceFinisher } from "../ui/finisher-tour.mjs";
 import { FINISHER_PRESET_GROUPS } from "../ui/finisher-ui.mjs";
-import { here, waitFor, point, workspaceAt, workspaceOf, WORKSPACE, enterStudio, previewRecipe, onCanvas, aim, hasJb2a, SEQUENCER_WITHOUT } from "./tour-kit.mjs";
+import { here, waitFor, point, workspaceAt, workspaceOf, WORKSPACE, enterStudio, previewRecipe, onCanvas, aim, standInFor, fieldBeside, settingsEdge, SEQUENCER_WITHOUT } from "./tour-kit.mjs";
 import { recipeSurface } from "./chapter-recipe-studio.mjs";
 
 const ws = (sel) => `${WORKSPACE} ${sel}`;
@@ -60,7 +64,8 @@ async function practice(hand, ctx, which, { fresh = false } = {}) {
     const w = workspaceOf();
     if (!w) return null;
     const kept = fresh ? null : draftOf(w, which);
-    if (!enterStudio(ctx, "finishers", kept ?? practiceFinisher(which))) return null;
+    // Its name is kept by the stand-in, so draftOf still knows it as this tour's.
+    if (!enterStudio(ctx, "finishers", kept ?? standInFor(practiceFinisher(which)))) return null;
     entered.set(ctx, which);
   }
   return (await waitFor(hand, ws(".an-studio"), 20)) ? workspaceOf() : null;
@@ -154,17 +159,20 @@ async function loadCatalogs(ctx) {
   try { await globalThis.game?.modules?.get?.(ID)?.api?.loadCatalogs?.(); } catch { /* the pages show what they have */ }
 }
 
-// The practice finishers' impacts are JB2A art: without JB2A the same finisher plays with core art (the token is still
-// moved). Without Sequencer the caption says what turns it on, and whatever plays without it still plays.
-const shown = (recipe) => (hasJb2a() ? recipe : { ...recipe, stages: recipe.stages.map((s) => ({ ...s, assets: s.assets.map(() => "icons/svg/explosion.svg") })) });
+// The practice finishers' impacts are JB2A art: without JB2A the same finisher plays with core art (tour-kit
+// standInFor; the token is still moved). Without Sequencer the caption says what turns it on, and whatever plays
+// without it still plays.
+// Aria's square (x 1000) to three squares past Brute's (x 1500), where he is flung.
+const FIELD = Object.freeze({ x: 1000, y: 600, w: 1100, h: 500 });
 const SHOW = [
   step("show", "A finisher moves the beaten token for real: flung, cut down, broken apart.", async (hand, ctx) => {
     aim(ctx);
+    await fieldBeside(ctx, settingsEdge(), { focus: FIELD });
     // Never awaited: a preview's promise ends with its effect.
     await onCanvas(async () => {
-      void previewRecipe(shown(practiceFinisher("flying")));
+      void previewRecipe(standInFor(practiceFinisher("flying")));
       await hand.pause(3000);
-      void previewRecipe(shown(practiceFinisher("shattering")));
+      void previewRecipe(standInFor(practiceFinisher("shattering")));
       await hand.pause(3000);
     });
   }, { needs: (active) => active("sequencer"), showWithout: true, without: SEQUENCER_WITHOUT }),

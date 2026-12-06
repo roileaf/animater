@@ -320,3 +320,72 @@ test('no explain-only steps', () => {
 test('no say repeats a hint', () => {
   assertCaptions(CARRIERS_STEPS);
 });
+
+// ---- what each step shows is in view, on a clean floor
+// The camera's pans on the fake canvas, and whether a pan shows a box whole. The screen is a narrow 1000 x 900 (as the
+// open map beside the settings window is): framed on the tokens alone, a demo east of Brute would be cut off.
+function pans(w) {
+  const list = [];
+  globalThis.canvas.animatePan = async (o) => { list.push(o); };
+  globalThis.innerWidth = 1000; globalThis.innerHeight = 900;
+  // The settings window opened beside the field stands at the screen's right edge: the whole 1000 px is open map.
+  w.ctx.openSettings = async () => ({ element: { style: {}, classList: { toggle() {} }, getBoundingClientRect: () => ({ left: 1000 }) }, setPosition() {} });
+  const restore = w.restore;
+  w.restore = () => { delete globalThis.innerWidth; delete globalThis.innerHeight; restore(); };
+  return list;
+}
+const shows = (pan, { x0, y0, x1, y1 }) => !!pan?.scale && pan.x - 500 / pan.scale <= x0 && pan.x + 500 / pan.scale >= x1 && pan.y - 450 / pan.scale <= y0 && pan.y + 450 / pan.scale >= y1;
+// The api's floor cleaning recorded: floor blood wiped, ground marks cleared (with their options).
+function floorCalls(w) {
+  const cleared = [], marks = [];
+  Object.assign(w.game.modules.get('animater').api, { debug: { floorBlood: { clear: () => cleared.push(1), hit() {} } }, clearGroundMarks: (o) => marks.push(o) });
+  return { cleared, marks };
+}
+// Aria and Brute on row 8, the wagon from its square on row 11 to where its rides take it.
+const ROAD = { x0: 1000, y0: 800, x1: 2100, y1: 1200 };
+
+test('every step frames the wagon\'s road, and every stage cleans the floor here', async () => {
+  const w = fakeWorld();
+  try {
+    withWagon(w);
+    const list = pans(w);
+    const { marks } = floorCalls(w);
+    for (const s of CARRIERS_STEPS) {
+      list.length = 0;
+      await s.show(fakeHand().hand, w.ctx);
+      assert.ok(list.some((p) => shows(p, ROAD)), `${keyOf(s) ?? s.say} frames the road`);
+    }
+    assert.ok(marks.length >= CARRIERS_STEPS.length && marks.every((o) => o?.everyone === false));
+  } finally { w.restore(); }
+});
+
+test('the carrier look is seen with the sheet closed, close on the wagon', async () => {
+  const w = fakeWorld();
+  try {
+    const { wagon } = withWagon(w);
+    const list = pans(w);
+    const order = [];
+    const setup = SETUPS()[0];
+    await CARRIERS_STEPS[0].show(fakeHand().hand, w.ctx);
+    const close = wagon().sheet.close;
+    wagon().sheet.close = async () => { order.push('close'); return close(); };
+    globalThis.canvas.animatePan = async (o) => { list.push(o); order.push(o.scale >= 1.2 ? 'close-look' : 'pan'); };
+    await setup.show(fakeHand().hand, w.ctx);
+    assert.ok(order.indexOf('close') >= 0 && order.indexOf('close') < order.indexOf('close-look'), 'the sheet goes before the look');
+    assert.ok(list.some((p) => p.scale >= 1.2 && Math.abs(p.x - (wagon().x + 100)) < 1), 'close on the wagon');
+  } finally { w.restore(); }
+});
+
+test('a rider dragged off: the hand goes to her and carries her clear', async () => {
+  const w = fakeWorld();
+  try {
+    withWagon(w);
+    globalThis.canvas.clientCoordinatesFromCanvas = (p) => ({ x: p.x / 2, y: p.y / 2 });
+    const { hand, did } = fakeHand();
+    await SETUPS().find((s) => /Drag a rider off/.test(s.say)).show(hand, w.ctx);
+    const moves = did.filter(([n]) => n === 'moveTo').map(([, p]) => p);
+    assert.ok(moves.length >= 2, 'to Aria, then clear of the wagon');
+    assert.ok(moves.at(-1).x > moves.at(-2).x, 'carried east, off the wagon');
+    assert.equal(w.aria.x, 1700);
+  } finally { w.restore(); }
+});

@@ -211,3 +211,80 @@ test('a hit on a Brute with no readable health says so once', async () => {
     assert.equal(warned.filter((m) => m.includes('no health')).length, 1);
   } finally { console.warn = warn; w.restore(); }
 });
+
+// ---- what each step shows is in view, on a clean floor
+// The practice scene able to delete what a stage takes away (the shared fake world makes and updates only).
+function deletes(w) {
+  const done = [];
+  w.scene.deleteEmbeddedDocuments = async (type, ids) => {
+    done.push([type, ids]);
+    const list = type === 'Wall' ? w.scene.walls : type === 'Region' ? w.scene.regions : w.scene.tokens;
+    for (const id of ids) { const i = list.findIndex((d) => d.id === id); if (i >= 0) list.splice(i, 1); }
+    return ids;
+  };
+  return done;
+}
+// The camera's pans on the fake canvas, and whether a pan shows a box whole. The screen is a narrow 1000 x 900 (as the
+// open map beside the settings window is): framed on the tokens alone, the walk east of Brute would be cut off.
+function pans(w) {
+  const list = [];
+  globalThis.canvas.animatePan = async (o) => { list.push(o); };
+  globalThis.innerWidth = 1000; globalThis.innerHeight = 900;
+  // The settings window opened beside the field stands at the screen's right edge: the whole 1000 px is open map.
+  w.ctx.openSettings = async () => ({ element: { style: {}, classList: { toggle() {} }, getBoundingClientRect: () => ({ left: 1000 }) }, setPosition() {} });
+  const restore = w.restore;
+  w.restore = () => { delete globalThis.innerWidth; delete globalThis.innerHeight; restore(); };
+  return list;
+}
+const shows = (pan, { x0, y0, x1, y1 }) => !!pan?.scale && pan.x - 500 / pan.scale <= x0 && pan.x + 500 / pan.scale >= x1 && pan.y - 450 / pan.scale <= y0 && pan.y + 450 / pan.scale >= y1;
+// Aria's square to three squares past Brute's: where the chapter's blood lands and its walks go.
+const WALKS = { x0: 1000, y0: 700, x1: 2000, y1: 1000 };
+
+test('the pond the blood-in-water step makes is gone at the next stage (Brute no longer stands in it)', async () => {
+  const w = fakeWorld();
+  try {
+    const deleted = deletes(w);
+    withRegionPanel(w, fakeHand().hand);
+    await OPTIONS().find((s) => s.field === 'bloodInWater').show(fakeHand().hand, w.ctx);
+    assert.ok(w.scene.regions.some((r) => r.name === 'Animater practice pond'), 'the step has its pond');
+    await OPTIONS().find((s) => s.field === 'bloodFootprints').show(fakeHand().hand, w.ctx);
+    assert.ok(!w.scene.regions.some((r) => r.name === 'Animater practice pond'), 'the next stage took it away');
+    assert.deepEqual(deleted.map(([t]) => t), ['Region']);
+  } finally { w.restore(); }
+});
+
+test('every stage cleans the floor on this screen only: floor blood and ground marks', async () => {
+  const w = fakeWorld();
+  try {
+    const cleared = [], marks = [];
+    Object.assign(w.game.modules.get('animater').api, { debug: { floorBlood: { clear: () => cleared.push(1), hit() {} } }, clearGroundMarks: (o) => marks.push(o) });
+    for (const s of BLOOD_STEPS.slice(0, 3)) await s.show(fakeHand().hand, w.ctx);
+    assert.ok(cleared.length >= 3, 'the floor blood wiped by each stage');
+    assert.ok(marks.length >= 3 && marks.every((o) => o?.everyone === false), 'the ground marks cleared here, nothing sent');
+  } finally { w.restore(); }
+});
+
+test('the show, the setups and every option step frame the field Aria and Brute walk on', async () => {
+  const w = fakeWorld();
+  try {
+    const list = pans(w);
+    for (const s of [BLOOD_STEPS[0], ...BLOOD_STEPS.filter((x) => x.kind === 'setup'), ...OPTIONS()]) {
+      list.length = 0;
+      withRegionPanel(w, fakeHand().hand);
+      await s.show(fakeHand().hand, w.ctx);
+      assert.ok(list.some((p) => shows(p, WALKS)), `${s.field ?? s.row ?? s.say} frames the whole walk`);
+    }
+  } finally { w.restore(); }
+});
+
+test("the wound blood step sees Brute close, and a hit plays Aria's strike before his health drops", async () => {
+  const w = fakeWorld();
+  try {
+    const list = pans(w);
+    await OPTIONS().find((s) => s.row === 'woundBloodAmount').show(fakeHand().hand, w.ctx);
+    assert.ok(list.some((p) => p.scale >= 1.5 && Math.abs(p.x - 1550) < 1 && Math.abs(p.y - 850) < 1), "close on Brute's square");
+    w.plays.length = 0;
+    await OPTIONS().find((s) => s.row === 'bloodTrail' && !s.field).show(fakeHand().hand, w.ctx);
+    assert.ok(w.plays.some(([r, c]) => r.id === 'animater-tour-strike' && c.source === w.aria && c.targets?.[0] === w.brute), 'the hit is seen');
+  } finally { w.restore(); }
+});

@@ -8,6 +8,11 @@
 // drew, and turns "Splatter decides" off through ctx.set where Splatter is active: with it on, Animater's own floor
 // blood is off and Splat would call Splatter's unmuted code. Settings go through ctx.set, the rain through ctx.clock;
 // option steps carry no `say` (their caption is the setting's own).
+//
+// Every step frames what it shows (seen live: blood steps played on 35 px tokens under the settings window, with the
+// specks of an earlier step still on the floor and the pond of the water step left round Brute for the two after it):
+// the field Aria and Brute walk on is each step's focus, the stage cleans the floor (tour-kit cleanFloor) and takes the
+// practice pond away again, and the small looks (blood on his token) are seen close.
 import { ID } from "../core/model.mjs";
 import { hpState } from "../systems/hp-state.mjs";
 import { BLOOD_TYPES, DEFAULT_BLOOD, creatureBloodType } from "../engines/motion/blood-colors.mjs";
@@ -15,7 +20,7 @@ import { RAIN } from "./chapter-weather.mjs";
 import {
   read, here, waitFor, point, control, quietly, SETTINGS, tool, animaterControls, appOpen, closeApp, api,
   practiceCreature, practiceToken, setHp, restoreCreatures, resetPracticeTokens, selectOnly, releaseAll, walk, tokenSheet, revealTab,
-  playHere, STRIKE, practiceRegion, showMarking, showField,
+  playHere, STRIKE, practiceRegion, showMarking, showField, cleanFloor, fieldBeside, settingsEdge, lookAt,
 } from "./tour-kit.mjs";
 import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
@@ -29,6 +34,15 @@ const COLORS_ID = "animater-blood-colors";
 const COLORS = `#${COLORS_ID}`;
 const POND = "Animater practice pond";
 const rect = (x, y, width, height) => ({ type: "rectangle", x, y, width, height });
+// What the chapter's steps play on, in scene pixels: Aria's square (x 1000) to three squares past Brute's (x 1500, and
+// his walk east), the pond round his square included. Every option step frames it (optionStep focus), and the show and
+// setup steps frame it in the open map (beside a token sheet when one is open).
+const WALKS = Object.freeze({ x: 1000, y: 700, w: 1000, h: 300 });
+const view = (ctx, { right = settingsEdge() } = {}) => fieldBeside(ctx, right, { focus: WALKS });
+// The open map's right edge while a token sheet stands aside (tour-kit asidePosition: 560 wide, 20 from the edge).
+const besideSheet = () => (globalThis.innerWidth ?? 1600) - 600;
+// The camera close on a token (blood on its art, a portrait-sized look), centred in the open map.
+const closeOn = (ctx, token, scale = 1.6) => (token ? lookAt(ctx, { x: token.x + 50 * (token.width ?? 1), y: token.y + 50 * (token.height ?? 1) }, { scale, ms: 500 }) : null);
 // The chapter's turns, warnings and setting demos (tour-demo.mjs).
 const kit = demoKit("Blood");
 const { quiet, safe, offOn, each } = kit;
@@ -45,6 +59,12 @@ function rain(ctx, on) {
   rained.delete(ctx);
   ctx.clock({ weather: null });
 }
+// The practice pond the blood-in-water step makes round Brute's square, gone again: left, Brute stood in it for the
+// footprints and the token-blood steps after it.
+async function dropPond(ctx) {
+  const ids = [...(ctx.scene?.regions ?? [])].filter((r) => r.name === POND).map((r) => r.id);
+  if (ids.length) await safe("taking the practice pond away", () => ctx.scene.deleteEmbeddedDocuments?.("Region", ids));
+}
 // The blood Splat dressed the practice scene with (and any kept blood), wiped as Clear wipes it but only from the
 // practice scene's flags: nothing is sent, so other screens are never told.
 async function clearDressed(ctx) {
@@ -52,16 +72,17 @@ async function clearDressed(ctx) {
   if (!own.bloodDressed?.length && !own.bloodKept?.length) return;
   await safe("the splatted blood", () => ctx.scene.update({ [`flags.${ID}.bloodDressed`]: [], [`flags.${ID}.bloodKept`]: [] }));
 }
-// Every step starts from the same field: Brute back with a practice NPC actor at full health, automatic play on, no
-// floor blood drawn, Animater's own blood deciding, no rain and nothing selected.
+// Every step starts from the same field: Brute back with a practice NPC actor at full health, automatic play on, a clean
+// floor (no floor blood, ground marks or splatted blood: tour-kit cleanFloor), no pond, Animater's own blood deciding,
+// no rain and nothing selected.
 async function stage(hand, ctx) {
   kit.begin(ctx);
   await resetPracticeTokens(ctx);
   await practiceCreature(ctx, "Brute");
   await restoreCreatures(ctx);
   await quietly(ctx, "automatic", true);
-  await clearDressed(ctx);
-  wipeFloor();
+  await cleanFloor(ctx);
+  await dropPond(ctx);
   if (globalThis.game?.modules?.get?.("splatter")?.active && read("splatterSync")) await quietly(ctx, "splatterSync", false);
   if (rained.has(ctx)) rain(ctx, false);
   releaseAll();
@@ -76,8 +97,10 @@ function shareOf(actor) {
 const hurtTo = (ctx, left) => safe("Brute's health", () => setHp(brute(ctx)?.actor, left));
 // A hit with no readable health does nothing: said once, so a demo that shows nothing can be traced.
 let noHealthSaid = false;
-// A hit: 15% of his health off. One that would drop him heals him first (the kill path is Combat drama's).
+// A hit: Aria's strike lands on him (seen live without it: "no hit is made"), and 15% of his health off. One that would
+// drop him heals him first (the kill path is Combat drama's).
 async function hit(ctx) {
+  await playHere(STRIKE, { source: aria(ctx), targets: [brute(ctx)] });
   const actor = brute(ctx)?.actor, now = shareOf(actor);
   if (now === null) {
     if (!noHealthSaid) { noHealthSaid = true; console.warn("Animater | tour: Brute has no health the Blood chapter can read, so its hits draw no blood"); }
@@ -91,9 +114,11 @@ async function hit(ctx) {
 const hitLook = (hand, ctx, ms = 2000) => onField(async () => { await hit(ctx); await hand.pause(ms); });
 // Drips need a wounded creature and "Wounded creatures drip blood" on outside combat.
 const dripping = (ctx) => ensure(ctx, "bloodDrops", "always");
-// Brute, wounded, back on his square and walking three squares.
+// Brute, wounded, back on his square and walking three squares on a clean floor (seen live: the drips of the look before
+// still lay under him once drips were set to Never).
 async function bruteWalks(hand, ctx, ms = 3000) {
   await resetPracticeTokens(ctx);
+  wipeFloor();
   await onField(async () => {
     const b = brute(ctx);
     if (b) await safe("Brute's walk", () => walk(b, 3, 0));
@@ -118,6 +143,9 @@ async function palette(hand, ctx) {
   for (const key of ["toolSplatBlood", "toolClearBlood", "toolBakeBlood"]) if (read(key) === false) await quietly(ctx, key, true);
   if (!paletteApp()) {
     await animaterControls(hand, TOOL);
+    // The controls draw again after the group's click and the Blood button moves under the hand: a moment for them to
+    // settle first (seen live: the hand clicked the Text tool beside it).
+    await hand.pause(250);
     if (!(await clickIf(hand, tool(TOOL), 20))) return null;
   }
   for (let i = 0; i < 30; i++) {
@@ -138,6 +166,7 @@ const SHOW = [
   { kind: "show", say: "Each blow leaves blood on the floor, and a wounded Brute drips it as he walks.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
+      await view(ctx);
       await ensure(ctx, "bloodTrail");
       await dripping(ctx);
       await onField(async () => {
@@ -156,6 +185,7 @@ const SETUP = [
   { kind: "setup", say: "The <b>Blood</b> button splats blood around the selected tokens or clears it. Bake into the scene saves a picture to the world, so here it is only pointed at.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
+      await view(ctx);
       const b = brute(ctx);
       if (!b) return;
       await ensure(ctx, "bloodTrail");
@@ -182,6 +212,7 @@ const SETUP = [
   { kind: "setup", say: "A token can bleed its own colour, set on its sheet.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
+      await view(ctx, { right: besideSheet() });
       const b = brute(ctx);
       if (!b) return;
       await ensure(ctx, "bloodTrail");
@@ -196,11 +227,13 @@ const SETUP = [
           await clickIf(hand, `${root} button[type="submit"]`, 5);
         }
       }
+      // His own colour on the floor, seen across the whole field (the sheet is closed by its save, or hidden by the look).
+      await view(ctx);
       await hitLook(hand, ctx, 2000);
     } },
 ];
 
-const opt = (row, field, demo, more = {}) => optionStep(TAB, row, field, demo, { stage, ...more });
+const opt = (row, field, demo, more = {}) => optionStep(TAB, row, field, demo, { stage, focus: () => WALKS, ...more });
 const explain = (row, field) => opt(row, field, async (hand) => { await point(hand, control(field)); await hand.pause(1500); }, { explainOnly: true });
 
 const OPTIONS = [
@@ -277,8 +310,10 @@ const OPTIONS = [
       await hand.pause(2800);
     });
   })),
+  // The blood is on his token's art: seen close.
   opt("woundBloodAmount", null, async (hand, ctx) => {
     await hurtTo(ctx, 0.3);
+    await closeOn(ctx, brute(ctx));
     await each(hand, ctx, "woundBloodAmount", [0.3, 2], () => onField(() => hand.pause(2200)));
   }),
   // The wounded look on Brute's sheet portrait.
@@ -292,7 +327,8 @@ const OPTIONS = [
         ctx.track?.(sheet);
       }
       // The sheet draws its portrait again with each change.
-      await offOn(hand, ctx, "bloodOnPortraits", async () => { if (sheet?.rendered) await safe("Brute's sheet", () => sheet.render()); await hand.pause(2200); });
+      // Long enough for the portrait drawn again with blood to be seen once it is on.
+      await offOn(hand, ctx, "bloodOnPortraits", async (on) => { if (sheet?.rendered) await safe("Brute's sheet", () => sheet.render()); await hand.pause(on ? 3500 : 2000); });
     } finally {
       if (mine() && sheet?.rendered) { try { await sheet.close?.(); } catch { /* closed */ } }
     }

@@ -7,14 +7,21 @@
 // only acts on the practice scene. A demo that calls an engine function itself (a hit or save reaction) plays only
 // while its setting reads on, as the real hook would. The Damage showcase and the interface bleed preview play on this
 // screen only. Settings go through ctx.set; option steps carry no `say` (their caption is the setting's own).
+//
+// What each step shows is on a clear map (seen live: the Damage showcase opened in step 2 sat over the map for the
+// thirty steps after it, beside the settings window, and the speckles of the first hit stayed round Brute throughout):
+// option steps put the showcase away (optionStep's windowsBack) and only the lens and bleed steps open it again, each
+// demo hides the windows while it plays (onField), the stage cleans the floor (tour-kit cleanFloor), and the show frames
+// Aria walking up to Brute.
 import { ID } from "../core/model.mjs";
 import { Interrupted } from "../ui/tour-engine.mjs";
 import { hitRecipe, deathRecipe } from "../engines/playback/damage-moments.mjs";
 import { saveReaction } from "../systems/outcome.mjs";
 import { markDefeated, defeatedStatusId } from "../engines/playback/defeated-look.mjs";
 import {
-  read, here, waitFor, point, control, quietly, setting, settingsAside, SETTINGS, workspaceAt, workspaceOf, WORKSPACE,
+  read, here, waitFor, point, control, quietly, setting, optionShow, SETTINGS, workspaceAt, workspaceOf, WORKSPACE,
   practiceCreature, practiceToken, setHp, restoreCreatures, resetPracticeTokens, selectOnly, releaseAll, walk, playHere, STRIKE,
+  cleanFloor, fieldBeside, settingsEdge,
 } from "./tour-kit.mjs";
 import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
@@ -36,11 +43,15 @@ const { safe, keeping, offOn, each } = kit;
 const brute = (ctx) => practiceToken(ctx, "Brute");
 const aria = (ctx) => practiceToken(ctx, "Aria");
 const stopLens = () => { try { workspaceOf()?.host?.stopLensPreview?.(); } catch { /* none playing */ } };
+// What the demos play on, in scene pixels: Aria's square (x 1000) to Brute's (x 1500) and the two squares he limps east.
+const FIELD = Object.freeze({ x: 1000, y: 700, w: 900, h: 300 });
 // Every step starts from the same field: both tokens back, Brute an NPC and Aria a PC with practice actors at full
-// health, automatic play on (a real HP change plays only with it), nothing selected and no preview left playing.
+// health, automatic play on (a real HP change plays only with it), a clean floor (tour-kit cleanFloor), nothing selected
+// and no preview left playing.
 async function stage(hand, ctx) {
   kit.begin(ctx);
   stopLens();
+  await cleanFloor(ctx);
   await resetPracticeTokens(ctx);
   await practiceCreature(ctx, "Brute");
   await practiceCreature(ctx, "Aria", { kind: "pc" });
@@ -82,9 +93,10 @@ async function showcase(hand, ctx) {
   noteShowcase(ctx);
   return SHOWCASE;
 }
-// The settings beside, and the Damage showcase moved to the left of them when the tour opened it.
+// The settings beside, and the Damage showcase moved to the left of them when the tour opened it (a lens or bleed step
+// wants it: the step's own optionStep put it away first, as every option step does).
 async function lensAside(hand, ctx) {
-  await settingsAside(ctx, TAB);
+  await optionShow(ctx, TAB, { workspace: true });
   const before = globalThis.foundry?.applications?.instances?.get?.("animater-workspace");
   const wasOpen = !!before?.rendered;
   const open = await showcase(hand, ctx);
@@ -194,16 +206,22 @@ const SHOW = [
   { kind: "show", say: "Aria lands blow after blow; Brute staggers, bleeds and falls.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
+      await fieldBeside(ctx, settingsEdge(), { focus: FIELD });
       // A hit reaction plays only with its setting on.
       await ensure(ctx, "damageReactions");
       await onField(async () => {
-        await playHere(STRIKE, { source: aria(ctx), targets: [brute(ctx)] });
-        await hand.pause(900);
-        await gated("damageReactions", hitRecipe("fire"), { source: brute(ctx), targets: [] });
-        await hurt(ctx, 0.3);
-        await hand.pause(1500);
-        await hurt(ctx, 0);
-        await hand.pause(4000);
+        // Aria steps up to him (seen live without it: "Aria does not move or attack"), then three blows, the last one
+        // dropping him through the real HP path (the collapse, the kill cam where it is on).
+        const a = aria(ctx);
+        if (a) await safe("Aria's walk", () => walk(a, 4, 0));
+        await hand.pause(1200);
+        for (const [i, left] of [0.65, 0.3, 0].entries()) {
+          await playHere(STRIKE, { source: aria(ctx), targets: [brute(ctx)] });
+          await hand.pause(500);
+          if (i === 0) await gated("damageReactions", hitRecipe("fire"), { source: brute(ctx), targets: [] });
+          await hurt(ctx, left);
+          await hand.pause(left > 0 ? 1300 : 4000);
+        }
       });
     } },
 ];
@@ -221,7 +239,7 @@ const SETUP = [
     } },
 ];
 
-const opt = (row, field, demo, more = {}) => optionStep(TAB, row, field, demo, { stage, ...more });
+const opt = (row, field, demo, more = {}) => optionStep(TAB, row, field, demo, { stage, focus: () => FIELD, ...more });
 const explain = (row, field = null) => opt(row, field, async (hand) => { await point(hand, control(field ?? row)); await hand.pause(1500); }, { explainOnly: true });
 // A lens option: the showcase beside the settings first.
 const lens = (row, field, demo, more) => opt(row, field, async (hand, ctx) => { const open = await lensAside(hand, ctx); await demo(hand, ctx, open); }, more);
@@ -397,11 +415,15 @@ const OPTIONS = [
         globalThis.ui?.sidebar?.changeTab?.("combat", "primary");
         await tracker?.render?.();
       });
+      // The bar sits at the end of the sidebar, under the settings window: the window is held hidden while the hand
+      // points at it (onField), and peeks only for the row's own press.
       await offOn(hand, ctx, "flashTrackerMenus", async (on) => {
         await safe("the Combat Tracker", () => tracker?.render?.());
         if (on) await waitFor(hand, `${BAR}, ${HUD_BAR}`, 15);
-        await point(hand, here(BAR) ? BAR : HUD_BAR);
-        await hand.pause(1500);
+        await onField(async () => {
+          await point(hand, here(BAR) ? BAR : HUD_BAR);
+          await hand.pause(1500);
+        });
       });
     } finally {
       if (mine() && tab && tabNow() !== tab) { try { globalThis.ui?.sidebar?.changeTab?.(tab, "primary"); } catch { /* as it is */ } }
