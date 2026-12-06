@@ -15,7 +15,7 @@
 // roll (a player's right-click; its chat message would outlive the tour). The door's right press always carries Shift.
 // Never pressed: Make all doors and windows breakable, Make none breakable (they write every wall of the scene).
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, tool, animaterControls, showTools, frame, spot, gesture, onPractice, api, dialogOpen, inSheet, shut, revealTab, practiceRoom, practiceProp, PRACTICE_ROOM } from "./tour-kit.mjs";
+import { here, waitFor, point, tool, animaterControls, showTools, frame, spot, gesture, onPractice, live, api, dialogOpen, inSheet, shut, revealTab, practiceRoom, practiceProp, PRACTICE_ROOM } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, onField } from "./tour-demo.mjs";
 import { DOOR_ATTACK_SYSTEMS } from "../engines/props/door-attack.mjs";
 import { LOCK_QUALITIES } from "../engines/props/pick-lock.mjs";
@@ -107,11 +107,13 @@ async function show(hand, sel, ms = 600) {
 
 // ---- the Tile HUD's hammer (main.mjs propHudButton): the tiles layer, the HUD bound on the prop, the button pressed.
 // The HUD is closed and the tokens layer back in the step's finally while the run is current; the runner's closer only
-// closes the HUD.
+// closes the HUD. The layer is switched only while the play is still on and the practice scene is on screen: after Stop
+// the GM may be back on their own scene, whose active layer is theirs.
 const HUD_BTN = "#tile-hud .animater-prop-break";
 const hudTracked = new WeakSet();
-function hudOff() {
+function hudOff(ctx) {
   try { globalThis.canvas?.tiles?.hud?.close?.(); } catch { /* closed */ }
+  if (!live(ctx) || !onPractice(ctx)) return;
   try { globalThis.canvas?.tokens?.activate?.(); } catch { /* no canvas */ }
 }
 async function hudPress(hand, ctx, tile) {
@@ -168,7 +170,7 @@ async function stage(ctx) {
   kit.begin(ctx);
   await shutSheets(ctx);
   await shutOurs(ctx);
-  if (hudTracked.has(ctx)) hudOff();
+  if (hudTracked.has(ctx)) hudOff(ctx);
   if (onPractice(ctx)) await disarm(ctx);
   if (!onPractice(ctx)) return null;
   const own = ctx.scene.flags?.[ID] ?? {}, want = { breakableProps: true, breakWalls: true, propMissChance: 25 };
@@ -284,7 +286,7 @@ const SETUP = [
       await hand.pause(1500);
       // Bound again: the button now puts it back.
       if (await hudPress(hand, ctx, props.barrel)) await hand.pause(1200);
-    } finally { if (mine()) hudOff(); }
+    } finally { if (mine()) hudOff(ctx); }
   }),
   step("setup", "The GM's Shift+right-click on a door smashes it; players right-click to force it, pick its lock or attack it.", async (hand, ctx, { walls }, mine) => {
     const mid = middle(walls.door);
@@ -323,7 +325,7 @@ const SETUP = [
     });
     try {
       if (await until(hand, () => tileBroken(props.barrel)) && (await hudPress(hand, ctx, props.barrel))) await hand.pause(1200);
-    } finally { if (mine()) hudOff(); }
+    } finally { if (mine()) hudOff(ctx); }
     // The door's own Repair button closes its configuration.
     if (onPractice(ctx) && (await until(hand, () => wallBroken(walls.door)))) {
       await configure(hand, ctx, walls.door, "fieldset[data-animater-break-wall]", async (set) => {

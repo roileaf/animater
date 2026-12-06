@@ -4,6 +4,7 @@ import { chapterById } from '../../scripts/tours/chapters.mjs';
 import { BREAKABLES_STEPS } from '../../scripts/tours/chapter-breakables.mjs';
 import { chapterSteps } from '../../scripts/shell/tour-chapter.mjs';
 import { fakeWorld, runTwice } from '../helpers/tour-world.mjs';
+import { Interrupted } from '../../scripts/ui/tour-engine.mjs';
 import { fakeHand, fakeCanvas, assertCaptions, assertNoForbidden } from '../helpers/tour-chapter-checks.mjs';
 
 const TIDY = 'Tidy up (Animater)', REPAIR = 'Repair broken props';
@@ -367,4 +368,20 @@ test('the repair, the presses on the map and the aim cancel wait for the practic
     await BREAKABLES_STEPS[9].show(w.hand, w.ctx);
     assert.equal(presses(), n, 'no press off the practice scene');
   } finally { w.restore(); }
+});
+
+test('the Tile HUD step cut short gives the tokens layer back only while the play is still on', async () => {
+  const step = BREAKABLES_STEPS.find((s) => /Tile HUD's hammer/.test(s.say));
+  for (const [stopped, back] of [[false, true], [true, false]]) {
+    const w = breakWorld();
+    try {
+      // ctx.hold throws once the play has stopped (tour-chapter's alive guard): the GM may be on their own scene by then.
+      w.ctx.hold = () => { if (stopped) throw new Interrupted(); };
+      const pause = w.hand.pause;
+      w.hand.pause = async (ms) => { if (ms === 1500) throw new Interrupted(); return pause(ms); };
+      await assert.rejects(step.show(w.hand, w.ctx), Interrupted);
+      assert.equal(w.layers.includes('tokens'), back, stopped ? 'the GM\'s active layer is left alone' : 'the tokens layer back');
+      assert.equal(w.state.hud, null, 'the HUD is closed either way');
+    } finally { w.restore(); }
+  }
 });

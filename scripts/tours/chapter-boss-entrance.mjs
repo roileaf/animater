@@ -9,7 +9,7 @@
 // to ctx.track as a closer that stops the entrance for everyone while the tour is still on (the stop send has no scene,
 // and is muted only while touring), then closes the panel and lets go of the selection.
 import {
-  read, here, waitFor, point, quietly, tool, animaterControls, workspaceAt, workspaceOf, WORKSPACE, onCanvas, api,
+  read, here, waitFor, point, quietly, tool, live, animaterControls, workspaceAt, workspaceOf, WORKSPACE, onCanvas, api,
   practiceCreature, practiceToken, restoreCreatures, resetPracticeTokens, selectOnly, releaseAll, tokenHud,
 } from "./tour-kit.mjs";
 import { demoKit, clickIf } from "./tour-demo.mjs";
@@ -195,8 +195,9 @@ const SETUP = [
         }
         done = true;
       } finally {
-        // Cut short, the entrance stops for everyone while the tour still mutes the send.
-        if (!done && mine()) attempt(() => api()?.stopBossEntrance?.({ everyone: true }));
+        // Cut short, the entrance stops for everyone while the tour still mutes the send (after Stop the panel's tracked
+        // closer has sent it already, inside the mute).
+        if (!done && mine() && live(ctx)) attempt(() => api()?.stopBossEntrance?.({ everyone: true }));
       }
       await clickIf(hand, CLOSE, 5);
     } },

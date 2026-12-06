@@ -134,6 +134,12 @@ export async function lookAt(ctx, p, { ms = 600, scale: zoom = null } = {}) {
 // Whether this screen shows the practice scene, drawn: anything that acts on the scene on screen (a tool button, the
 // brush, a gesture on the map) runs only then.
 export const onPractice = (ctx) => !!globalThis.canvas?.ready && !!ctx?.scene && globalThis.canvas?.scene?.id === ctx.scene.id;
+// Whether the chapter's play is still on (not stopped): the context's calls throw once Stop has ended it. A late finally
+// that would act beyond the practice pieces (a send to everyone, the GM's active layer) runs only while this holds.
+export function live(ctx) {
+  if (!ctx?.hold) return true;
+  try { ctx.hold("tour-live", null); return true; } catch { return false; }
+}
 // The centre of square (col, row) of the scene, counted from the scene rectangle's corner (past the padding).
 export function spot(col, row) {
   const canvas = globalThis.canvas, rect = canvas?.dimensions?.sceneRect ?? { x: 0, y: 0 }, size = canvas?.dimensions?.size ?? 100;

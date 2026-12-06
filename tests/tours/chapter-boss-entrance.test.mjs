@@ -5,6 +5,7 @@ import { BOSS_ENTRANCE_STEPS, DESIGNS } from '../../scripts/tours/chapter-boss-e
 import { BOSS_CARDS } from '../../scripts/engines/showcase/boss-entrance.mjs';
 import { fakeWorld, runTwice } from '../helpers/tour-world.mjs';
 import { fakeHand, assertCaptions, assertNoForbidden } from '../helpers/tour-chapter-checks.mjs';
+import { Interrupted } from '../../scripts/ui/tour-engine.mjs';
 
 test('the boss-entrance chapter: claims and kinds', () => {
   const chapter = chapterById('boss-entrance');
@@ -64,6 +65,29 @@ test('every panel the chapter opens is tracked, and closing it stops the entranc
     for (const c of closers) await c.close();
     assert.ok(stops.some((o) => o?.everyone === true), 'the closer stops the entrance for everyone');
     assert.equal(w.brute.object.controlled, false, 'the closer lets go of the selection');
+  } finally { w.restore(); }
+});
+
+test('the crown step cut short sends its stop for everyone only while the play is still on (after Stop it would go unmuted)', async () => {
+  const w = fakeWorld();
+  try {
+    const stops = [];
+    w.game.modules.get('animater').api.stopBossEntrance = (o) => { stops.push(o); };
+    const q = globalThis.document.querySelector;
+    const el = () => ({ click() {}, disabled: false, scrollIntoView() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }), closest: () => null, dataset: {} });
+    globalThis.document.querySelector = (sel) => q(sel) ?? (sel.startsWith('.animater-boss-panel') ? el() : null);
+    const step = BOSS_ENTRANCE_STEPS.find((s) => /crown on a creature/.test(s.say));
+    const everyone = () => stops.filter((o) => o?.everyone === true).length;
+    for (const [stopped, sends] of [[false, 2], [true, 1]]) {
+      stops.length = 0;
+      // ctx.hold throws once the play has stopped (tour-chapter's alive guard).
+      w.ctx.hold = () => { if (stopped) throw new Interrupted(); };
+      const { hand } = fakeHand();
+      const pause = hand.pause;
+      hand.pause = async (ms) => { if (ms === 7000) throw new Interrupted(); return pause(ms); };
+      await assert.rejects(step.show(hand, w.ctx), Interrupted);
+      assert.equal(everyone(), sends, stopped ? 'only the stage\'s, before the cut' : 'the stage\'s and the cut step\'s');
+    }
   } finally { w.restore(); }
 });
 

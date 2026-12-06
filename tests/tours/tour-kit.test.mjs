@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { waitFor, quietly, offAndOn, values, workspaceAt, appOpen, WORKSPACE, onCanvas, clickOnMap, dragOnMap, scrollOnMap, trackDialog, creature, previewRecipe, catalogUi, enterStudio, standIn, pair, aim, statusList } from '../../scripts/tours/tour-kit.mjs';
 import { fakeHand, withGlobals, fakeWorkspace } from '../helpers/tour-chapter-checks.mjs';
 import { rowOf, rowKey, optionStep } from '../../scripts/tours/tour-options.mjs';
-import { actorType, setHp, practiceCreature, practiceToken, resetPracticeTokens, restoreCreatures, practiceWall, practiceRegion, walk, selectOnly, releaseAll, tokenSheet, revealTab, tokenHud, playHere, api, STRIKE, RUSH } from '../../scripts/tours/tour-kit.mjs';
+import { actorType, setHp, practiceCreature, practiceToken, resetPracticeTokens, restoreCreatures, practiceWall, practiceRegion, walk, selectOnly, releaseAll, tokenSheet, revealTab, tokenHud, playHere, api, STRIKE, RUSH, live } from '../../scripts/tours/tour-kit.mjs';
 import { Interrupted as Stopped } from '../../scripts/ui/tour-engine.mjs';
 import { fakeWorld, runTwice } from '../helpers/tour-world.mjs';
 
@@ -1542,4 +1542,10 @@ test('an option step brings its row into view before the demo', async () => {
   });
   assert.ok(asked.some((s) => typeof s === 'string' && s.includes(`[data-row="${row.id}"]`)), 'the row looked up');
   assert.equal(asked.at(-1), 1, 'scrolled into view before the demo ran');
+});
+
+test('live tells a running play from a stopped one by whether its context still answers', () => {
+  assert.equal(live({ hold: () => {} }), true, 'running');
+  assert.equal(live({ hold: () => { throw new Stopped(); } }), false, 'stopped: ctx calls throw');
+  assert.equal(live({}), true, 'a context without hold (a test) counts as running');
 });
