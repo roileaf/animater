@@ -142,3 +142,11 @@ export function withRegionPanel(w, hand) {
   hand.press = async (...a) => { if (state.open) state.pressedIn.push(state.open); return press(...a); };
   return state;
 }
+
+// Whether `open()` held at each press of the hand (the window a step points into showing then), in order.
+export function pressesWhile(hand, open) {
+  const seen = [];
+  const press = hand.press;
+  hand.press = async (...a) => { seen.push(!!open()); return press(...a); };
+  return seen;
+}

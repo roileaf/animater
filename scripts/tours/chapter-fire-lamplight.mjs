@@ -9,7 +9,7 @@
 // without saving. The Flames button sets every light of the scene on screen, so it is pressed only while that is the
 // practice scene. Option steps carry no `say` (their caption is the setting's own).
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, tool, piece, inSheet, room, trackDialog, appOf, showTool, dark, controlsGroup, CLEAR, WINDY } from "./tour-kit.mjs";
+import { here, waitFor, point, tool, piece, inSheet, room, trackDialog, appOf, showTool, dark, controlsGroup, showField, CLEAR, WINDY } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -154,7 +154,9 @@ const SETUP = [
 
 // An option step: the Light tab beside the field, the night staged, then the clock as the demo asks and the demo on the
 // field.
-const opt = (row, field, demo, { clock = null, ...more } = {}) => optionStep(TAB, row, field, async (hand, ctx) => {
+// (`mark(hand, ctx)`: where the caption says a GM sets it, shown first.)
+const opt = (row, field, demo, { clock = null, mark = null, ...more } = {}) => optionStep(TAB, row, field, async (hand, ctx) => {
+  if (mark) await mark(hand, ctx);
   if (clock) ctx.clock(clock);
   await onField(() => demo(hand, ctx));
 }, { stage, ...more });
@@ -164,7 +166,9 @@ const flip = (key, { off = 1800, on = 2200 } = {}) => (hand, ctx) => offOn(hand,
 const through = (key, list, ms = 2200) => (hand, ctx) => each(hand, ctx, key, list, () => hand.pause(ms));
 
 const OPTIONS = [
-  opt("lightFlames", null, flip("lightFlames")),
+  // First where one light is set apart (the caption's Light configuration → Animater → Flame): the torch's own sheet,
+  // its Flame buttons pointed at, closed unsaved.
+  opt("lightFlames", null, flip("lightFlames"), { mark: async (hand, ctx) => showField(hand, ctx, await first(torch, ctx), { tab: "animation", control: '.animater-seg[aria-label="Flame"]', mine: kit.mine(ctx) }) }),
   // A choice, not a switch: side-on tongues, then seen from overhead.
   opt("lightFlames", "lightFlamesView", through("lightFlamesView", ["side", "above"])),
   // A strong wind from the west: the torch and the fires out of doors lean with it.

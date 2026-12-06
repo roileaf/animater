@@ -11,7 +11,7 @@
 import { ID } from "../core/model.mjs";
 import { kindFlags } from "../ui/region-panel-model.mjs";
 import { waterKindFlags } from "../engines/motion/region-steps.mjs";
-import { here, waitFor, point, control, settingsAside, closeApp, appOpen, SETTINGS, piece, inSheet, room, walkTo, ends, active, resetPracticeTokens, CLEAR, OVERCAST, WARM } from "./tour-kit.mjs";
+import { here, waitFor, point, control, settingsAside, closeApp, appOpen, SETTINGS, piece, inSheet, room, walkTo, ends, active, resetPracticeTokens, showField, CLEAR, OVERCAST, WARM } from "./tour-kit.mjs";
 import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -146,9 +146,18 @@ const SETUP = [
 
 // An option step: the Light tab beside the field, the afternoon staged, then the clock as the demo asks and the demo on
 // the field. A step that `needs` a module plays nothing without it (the runner pauses on it and says what turns it on).
+// Where a GM sets it, when the caption names a configuration window (Tile configuration → Animater → Sunlight, Scene
+// configuration → Animater → Sun): the practice piece's sheet, the field pointed at, closed unsaved, before the demo.
+const MARKS = Object.freeze({
+  canopyLight: { doc: (ctx) => first(oak, ctx), tab: "overhead", control: `select${FIELD("sunlight")}` },
+  roofLight: { doc: (ctx) => first(roof, ctx), tab: "overhead", control: `select${FIELD("sunlight")}` },
+  sunMenu: { doc: (ctx) => ctx.scene, tab: "animater", control: 'fieldset.animater-sun[data-scene-group="sun"]' },
+});
+const marked = async (hand, ctx, { doc, ...where }) => showField(hand, ctx, await doc(ctx), { ...where, mine: kit.mine(ctx) });
 const opt = (row, field, demo, { clock = null, needs = null, without = null, ...more } = {}) => ({
   ...optionStep(TAB, row, field, async (hand, ctx) => {
     if (needs && !needs(active)) { await hand.pause(1200); return; }
+    if (!field && MARKS[row]) await marked(hand, ctx, MARKS[row]);
     if (clock) ctx.clock(clock);
     await onField(() => demo(hand, ctx));
   }, { stage, ...more }),

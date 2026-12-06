@@ -11,7 +11,7 @@
 // saving; the handout dialog is only ever previewed and cancelled, never saved. Option steps carry no `say` (their
 // caption is the setting's own).
 import { ID } from "../core/model.mjs";
-import { read, here, waitFor, point, quietly, tool, animaterControls, piece, openSheet, trackDialog, appOf } from "./tour-kit.mjs";
+import { read, here, waitFor, point, quietly, tool, animaterControls, piece, openSheet, trackDialog, appOf, showField } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { tourDemo } from "../shell/tour-demos.mjs";
@@ -194,7 +194,12 @@ const OPTIONS = [
     await each(hand, ctx, "sceneArrival", ["settle", "storm"], () => arrive(hand, ctx, 3000));
   }),
   // The world's arrival for handouts, with the journal choosing none: the preview pins the page up.
-  opt("handoutArrival", null, (hand, ctx) => each(hand, ctx, "handoutArrival", ["pinned"], () => previewHandout(hand, ctx, ""))),
+  // First where a scene says it for itself (the caption's Scene configuration → Animater): its Handouts, pointed at,
+  // closed unsaved.
+  opt("handoutArrival", null, async (hand, ctx) => {
+    await showField(hand, ctx, ctx.scene, { control: `select${FIELD("handout")}`, mine: kit.mine(ctx) });
+    await each(hand, ctx, "handoutArrival", ["pinned"], () => previewHandout(hand, ctx, ""));
+  }),
   // The Map painting button goes with the switch: the hand points at it, then it is gone, then back.
   opt("mapMaking", null, async (hand, ctx) => {
     // A GM who hid the brush's button still sees it come and go (the layer gives their choice back after the tour).

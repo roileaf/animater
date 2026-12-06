@@ -181,6 +181,24 @@ test('the tool step targets only the wagon, then lets the target go', async () =
   } finally { w.restore(); }
 });
 
+test("Carriers and Carrier sounds first show the wagon's carrier kind on its Token configuration, unchanged, then close it", async () => {
+  for (const row of ['carriers', 'carrierSounds']) {
+    const w = fakeWorld();
+    try {
+      const { wagon } = withWagon(w);
+      const { hand, did } = fakeHand();
+      let pressedOpen = false;
+      const press = hand.press;
+      hand.press = async (...a) => { if (wagon()?.sheet.rendered) pressedOpen = true; return press(...a); };
+      await step(row, undefined).show(hand, w.ctx);
+      assert.ok(did.some(([n, s]) => n === 'click' && s === '[id="sheet-wagon"] nav [data-tab="appearance"]'), `${row}: its sheet opened`);
+      assert.ok(pressedOpen, `${row}: pointed while it was open`);
+      assert.ok(!did.some(([n, s]) => ['choose', 'click', 'tick'].includes(n) && typeof s === 'string' && s.startsWith('[id="sheet-wagon"]') && /carrier|submit/.test(s)), `${row}: nothing changed or saved`);
+      assert.equal(wagon().sheet.rendered, false, `${row}: closed`);
+    } finally { w.restore(); }
+  }
+});
+
 test('no flag is written to a token outside the practice scene', async () => {
   const w = fakeWorld();
   try {

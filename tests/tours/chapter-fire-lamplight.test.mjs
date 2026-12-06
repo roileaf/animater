@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chapterById } from '../../scripts/tours/chapters.mjs';
 import { FIRE_LAMPLIGHT_STEPS } from '../../scripts/tours/chapter-fire-lamplight.mjs';
 import { fakeWorld, runTwice, applyUpdate } from '../helpers/tour-world.mjs';
-import { fakeHand, expectedOptions, assertCaptions, assertNoForbidden } from '../helpers/tour-chapter-checks.mjs';
+import { fakeHand, expectedOptions, assertCaptions, assertNoForbidden, pressesWhile } from '../helpers/tour-chapter-checks.mjs';
 
 const OPTIONS = () => FIRE_LAMPLIGHT_STEPS.filter((s) => s.kind === 'option');
 const SETUPS = () => FIRE_LAMPLIGHT_STEPS.filter((s) => s.kind === 'setup');
@@ -229,4 +229,17 @@ test('every step starts from plain lights, so Replay of the Flames step changes 
 
 test("no step's say repeats a setting hint", () => {
   assertCaptions(FIRE_LAMPLIGHT_STEPS);
+});
+
+test("Flames on fire lights first shows the torch's Flame buttons on its Light configuration, unchanged, then closes it", async () => {
+  const w = fireWorld();
+  try {
+    const seen = pressesWhile(w.hand, () => w.light('torch')?.sheet.rendered);
+    await OPTIONS().find((s) => s.row === 'lightFlames' && !s.field).show(w.hand, w.ctx);
+    const sheet = w.light('torch').sheet;
+    assert.ok(w.did.some(([n, s]) => n === 'click' && s === `[id="${sheet.id}"] nav [data-tab="animation"]`), 'on its Animation tab');
+    assert.ok(seen.includes(true), 'pointed while it was open');
+    assert.ok(!w.did.some(([n, s]) => n === 'click' && s.startsWith(`[id="${sheet.id}"]`) && /aria-label="Flame"/.test(s)), 'nothing clicked in it');
+    assert.equal(sheet.rendered, false, 'closed');
+  } finally { w.restore(); }
 });

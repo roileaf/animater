@@ -13,7 +13,7 @@
 import { ID } from "../core/model.mjs";
 import {
   read, here, waitFor, point, quietly, setting, tool, animaterControls,
-  practiceToken, resetPracticeTokens, selectOnly, releaseAll, tokenSheet, revealTab, tokenHud,
+  practiceToken, resetPracticeTokens, selectOnly, releaseAll, tokenSheet, revealTab, tokenHud, showField,
 } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, ensure, onField, closeSheet } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
@@ -231,7 +231,13 @@ const SETUP = [
     } },
 ];
 
-const opt = (row, field, demo, more = {}) => optionStep(TAB, row, field, demo, { stage, ...more });
+// Where a token is made a carrier, as the captions of Carriers and Carrier sounds say (Token configuration → Animater:
+// carrier): the practice wagon's sheet, its carrier kind pointed at, closed unsaved.
+const asCarrier = (hand, ctx) => showField(hand, ctx, wagonHere(ctx), { tab: "appearance", control: `select${FIELD("carrier")}`, mine: kit.mine(ctx) });
+const opt = (row, field, demo, more = {}) => optionStep(TAB, row, field, async (hand, ctx) => {
+  if (!field && (row === "carriers" || row === "carrierSounds")) await asCarrier(hand, ctx);
+  await demo(hand, ctx);
+}, { stage, ...more });
 
 const OPTIONS = [
   // The people button on the wagon's HUD goes with the switch: the hand points where it was, then at it again.

@@ -4,7 +4,7 @@ import { chapterById } from '../../scripts/tours/chapters.mjs';
 import { SUN_SHADOWS_STEPS } from '../../scripts/tours/chapter-sun-shadows.mjs';
 import { chapterSteps } from '../../scripts/shell/tour-chapter.mjs';
 import { fakeWorld, runTwice } from '../helpers/tour-world.mjs';
-import { fakeHand, expectedOptions, assertCaptions, assertNoForbidden } from '../helpers/tour-chapter-checks.mjs';
+import { fakeHand, expectedOptions, assertCaptions, assertNoForbidden, pressesWhile } from '../helpers/tour-chapter-checks.mjs';
 
 const OPTIONS = () => SUN_SHADOWS_STEPS.filter((s) => s.kind === 'option');
 const SETUPS = () => SUN_SHADOWS_STEPS.filter((s) => s.kind === 'setup');
@@ -223,4 +223,23 @@ test('the moon step plays nothing without a calendar module', async () => {
 
 test("no step's say repeats a setting hint", () => {
   assertCaptions(SUN_SHADOWS_STEPS);
+});
+
+test('Light through trees, Roof shadows and the Sun menu first show the configuration window their caption names, unchanged', async () => {
+  for (const [row, sheetOf, tab, field] of [
+    ['canopyLight', (w) => w.tile('oak').sheet, 'overhead', /sunlight/],
+    ['roofLight', (w) => w.tile('roof').sheet, 'overhead', /sunlight/],
+    ['sunMenu', (w) => w.scene.sheet, 'animater', /animater-sun|data-mode/],
+  ]) {
+    const w = sunWorld();
+    try {
+      const seen = pressesWhile(w.hand, () => w.sheets.some((s) => s.rendered && s.id !== 'none'));
+      await optionFor(row).show(w.hand, w.ctx);
+      const sheet = sheetOf(w);
+      assert.ok(w.did.some(([n, s]) => n === 'click' && s === `[id="${sheet.id}"] nav [data-tab="${tab}"]`), `${row}: on its ${tab} tab`);
+      assert.ok(seen.includes(true), `${row}: pointed while it was open`);
+      assert.ok(!w.did.some(([n, s]) => ['choose', 'click'].includes(n) && s.startsWith(`[id="${sheet.id}"]`) && field.test(s)), `${row}: nothing changed in it`);
+      assert.equal(sheet.rendered, false, `${row}: closed`);
+    } finally { w.restore(); }
+  }
 });

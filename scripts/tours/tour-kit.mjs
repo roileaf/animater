@@ -790,10 +790,13 @@ export async function showField(hand, ctx, document, { tab = "animater", control
   await inSheet(hand, ctx, document, { tab, mine }, async (root) => {
     let sel = null;
     for (let i = 0; i < 10 && !sel; i++) {
-      sel = list.map((s) => `${root} ${s}`).find((s) => here(s)) ?? null;
+      sel = list.find((s) => here(`${root} ${s}`)) ?? null;
       if (!sel) await hand.pause(100);
     }
-    if (sel && (await point(hand, sel))) await hand.pause(900);
+    if (!sel) return;
+    // (Animater's token fields land in whichever tab is active when the sheet draws: the tab holding it is opened.)
+    await revealTab(hand, root, sel);
+    if (await point(hand, `${root} ${sel}`)) await hand.pause(900);
   });
 }
 // One of a row of buttons, by its value ("" for the default).

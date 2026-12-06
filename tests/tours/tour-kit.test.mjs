@@ -1187,6 +1187,26 @@ test('showMarking with a missing section or control makes no press, throws nothi
   });
 });
 
+test("showField opens a document's sheet on its tab, points at the field without touching it, and closes it unsaved; a missing field gets no press", async () => {
+  const { showField } = await import('../../scripts/tours/tour-kit.mjs');
+  for (const present of [true, false]) {
+    const sheet = { id: 'TileConfig-t', rendered: false, async render() { sheet.rendered = true; }, async close() { sheet.rendered = false; } };
+    const ROOT = '[id="TileConfig-t"]', FIELD = 'select[name="flags.animater.sunlight"]';
+    const box = { getBoundingClientRect: () => ({ left: 10, top: 20, width: 40, height: 20 }), closest: () => null, parentElement: null, scrollIntoView() {} };
+    const document = { querySelector: (s) => (sheet.rendered && (s === ROOT || s === `${ROOT} [data-tab="overhead"]` || (present && s === `${ROOT} ${FIELD}`)) ? box : null), querySelectorAll: () => [] };
+    await withGlobals({ document }, async () => {
+      const { hand, did } = fakeHand();
+      const tracked = [];
+      await showField(hand, { track: (a) => tracked.push(a) }, { sheet }, { tab: 'overhead', control: FIELD });
+      assert.ok(did.some(([n, s]) => n === 'click' && s === `${ROOT} nav [data-tab="overhead"]`), 'on its tab');
+      assert.equal(did.filter(([n]) => n === 'press').length, present ? 1 : 0, present ? 'pointed once' : 'no press');
+      assert.ok(!did.some(([n, s]) => (n === 'click' || n === 'choose') && s === `${ROOT} ${FIELD}`), 'the field untouched');
+      assert.ok(tracked.includes(sheet), 'handed to the runner');
+      assert.equal(sheet.rendered, false, 'closed');
+    });
+  }
+});
+
 test('ground interpolates any numeric key', async () => {
   const { ground } = await import('../../scripts/tours/tour-kit.mjs');
   const { hand } = fakeHand();

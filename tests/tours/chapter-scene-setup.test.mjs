@@ -7,7 +7,7 @@ import { beginTour, endTour } from '../../scripts/shell/tour-session.mjs';
 import { installTourSettings } from '../../scripts/shell/tour-settings.mjs';
 import { Interrupted } from '../../scripts/ui/tour-engine.mjs';
 import { fakeWorld, runTwice } from '../helpers/tour-world.mjs';
-import { fakeHand, expectedOptions, assertCaptions, assertNoForbidden } from '../helpers/tour-chapter-checks.mjs';
+import { fakeHand, expectedOptions, assertCaptions, assertNoForbidden, pressesWhile } from '../helpers/tour-chapter-checks.mjs';
 
 const OPTIONS = () => SCENE_SETUP_STEPS.filter((s) => s.kind === 'option');
 const SETUPS = () => SCENE_SETUP_STEPS.filter((s) => s.kind === 'setup');
@@ -212,4 +212,17 @@ test("a hidden brush button is shown through ctx.set, and the GM's choice comes 
 
 test("no step's say repeats a setting hint", () => {
   assertCaptions(SCENE_SETUP_STEPS);
+});
+
+test("Handouts first shows the scene's own Handouts on its Scene configuration, unchanged, then closes it", async () => {
+  const w = sceneWorld();
+  try {
+    const { hand, did } = fakeHand();
+    const seen = pressesWhile(hand, () => w.scene.sheet.rendered);
+    await OPTIONS().find((s) => s.row === 'handoutArrival').show(hand, w.ctx);
+    assert.ok(did.some(([n, s]) => n === 'click' && s === '[id="SceneConfig-practice"] nav [data-tab="animater"]'), 'on its Animater tab');
+    assert.ok(seen.includes(true), 'pointed while it was open');
+    assert.ok(!did.some(([n, s]) => n === 'choose' && /flags\.animater\.handout"/.test(s)), 'never chosen');
+    assert.equal(w.scene.sheet.rendered, false, 'closed');
+  } finally { w.restore(); }
 });
