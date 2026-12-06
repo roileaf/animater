@@ -207,3 +207,28 @@ test('captions', () => {
     'With PF2e Combater, players also pick finishers for their strikes.',
   ]);
 });
+
+// Seen live: the practice player's preview played under the workspace, and its "Previewed Practice player's ..." notice
+// was still over the player's own workspace in the next step.
+test('the preview plays with the workspace hidden but for the press, and the next step starts without its notice', async () => {
+  const x = world({ gmWorkspace: true });
+  const wsEl = { style: { visibility: '' }, contains: (el) => /#animater-workspace/.test(el?.sel ?? '') };
+  x.over.foundry.applications.instances.get('animater-workspace').element = wsEl;
+  const seen = [];
+  const play = x.host.play;
+  x.host.play = async (r, local) => { seen.push(wsEl.style.visibility); return play(r, local); };
+  const { hand } = workspaceHand(x);
+  const pause = hand.pause;
+  hand.pause = async (n) => { if (n === 2500) seen.push(wsEl.style.visibility); return pause(n); };
+  beginTour('gm1');
+  try {
+    await withGlobals(x.over, async () => {
+      await PLAYERS_ANIMATIONS_STEPS[0].show(hand, x.ctx);
+      x.w.message = "Previewed Practice player's 'Practice: sparkle strike'.";
+      await PLAYERS_ANIMATIONS_STEPS[1].show(hand, x.ctx);
+    });
+  } finally { endTour(); }
+  assert.deepEqual(seen, ['', 'hidden'], 'seen for the press, hidden while it plays');
+  assert.equal(wsEl.style.visibility, '');
+  assert.equal(x.w.message, '', 'the notice from the step before is gone');
+});

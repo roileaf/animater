@@ -15,7 +15,7 @@
 // would show as the player's own), and put back at the step's end or the next step's start.
 import { PRACTICE_PLAYER_ID, seatAsPlayer, seatedAsPlayer } from "../shell/tour-player.mjs";
 import { practiceFinisher } from "../ui/finisher-tour.mjs";
-import { here, waitFor, point, quietly, read, values, settingsAside, workspaceAt, workspaceOf, WORKSPACE, enterStudio, onCanvas, aim } from "./tour-kit.mjs";
+import { here, waitFor, point, quietly, read, values, settingsAside, workspaceAt, workspaceOf, WORKSPACE, enterStudio, onCanvas, withPeek, aim, fieldBeside, settingsEdge } from "./tour-kit.mjs";
 import { recipeSurface } from "./chapter-recipe-studio.mjs";
 
 const ws = (sel) => `${WORKSPACE} ${sel}`;
@@ -95,7 +95,9 @@ function baseline(ctx, w) {
 const known = (ctx, w) => !!w && !!bases.get(ctx)?.has(w);
 
 // The workspace on `id`, tidied: what this play left on it goes first (so the page button is the GM's again), then
-// after the first touch the GM's own review too.
+// after the first touch the GM's own review too, and the notice a step before left (seen live: "Previewed Practice
+// player's ..." from the first step still over the player's own workspace in the next). The GM's own notice comes back
+// with their workspace when the tour ends (tour-kit keepGmWorkspace).
 async function open(hand, ctx, id) {
   const before = workspaceOf();
   if (known(ctx, before)) tidy(before);
@@ -104,6 +106,7 @@ async function open(hand, ctx, id) {
   if (!w) return null;
   baseline(ctx, w);
   tidy(w);
+  if (w.message) { w.message = ""; try { w.render?.(); } catch { /* closed */ } }
   return w;
 }
 
@@ -122,9 +125,13 @@ const SHOW = [
     await point(hand, ROW);
     if (!(await waitFor(hand, practice("player-preview"), 10))) return;
     aim(ctx);
-    // The click starts the preview (never awaited); it plays on the map with the windows over it hidden.
-    await hand.click(practice("player-preview"));
-    await onCanvas(() => hand.pause(2500));
+    // The click starts the preview (never awaited); it plays on the map with the windows over it hidden, the workspace
+    // peeking back only for the press, and the camera on Aria and Brute across the whole map.
+    await onCanvas(async () => {
+      await fieldBeside(ctx, settingsEdge());
+      await withPeek(practice("player-preview"), () => hand.click(practice("player-preview")));
+      await hand.pause(2500);
+    });
   }),
 ];
 
