@@ -86,17 +86,80 @@ test("the region step closes the region panel with its Close button, not the Del
   const step = WEATHER_STEPS.find((s) => s.kind === 'setup' && /Air/.test(s.say));
   const saved = { game: globalThis.game, document: globalThis.document };
   globalThis.game = { settings: { get: () => 1, set: async () => { throw new Error('direct'); } }, modules: { get: () => null } };
-  globalThis.document = { querySelector: () => ({}), querySelectorAll: () => [] };
-  const sheet = { id: 'RegionConfig-x', render: async () => {} };
+  // The kit's closePanel presses the Close button on the page itself: every element it is handed records the press.
+  const pressed = [];
+  globalThis.document = { querySelector: (sel) => ({ click: () => pressed.push(sel) }), querySelectorAll: () => [] };
+  let closed = 0;
+  const sheet = { id: 'RegionConfig-x', render: async () => {}, get rendered() { return closed === 0; }, close: async () => { closed++; } };
   const scene = { regions: [{ name: 'Animater practice grove' }, { name: 'Animater practice hollow', sheet }], flags: {} };
-  const ctx = { scene, set: async () => {}, clock: () => {}, openSettings: async () => null, track: (a) => a };
+  const tracked = [];
+  const ctx = { scene, set: async () => {}, clock: () => {}, openSettings: async () => null, track: (a) => { tracked.push(a); return a; } };
   try {
     const { hand, did } = fakeHand();
     await step.show(hand, ctx);
-    const closes = did.filter(([name, sel]) => name === 'click' && /an-rp-close/.test(sel));
-    assert.equal(closes.length, 1);
-    assert.equal(pick(closes[0][1]), 'Close');
+    assert.ok(did.some(([name, sel]) => name === 'choose' && /Weather here/.test(sel)), 'the Air section is worked');
+    assert.equal(did.filter(([name, sel]) => name === 'click' && /an-rp-close/.test(sel)).length, 0, 'the hand presses none of the head buttons');
+    const closes = pressed.filter((sel) => /an-rp-close/.test(sel));
+    assert.ok(closes.length >= 1, 'the panel is closed');
+    for (const sel of closes) assert.equal(pick(sel), 'Close');
+    // Handed to the runner (the sheet and the panel's closer), so a Stop mid-step still closes both.
+    assert.ok(tracked.includes(sheet), 'the region sheet is handed to the runner');
+    assert.ok(tracked.some((t) => typeof t?.close === 'function' && t !== sheet), 'the panel closer is handed to the runner');
+    assert.ok(closed >= 1, 'the region sheet is closed after the panel opens');
   } finally { Object.assign(globalThis, saved); if (saved.document === undefined) delete globalThis.document; }
+});
+
+test("the scene's Weather block step hands the scene sheet to the runner and closes it however it ends", async () => {
+  const step = WEATHER_STEPS.find((s) => s.kind === 'setup' && /Weather<\/b> block/.test(s.say));
+  const saved = { game: globalThis.game, document: globalThis.document };
+  globalThis.game = { settings: { get: () => 1, set: async () => { throw new Error('direct'); } }, modules: { get: () => null } };
+  globalThis.document = { querySelector: () => ({}), querySelectorAll: () => [] };
+  let closed = 0;
+  const sheet = { id: 'SceneConfig-x', render: async () => {}, get rendered() { return closed === 0; }, close: async () => { closed++; } };
+  const scene = { regions: [{ name: 'Animater practice grove' }], flags: {}, sheet, update: async () => scene };
+  const tracked = [];
+  const ctx = { scene, set: async () => {}, clock: () => {}, openSettings: async () => null, track: (a) => { tracked.push(a); return a; } };
+  try {
+    const { hand } = fakeHand();
+    hand.tick = async () => { throw new Error('cut'); };
+    await assert.rejects(step.show(hand, ctx), /cut/);
+    assert.ok(tracked.includes(sheet), 'tracked as it opens');
+    assert.equal(closed, 1, 'closed even though the step was cut short');
+  } finally { Object.assign(globalThis, saved); if (saved.document === undefined) delete globalThis.document; }
+});
+
+test('the captions that name a place get their moment: the scene rows and the Weather panel slider', async () => {
+  const saved = { game: globalThis.game, document: globalThis.document, foundry: globalThis.foundry };
+  globalThis.game = { settings: { get: () => 1, set: async () => { throw new Error('direct'); } }, modules: { get: () => null } };
+  // Everything shows and has room on screen, so the hand points at the first choice of each list.
+  globalThis.document = { querySelector: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }) }), querySelectorAll: () => [] };
+  const closedApps = [];
+  globalThis.foundry = { applications: { instances: new Map([['animater-weather', { id: 'animater-weather', close: () => closedApps.push('animater-weather') }]]) } };
+  const sheet = { id: 'SceneConfig-x', render: async () => {}, rendered: false };
+  const scene = { regions: [{ name: 'Animater practice grove' }], flags: {}, sheet, update: async () => scene };
+  const ctx = { scene, set: async () => {}, clock: () => {}, openSettings: async () => null, track: (a) => a };
+  const pointedIn = async (field) => {
+    const moved = [];
+    const { hand } = fakeHand();
+    const find = hand.moveTo;
+    hand.moveTo = async (...a) => { moved.push(a); return find(...a); };
+    // point() reveals by selector: record which selectors were pointed at through querySelector calls after a move.
+    const seen = [];
+    globalThis.document.querySelector = (sel) => { seen.push(sel); return { getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }) }; };
+    await WEATHER_STEPS.find((s) => s.kind === 'option' && s.field === field).show(hand, ctx);
+    return { moved: moved.length, seen };
+  };
+  try {
+    const falls = await pointedIn('weatherFallsDown');
+    assert.ok(falls.moved > 0 && falls.seen.some((s) => s.includes('[data-scene-row="fallsDown"] select')), 'Rain and snow fall in Scene configuration');
+    const storm = await pointedIn('stormSceneDarkness');
+    assert.ok(storm.seen.some((s) => s.includes('[data-scene-row="stormDarkOff"] [data-scene-switch]')), 'Storms darken the scene in Scene configuration');
+    const gloom = await pointedIn('cloudDarkness');
+    assert.ok(gloom.seen.some((s) => s.includes('#animater-weather [data-tune="gloom"]')), 'Storm darkness in the Weather panel');
+    const fade = await pointedIn('weatherFade');
+    assert.ok(fade.seen.some((s) => s.includes('#animater-weather [data-tune="amount"]')), 'a Weather panel slider');
+    assert.ok(closedApps.includes('animater-weather'), 'the Weather panel is closed again');
+  } finally { Object.assign(globalThis, saved); for (const k of ['document', 'foundry']) if (saved[k] === undefined) delete globalThis[k]; }
 });
 
 test('the Weather panels a setup step opens are handed to the runner, to close with the tour', async () => {

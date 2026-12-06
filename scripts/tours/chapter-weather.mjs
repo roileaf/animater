@@ -9,7 +9,12 @@
 import { ID } from "../core/model.mjs";
 import { freshDecor } from "../engines/motion/decor-regions.mjs";
 import { tuneTouched } from "../engines/motion/weather-tune.mjs";
-import { read, here, waitFor, point, settingsAside, quietly, setting, offAndOn, values, tool, animaterControls, closeApp, appOpen, sheetTab, practiceRegion, paced, ground, CLEAR, RAIN, STORM, SNOW, OVERCAST, WINDY, BREEZE, WARM } from "./tour-kit.mjs";
+import { read, here, point, settingsAside, quietly, setting, offAndOn, values, tool, animaterControls, showTools, closeApp, appOpen, inSheet, panelOn, openSection, showField, practiceRegion, paced, ground, CLEAR, RAIN, STORM, SNOW, OVERCAST, WINDY, BREEZE, WARM } from "./tour-kit.mjs";
+import { turns } from "./tour-demo.mjs";
+
+// This chapter's turn guard: a step's late finally (a sheet or panel closed after a Stop or Next) acts only while its
+// run is still current.
+const kit = turns();
 
 // The weathers the demos show live in tour-kit; the creature chapters still take these two from here.
 export { CLEAR, RAIN };
@@ -29,6 +34,7 @@ const hollow = (ctx) => region(ctx, HOLLOW, { shapes: [rect(1200, 1100, 700, 500
 // Every demo starts from the same quiet afternoon: the scene with no weather, wind or climate of its own (a setup step
 // may have set some), the grove there, weather easing in quickly, then the hour, season, weather and ground given.
 async function stage(ctx, clock = {}) {
+  kit.begin(ctx);
   const own = ctx.scene?.flags?.[ID] ?? {};
   if (ctx.scene?.weather || own.weatherOff || tuneTouched(own.weatherTune) || own.wind || own.windFrom || own.cold) {
     await ctx.scene.update?.({ weather: "", [`flags.${ID}.weatherOff`]: false, [`flags.${ID}.weatherTune`]: null, [`flags.${ID}.wind`]: "", [`flags.${ID}.windFrom`]: "", [`flags.${ID}.cold`]: "" });
@@ -56,6 +62,20 @@ async function pickWeather(hand, panel, family, id) {
   await hand.click(`${panel} [data-action="setFamily"][data-family="${family}"]`);
   await hand.click(`${panel} [data-action="setWeather"][data-weather="animater.${id}"]`);
 }
+// The scene's Weather panel opened from its button (shown through the layer), the hand on the first of `list` that
+// shows, then the panel closed however the step ends, while the run is current. Nothing is set.
+async function weatherPanelAt(hand, ctx, list) {
+  const mine = kit.mine(ctx);
+  try {
+    await showTools(ctx, ["toolWeather"]);
+    await animaterControls(hand);
+    if (!here(tool("animaterWeather"))) return;
+    await hand.click(tool("animaterWeather"));
+    if (!(await appOpen(hand, ctx, `${ID}-weather`))) return;
+    const sel = list.find((s) => here(s));
+    if (sel && (await point(hand, sel))) await hand.pause(900);
+  } finally { if (mine()) await closeApp(`${ID}-weather`); }
+}
 // ---- the chapter
 const SHOW = [
   { kind: "show", say: "Rain sweeps across the practice field, puddles gather and the light dims under the cloud.",
@@ -72,6 +92,7 @@ const SETUP = [
   { kind: "setup", say: "Rain picked in the <b>Weather</b> panel, tuned and kept as a preset. The panel opens from the Animater controls.",
     show: async (hand, ctx) => {
       await stage(ctx);
+      await showTools(ctx, ["toolWeather"]);
       await animaterControls(hand);
       await hand.click(tool("animaterWeather"));
       if (!(await appOpen(hand, ctx, `${ID}-weather`))) return;
@@ -87,6 +108,7 @@ const SETUP = [
   { kind: "setup", say: "Snow set for <b>all scenes</b> gives way to this scene's own rain.",
     show: async (hand, ctx) => {
       await stage(ctx);
+      await showTools(ctx, ["toolWeather"]);
       await animaterControls(hand);
       await hand.click(tool("animaterWeatherAll"));
       if (!(await appOpen(hand, ctx, `${ID}-all-weather`))) return;
@@ -105,7 +127,8 @@ const SETUP = [
   { kind: "setup", say: "The <b>Clouds</b> button takes the clouds off the map and puts them back, for everyone.",
     show: async (hand, ctx) => {
       await stage(ctx, { weather: OVERCAST });
-      await animaterControls(hand);
+      await showTools(ctx, ["toolClouds"]);
+      await animaterControls(hand, "animaterClouds");
       await hand.pause(1200);
       await hand.click(tool("animaterClouds"));
       await hand.pause(2000);
@@ -115,45 +138,49 @@ const SETUP = [
   { kind: "setup", say: "The scene's own sheet keeps its <b>Weather</b> block on the Animater tab.",
     show: async (hand, ctx) => {
       await stage(ctx);
-      const root = await sheetTab(hand, ctx.scene?.sheet);
-      if (!root) return;
-      const row = (key) => `${root} [data-scene-row="${key}"]`;
-      await hand.tick(`${row("weatherOff")} [data-scene-switch]`);
-      await hand.pause(600);
-      await hand.tick(`${row("weatherOff")} [data-scene-switch]`);
-      await hand.choose(`${row("wind")} select[name="flags.${ID}.wind"]`, "gale");
-      await hand.choose(`${row("cold")} select[name="flags.${ID}.cold"]`, "cold");
-      await point(hand, `${row("seasonGround")} select`);
-      await hand.pause(1200);
-      try { await ctx.scene.sheet.close(); } catch { /* closed */ }
+      // Handed to the runner as it opens, and closed unsaved however the step ends (while this run is current).
+      await inSheet(hand, ctx, ctx.scene, { tab: "animater", mine: kit.mine(ctx) }, async (root) => {
+        const row = (key) => `${root} [data-scene-row="${key}"]`;
+        await hand.tick(`${row("weatherOff")} [data-scene-switch]`);
+        await hand.pause(600);
+        await hand.tick(`${row("weatherOff")} [data-scene-switch]`);
+        await hand.choose(`${row("wind")} select[name="flags.${ID}.wind"]`, "gale");
+        await hand.choose(`${row("cold")} select[name="flags.${ID}.cold"]`, "cold");
+        await point(hand, `${row("seasonGround")} select`);
+        await hand.pause(1200);
+      });
     } },
   { kind: "setup", say: "A region can have weather of its own in its <b>Air</b> section: snow falls in this hollow while it rains on the rest.",
     show: async (hand, ctx) => {
       await stage(ctx, { weather: RAIN });
       const practice = await hollow(ctx);
-      const root = await sheetTab(hand, practice?.sheet);
-      if (!root) return;
-      await hand.click(`${root} [data-animater-open-panel]`);
-      const air = `.an-region-panel [data-section="air"]`;
-      if (!(await waitFor(hand, air))) return;
-      if (here(`${air}[data-open="false"]`)) await hand.click(`${air} .an-rp-title`);
-      await hand.choose(`${air} select[aria-label="Weather here"]`, "snow");
-      await hand.pause(3000);
-      await hand.choose(`${air} select[aria-label="Weather here"]`, "");
-      await hand.click('.an-region-panel .an-rp-close[aria-label="Close"]');
+      // The panel opened from the region's sheet as a GM opens it, handed to the runner, and closed by its own Close
+      // button however the step ends (while this run is current).
+      await panelOn(hand, ctx, practice, { mine: kit.mine(ctx) }, async () => {
+        if (!(await openSection(hand, "air"))) return;
+        const air = `.an-region-panel [data-section="air"]`;
+        await hand.choose(`${air} select[aria-label="Weather here"]`, "snow");
+        await hand.pause(3000);
+        await hand.choose(`${air} select[aria-label="Weather here"]`, "");
+      });
     } },
 ];
 
 // One step per row of the Weather & seasons tab and per extra, in the window's order.
 const OPTIONS = [
   option("weatherOnMap", null, (hand, ctx) => offAndOn(hand, ctx, "weatherOnMap"), { clock: { weather: RAIN } }),
+  // "Each scene can say otherwise in its own configuration": Scene configuration → Animater → Rain and snow fall
+  // (under Weather on this scene, which is pointed at instead when it folds the row away), closed unsaved.
   option("weatherOnMap", "weatherFallsDown", async (hand, ctx) => {
+    await showField(hand, ctx, ctx.scene, { control: [`[data-scene-row="fallsDown"] select`, `[data-scene-row="weatherOff"] [data-scene-switch]`], mine: kit.mine(ctx) });
     await setting(hand, ctx, "weatherFallsDown", true);
     await hand.pause(2400);
     await setting(hand, ctx, "weatherFallsDown", false);
     await hand.pause(2400);
   }, { clock: { weather: STORM } }),
+  // The caption's "A slider being dragged in the Weather panel": one of its sliders pointed at, the panel closed again.
   option("weatherOnMap", "weatherFade", async (hand, ctx) => {
+    await weatherPanelAt(hand, ctx, [`${PANEL} [data-tune="amount"]`, `${PANEL} input[type="range"]`]);
     await setting(hand, ctx, "weatherFade", 0);
     ctx.clock({ weather: RAIN });
     await hand.pause(2000);
@@ -170,8 +197,16 @@ const OPTIONS = [
   }),
   option("weatherClouds", null, (hand, ctx) => offAndOn(hand, ctx, "weatherClouds"), { clock: { weather: OVERCAST } }),
   option("weatherLight", null, (hand, ctx) => offAndOn(hand, ctx, "weatherLight"), { clock: { weather: STORM } }),
-  option("weatherLight", "cloudDarkness", (hand, ctx) => values(hand, ctx, "cloudDarkness", [0.9, 0.1]), { clock: { weather: STORM } }),
-  option("weatherLight", "stormSceneDarkness", (hand, ctx) => values(hand, ctx, "stormSceneDarkness", [true, false], 2600), { clock: { weather: STORM } }),
+  // "A scene can say otherwise in the Weather panel": its Storm darkness slider, pointed at, the panel closed again.
+  option("weatherLight", "cloudDarkness", async (hand, ctx) => {
+    await weatherPanelAt(hand, ctx, [`${PANEL} [data-tune="gloom"]`, `${PANEL} [data-row="gloom"]`]);
+    await values(hand, ctx, "cloudDarkness", [0.9, 0.1]);
+  }, { clock: { weather: STORM } }),
+  // "A scene can opt out in its configuration": Scene configuration → Animater → Storms darken the scene, closed unsaved.
+  option("weatherLight", "stormSceneDarkness", async (hand, ctx) => {
+    await showField(hand, ctx, ctx.scene, { control: [`[data-scene-row="stormDarkOff"] [data-scene-switch]`, `[data-scene-row="weatherOff"] [data-scene-switch]`], mine: kit.mine(ctx) });
+    await values(hand, ctx, "stormSceneDarkness", [true, false], 2600);
+  }, { clock: { weather: STORM } }),
   option("lightningFlashes", null, (hand, ctx) => offAndOn(hand, ctx, "lightningFlashes", { off: 2500, on: 3500 }), { clock: { weather: STORM } }),
   option("lightningFlashes", "lightningFlashStrength", (hand, ctx) => values(hand, ctx, "lightningFlashStrength", [0.2, 1], 3500), { clock: { weather: STORM } }),
   option("weatherSounds", null, (hand, ctx) => offAndOn(hand, ctx, "weatherSounds"), { clock: { weather: RAIN } }),
