@@ -239,3 +239,26 @@ test("Arrival first shows the scene's own Arrival on its Scene configuration, un
     assert.equal(w.scene.sheet.rendered, false, 'closed');
   } finally { w.restore(); }
 });
+
+// Roi: "fix what needs fixing". The Painted walls hint named a Scene configuration field that never existed; walls are
+// painted by the material each one is given. The step shows that place: the wall's own sheet, its Material.
+test('the painted walls step shows where a wall is given its material, and the hint names that place', async () => {
+  const { readFileSync } = await import('node:fs');
+  const main = readFileSync(new URL('../../scripts/main.mjs', import.meta.url), 'utf8');
+  const at = main.indexOf('skyPair("paintedWalls"'), hint = main.slice(at, at + 1200);
+  assert.ok(!hint.includes("Paint this map's walls"), 'no field that does not exist');
+  assert.ok(hint.includes("a wall's own configuration") && hint.includes('Walls tab'), 'the places a material is set');
+  assert.ok(hint.includes('Walls without a material stay as Foundry draws them.'));
+  const w = sceneWorld();
+  try {
+    const { hand, did } = fakeHand();
+    const seen = pressesWhile(hand, () => w.wall()?.sheet?.rendered === true);
+    const step = OPTIONS().find((s) => keyOf(s) === 'paintedWalls');
+    await step.show(hand, w.ctx);
+    const wall = w.wall();
+    assert.ok(wall.sheet.renders.length >= 1, "the wall's sheet is opened");
+    assert.ok(seen.includes(true), 'its Material pointed at while it was open');
+    assert.equal(wall.sheet.rendered, false, 'and closed again');
+    assert.ok(!did.some(([n, s]) => n === 'choose' && /flags\.animater\.material"/.test(s)), 'never chosen');
+  } finally { w.restore(); }
+});

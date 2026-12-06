@@ -218,10 +218,12 @@ const OPTIONS = [
       await hand.pause(on ? 2200 : 1800);
     });
   }),
-  // The brick wall, painted and then plain.
+  // The brick wall, painted and then plain. First where its material is set (the caption's "a wall's own
+  // configuration"): the wall's sheet, its Material pointed at, closed unsaved.
   opt("paintedWalls", null, async (hand, ctx) => {
     const wall = await wallHere(ctx);
     if (wall && wall.flags?.[ID]?.material !== "brick") await paint(wall, "brick");
+    await showField(hand, ctx, wall, { tab: null, control: `select${FIELD("material")}`, mine: kit.mine(ctx) });
     await offOn(hand, ctx, "paintedWalls", (on) => onField(() => hand.pause(on ? 2600 : 2000)));
   }),
 ];
