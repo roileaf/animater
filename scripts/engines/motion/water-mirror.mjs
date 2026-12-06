@@ -46,6 +46,11 @@ const copyOnWater = (foot, way, width, tall, areas, rough) => {
 // The ways a copy can fall: down the map, up it, and to either side. Each water it reaches shows its own copy.
 export const MIRROR_WAYS = Object.freeze([{ x: 0, y: 1 }, { x: 0, y: -1 }, { x: 1, y: 0 }, { x: -1, y: 0 }].map((w) => Object.freeze(w)));
 
+// How much of a token is above the water, so how strongly its copy shows (pure, 0-1). `sunk` how far down the
+// submerged look has eased it (0-1), when that look is following it; else `below` (under the level's floor, so under
+// the water it swims in) hides the copy outright. A creature under the surface has no reflection on it.
+export const surfaceShare = ({ sunk = null, below = false } = {}) => (Number.isFinite(sunk) ? 1 - Math.min(1, Math.max(0, sunk)) : below ? 0 : 1);
+
 // How a token is turned as Foundry draws it (pure, radians): its rotation, or none when Lock Rotation is on.
 export const tokenTurn = (doc) => (doc?.lockRotation ? 0 : (Number(doc?.rotation) || 0) * Math.PI / 180);
 

@@ -169,7 +169,7 @@ import { weaponCategories } from "./systems/weapon-categories.mjs";
 import { beachKeepOff, createCoast, shoreAt, shoreField, tideLevel } from "./engines/motion/coast.mjs";
 import { PLACE_VOLUME, THROUGH_WALL, calmSeaShare, placeHeard, placeHeardLouds, fallLoudness, spotsHeard, placeFile } from "./engines/motion/place-sounds.mjs";
 import { createWaterfalls } from "./engines/motion/waterfall.mjs";
-import { createWaterMirror, waterStillness, tokenTurn as mirrorTokenTurn, createRingPictures, mirrorSize } from "./engines/motion/water-mirror.mjs";
+import { createWaterMirror, waterStillness, tokenTurn as mirrorTokenTurn, createRingPictures, mirrorSize, surfaceShare } from "./engines/motion/water-mirror.mjs";
 import { createAftermath, bodyStage } from "./engines/motion/aftermath.mjs";
 import { createTownLife, lightsOutAt } from "./engines/motion/town-life.mjs";
 import { dayShift, chorusGap, chorusSpot } from "./engines/motion/day-shift.mjs";
@@ -7766,13 +7766,15 @@ const tickWater = (seconds) => {
     const seen = mirrorSeen(), still = !rings && !carrierTokens.length && seen === mirrorSeenKey && now - mirrorSeenAt < 1000;
     if (!still) {
     mirrorSeenKey = seen; mirrorSeenAt = now;
-    const ringed = new Set();
-    const tokens = (canvas.tokens?.placeables ?? []).filter((t) => t.visible && t.mesh && !t.mesh.destroyed && t.mesh.texture?.valid).map((t) => {
+    const ringed = new Set(), floor = canvas.level?.elevation?.base ?? 0, onView = canvas.level?.id;
+    // (Under the water: no copy on its surface, faded as it dives or surfaces. water-mirror.mjs surfaceShare.)
+    const above = (t) => { const d = t.document; return surfaceShare({ sunk: waterSink.has(d?.id) ? waterSink.depth(d.id) : null, below: (onView === undefined || d?.level === undefined || d.level === onView) && (d?.elevation ?? 0) < floor }); };
+    const tokens = (canvas.tokens?.placeables ?? []).filter((t) => t.visible && t.mesh && !t.mesh.destroyed && t.mesh.texture?.valid && above(t) > 0).map((t) => {
       let pic = null; if (rings) { try { pic = mirrorRings.of(t); } catch { pic = null; } if (pic) ringed.add(t.id); }
       const worn = wornLook(t); if (worn) { const off = wornOffset(t, worn); pic = { texture: worn.texture, x: t.mesh.position.x + off.ox, y: t.mesh.position.y + off.oy, w: Math.abs(worn.width), h: Math.abs(worn.height) }; }
       // (Placed by its squares, drawn as big as its picture: water-mirror.mjs mirrorSize. A picture of its own, a ring
       // or a painted carrier, already says its size.)
-      return { id: t.id, texture: pic?.texture ?? t.mesh.texture, x: pic?.x ?? t.mesh.position.x, y: pic?.y ?? t.mesh.position.y, liveX: t.mesh.position.x, liveY: t.mesh.position.y, live: t.mesh.position, dry: mirrorDryOf(t), w: pic?.w ?? t.w, h: pic?.h ?? t.h, rotation: mirrorTokenTurn(t.document), alpha: t.mesh.alpha, drawn: pic ? null : mirrorSize({ w: t.w, h: t.h, mesh: t.mesh }) };
+      return { id: t.id, texture: pic?.texture ?? t.mesh.texture, x: pic?.x ?? t.mesh.position.x, y: pic?.y ?? t.mesh.position.y, liveX: t.mesh.position.x, liveY: t.mesh.position.y, live: t.mesh.position, dry: mirrorDryOf(t), w: pic?.w ?? t.w, h: pic?.h ?? t.h, rotation: mirrorTokenTurn(t.document), alpha: t.mesh.alpha * above(t), drawn: pic ? null : mirrorSize({ w: t.w, h: t.h, mesh: t.mesh }) };
     });
     mirrorRings.keep(ringed);
     const moonOut = sunNow?.moon && Number(sunNow.strength) > 0.05;

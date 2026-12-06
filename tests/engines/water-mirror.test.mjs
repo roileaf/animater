@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mirrorOf, mirrorsOf, tileMirrors, mirrorWobble, nearestFirst, lampGlints, moonGlints, GLINT_REACH, colorOf, MAX_MIRRORS, MAX_COLUMNS, createWaterMirror, WATER_MIRROR_SHADER, tokenTurn, createRingPictures } from '../../scripts/engines/motion/water-mirror.mjs';
+import { mirrorOf, mirrorsOf, tileMirrors, mirrorWobble, nearestFirst, lampGlints, moonGlints, GLINT_REACH, colorOf, MAX_MIRRORS, MAX_COLUMNS, createWaterMirror, WATER_MIRROR_SHADER, tokenTurn, createRingPictures, surfaceShare } from '../../scripts/engines/motion/water-mirror.mjs';
 import { readFileSync } from 'node:fs';
 
 // The same player: "Can you add a dynamic ring reflection feature?" Roi: "whole token but as a setting defaulted to off".
@@ -506,7 +506,7 @@ test('a token mirrors as big as its picture is drawn, not as big as its squares'
   const draws = src.slice(src.indexOf('const span = (c.span ?? c.h) * w.stretch;'));
   assert.ok(!/way\.x \* tall \/ 2/.test(draws.slice(0, 700)), 'the sprite is not placed by its drawn length');
   const main = readFileSync(new URL('../../scripts/main.mjs', import.meta.url), 'utf8');
-  assert.match(main, /w: pic\?\.w \?\? t\.w, h: pic\?\.h \?\? t\.h, rotation: mirrorTokenTurn\(t\.document\), alpha: t\.mesh\.alpha, drawn: pic \? null : mirrorSize\(\{ w: t\.w, h: t\.h, mesh: t\.mesh \}\) \};/);
+  assert.match(main, /w: pic\?\.w \?\? t\.w, h: pic\?\.h \?\? t\.h, rotation: mirrorTokenTurn\(t\.document\), alpha: t\.mesh\.alpha \* above\(t\), drawn: pic \? null : mirrorSize\(\{ w: t\.w, h: t\.h, mesh: t\.mesh \}\) \};/);
   assert.match(main, /mix\(t\.w\); mix\(t\.h\); mix\(m\.width\); mix\(m\.height\);/, 'and a change of scale is noticed at once');
 });
 
@@ -546,4 +546,19 @@ test('a reflection is a mirror image across the water\'s edge, whichever side th
   assert.ok(overSideToSide.length >= 1, 'the one with water beside it');
   assert.ok(shown.every((s) => s.rotation === 0), 'none turned round or laid on its side');
   assert.ok(shown.every((s) => !(s.scale.x < 0 && s.scale.y < 0)), 'none turned over both ways');
+});
+
+// Roi: "do we show reflection for submerged tokens? thats a bug". A creature under the water has no copy on its surface.
+test('a token under the water casts no copy; one diving or surfacing fades with how far down it is', () => {
+  assert.equal(surfaceShare({}), 1);
+  assert.equal(surfaceShare({ below: false }), 1);
+  assert.equal(surfaceShare({ below: true }), 0);
+  assert.equal(surfaceShare({ sunk: 1, below: true }), 0);
+  assert.equal(surfaceShare({ sunk: 0.25, below: true }), 0.75);
+  assert.equal(surfaceShare({ sunk: 0.6, below: false }), 0.4);
+  assert.equal(surfaceShare({ sunk: 0, below: true }), 1);
+  assert.equal(surfaceShare({ sunk: 2 }), 0);
+  const main = readFileSync(new URL('../../scripts/main.mjs', import.meta.url), 'utf8');
+  assert.ok(main.includes('t.mesh.texture?.valid && above(t) > 0)'), 'a token wholly under the water is left out');
+  assert.ok(main.includes('surfaceShare({ sunk: waterSink.has(d?.id) ? waterSink.depth(d.id) : null, below:'), 'its share goes by the submerged look as it eases');
 });
