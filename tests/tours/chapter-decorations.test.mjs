@@ -340,3 +340,21 @@ test('the Decorations section marks its brush and repair buttons', async () => {
     assert.deepEqual([brushed, repaired], [[doc], [doc]]);
   });
 });
+
+// Seen live: trees laid at the bar's top edge, half behind it, the tokens gone off the top of the screen.
+test('a bar step frames what it lays with the tokens before its strokes', async () => {
+  const w = decorWorld();
+  const log = [];
+  w.canvas.animatePan = async (t) => { log.push(['pan', t]); };
+  const view = w.canvas.app.view, dispatch = view.dispatchEvent.bind(view);
+  view.dispatchEvent = (e) => { if (e.type === 'pointerdown') log.push(['down', e]); return dispatch(e); };
+  try {
+    await DECORATIONS_STEPS[1].show(w.hand, w.ctx);
+    const firstDown = log.findIndex(([k]) => k === 'down');
+    assert.ok(firstDown > 0, 'a stroke went out');
+    // The stage's frame, then the step's own look at the strokes and the tokens before the first press.
+    const pans = log.slice(0, firstDown).filter(([k]) => k === 'pan');
+    assert.ok(pans.length >= 2, 'framed before the stroke');
+    assert.ok(Number.isFinite(pans.at(-1)[1].scale), 'at a zoom that fits them');
+  } finally { w.restore(); }
+});

@@ -15,7 +15,8 @@
 // while this screen shows the practice scene. Never pressed: a click on the map while Lift from map is picked (it cuts a
 // picture out of the map and uploads it), the "Yours" pictures, Model edges, and the prefab actions.
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, piece, frame, spot, gesture, keyTo, showTools, openBrushBar, closeBrushBar, brushBarOurs, trackBrushBar, onPractice, api, panelOn, freshField, openSection, panelSeg, dialogOpen, BRUSH_BAR, PANEL } from "./tour-kit.mjs";
+import { here, waitFor, point, piece, frame, spot, gesture, keyTo, showTools, openBrushBar, closeBrushBar, brushBarOurs, trackBrushBar, onPractice, api, panelOn, freshField, openSection, panelSeg, dialogOpen, lookAt, mapSpan, settingsEdge, toScreen, BRUSH_BAR, PANEL } from "./tour-kit.mjs";
+import { strokeView } from "./chapter-map-painting.mjs";
 import { demoKit, clickIf, chooseIf, onField } from "./tour-demo.mjs";
 import { freshDecor } from "../engines/motion/decor-regions.mjs";
 import { setBrushLift, brushChoices } from "../ui/decor-brush-bar.mjs";
@@ -52,10 +53,34 @@ async function ctrlClick(hand, sel) {
   await hand.pause(600);
 }
 
+// ---- the camera on what is laid
+// The bar covers the bottom of the screen and the top bars the top: strokes aimed near a frame's edge laid their trees at
+// the bar's top edge, half behind it, with the tokens gone off the top (seen live). The squares a stroke goes through are
+// framed first in the open band between them, as the Map painting chapter frames its own (strokeView there): the camera
+// moves only when a square is outside it; `whole: true` frames them anyway (a step's opening look at all it will lay).
+const TOP = 130;
+function openBand() {
+  const h = globalThis.innerHeight ?? 900, r = here(BRUSH_BAR)?.getBoundingClientRect?.();
+  return { top: TOP, bottom: r && r.height > 0 && r.top > TOP + 200 ? r.top - 16 : h };
+}
+const boxOf = (points) => (points.length ? { x0: Math.min(...points.map((p) => p.x)), y0: Math.min(...points.map((p) => p.y)), x1: Math.max(...points.map((p) => p.x)), y1: Math.max(...points.map((p) => p.y)) } : null);
+async function inView(ctx, squares, { whole = false } = {}) {
+  if (!onPractice(ctx) || !squares?.length) return;
+  const points = squares.map(([col, row]) => spot(col, row));
+  const shown = whole ? null : points.map(toScreen);
+  const view = strokeView({
+    scene: boxOf(points), screen: shown && shown.every(Boolean) ? boxOf(shown) : null,
+    span: mapSpan(settingsEdge()), band: openBand(), scale: globalThis.canvas?.stage?.scale?.x || 0.7,
+    h: globalThis.innerHeight ?? 900, grid: ctx.scene?.grid?.size ?? 100,
+  });
+  if (view) await lookAt(ctx, { x: view.x, y: view.y }, { scale: view.scale, ms: 500 });
+}
+
 // ---- the map, only while it is the practice scene's
-// Never while Lift from map is remembered: a press would cut the map's picture out and upload it.
+// Never while Lift from map is remembered: a press would cut the map's picture out and upload it. Framed first (inView).
 async function stroke(hand, ctx, squares, opts = {}) {
   if (!onPractice(ctx) || brushChoices().lift === true) return false;
+  await inView(ctx, squares);
   await gesture(hand, squares.map(([col, row]) => spot(col, row)), { ms: 1200, ...opts });
   await hand.pause(500);
   return true;
@@ -163,9 +188,11 @@ const SHOW = [
 ];
 
 const PANEL_SEL = (sel) => `${PANEL} ${sel}`;
+// Aria (square 7, 6) and Brute (12, 6), kept in frame with what a step lays beside the meadow.
+const TOKENS = [[7, 6], [12, 6]];
 const SETUP = [
   barStep("Five places, each with its own kinds; search them, or Ctrl-click to paint a mix.", async (hand, ctx) => {
-    await frame(ctx, 19, 5, 0.7);
+    await inView(ctx, [[15, 3], [19, 5], ...TOKENS], { whole: true });
     if (!(await decorTab(hand))) return;
     for (const place of ["town", "indoor", "water", "cave", "surface"]) { await chooseIf(hand, inBar("[data-place]"), place); await hand.pause(700); }
     // Enter in the search picks the first kind left: the search listens for it itself.
@@ -177,30 +204,30 @@ const SETUP = [
       await hand.pause(700);
     }
     await ctrlClick(hand, inBar('[data-kind="birch"]'));
-    await stroke(hand, ctx, [[16, 3], [22, 6]]);
+    await stroke(hand, ctx, [[15, 3], [19, 5]]);
   }),
   barStep("How much it lays, how big and tall, and which way it faces.", async (hand, ctx) => {
-    await frame(ctx, 21, 11, 0.6);
+    await inView(ctx, [[15, 8], [23, 13], ...TOKENS], { whole: true });
     if (!(await decorTab(hand))) return;
-    if (await setBar(hand, '[data-slider="thick"]', 2)) await stroke(hand, ctx, [[16, 8], [20, 9]]);
+    if (await setBar(hand, '[data-slider="thick"]', 2)) await stroke(hand, ctx, [[15, 8], [18, 9]]);
     await moreOpen(hand);
     await setBar(hand, '[data-slider="scale"]', 1.6);
     await setBar(hand, '[data-slider="tall"]', 1.5);
-    await stroke(hand, ctx, [[22, 8], [26, 9]]);
+    await stroke(hand, ctx, [[20, 8], [23, 9]]);
     for (let i = 0; i < 2; i++) { await pick(hand, '[data-turn="right"]'); await hand.pause(400); }
-    await stroke(hand, ctx, [[22, 14], [26, 15]]);
+    await stroke(hand, ctx, [[20, 12], [23, 13]]);
     await pick(hand, '[data-turn="random"]');
     await hand.pause(600);
   }),
   barStep("What it lays can break like a prop: its material, how it breaks, what spills.", async (hand, ctx) => {
-    await frame(ctx, 18, 12, 0.8);
+    await inView(ctx, [[15, 10], [18, 12], [12, 6]], { whole: true });
     if (!(await decorTab(hand))) return;
     await chooseIf(hand, inBar("[data-place]"), "town");
     if (!(await pick(hand, '[data-kind="barrel"]'))) return;
     await moreOpen(hand);
     await setBar(hand, '[data-prop="material"]', "glass", 600);
     await setBar(hand, '[data-prop="contents"]', "wine", 600);
-    await stroke(hand, ctx, [[16, 12], [19, 13]]);
+    await stroke(hand, ctx, [[15, 11], [18, 12]]);
     // Back to Automatic for both.
     await setBar(hand, '[data-prop="material"]', "");
     await setBar(hand, '[data-prop="contents"]', "");
