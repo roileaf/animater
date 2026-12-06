@@ -260,7 +260,10 @@ test("the GM's draft comes back", async () => {
   const x = world({ gmWorkspace: true, jb2a: false });
   await play(x, stepsFor(x, false));
   assert.ok(!x.tracked.some((a) => a?.id === 'animater-workspace'), "the GM's workspace is never tracked");
-  assert.equal(x.w.selected, 'tour-practice', 'the studio showed the practice draft');
+  // The Browse step showed the practice draft (enterStudio held it); the Tokenshade step after it opened the library
+  // choosing for nothing, so the draft is no longer selected when the chapter ends.
+  assert.ok(x.held.some(([key]) => key === 'studio'), 'the studio showed the practice draft');
+  assert.equal(x.w.selected, null, 'the last library step chose for no recipe');
   await withGlobals(x.over, () => { for (const redraw of x.borrowed) redraw(); });
   assert.equal(x.w.page, 'assets');
   assert.equal(x.w.selected, 'gm-1');
@@ -327,4 +330,27 @@ test('a missing workspace ends the steps quietly', async () => {
 
 test('captions', () => {
   assertCaptions(ASSETS_STEPS);
+});
+
+// Seen live: "Back to Ember shot · Choosing for Source · stage 1" over the sidebar's library in every step, then
+// "Back to Practice · Choosing for Sound cue · stage 2" (Use preset for a sound stage) after the Browse step.
+test('the library steps choose for nothing; only Browse picks for a stage', async () => {
+  const x = world({ gmWorkspace: true, jb2a: false });
+  x.w.mediaLibrary.target = { recipeId: 'gm-1', field: 'teleportOut' };
+  const { hand } = libraryHand(x);
+  const seen = [];
+  const click = hand.click;
+  hand.click = async (sel) => { await click(sel); if (/media-inspect|media-type|media-clear|media-refresh/.test(sel)) seen.push([x.w.selected, x.w.mediaLibrary?.target ?? null]); };
+  const steps = stepsFor(x, false);
+  await withGlobals({ ...x.over, game: x.game, document: x.document }, async () => { for (const step of steps) await step.show(hand, x.ctx); });
+  const browse = steps.findIndex((s) => /Browse opens the library/.test(s.say));
+  assert.ok(browse > 0 && browse < steps.length - 1, 'Browse sits between library steps');
+  assert.ok(seen.length > 0);
+  // Browse's own clicks (the practice draft selected) are the only ones with a recipe.
+  assert.ok(seen.filter(([sel]) => sel !== null).every(([sel]) => sel === 'tour-practice'), 'no GM recipe is chosen for');
+  assert.ok(seen.every(([, target]) => target === null), 'no picker target');
+  assert.equal(x.w.selected, null, 'the Tokenshade step after Browse chooses for nothing');
+  await withGlobals(x.over, () => { for (const redraw of x.borrowed) redraw(); });
+  assert.equal(x.w.selected, 'gm-1', "the GM's selection back when the tour ends");
+  assert.deepEqual(x.w.mediaLibrary.target, { recipeId: 'gm-1', field: 'teleportOut' }, "and the GM's picker target");
 });

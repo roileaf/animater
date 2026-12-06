@@ -11,6 +11,13 @@
 // drop the window's delayed one. Browse files and Add folder open Foundry's file picker: only pointed at. Use for stage
 // edits only the tour's practice draft (enterStudio), held for Back and Replay; the GM's studio comes back when the
 // tour ends.
+//
+// The library opened from the sidebar shows as a GM opens it there: choosing for nothing. With a recipe selected the
+// library reads as a picker for it ("Back to Ember shot", "Choosing for Source · stage 1", Use for its stage), and a
+// teleport picker leaves its target; seen live, a recipe the window still had selected, then the practice draft of the
+// Browse step, put every other step of the chapter in that mode. So every step but Browse shows the library with no
+// recipe selected and no target (the GM's selection and target come back when the tour ends: tour-kit keepGmWorkspace
+// and this chapter's own put-back).
 import { validateRecipe } from "../core/model.mjs";
 import { TOUR_PRACTICE_ID } from "../ui/finisher-tour.mjs";
 import { doc, here, waitFor, point, workspaceAt, workspaceOf, WORKSPACE, enterStudio, standIn } from "./tour-kit.mjs";
@@ -78,13 +85,14 @@ function panelsBack(note) {
   }
   return changed;
 }
-// Before and after a step: the library and its two panels as noted, redrawn when anything changed.
+// Before and after a step: the library and its two panels as noted, with no target (only the Browse step picks for a
+// stage), redrawn when anything changed.
 function libraryBack(ctx) {
   const w = workspaceOf(), note = w && notes.get(ctx)?.get(w), lib = libOf(w);
   if (!note?.lib || lib !== note.lib) return;
   dropTimers(lib);
   let changed = panelsBack(note);
-  if (putBack(lib, note.view)) changed = true;
+  if (putBack(lib, { ...note.view, target: null })) changed = true;
   if (!changed) return;
   try { lib.render?.(); } catch { /* not on the page */ }
   const input = here(SEARCH);
@@ -119,9 +127,19 @@ const stopAudio = () => {
   for (const audio of doc()?.querySelectorAll?.(`${WORKSPACE} audio`) ?? []) { try { audio.pause?.(); } catch { /* gone */ } }
 };
 
-// The workspace on Assets, with the library on screen; null when either never came.
+// The library as the sidebar's Assets opens it: no recipe selected for it to choose for, no picker's target. Only on a
+// window this play has seen (workspaceAt keeps the GM's own selection to put back when the tour ends).
+function choosingNothing() {
+  const w = workspaceOf();
+  if (!w || (w.selected == null && !w.studio && !w.mediaLibrary?.target)) return;
+  Object.assign(w, { selected: null, studio: false });
+  if (w.mediaLibrary) w.mediaLibrary.target = null;
+  try { w.render?.(); } catch { /* closed */ }
+}
+// The workspace on Assets, choosing for nothing, with the library on screen; null when either never came.
 async function library(hand, ctx) {
   if (!(await workspaceAt(hand, ctx, "assets"))) return null;
+  choosingNothing();
   noteLibrary(ctx);
   if (!(await waitFor(hand, LIBRARY))) return null;
   noteLibrary(ctx);
