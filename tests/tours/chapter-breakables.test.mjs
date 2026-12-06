@@ -266,6 +266,63 @@ test('off the practice scene nothing touches the map, a tool, a prop or a scene'
   } finally { w.restore(); }
 });
 
+// The practice room's middle square in the fake scene (its box 1900..2700 by 500..1100, past the 300, 200 corner).
+const MIDDLE = { x: 2300, y: 800 };
+// Every break asked of the debug api as the field stood then: Aria's place and hold, and Brute's.
+function watchBreaks(w) {
+  const seen = [], debug = w.game.modules.get('animater').api.debug;
+  for (const name of ['breakProp', 'breakWall']) {
+    const own = debug[name];
+    debug[name] = (id, cause = {}) => {
+      seen.push({ name, id, cause, held: w.aria.object.controlled, aria: [w.aria.x, w.aria.y], brute: [w.brute.x, w.brute.y] });
+      return own(id, cause);
+    };
+  }
+  return seen;
+}
+
+test('the room is a closed painted building with its roof', async () => {
+  const w = breakWorld();
+  try {
+    await BREAKABLES_STEPS[1].show(w.hand, w.ctx);
+    assert.ok(w.scene.walls.every((d) => d.flags.animater.material === 'timber'), 'painted timber walls');
+    assert.ok(w.tagged(w.scene.walls, 'door')[0].flags.animater.door, 'a painted door');
+    assert.ok(w.tagged(w.scene.walls, 'window')[0].flags.animater.window, 'a painted window');
+    assert.deepEqual((w.scene.flags.animater.roofs ?? []).map((r) => r.id), ['tour-room'], 'its painted roof, once');
+    assert.equal(w.aria.object.controlled, false, 'the scene switches step leaves the roofed building as it stands from outside');
+  } finally { w.restore(); }
+});
+
+test('every break plays with Aria stood inside the room and held, so its roof is out of the way', async () => {
+  const w = breakWorld();
+  try {
+    const seen = watchBreaks(w);
+    for (const s of BREAKABLES_STEPS) await s.show(w.hand, w.ctx);
+    assert.ok(seen.length >= 10, `breaks seen (${seen.length})`);
+    for (const b of seen) {
+      assert.ok(b.held, `${b.name} ${b.id}: Aria held`);
+      assert.deepEqual(b.aria, [MIDDLE.x, MIDDLE.y], `${b.name} ${b.id}: Aria on the room's middle square`);
+    }
+  } finally { w.restore(); }
+});
+
+test('the creature slammed into a wall: Brute charges the west wall from outside and it breaches where he struck', async () => {
+  const w = breakWorld();
+  try {
+    const seen = watchBreaks(w);
+    await BREAKABLES_STEPS[6].show(w.hand, w.ctx);
+    const [west] = w.tagged(w.scene.walls, 'room-w');
+    const breach = seen.find((b) => b.id === west.id);
+    assert.equal(breach.cause.kind, 'breach');
+    // Brute's square is the one west of the wall, on the room's middle row: his centre is where the breach is aimed.
+    assert.deepEqual(breach.brute, [1800, 800], 'Brute beside the west wall when it breaks');
+    assert.deepEqual(breach.cause.at, { x: 1850, y: 850 }, 'aimed from his side');
+    assert.ok(Math.abs(breach.cause.at.x - west.c[0]) <= 100, 'within the breach reach of the wall');
+    await BREAKABLES_STEPS[7].show(w.hand, w.ctx);
+    assert.deepEqual([w.brute.x, w.brute.y], [1500, 800], 'the next stage puts him back');
+  } finally { w.restore(); }
+});
+
 test('each step starts from a mended room', async () => {
   const w = breakWorld();
   try {

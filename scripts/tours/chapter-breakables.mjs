@@ -14,8 +14,14 @@
 // is put away in the step's finally while the run is current. Never made: a Force open, Pick a lock or Attack the door
 // roll (a player's right-click; its chat message would outlive the tour). The door's right press always carries Shift.
 // Never pressed: Make all doors and windows breakable, Make none breakable (they write every wall of the scene).
+//
+// The room is a closed painted building with its roof (tour-kit practiceRoom): walls of timber, a painted door and glass
+// window, its roof over it. Every prop stands inside, so a step first shows the roofed building as it stands, then
+// stands Aria inside and takes hold of her (tour-kit insideView): the roof fades as it does in play for the creature you
+// hold, and the door, the window, the walls and the props are seen. Every stage lets go and puts Aria and Brute back on
+// their squares. A sheet a step opens sits aside at the right edge, the room framed in the map left of it.
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, tool, animaterControls, showTools, frame, spot, gesture, cancelAim, onPractice, live, api, dialogOpen, inSheet, shut, revealTab, practiceRoom, practiceProp, PRACTICE_ROOM } from "./tour-kit.mjs";
+import { here, waitFor, point, tool, animaterControls, showTools, frame, spot, lookAt, gesture, cancelAim, onPractice, live, api, dialogOpen, inSheet, shut, revealTab, practiceRoom, practiceRoomBox, practiceProp, insideView, releaseAll, resetPracticeTokens, cleanFloor, walkTo, PRACTICE_ROOM } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, onField } from "./tour-demo.mjs";
 import { DOOR_ATTACK_SYSTEMS } from "../engines/props/door-attack.mjs";
 import { LOCK_QUALITIES } from "../engines/props/pick-lock.mjs";
@@ -48,6 +54,22 @@ const ROOM_KEYS = new Set(["room-n", "room-e", "room-s", "room-w", "door", "wind
 const hurt = (ctx, { props }) => Object.values(props).some(tileBroken)
   || [...(ctx.scene?.walls ?? [])].some((d) => ROOM_KEYS.has(d?.flags?.[ID]?.tourPiece) && wallHurt(d.flags[ID].breakWall));
 const middle = (wall) => (wall?.c ? { x: (wall.c[0] + wall.c[2]) / 2, y: (wall.c[1] + wall.c[3]) / 2 } : null);
+// Where the camera stands on the room, and the square outside its west wall Brute is slammed into it from.
+const ROOM_VIEW = Object.freeze([L + 4, T + 3]), SLAM_FROM = Object.freeze([L - 1, T + 3]);
+
+// ---- the room seen from inside (tour-kit insideView): the camera on the room, a moment on the roofed building as it
+// stands, then Aria stood on its middle square and held, so the roof fades. Only on the practice scene.
+async function goInside(hand, ctx) {
+  if (!onPractice(ctx)) return;
+  await frame(ctx, ...ROOM_VIEW, 0.8);
+  await hand.pause(700);
+  await safe("Aria inside the room", () => insideView(ctx, practiceRoomBox(), { hand, ms: 900 }));
+}
+// The camera on the room in the open map left of where a sheet opening aside at the right edge sits (the region panel's
+// dock is the same strip: lookAt `panel: true`), so the prop, door or wall the sheet is about stays in view; and back
+// on the room in the middle of the clear map for the demo after it.
+const besideSheet = (ctx) => (onPractice(ctx) ? lookAt(ctx, spot(...ROOM_VIEW), { scale: 0.8, ms: 400, panel: true }) : null);
+const onRoom = (ctx) => (onPractice(ctx) ? frame(ctx, ...ROOM_VIEW, 0.8) : null);
 
 // ---- breaking through Animater's debug api (it acts on the scene on screen, so only on the practice scene). The break
 // is asked for and the step moves on: its animation plays while the hand pauses.
@@ -82,6 +104,7 @@ async function shutSheets(ctx) { for (const sheet of opened.get(ctx) ?? []) awai
 // fieldset's selector), closed unsaved however it ends, while the run is current.
 async function configure(hand, ctx, doc, set, look) {
   if (!doc) return;
+  await besideSheet(ctx);
   keepSheet(ctx, doc);
   await inSheet(hand, ctx, doc, { mine: kit.mine(ctx) }, async (root) => {
     const sel = `${root} ${set}`;
@@ -122,6 +145,8 @@ async function hudPress(hand, ctx, tile) {
   if (!hudTracked.has(ctx)) { hudTracked.add(ctx); ctx.track?.({ close: () => { try { tiles.hud.close?.(); } catch { /* closed */ } } }); }
   try { tiles.activate?.(); tiles.hud.bind(tile.object); } catch (error) { kit.quiet("the Tile HUD", error); return false; }
   if (!onPractice(ctx) || !(await waitFor(hand, HUD_BTN, 20))) return false;
+  // Pointed at first (measured again once the HUD has settled), then pressed.
+  await point(hand, HUD_BTN);
   await hand.click(HUD_BTN);
   return true;
 }
@@ -162,8 +187,9 @@ async function confirmRepair(hand, ctx, mine) {
 }
 
 // Every step starts a new turn: no sheet, HUD, aim or dialog a cut step left (its finally runs late and no longer counts
-// as current), then, on the practice scene, its Breaking flags on, the room and props made or found, nothing broken, the
-// two buttons there and the camera on the room. The field, else null off the practice scene.
+// as current), then, on the practice scene, its Breaking flags on, nobody held and Aria and Brute on their squares (a step
+// before stood Aria in the room and slammed Brute into its wall), the room and props made or found, nothing broken, the
+// floor clean, the two buttons there and the camera on the room. The field, else null off the practice scene.
 async function stage(ctx) {
   kit.begin(ctx);
   await shutSheets(ctx);
@@ -171,6 +197,8 @@ async function stage(ctx) {
   if (hudTracked.has(ctx)) hudOff(ctx);
   if (onPractice(ctx)) await disarm(ctx);
   if (!onPractice(ctx)) return null;
+  releaseAll();
+  await safe("Aria and Brute on their squares", () => resetPracticeTokens(ctx, { animate: false }));
   const own = ctx.scene.flags?.[ID] ?? {}, want = { breakableProps: true, breakWalls: true, propMissChance: 25 };
   const change = Object.fromEntries(Object.entries(want).filter(([k, v]) => own[k] !== v).map(([k, v]) => [`flags.${ID}.${k}`, v]));
   if (Object.keys(change).length) await safe("the Breaking switches", () => ctx.scene.update(change));
@@ -178,16 +206,19 @@ async function stage(ctx) {
   const pieces = await field(ctx);
   // repairProps acts on the scene on screen: asked only while that is still the practice scene.
   if (hurt(ctx, pieces) && onPractice(ctx)) await safe("the repair", () => api()?.debug?.repairProps?.());
+  await cleanFloor(ctx);
   await showTools(ctx, ["toolRepairProps", "toolBreachWall"]);
-  await frame(ctx, L + 4, T + 3, 0.8);
+  await frame(ctx, ...ROOM_VIEW, 0.8);
   return pieces;
 }
-// A step on the practice field: staged, then `look(hand, ctx, field, mine)`. Off the practice scene the caption still
-// gets its moment.
-const step = (kind, say, look, more = {}) => ({ kind, say, ...more,
+// A step on the practice field: staged, the room seen from inside (goInside; `inside: false` keeps the roofed building
+// as it stands from outside), then `look(hand, ctx, field, mine)`. Off the practice scene the caption still gets its
+// moment.
+const step = (kind, say, look, { inside = true, ...more } = {}) => ({ kind, say, ...more,
   show: async (hand, ctx) => {
     const pieces = await stage(ctx);
     if (!pieces) return hand.pause(2500);
+    if (inside) await goInside(hand, ctx);
     await look(hand, ctx, pieces, kit.mine(ctx));
   } });
 
@@ -202,7 +233,9 @@ const SHOW = [
 ];
 
 const SETUP = [
+  // The scene's own sheet: the roofed building beside it, as it stands from outside.
   step("setup", "The scene's <b>Breaking</b> switches: props, misses, rubble, doors, and asking you first.", async (hand, ctx, pieces, mine) => {
+    await besideSheet(ctx);
     keepSheet(ctx, ctx.scene);
     await inSheet(hand, ctx, ctx.scene, { mine, tab: "animater" }, async (root) => {
       const row = (key) => `${root} [data-scene-row="${key}"]`, box = `${root} input[name="flags.${ID}.breakableProps"]`;
@@ -217,7 +250,7 @@ const SETUP = [
       // Pointed at, never pressed: they write every door and window of the scene.
       for (const action of ["animater-breakable-all", "animater-breakable-none"]) await show(hand, `${root} [data-action="${action}"]`, 800);
     });
-  }),
+  }, { inside: false }),
   step("setup", "A prop tile's material, how it breaks, what spills, and whether it's a lamp or tips over.", async (hand, ctx, { props }) => {
     await configure(hand, ctx, props.barrel, "fieldset[data-animater-prop]", async (set) => {
       const sel = (key) => named(set, "select", `prop.${key}`);
@@ -230,6 +263,7 @@ const SETUP = [
       await pick(hand, sel("tips"), "yes", 900);
     });
     await onField(async () => {
+      await onRoom(ctx);
       await breakProp(hand, ctx, props.bottle, {});
       await breakProp(hand, ctx, props.crate, {});
       await breakProp(hand, ctx, props.brazier, { kind: "shove" });
@@ -272,10 +306,14 @@ const SETUP = [
       await pick(hand, named(set, "select", "breakWall.wallMaterial"), "wood");
     });
   }),
+  // The creature: Brute walked hard into the breakable west wall from outside, and the wall breached where he struck it
+  // (a breach at his side of the wall, so the cut runs from him through it). The next stage puts him back.
   step("setup", "In play: a spell's area, a strike through glass and a creature slammed into a wall.", (hand, ctx, { walls, props }) => onField(async () => {
     await breakProp(hand, ctx, props.barrel, { damageType: "fire" });
     await breakWall(hand, ctx, walls.window, { damageType: "piercing" });
-    await breakWall(hand, ctx, walls["room-w"], { kind: "breach" });
+    const wall = walls["room-w"], from = spot(...SLAM_FROM);
+    const brute = onPractice(ctx) && wall ? await safe("Brute's charge", () => walkTo(hand, ctx, "Brute", from, 500)) : null;
+    await breakWall(hand, ctx, wall, brute ? { kind: "breach", at: from } : { kind: "breach" }, 2000);
   })),
   step("setup", "The Tile HUD's hammer breaks a prop where it stands, and puts it back.", async (hand, ctx, { props }, mine) => {
     try {
@@ -331,7 +369,7 @@ const SETUP = [
         if (await show(hand, mend, 400)) { await hand.click(mend); await hand.pause(1200); }
       });
     }
-    await onField(() => breakProp(hand, ctx, props.bottle, {}, 1200));
+    await onField(async () => { await onRoom(ctx); await breakProp(hand, ctx, props.bottle, {}, 1200); });
     // Tidy up's Repair broken props, then its confirm. Never over a palette or confirm the GM has open themselves.
     if (!onPractice(ctx) || (!asked.has(ctx) && (titled(TIDY).length || titled(REPAIR).length))) return;
     await animaterControls(hand, "animaterTidy");
@@ -349,12 +387,14 @@ const SETUP = [
   step("setup", "Or from the scene's Repair button, or by showing a broken tile again.", async (hand, ctx, { props }, mine) => {
     await onField(() => breakProp(hand, ctx, props.crate, {}, 1200));
     if (asked.has(ctx) || !titled(REPAIR).length) {
+      await besideSheet(ctx);
       keepSheet(ctx, ctx.scene);
       try {
         await inSheet(hand, ctx, ctx.scene, { mine, tab: "animater" }, async (root) => {
           const mend = `${root} [data-action="animater-repair-props"]`;
           if (!(await waitFor(hand, mend, 10)) || !onPractice(ctx)) return;
           askOnce(ctx);
+          await point(hand, mend);
           await hand.click(mend);
           if (await confirmRepair(hand, ctx, mine)) await hand.pause(1200);
         });
@@ -363,6 +403,7 @@ const SETUP = [
     // Showing a broken tile again is its repair (the engine's undo runs on an unhidden broken tile).
     const brazier = props.brazier;
     await onField(async () => {
+      await onRoom(ctx);
       await breakProp(hand, ctx, brazier, { kind: "smash" }, 600);
       if (brazier && onPractice(ctx) && (await until(hand, () => tileBroken(brazier)))) {
         await hand.pause(900);
