@@ -17,9 +17,7 @@
 // the floor (tour-kit cleanFloor: the riders' footprints).
 import { ID } from "../core/model.mjs";
 import {
-  read, here, waitFor, point, quietly, setting, tool, animaterControls,
-  practiceToken, resetPracticeTokens, selectOnly, releaseAll, tokenSheet, revealTab, tokenHud, showField,
-  cleanFloor, fieldBeside, settingsEdge, lookAt, toScreen,
+  read, here, waitFor, point, quietly, setting, tool, animaterControls, practiceToken, resetPracticeTokens, selectOnly, releaseAll, tokenSheet, revealTab, tokenHud, showField, cleanFloor, fieldBeside, settingsEdge, lookAt, toScreen, sheetEdge,
 } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, ensure, onField, closeSheet } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
@@ -32,7 +30,6 @@ const HOME = Object.freeze({ x: 1200, y: 1100 });
 const ROAD = Object.freeze({ x: 1000, y: 800, w: 1100, h: 400 });
 const view = (ctx, { right = settingsEdge() } = {}) => fieldBeside(ctx, right, { focus: ROAD });
 // The open map's right edge while a token sheet stands aside (tour-kit asidePosition: 560 wide, 20 from the edge).
-const besideSheet = () => (globalThis.innerWidth ?? 1600) - 600;
 const TOOL = "animaterCarry";
 const CARRY = `#token-hud [data-action="${ID}-carry"]`;
 const FIELD = (key) => `[name="flags.${ID}.${key}"]`;
@@ -175,7 +172,7 @@ const SETUP = [
   { kind: "setup", say: "A token's sheet makes it a carrier: what kind, how it looks, how many fit, and whether riders ride out of sight.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
-      await view(ctx, { right: besideSheet() });
+      await view(ctx, { right: sheetEdge() - 12 });
       await ensure(ctx, "carriers");
       const w = wagonHere(ctx);
       if (!w) return;

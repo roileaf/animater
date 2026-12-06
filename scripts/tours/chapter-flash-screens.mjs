@@ -12,6 +12,7 @@
 import { flashSurface, flashTourSteps, enterFlashPractice } from "../ui/flash-tour.mjs";
 import { Interrupted } from "../ui/tour-engine.mjs";
 import { manualPrompts } from "../engines/flash/flash-model.mjs";
+import { JB2A_MODULES } from "../engines/camera/lens-friend-hit.mjs";
 import { doc, here, waitFor, point, read, quietly, workspaceAt, workspaceOf, windowsBack, WORKSPACE } from "./tour-kit.mjs";
 
 const PRACTICE = "tour-practice";
@@ -150,10 +151,12 @@ const step = (kind, say, run) => ({
 });
 
 // ---- the Show me tours, reused: their steps without the intro and outro (which say Press Next or Finish), each
-// played against the editor on screen when it runs.
+// played against the editor on screen when it runs. A step whose look is JB2A's art (the signature move's Ember fog
+// backdrop) says so when no JB2A module is on, and still plays (the bars show without it).
+const JB2A_ART = { needs: (active) => JB2A_MODULES.some((id) => active(id)), showWithout: true, without: "Animated backgrounds are JB2A's art; turn JB2A on in Manage Modules to see them." };
 export function reuseFlash(which) {
   return flashTourSteps(null, null, which).slice(1, -1).map((s, i) => ({
-    kind: "setup", say: s.say, reused: true, surface: flashScreensSurface,
+    kind: "setup", say: s.say, reused: true, surface: flashScreensSurface, ...(s.jb2a ? JB2A_ART : {}),
     show: (hand, ctx) => guarded(async () => {
       begin(ctx);
       stopPreview();

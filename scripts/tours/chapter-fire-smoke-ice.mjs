@@ -106,11 +106,27 @@ async function goInside(hand, ctx) {
 }
 // The camera on `p` (the room unless said) in the open map left of where a sheet opening aside at the right edge sits
 // (the region panel's dock is the same strip: lookAt `panel: true`), so the piece the sheet's row is about stays in view.
-const besideSheet = (ctx, p = spot(...ROOM_VIEW)) => lookAt(ctx, p, { scale: 0.8, ms: 400, panel: true });
-// `n` fire rounds, one at a time, each with a moment to watch it.
+const besideSheet = (ctx, p = spot(...ROOM_VIEW)) => lookAt(ctx, p, { scale: 0.8, ms: 400, sheet: true });
+// `n` fire rounds, one at a time, each with a moment to watch it. Each round is waited for before the next is asked:
+// the fire ticker passes by a scene whose round is still writing, so a round asked for while the one before still ran
+// was dropped without a word (a fire round and its smoke round can take longer than the moment between them).
+// fireRoundHere resolves once its round has run; the wait is bounded (ROUND_WAIT) and goes a tenth of a second at a time,
+// so Next, Back and Stop still end the step at once.
+const ROUND_WAIT = 8000;
+async function oneRound(hand) {
+  let done = true;
+  try {
+    const round = api()?.debug?.fireRoundHere?.();
+    if (typeof round?.then === "function") {
+      done = false;
+      Promise.resolve(round).catch((error) => kit.quiet("a fire round", error)).finally(() => { done = true; });
+    }
+  } catch (error) { kit.quiet("a fire round", error); }
+  for (let t = 0; !done && t < ROUND_WAIT; t += 100) await hand.pause(100);
+}
 async function rounds(hand, ctx, n, ms = 1500) {
   for (let i = 0; i < n; i++) {
-    if (onPractice(ctx)) { try { api()?.debug?.fireRoundHere?.(); } catch (error) { kit.quiet("a fire round", error); } }
+    if (onPractice(ctx)) await oneRound(hand);
     await hand.pause(ms);
   }
 }

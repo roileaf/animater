@@ -2627,6 +2627,9 @@ body.an-scrubbing, body.an-scrubbing * { cursor: ew-resize !important; user-sele
    row it is about; the step badge and the buttons stay in view. Docked inside the open map beside the settings window,
    tour-engine sets its left and max-width inline. */
 .an-tour-caption { max-height: 22vh; }
+/* Raised above what is drawn along the bottom of the screen (the Map painting bar: tour-kit captionStrip's bottom), kept
+   down at its usual place otherwise; moved to the top it ignores this. */
+.an-tour-caption:not(.is-top) { bottom: var(--an-tour-bottom, 28px); }
 .an-tour-caption .an-tour-text { align-self: stretch; max-height: calc(22vh - 20px); overflow-y: auto; overscroll-behavior: contain; }
 .an-tour-caption .an-tour-text { flex: 1; }
 .an-tour-caption .an-tour-nav { display: flex; gap: 4px; flex: none; }

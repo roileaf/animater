@@ -3,7 +3,7 @@
 // inside so the roof fades for a step that shows the inside.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openingOn, practiceHouse, wallRole, withRoof, insideSpot, practiceBuilding, practiceRoom, practiceRoomBox, insideView, PRACTICE_ROOM } from '../../scripts/tours/tour-kit.mjs';
+import { openingOn, practiceHouse, wallRole, withRoof, insideSpot, practiceBuilding, practiceRoom, practiceRoomBox, insideView, PRACTICE_ROOM, pathAround, doorWay, removePiece, removeBuilding } from '../../scripts/tours/tour-kit.mjs';
 import { planDocuments } from '../../scripts/engines/mapbuild/map-plan.mjs';
 import { fakeWorld } from '../helpers/tour-world.mjs';
 import { fakeHand } from '../helpers/tour-chapter-checks.mjs';
@@ -144,5 +144,79 @@ test('insideView stands Aria on the middle square and takes hold of her; release
     await again({ back: true });
     assert.deepEqual([w.brute.x, w.brute.y], [1500, 800], 'walked back');
     assert.equal(await insideView(w.ctx, BOX, { name: 'Nobody' }), null);
+  } finally { w.restore(); }
+});
+
+// ---- walking in through the door, and a building or piece taken away again
+test('pathAround: straight when that clears the box, else round its nearer corners half a square out', () => {
+  assert.deepEqual(pathAround(BOX, { x: 1050, y: 850 }, { x: 1850, y: 850 }), [{ x: 1850, y: 850 }], 'to the west door: straight');
+  // To the east door from the west: under the box (2054 px) beats over it (2194 px).
+  assert.deepEqual(pathAround(BOX, { x: 1050, y: 850 }, { x: 2750, y: 850 }), [{ x: 1850, y: 1150 }, { x: 2750, y: 1150 }, { x: 2750, y: 850 }]);
+  // Along a wall's outside, not through it.
+  assert.deepEqual(pathAround(BOX, { x: 1850, y: 450 }, { x: 2750, y: 450 }), [{ x: 2750, y: 450 }]);
+});
+
+test('doorWay: the squares either side of a door wall, by the side it is on; null off the box', () => {
+  assert.deepEqual(doorWay(BOX, [2700, 800, 2700, 900]), { out: { x: 2750, y: 850 }, into: { x: 2650, y: 850 }, side: 'e' });
+  assert.deepEqual(doorWay(BOX, [2300, 1100, 2400, 1100]), { out: { x: 2350, y: 1150 }, into: { x: 2350, y: 1050 }, side: 's' });
+  assert.equal(doorWay(BOX, [100, 100, 200, 100]), null);
+});
+
+test('insideView walks Aria round the walls to the door, opens it, steps in and shuts it; back walks her out the same way', async () => {
+  const w = fakeWorld();
+  try {
+    const inn = await practiceBuilding(w.ctx, 'inn', BOX, { door: { side: 'e', at: 300 } });
+    const door = inn.parts.door[0], swings = [];
+    const update = door.update;
+    door.update = async (c) => { swings.push(c.ds); return update.call(door, c); };
+    const at = () => w.aria.updates.filter((u) => 'x' in u).map((u) => [u.x, u.y]);
+    const release = await insideView(w.ctx, inn);
+    assert.deepEqual(at(), [[1800, 1100], [2700, 1100], [2700, 800], [2600, 800], [2300, 800]], 'round the south wall, in at the east door');
+    assert.deepEqual(swings, [1, 0], 'opened for her, shut behind her');
+    await release({ back: true });
+    assert.deepEqual(at().slice(5), [[2600, 800], [2700, 800], [2700, 1100], [1800, 1100], [1000, 800]], 'out of the door and back round');
+    assert.deepEqual(swings, [1, 0, 1, 0]);
+    // An open door is left as it is.
+    w.aria.updates.length = 0;
+    swings.length = 0;
+    door.ds = 1;
+    await insideView(w.ctx, inn);
+    assert.deepEqual(swings, []);
+  } finally { w.restore(); }
+});
+
+test('insideView with no door (a plain box with none on its edge) walks straight; a token inside already walks straight', async () => {
+  const w = fakeWorld();
+  try {
+    await insideView(w.ctx, BOX);
+    assert.deepEqual(w.aria.updates.filter((u) => 'x' in u).map((u) => [u.x, u.y]), [[2300, 800]]);
+    w.aria.updates.length = 0;
+    await insideView(w.ctx, BOX, { at: { x: 2000, y: 600 } });
+    assert.deepEqual(w.aria.updates.filter((u) => 'x' in u).map((u) => [u.x, u.y]), [[2000, 600]], 'inside to inside');
+  } finally { w.restore(); }
+});
+
+test('removePiece deletes only the practice scene\'s pieces with the tag; removeBuilding takes walls, floor, roof region and painted roof', async () => {
+  const w = fakeWorld();
+  try {
+    await practiceBuilding(w.ctx, 'inn', BOX, { door: true });
+    await practiceBuilding(w.ctx, 'shed', { x: 0, y: 0, w: 300, h: 300 });
+    const gm = { flags: { animater: { tourPiece: 'other' } } };
+    await w.scene.createEmbeddedDocuments('Region', [gm]);
+    assert.deepEqual(await removePiece(w.ctx, 'Region', 'nothing'), []);
+    assert.deepEqual(await removePiece({}, 'Region', 'inn-floor'), [], 'no scene: nothing');
+    await removeBuilding(w.ctx, 'inn');
+    const tags = (list) => list.map((d) => d.flags?.animater?.tourPiece);
+    assert.ok(!tags(w.scene.walls).some((t) => t === 'inn'), 'its walls gone');
+    assert.ok(tags(w.scene.walls).includes('shed'), 'the other building stands');
+    assert.deepEqual(tags(w.scene.regions).sort(), ['other', 'shed-floor', 'shed-roof']);
+    assert.deepEqual(w.scene.flags.animater.roofs.map((r) => r.id), ['tour-shed']);
+    // The practice room's parts (room-n, door, window...) are known without this play having built it.
+    const w2 = fakeWorld();
+    try {
+      await w2.scene.createEmbeddedDocuments('Wall', [{ c: [0, 0, 100, 0], flags: { animater: { tourPiece: 'room-n' } } }, { c: [0, 0, 0, 100], flags: { animater: { tourPiece: 'door' } } }]);
+      await removeBuilding(w2.ctx, 'room');
+      assert.equal(w2.scene.walls.length, 0);
+    } finally { w2.restore(); }
   } finally { w.restore(); }
 });

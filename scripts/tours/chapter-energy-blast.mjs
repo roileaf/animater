@@ -18,7 +18,7 @@
 // ring armed by a step and never fired is called off by a right press on the map (the next stage, or the step's finally
 // while the run is current); a Stop ends it with the scene switching back (canvasTearDown).
 import { ID } from "../core/model.mjs";
-import { read, here, waitFor, point, tool, animaterControls, showTools, lookAt, spot, gesture, cancelAim, wheelAt, onPractice, api, trackDialog, dialogOpen, quietly, setting, resetPracticeTokens, cleanFloor, appOf, asidePosition, toScreen } from "./tour-kit.mjs";
+import { read, here, waitFor, point, tool, animaterControls, showTools, lookAt, spot, gesture, cancelAim, wheelAt, onPractice, api, trackDialog, dialogOpen, quietly, setting, resetPracticeTokens, cleanFloor, asidePosition, toScreen, dialogAside } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 
@@ -81,11 +81,7 @@ const shutOurs = (ctx) => (asked.has(ctx) ? shutDialogs() : undefined);
 // A blast dialog moved to the right edge (tour-kit asidePosition), as a sheet a step opens sits: a dialog opens in the
 // middle of the screen, over the tokens the blast is about (seen live: the kind picker, the editor and the list of one's
 // own blasts over Aria and the field). Only when it is a window that can be placed.
-function aside(sel) {
-  const app = appOf(here(sel));
-  if (!app?.setPosition) return;
-  try { app.setPosition(asidePosition(app)); } catch { /* where it is */ }
-}
+const aside = (sel) => dialogAside(sel);
 // The kind picker opened from the button in the Animater controls: its selector, else null. Never over a blast dialog
 // the GM has open themselves (the button then does nothing anyway).
 async function picker(hand, ctx) {

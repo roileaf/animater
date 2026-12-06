@@ -16,7 +16,7 @@
 // Model edges (a 456 MB download kept in the browser), the "Yours" pictures (a file picker and a user flag), saving,
 // setting down or forgetting a prefab (a user flag), Lift from map (an upload), Build a whole map and Read the whole map.
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, piece, frame, spot, gesture, keyTo, wheelAt, showTools, openBrushBar, closeBrushBar, brushBarOurs, onPractice, lookAt, mapSpan, settingsEdge, toScreen, BRUSH_BAR } from "./tour-kit.mjs";
+import { here, waitFor, point, piece, frame, spot, gesture, keyTo, wheelAt, showTools, openBrushBar, closeBrushBar, brushBarOurs, onPractice, BRUSH_BAR, inView } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, onField } from "./tour-demo.mjs";
 import { heightRegionData, heightName } from "../engines/regions/heights.mjs";
 import { WALL_MATERIAL_CHOICES } from "../engines/motion/wall-paint.mjs";
@@ -38,45 +38,8 @@ async function toTab(hand, key) {
   return true;
 }
 
-// ---- the camera on what is painted
-// The bar covers the bottom of the screen (up to 46% of it, by tab), Foundry's scene list and a module's top bar (a
-// calendar) the top. Strokes aimed at squares near the top of a frame landed under those, or off the view, and showed
-// nothing (seen live: the show's cottage at rows 1 to 4 never came, the bar still read "Nothing on this map yet"; Select's
-// oak painted at the top edge, the tokens gone off screen). So the squares a stroke goes through are framed first, in
-// the open map between the top and the bar's top edge: the camera moves only when one of them is outside it.
-const TOP = 130;
-// Where to look (pure): null when every point of `screen` (the stroke's squares on screen, a box in client px) is inside
-// the open map (`span` across, `band` down) with a margin; else the scene point to centre on, at the zoom it has or
-// closer out so `scene` (the squares' box in scene px, a square's margin round it) fits, never under 0.3. The point is
-// lowered so the box's middle lands in the middle of the band, not of the screen (lookAt centres on the screen's).
-export function strokeView({ scene, screen = null, span, band, scale = 1, h = 900, grid = 100, margin = 48 }) {
-  if (!scene) return null;
-  if (screen && screen.x0 >= span.start + margin && screen.x1 <= span.end - margin && screen.y0 >= band.top + margin / 2 && screen.y1 <= band.bottom - margin / 2) return null;
-  const w = scene.x1 - scene.x0 + 2 * grid, tall = scene.y1 - scene.y0 + 2 * grid;
-  const fit = Math.min(scale, (span.end - span.start - 2 * margin) / w, (band.bottom - band.top - margin) / tall);
-  const s = Math.max(0.3, Math.min(1, fit));
-  return { x: (scene.x0 + scene.x1) / 2, y: (scene.y0 + scene.y1) / 2 + (h / 2 - (band.top + band.bottom) / 2) / s, scale: s };
-}
-// The open band down the screen: from below the top bars to the bar's top edge (the whole height when no bar is drawn).
-function openBand() {
-  const h = globalThis.innerHeight ?? 900, r = here(BRUSH_BAR)?.getBoundingClientRect?.();
-  const bottom = r && r.height > 0 && r.top > TOP + 200 ? r.top - 16 : h;
-  return { top: TOP, bottom };
-}
-const boxOf = (points) => (points.length ? { x0: Math.min(...points.map((p) => p.x)), y0: Math.min(...points.map((p) => p.y)), x1: Math.max(...points.map((p) => p.x)), y1: Math.max(...points.map((p) => p.y)) } : null);
-// The camera on `squares` (strokeView), only on the practice scene; `whole: true` frames them even when in view (a
-// step's opening look at all it will paint).
-async function inView(ctx, squares, { whole = false } = {}) {
-  if (!onPractice(ctx) || !squares?.length) return;
-  const points = squares.map(([col, row]) => spot(col, row));
-  const shown = whole ? null : points.map(toScreen);
-  const view = strokeView({
-    scene: boxOf(points), screen: shown && shown.every(Boolean) ? boxOf(shown) : null,
-    span: mapSpan(settingsEdge()), band: openBand(), scale: globalThis.canvas?.stage?.scale?.x || 0.7,
-    h: globalThis.innerHeight ?? 900, grid: ctx.scene?.grid?.size ?? 100,
-  });
-  if (view) await lookAt(ctx, { x: view.x, y: view.y }, { scale: view.scale, ms: 500 });
-}
+// ---- the camera on what is painted: the squares a stroke goes through are framed first in the open band above the
+// bar (tour-kit inView, strokeView), so a stroke near a frame's edge never lands under the bar or the top bars.
 
 // ---- the map, only while it is the practice scene's
 // A press and a stroke through squares of the scene (spot), framed first (inView), then a moment for the brush to save it.
@@ -151,7 +114,7 @@ const step = (kind, say, look) => ({ kind, say,
     const mine = kit.mine(ctx);
     try {
       if (!(await openBrushBar(hand, ctx))) return;
-      await onField(() => look(hand, ctx));
+      await onField(() => look(hand, ctx), { keepBar: true });
     } finally { if (mine()) closeBrushBar(); }
   } });
 

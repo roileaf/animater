@@ -18,9 +18,7 @@ import { hpState } from "../systems/hp-state.mjs";
 import { BLOOD_TYPES, DEFAULT_BLOOD, creatureBloodType } from "../engines/motion/blood-colors.mjs";
 import { RAIN } from "./chapter-weather.mjs";
 import {
-  read, here, waitFor, point, control, quietly, SETTINGS, tool, animaterControls, appOpen, closeApp, api,
-  practiceCreature, practiceToken, setHp, restoreCreatures, resetPracticeTokens, selectOnly, releaseAll, walk, tokenSheet, revealTab,
-  playHere, STRIKE, practiceRegion, showMarking, showField, cleanFloor, fieldBeside, settingsEdge, lookAt,
+  read, here, waitFor, point, control, quietly, SETTINGS, tool, animaterControls, appOpen, closeApp, api, practiceCreature, practiceToken, setHp, restoreCreatures, resetPracticeTokens, selectOnly, releaseAll, walk, tokenSheet, revealTab, playHere, STRIKE, practiceRegion, showMarking, showField, cleanFloor, fieldBeside, settingsEdge, lookAt, sheetEdge,
 } from "./tour-kit.mjs";
 import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
@@ -40,7 +38,6 @@ const rect = (x, y, width, height) => ({ type: "rectangle", x, y, width, height 
 const WALKS = Object.freeze({ x: 1000, y: 700, w: 1000, h: 300 });
 const view = (ctx, { right = settingsEdge() } = {}) => fieldBeside(ctx, right, { focus: WALKS });
 // The open map's right edge while a token sheet stands aside (tour-kit asidePosition: 560 wide, 20 from the edge).
-const besideSheet = () => (globalThis.innerWidth ?? 1600) - 600;
 // The camera close on a token (blood on its art, a portrait-sized look), centred in the open map.
 const closeOn = (ctx, token, scale = 1.6) => (token ? lookAt(ctx, { x: token.x + 50 * (token.width ?? 1), y: token.y + 50 * (token.height ?? 1) }, { scale, ms: 500 }) : null);
 // The chapter's turns, warnings and setting demos (tour-demo.mjs).
@@ -212,7 +209,7 @@ const SETUP = [
   { kind: "setup", say: "A token can bleed its own colour, set on its sheet.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
-      await view(ctx, { right: besideSheet() });
+      await view(ctx, { right: sheetEdge() - 12 });
       const b = brute(ctx);
       if (!b) return;
       await ensure(ctx, "bloodTrail");

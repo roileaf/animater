@@ -251,7 +251,15 @@ test('a stage puts the fire switches back', async () => {
 
 test('main.mjs gives fireRoundHere, guarded to a tour\'s own scene', () => {
   const src = readFileSync(new URL('../../scripts/main.mjs', import.meta.url), 'utf8');
-  assert.match(src, /fireRoundHere: \(\) => \{ const s = canvas\?\.scene; if \(!isTouring\(\) \|\| !s \|\| tourSpares\(s\)\) return false; fireLast\.set\(s\.id, \{ at: 0 \}\); fireTick\(\); return true; \},/);
+  // Async: it lets a round still writing on the scene finish (the ticker passes a scene it holds by, which dropped a round
+  // asked for meanwhile), then runs the one asked for and resolves after it, so the chapter can wait on each round.
+  const at0 = src.indexOf('fireRoundHere: async () => {');
+  assert.ok(at0 > 0, 'fireRoundHere is async');
+  const body = src.slice(at0, src.indexOf('\n      },', at0));
+  assert.match(body, /const s = canvas\?\.scene;\s+if \(!isTouring\(\) \|\| !s \|\| tourSpares\(s\)\) return false;/, "only on a tour's own scene");
+  assert.match(body, /for \(let i = 0; i < 200 && fireRunning\.has\(s\.id\); i\+\+\) await /, 'waits, bounded, for a round still running');
+  assert.match(body, /fireLast\.set\(s\.id, \{ at: 0 \}\);\s+await fireRoundsNow\(\)\.catch\(/, 'then runs one round and waits for it');
+  assert.match(body, /return true;\s*$/);
   // In api.debug, beside repairProps.
   const at = src.indexOf('fireRoundHere:');
   assert.ok(src.lastIndexOf('repairProps: () => repairAllProps(canvas?.scene),', at) > src.lastIndexOf('debug: {', at));
@@ -339,4 +347,48 @@ test('each scene fire switch a caption names is shown where it is set: Scene con
       assert.ok(w.tracked.length >= 1, `${key}: the sheet goes to the runner`);
     } finally { w.restore(); }
   }
+});
+
+test('each fire round asked for is waited on before the next is asked (a round asked while one runs was dropped)', async () => {
+  const w = fireWorld();
+  try {
+    let running = 0, overlapped = 0, asked = 0;
+    const finish = [];
+    w.game.modules.get('animater').api.debug.fireRoundHere = () => {
+      asked++;
+      if (running) overlapped++;
+      running++;
+      return new Promise((done) => finish.push(() => { running--; done(true); }));
+    };
+    // The round finishes a few tenths of a second after it was asked: the chapter's polls see it end.
+    const pause = w.hand.pause, waits = [];
+    w.hand.pause = async (ms) => { waits.push(ms); if (ms === 100 && waits.filter((m) => m === 100).length % 3 === 0) finish.shift()?.(); return pause(ms); };
+    const steps = chapterSteps(chapterById('fire-smoke-ice'), new Map(), w.ctx);
+    for (const step of steps) await step.show(w.hand);
+    assert.ok(asked > 5, `rounds were asked for (${asked})`);
+    assert.equal(overlapped, 0, 'never a round asked for while the one before still ran');
+    assert.ok(waits.includes(100), 'waited a tenth of a second at a time');
+  } finally { w.restore(); }
+});
+
+test('a round that never ends is waited on only so long, and a round that throws is only noted', async () => {
+  const src = readFileSync(new URL('../../scripts/tours/chapter-fire-smoke-ice.mjs', import.meta.url), 'utf8');
+  assert.match(src, /const ROUND_WAIT = 8000;/);
+  assert.match(src, /for \(let t = 0; !done && t < ROUND_WAIT; t \+= 100\) await hand\.pause\(100\);/);
+  const w = fireWorld();
+  try {
+    w.game.modules.get('animater').api.debug.fireRoundHere = () => new Promise(() => {});
+    let polls = 0;
+    const pause = w.hand.pause;
+    w.hand.pause = async (ms) => { if (ms === 100) polls++; return pause(ms); };
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      const steps = chapterSteps(chapterById('fire-smoke-ice'), new Map(), w.ctx);
+      await steps[0].show(w.hand);
+      assert.ok(polls > 0 && polls % 80 === 0, `bounded at 80 polls a round (${polls})`);
+      w.game.modules.get('animater').api.debug.fireRoundHere = () => { throw new Error('boom'); };
+      await steps[0].show(w.hand);
+    } finally { console.warn = warn; }
+  } finally { w.restore(); }
 });

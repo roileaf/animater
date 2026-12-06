@@ -365,15 +365,20 @@ test('reused steps carry a surface made safely before the tour exists', async ()
   } finally { reset(); }
 });
 
-test('never clicks present, player view, show, the grip or the journal link', async () => {
+test('never clicks present, show, the grip or the journal link; the player view is clicked and the director view back', async () => {
   const x = world();
   try {
     const did = await runSteps(x);
     assertNoForbidden(did);
     for (const [n, s] of did) {
       if (!['click', 'tick', 'choose'].includes(n) || typeof s !== 'string') continue;
-      assert.ok(!/data-act="present"|data-val="pl"|data-q="show"|data-drag-cs|cutscene-link|content-link/.test(s), `${n} on ${s}`);
+      assert.ok(!/data-act="present"|data-q="show"|data-drag-cs|cutscene-link|content-link/.test(s), `${n} on ${s}`);
     }
+    // The Player view step shows the player's view (a look only: nothing is presented) and always comes back to the
+    // director's view, so the steps after it find the editor as they left it.
+    const views = did.filter(([n, s]) => n === 'click' && /data-act="view"/.test(String(s))).map(([, s]) => s);
+    assert.ok(views.includes('[data-act="view"][data-val="pl"]'), 'the player view is clicked');
+    assert.equal(views.at(-1), '[data-act="view"][data-val="dir"]', 'and the director view after it');
     assert.ok(did.some(([n, s]) => n === 'pointAt' && s === '[data-act="present"]'), 'present is pointed at');
     assert.doesNotMatch(SRC, /click\([^)]*(LINK|data-q="show"|data-drag-cs|present)/);
   } finally { reset(); }

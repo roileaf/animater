@@ -17,7 +17,7 @@
 // macro's sheet. A ring or arrow armed by a step and never fired is called off by a right press on the map (the next
 // stage, or the step's finally while the run is current).
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, tool, animaterControls, showTools, frame, spot, gesture, wheelAt, onPractice, api, dialogOpen, pair, selectOnly, releaseAll } from "./tour-kit.mjs";
+import { here, waitFor, point, tool, animaterControls, showTools, frame, spot, gesture, wheelAt, onPractice, api, dialogOpen, pair, selectOnly, releaseAll, dialogAside } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, onField } from "./tour-demo.mjs";
 import { MOMENTS, PRESETS } from "../engines/camera/screen-moments.mjs";
 import { MOMENT_GROUPS } from "../ui/moments-panel.mjs";
@@ -126,9 +126,7 @@ const titled = (title) => [...(globalThis.foundry?.applications?.instances?.valu
 function keepAside() {
   const w = globalThis.innerWidth ?? 1600, panel = here(MOMENTS_PANEL)?.getBoundingClientRect?.();
   const right = panel && panel.width > 0 ? panel.left - 12 : w - 20;
-  for (const app of titled(KEEP)) {
-    try { app.setPosition?.({ left: Math.max(0, right - (app.position?.width || 400)), top: 130 }); } catch { /* where it is */ }
-  }
+  for (const app of titled(KEEP)) dialogAside(app, { right, top: 130 });
 }
 async function shutKeep() { for (const app of titled(KEEP)) { try { await app.close?.(); } catch { /* closed */ } } }
 const keepAsked = new WeakSet();

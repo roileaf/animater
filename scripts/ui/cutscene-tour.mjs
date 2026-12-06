@@ -26,7 +26,7 @@ export function tourCast(live, need = 1) {
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const SEL = {
-  play: '[data-act="play"]', stop: '[data-act="stop"]', playerView: '[data-act="view"][data-val="pl"]', present: '[data-act="present"]',
+  play: '[data-act="play"]', stop: '[data-act="stop"]', playerView: '[data-act="view"][data-val="pl"]', directorView: '[data-act="view"][data-val="dir"]', present: '[data-act="present"]',
   keep: '[data-field="keepEnd"]', fxTab: '[data-act="lib-tab"][data-val="fx"]', textTab: '[data-act="lib-tab"][data-val="text"]',
   worldTab: '[data-act="lib-tab"][data-val="frag"]', title: '[data-drag="text:title"]', dusk: '[data-act="sun-add"][data-val="18"]',
   rain: '[data-drag="wx:rain"]', wxRow: '.lane[data-row="wx"]', launch: '[data-drag="fin:launch"]',
@@ -57,8 +57,10 @@ function first({ a }) {
     { say: "Click the timeline at <b>3 s</b>, then drag the camera frame by its edge: the camera glides there.", targets: [],
       show: async (h) => { await h.scrubTo(3); const f = h.frame(); if (!f) throw new Interrupted(); const g = h.grid(); const edge = { x: f.x + f.w / 2, y: f.y }; await h.boardDrag(edge, { x: edge.x + 4 * g, y: edge.y + g }); } },
     { say: "Press <b>▶ Play</b> (or Space) to watch it. <b>■</b> takes it back to the start.", targets: [SEL.stop, SEL.play], show: playAll },
-    { say: "<b>👁 Player view</b> shows exactly what the players will see. <b>Present to players</b> plays it on every screen.", targets: [SEL.playerView, SEL.present],
-      show: async (h) => { await h.pointAt(SEL.playerView); await h.pointAt(SEL.present); } },
+    // Player view is pressed, so the step shows what the caption says (pointed at only, nothing changed: seen live), then
+    // Director view is pressed again for the steps after it. Present to players is only pointed at: it plays to everyone.
+    { say: "<b>👁 Player view</b> shows exactly what the players will see. <b>Present to players</b> plays it on every screen.", targets: [SEL.playerView, SEL.directorView, SEL.present],
+      show: async (h) => { await h.click(SEL.playerView); await h.pause(2200); await h.click(SEL.directorView); await h.pointAt(SEL.present); } },
     { say: "That's it! Use <b>＋</b> for a new cutscene of your own. Press <b>Finish</b> and the practice cutscene goes away; yours comes back as it was.", targets: [], show: async () => {} },
   ];
 }

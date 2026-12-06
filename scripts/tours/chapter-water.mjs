@@ -13,7 +13,7 @@
 import { ID } from "../core/model.mjs";
 import { kindFlags } from "../ui/region-panel-model.mjs";
 import { waterKindFlags } from "../engines/motion/region-steps.mjs";
-import { here, waitFor, point, piece, fieldBeside, settingsEdge, parking, SETTINGS, inSheet, walkTo, ends, lookAt, practiceToken, resetPracticeTokens, panelOn, showMarking, showField, freshField, openSection, panelSeg, panelSwitch, panelChoose, paced, PANEL, CLEAR, RAIN, SNOW } from "./tour-kit.mjs";
+import { here, waitFor, point, piece, fieldBeside, settingsEdge, SETTINGS, inSheet, walkTo, ends, lookAt, practiceToken, resetPracticeTokens, panelOn, showMarking, showField, freshField, openSection, panelSeg, panelSwitch, panelChoose, paced, PANEL, CLEAR, RAIN, SNOW, framed } from "./tour-kit.mjs";
 import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -55,12 +55,6 @@ const rock = tile("rock", "icons/svg/mountain.svg", { x: ROCK.x, y: ROCK.y, widt
 const ship = tile("ship", "icons/svg/anchor.svg", { x: SHIP.x, y: SHIP.y, width: SHIP.w, height: SHIP.h }, { rocksWithSea: true });
 const PIECES = Object.freeze([["the pond", pond], ["the river", river], ["the sea", sea], ["the waterfall", falls], ["the rock", rock], ["the ship", ship]]);
 const first = async (make, ctx) => [].concat((await safe("a practice piece", () => make(ctx))) ?? [])[0] ?? null;
-// The camera on `focus` (with the practice tokens when they fit) in the open map, and the hand waiting over it.
-async function framed(hand, ctx, focus) {
-  await fieldBeside(ctx, settingsEdge(), { focus });
-  const p = parking();
-  if (p) await hand.moveTo?.(p, 400);
-}
 
 // The pond as it was made: still water, no depth, way or current of its own, reflecting, no drips. The panel steps
 // change it; every step puts back only what differs.

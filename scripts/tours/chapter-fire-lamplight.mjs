@@ -13,7 +13,7 @@
 // without saving. The Flames button sets every light of the scene on screen, so it is pressed only while that is the
 // practice scene. Option steps carry no `say` (their caption is the setting's own).
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, tool, piece, inSheet, practiceBuilding, insideView, releaseAll, settingsEdge, fieldBeside, parking, asidePosition, trackDialog, appOf, showTool, dark, controlsGroup, showField, CLEAR, WINDY } from "./tour-kit.mjs";
+import { here, waitFor, point, tool, piece, inSheet, practiceBuilding, insideView, releaseAll, trackDialog, appOf, showTool, dark, controlsGroup, showField, CLEAR, WINDY, framed, dialogAside } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -44,13 +44,6 @@ async function pieces(ctx) {
   for (const [what, make] of [["the torch", torch], ["the brazier", brazier], ["the campfire", campfire], ["the house", house], ["the lamp", lamp]]) await safe(what, () => make(ctx));
 }
 const first = async (make, ctx) => [].concat((await safe("a practice piece", () => make(ctx))) ?? [])[0] ?? null;
-// The camera on `focus` (with the practice tokens when they fit) in the open map, and the hand waiting over it: for a
-// step that is no option step (those frame through optionStep's focus).
-async function framed(hand, ctx, focus) {
-  await fieldBeside(ctx, settingsEdge(), { focus });
-  const p = parking();
-  if (p) await hand.moveTo?.(p, 400);
-}
 
 // Every step starts a new turn from the same night: a workspace a step before left open put away, nobody held (the
 // house's roof back), the pieces there, every light a plain fire again (so Replay and Back show the setups change them
@@ -135,7 +128,7 @@ const SETUP = [
         dialog = appOf(el);
         if (!el) return;
         // At the right edge, off the fires it is about to set.
-        try { dialog?.setPosition?.(asidePosition(dialog)); } catch { /* where it is */ }
+        dialogAside(dialog);
         await chooseIf(hand, `${FLAMES} select[name="fireKind"]`, "brazier");
         await hand.pause(500);
         await chooseIf(hand, `${FLAMES} select[name="sparks"]`, "true");

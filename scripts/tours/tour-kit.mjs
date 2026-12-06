@@ -5,7 +5,7 @@
 // handed to ctx.track and windows the GM already had open to ctx.borrow (tour-chapter.mjs).
 import { ID, validateRecipe } from "../core/model.mjs";
 import { starterRecipes } from "../core/presets.mjs";
-import { Interrupted } from "../ui/tour-engine.mjs";
+import { Interrupted, reachesPoint } from "../ui/tour-engine.mjs";
 import { JB2A_MODULES } from "../engines/camera/lens-friend-hit.mjs";
 import { TOUR_PRACTICE_ID, studioState, restoreStudio, stepSnapshot, restoreStep } from "../ui/finisher-tour.mjs";
 import { PRACTICE_FLAG, PRACTICE_OWNER, PRACTICE_TOKENS } from "../shell/cutscene-practice-scene.mjs";
@@ -56,19 +56,9 @@ let parked = null;
 export function parkAt(p) { parked = p && Number.isFinite(p.x) && Number.isFinite(p.y) ? { x: p.x, y: p.y } : null; }
 export const parking = () => parked;
 async function park(hand) { if (parked) await hand.moveTo?.(parked, 500); }
-// Whether the hand at `p` (screen pixels) lands on `el`: what is on top there is the element, inside it, round it, or
-// beside it in the same row or label (a switch's painted knob sits over its checkbox). Not when another window, a
-// module's widget (a calendar over the scene controls) or nothing at all lies there. True where nothing can be asked.
-export function reaches(el, p) {
-  const d = doc();
-  if (!el || typeof d?.elementFromPoint !== "function") return true;
-  let hit = null;
-  try { hit = d.elementFromPoint(p.x, p.y); } catch { return true; }
-  if (!hit || hit === d.body || hit === d.documentElement) return false;
-  if (hit === el || el.contains?.(hit) || hit.contains?.(el)) return true;
-  const row = el.closest?.("label, [data-row], [data-setting], .form-group, li") ?? el.parentElement;
-  return !!row && (row === hit || !!row.contains?.(hit));
-}
+// Whether the hand at `p` (screen pixels) lands on `el` (tour-engine reachesPoint: the hand's own click asks the same,
+// so a toolbar button under a widget is never pressed on the widget either way).
+export const reaches = reachesPoint;
 // The hand goes to an element and presses it, without clicking: the value is set through ctx.set, not the window. The
 // element is revealed first; one that still shows nowhere is not pointed at (the hand never presses empty space) and
 // the hand parks on the step's subject instead. A window held hidden for a demo (onCanvas) is let back on screen for
@@ -154,13 +144,47 @@ export async function settingsAside(ctx, tabId, { nav = false, focus = null } = 
 }
 // Where the caption sits while the settings window is aside (decision 3: inside the open map, not over the demo or the
 // window): the middle of the open map left of the window, as wide as that leaves less 16 px each side. Held hidden for
-// a demo the window still counts, so the caption does not jump across the screen and back at each peek. Null when no
-// settings window sits on the right of the screen.
+// a demo the window still counts, so the caption does not jump across the screen and back at each peek.
+// With no settings window on the right, a window standing over the caption's place at the bottom of the screen (an
+// editor, a workspace, a panel a step opened: seen live, the caption over the moments panel's Send button and the
+// flash editor's layer rows) sends it into the widest gap beside it, when one is wide enough (captionGap); and while the
+// Map painting bar is drawn (it covers up to the bottom 46% of the screen) the caption sits above it (`bottom`, px from
+// the screen's bottom: seen live, over the bar's Density and Size row it was about). Null when none of this applies
+// (centred, as the CSS has it).
 export function captionStrip() {
-  const w = globalThis.innerWidth ?? 1600, r = here(SETTINGS)?.getBoundingClientRect?.();
-  if (!r || !(r.width > 0) || !(r.left > w * 0.4)) return null;
-  const { start, end } = mapSpan(r.left);
-  return { x: start + (end - start) / 2, width: Math.max(240, end - start - 32) };
+  const w = globalThis.innerWidth ?? 1600, h = globalThis.innerHeight ?? 900, r = here(SETTINGS)?.getBoundingClientRect?.();
+  const bar = here(BRUSH_BAR), top = bar?.style?.visibility === "hidden" ? null : bar?.getBoundingClientRect?.();
+  const lift = top && top.height > 0 && top.top > h * 0.3 ? { bottom: Math.round(h - top.top + 12) } : {};
+  if (r && r.width > 0 && r.left > w * 0.4) {
+    const { start, end } = mapSpan(r.left);
+    return { x: start + (end - start) / 2, width: Math.max(240, end - start - 32), ...lift };
+  }
+  const gap = captionGap({ w, h, bottom: lift.bottom ?? 28, rects: windowRects() });
+  if (gap) return { ...gap, ...lift };
+  return lift.bottom ? { x: w / 2, width: Math.min(760, w * 0.94), ...lift } : null;
+}
+// The screen boxes of the windows on screen now: framed applications (v2 and the older ui.windows) not hidden for a demo.
+function windowRects() {
+  const v2 = [...(globalThis.foundry?.applications?.instances?.values?.() ?? [])].filter((a) => a?.rendered && a.hasFrame !== false);
+  const v1 = Object.values(globalThis.ui?.windows ?? {}).filter((a) => a?.rendered && a.options?.popOut !== false);
+  return [...new Set([...v2, ...v1].map(elementOf).filter(Boolean))].filter((el) => el.style?.visibility !== "hidden")
+    .map((el) => el.getBoundingClientRect?.()).filter((b) => b && b.width > 0 && b.height > 0);
+}
+// Where the caption goes beside the windows over its place (pure): the band it takes at the bottom of the screen (`height`
+// px tall, `bottom` px up from the screen's bottom), and the widest stretch across it that no window in `rects` (screen
+// boxes { left, right, top, bottom }) covers. { x, width } (its middle, and as wide as the stretch less 16 px each side),
+// else null when no window lies over that band, or no stretch is `min` px wide (the caption then stays centred, capped).
+export function captionGap({ w, h, bottom = 28, rects = [], height = 140, min = 360 }) {
+  const y1 = h - bottom, y0 = y1 - height;
+  const over = rects.filter((b) => b.top < y1 && b.bottom > y0 && b.right > 0 && b.left < w).map((b) => [Math.max(0, b.left), Math.min(w, b.right)]).sort((a, b) => a[0] - b[0]);
+  if (!over.length) return null;
+  let best = null, at = 0;
+  for (const [l, r] of [...over, [w, w]]) {
+    if (l - at > (best ? best[1] - best[0] : 0)) best = [at, l];
+    at = Math.max(at, r);
+  }
+  if (!best || best[1] - best[0] < min) return null;
+  return { x: best[0] + (best[1] - best[0]) / 2, width: best[1] - best[0] - 32 };
 }
 // The open stretch of map left of `right`, on a few rows through the middle of the screen: on each row the widest run
 // where the map itself (#board) shows, between what covers it (the sidebar or a floated panel on the right, Foundry's
@@ -276,17 +300,70 @@ export async function optionShow(ctx, tab, { hand = null, focus = null, stage = 
 // The camera on a point of the practice scene (a piece the practice tokens are far from), in the middle of the open map
 // left of the settings window (the whole width while it is hidden for a demo), at the zoom it has (or `scale`). With
 // `panel: true` the open map ends where the region panel will dock (panelDock: left of the settings window, or at the
-// screen's right edge), so a region framed for its panel is not under it. Only while this screen shows the practice
-// scene.
-export async function lookAt(ctx, p, { ms = 600, scale: zoom = null, panel = false } = {}) {
+// screen's right edge), so a region framed for its panel is not under it. With `sheet` (true, or the sheet itself) it
+// ends 12 px left of a sheet standing aside (sheetEdge: the sheet as drawn, else where asidePosition puts one), which is
+// wider than the panel's dock (a 480 to 560 px sheet against the 312 px panel): the piece a sheet's row is about stays in
+// view beside it. Only while this screen shows the practice scene.
+export async function lookAt(ctx, p, { ms = 600, scale: zoom = null, panel = false, sheet = null } = {}) {
   const canvas = globalThis.canvas;
   if (!p || !canvas?.animatePan || !ctx?.scene || canvas.scene?.id !== ctx.scene.id) return null;
   const w = globalThis.innerWidth ?? 1600;
-  const right = panel ? panelDock(settingsEdge(), panelWidth()) : settingsEdge();
+  const right = sheet ? Math.min(settingsEdge(), sheetEdge(sheet === true ? null : sheet, w) - 12) : panel ? panelDock(settingsEdge(), panelWidth()) : settingsEdge();
   const { start, end } = mapSpan(right), scale = zoom || canvas.stage?.scale?.x || 1;
   const target = { x: p.x + (w / 2 - (start + (end - start) / 2)) / scale, y: p.y, ...(zoom ? { scale: zoom } : {}), duration: ms };
   try { await canvas.animatePan(target); } catch (err) { if (err instanceof Interrupted) throw err; }
   return target;
+}
+// The camera on `focus` (with the practice tokens when they fit: fieldBeside) in the open map left of `right` (the
+// settings window's edge unless said: a sheet's, sheetEdge), and the hand waiting over it (unless `hover: false`): for a
+// step that is no option step (those frame through optionStep's focus), so the hand rests on what the step is about,
+// not where the last step left it (seen live: on the pause icon).
+export async function framed(hand, ctx, focus, { right = null, hover = true } = {}) {
+  await fieldBeside(ctx, right ?? settingsEdge(), { focus });
+  const p = hover ? parking() : null;
+  if (p) await hand?.moveTo?.(p, 400);
+}
+
+// ---- the camera with the Map painting bar open: the bar covers the bottom of the screen (up to 46% of it, by tab),
+// Foundry's scene list and a module's top bar (a calendar) the top. Strokes aimed at squares near the top of a frame
+// landed under those, or off the view, and showed nothing (seen live: the Map painting show's cottage at rows 1 to 4
+// never came, the bar still read "Nothing on this map yet"; Select's oak painted at the top edge, the tokens gone off
+// screen; Decorations' trees laid at the bar's top edge, half behind it). So the squares a stroke goes through are
+// framed first, in the open map between the top and the bar's top edge: the camera moves only when one of them is
+// outside it.
+const BAND_TOP = 130;
+// Where to look (pure): null when every point of `screen` (the stroke's squares on screen, a box in client px) is inside
+// the open map (`span` across, `band` down) with a margin; else the scene point to centre on, at the zoom it has or
+// closer out so `scene` (the squares' box in scene px, a square's margin round it) fits, never under 0.3. The point is
+// lowered so the box's middle lands in the middle of the band, not of the screen (lookAt centres on the screen's).
+export function strokeView({ scene, screen = null, span, band, scale = 1, h = 900, grid = 100, margin = 48 }) {
+  if (!scene) return null;
+  if (screen && screen.x0 >= span.start + margin && screen.x1 <= span.end - margin && screen.y0 >= band.top + margin / 2 && screen.y1 <= band.bottom - margin / 2) return null;
+  const w = scene.x1 - scene.x0 + 2 * grid, tall = scene.y1 - scene.y0 + 2 * grid;
+  const fit = Math.min(scale, (span.end - span.start - 2 * margin) / w, (band.bottom - band.top - margin) / tall);
+  const s = Math.max(0.3, Math.min(1, fit));
+  return { x: (scene.x0 + scene.x1) / 2, y: (scene.y0 + scene.y1) / 2 + (h / 2 - (band.top + band.bottom) / 2) / s, scale: s };
+}
+// The open band down the screen: from below the top bars to the Map painting bar's top edge (the whole height when no
+// bar is drawn, or it is held hidden for a demo).
+export function openBand() {
+  const h = globalThis.innerHeight ?? 900, el = here(BRUSH_BAR), r = el?.style?.visibility === "hidden" ? null : el?.getBoundingClientRect?.();
+  const bottom = r && r.height > 0 && r.top > BAND_TOP + 200 ? r.top - 16 : h;
+  return { top: BAND_TOP, bottom };
+}
+const pointsBox = (points) => (points.length ? { x0: Math.min(...points.map((p) => p.x)), y0: Math.min(...points.map((p) => p.y)), x1: Math.max(...points.map((p) => p.x)), y1: Math.max(...points.map((p) => p.y)) } : null);
+// The camera on `squares` ([col, row] of the scene: spot), in the open band above the bar (strokeView), only on the
+// practice scene; `whole: true` frames them even when in view (a step's opening look at all it will paint).
+export async function inView(ctx, squares, { whole = false } = {}) {
+  if (!onPractice(ctx) || !squares?.length) return;
+  const points = squares.map(([col, row]) => spot(col, row));
+  const shown = whole ? null : points.map(toScreen);
+  const view = strokeView({
+    scene: pointsBox(points), screen: shown && shown.every(Boolean) ? pointsBox(shown) : null,
+    span: mapSpan(settingsEdge()), band: openBand(), scale: globalThis.canvas?.stage?.scale?.x || 0.7,
+    h: globalThis.innerHeight ?? 900, grid: ctx.scene?.grid?.size ?? 100,
+  });
+  if (view) await lookAt(ctx, { x: view.x, y: view.y }, { scale: view.scale, ms: 500 });
 }
 // Whether this screen shows the practice scene, drawn: anything that acts on the scene on screen (a tool button, the
 // brush, a gesture on the map) runs only then.
@@ -610,10 +687,13 @@ export const RUSH = frozen({ id: "animater-tour-rush", name: "Rush", trigger: "m
 const held = new Map(), was = new Map();
 // Older windows (a system's item sheet, seen live with PF2e's) live in ui.windows, their element wrapped by jQuery.
 const elementOf = (a) => { const el = a?.element?.[0] ?? a?.element; return el?.style ? el : null; };
-export async function onCanvas(fn, { keep = [] } = {}) {
+// The Map painting bar (#an-decor-brush) is no window, but it covers up to the bottom 46% of the screen: hidden with them
+// unless the demo is the bar's own (`bar: true`: a stroke painted with it). A press into it peeks it as into a window.
+export async function onCanvas(fn, { keep = [], bar = false } = {}) {
   const v2 = [...(globalThis.foundry?.applications?.instances?.values?.() ?? [])].filter((a) => a?.rendered && a.hasFrame !== false);
   const v1 = Object.values(globalThis.ui?.windows ?? {}).filter((a) => a?.rendered && a.options?.popOut !== false);
-  const els = [...new Set([...v2, ...v1].filter((a) => !keep.includes(a)).map(elementOf).filter(Boolean))];
+  const brush = bar ? null : here(BRUSH_BAR);
+  const els = [...new Set([...[...v2, ...v1].filter((a) => !keep.includes(a)).map(elementOf), brush?.style ? brush : null].filter(Boolean))];
   for (const el of els) {
     const n = held.get(el) ?? 0;
     if (!n) { was.set(el, el.style.visibility); el.style.visibility = "hidden"; }
@@ -940,6 +1020,7 @@ export async function practiceBuilding(ctx, tag, box, { material = "timber", age
     return { part, piece: tagOf(part), data: { ...data, ...senses, flags: { [ID]: { ...own, ...(flags[part] ?? {}), tourPiece: tagOf(part) } } } };
   });
   const tags = [...new Set(planned.map((p) => p.piece))];
+  buildingTags.set(tag, tags);
   const there = embedded(scene, "Wall").filter((d) => tags.includes(d?.flags?.[ID]?.tourPiece));
   const missing = planned.filter((p) => !there.some((d) => d.flags[ID].tourPiece === p.piece));
   const made = missing.length ? ((await scene.createEmbeddedDocuments?.("Wall", missing.map((p) => p.data))) ?? []) : [];
@@ -1004,22 +1085,150 @@ export async function practiceRoom(ctx, { roof = true } = {}) {
   }
   return walls;
 }
-// A step that shows a building's inside: a practice token (Aria unless `name` says) stood on the square in its middle
-// (insideSpot, or `at`, scene pixels of a square's top left) and taken hold of, so its painted roof fades as it does in
-// play when the creature you hold stands under it (shell/painted-buildings.mjs covering: the roof answers the token
-// you have selected). `place` is a building from practiceBuilding, or a box { x, y, w, h }. With `hand`, a pause after
-// the walk. Returns release(): lets go of the token, so the roof comes back for a step that shows the outside; with
-// { back: true } it also walks back where it stood. Null when there is no such token.
+// ---- a step-made piece, or a whole building, taken off the practice scene again
+// The practice scene's own documents of `type` tagged `tag` (a tourPiece flag, or a list of them) deleted: a piece a
+// step made for itself (a roof tile, a lantern, a pond) that would stand in every step after it. The ids deleted (an
+// empty list when there were none, or no scene).
+export async function removePiece(ctx, type, tag) {
+  const scene = ctx?.scene, tags = [].concat(tag);
+  const ids = embedded(scene, type).filter((d) => tags.includes(d?.flags?.[ID]?.tourPiece)).map((d) => d.id);
+  if (ids.length) await scene.deleteEmbeddedDocuments?.(type, ids);
+  return ids;
+}
+// The tags a building's walls carry, by its tag: practiceBuilding notes each it makes (its pieceOf may tag the parts
+// apart: the practice room's room-n, door, window...), and the practice room's are known from the start, so a fresh
+// play can take away a room an earlier stage of it built.
+const buildingTags = new Map();
+const tagsOf = (tag) => [...new Set([tag, ...(tag === "room" ? Object.values(ROOM_PIECES) : []), ...(buildingTags.get(tag) ?? [])])];
+// A practice building (practiceBuilding, practiceRoom) taken off the field: its walls (every part it tagged, a breach's
+// split-off piece too, which keeps its wall's tag), its floor and roof regions (`<tag>-floor`, `<tag>-roof`) and its
+// painted roof (`tour-<tag>` in the scene's flags.animater.roofs). Seen live: the animals chapter's room, made for its
+// vermin steps, laid its shadow across the field for the rest of the chapter. Only the practice scene's own.
+export async function removeBuilding(ctx, tag) {
+  const scene = ctx?.scene;
+  if (!scene) return;
+  await removePiece(ctx, "Wall", tagsOf(tag));
+  await removePiece(ctx, "Region", [`${tag}-floor`, `${tag}-roof`]);
+  const roofs = scene.flags?.[ID]?.roofs;
+  if (Array.isArray(roofs) && roofs.some((r) => r?.id === `tour-${tag}`)) await scene.update?.({ [`flags.${ID}.roofs`]: roofs.filter((r) => r?.id !== `tour-${tag}`) });
+}
+
+// ---- standing in a building, as a creature walks in: through its door
+// Whether a point lies inside a box { x, y, w, h } (not on its edge).
+const insideBox = (box, p) => p.x > box.x && p.x < box.x + box.w && p.y > box.y && p.y < box.y + box.h;
+// Whether the segment a-b passes through the inside of the box (its edges and what lies outside do not count).
+function crossesBox(a, b, box) {
+  const x0 = box.x + 1, x1 = box.x + box.w - 1, y0 = box.y + 1, y1 = box.y + box.h - 1;
+  let t0 = 0, t1 = 1;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  for (const [p, q] of [[-dx, a.x - x0], [dx, x1 - a.x], [-dy, a.y - y0], [dy, y1 - a.y]]) {
+    if (p === 0) { if (q < 0) return false; continue; }
+    const r = q / p;
+    if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; }
+  }
+  return t0 < t1;
+}
+// The way a token's centre goes from `from` to `to` (scene pixels) round a box it must not cross (pure): straight when
+// that clears the box, else past its corners, each half a square out from the walls (a token there stands just clear of
+// them), the shortest way. The points after `from`, ending on `to`.
+export function pathAround(box, from, to, grid = 100) {
+  if (!crossesBox(from, to, box)) return [to];
+  const m = grid / 2;
+  const corners = [{ x: box.x - m, y: box.y - m }, { x: box.x + box.w + m, y: box.y - m }, { x: box.x + box.w + m, y: box.y + box.h + m }, { x: box.x - m, y: box.y + box.h + m }];
+  const nodes = [from, ...corners, to], far = nodes.map(() => Infinity), prev = nodes.map(() => -1), done = nodes.map(() => false);
+  far[0] = 0;
+  for (;;) {
+    let i = -1;
+    for (let k = 0; k < nodes.length; k++) if (!done[k] && far[k] < Infinity && (i < 0 || far[k] < far[i])) i = k;
+    if (i < 0 || i === nodes.length - 1) break;
+    done[i] = true;
+    for (let k = 0; k < nodes.length; k++) {
+      if (done[k] || crossesBox(nodes[i], nodes[k], box)) continue;
+      const d = far[i] + Math.hypot(nodes[k].x - nodes[i].x, nodes[k].y - nodes[i].y);
+      if (d < far[k]) { far[k] = d; prev[k] = i; }
+    }
+  }
+  if (prev[nodes.length - 1] < 0) return [to];
+  const way = [];
+  for (let k = nodes.length - 1; k > 0; k = prev[k]) way.unshift(nodes[k]);
+  return way;
+}
+// Whether a wall's ends `c` [x0, y0, x1, y1] both lie on a box's edge.
+const onBoxEdge = (c, box) => Array.isArray(c) && [[c[0], c[1]], [c[2], c[3]]].every(([x, y]) => ((x === box.x || x === box.x + box.w) && y >= box.y && y <= box.y + box.h) || ((y === box.y || y === box.y + box.h) && x >= box.x && x <= box.x + box.w));
+// The two squares either side of a door in a box's wall (pure): `out` the centre of the one outside it, `into` the one
+// inside, from the door wall's ends `c` [x0, y0, x1, y1]. Null for a wall that is not on the box's edge.
+export function doorWay(box, c, grid = 100) {
+  const side = wallRole(c, null, box);
+  const normal = { n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0] }[side];
+  if (!normal || !onBoxEdge(c, box)) return null;
+  const mid = { x: (c[0] + c[2]) / 2, y: (c[1] + c[3]) / 2 }, m = grid / 2;
+  return { out: { x: mid.x + normal[0] * m, y: mid.y + normal[1] * m }, into: { x: mid.x - normal[0] * m, y: mid.y - normal[1] * m }, side };
+}
+// The door of a building: the one practiceBuilding listed, else a door wall of the practice scene lying on the box's edge
+// (a building given as a plain box), never a breach's split-off piece.
+function doorOf(ctx, place, box) {
+  const listed = place?.parts?.door?.find?.((d) => !d?.flags?.[ID]?.breakWall?.breachOf) ?? place?.parts?.door?.[0];
+  if (listed) return listed;
+  return embedded(ctx?.scene, "Wall").find((d) => (d?.flags?.[ID]?.door || Number(d?.door) > 0) && !d.flags?.[ID]?.breakWall?.breachOf && onBoxEdge(d.c, box)) ?? null;
+}
+// How long the hand watches a token walk `d` scene pixels: about as long as the token's own move takes on the canvas.
+const walkMs = (d, grid) => Math.max(300, Math.round((d / grid) * 220));
+// A token walked along `way` (centres), a leg at a time: each move is drawn as a slide in a straight line, so the next
+// waits until it has got there (with a hand: without one, a node test, the moves go at once).
+async function walkAlong(hand, doc, way, grid) {
+  const half = ((doc.width ?? 1) * grid) / 2;
+  let at = { x: doc.x + half, y: doc.y + half };
+  for (const p of way) {
+    if (Math.abs(p.x - at.x) < 1 && Math.abs(p.y - at.y) < 1) continue;
+    await doc.update({ x: Math.round(p.x - half), y: Math.round(p.y - half) });
+    if (hand) await hand.pause(walkMs(Math.hypot(p.x - at.x, p.y - at.y), grid));
+    at = p;
+  }
+}
+// The way in through the door and the door's own moves, from where the token stands to `to` (its top left): round the
+// building to the square outside the door, the door opened when it is shut (a locked one stays as it is; the token
+// steps through it as a GM moves one), through it, the door shut behind, then to its square. Straight to `to` when it
+// stands inside already or the building has no door. `back` walks it the other way, out of the door to `to`.
+async function throughDoor(hand, ctx, doc, place, box, to, { back = false } = {}) {
+  const grid = gridOf(ctx), half = ((doc.width ?? 1) * grid) / 2;
+  const from = { x: doc.x + half, y: doc.y + half }, end = { x: to.x + half, y: to.y + half };
+  const door = doorOf(ctx, place, box), way = door ? doorWay(box, door.c, grid) : null;
+  if (!way || (back ? insideBox(box, end) : insideBox(box, from))) { await walkAlong(hand, doc, [end], grid); return; }
+  const outside = back ? end : from;
+  const reach = pathAround(box, outside, way.out, grid);
+  const shut = Number(door.ds ?? 0) === 0;
+  const open = async (on) => { if (shut) { try { await door.update?.({ ds: on ? 1 : 0 }); } catch (err) { if (err instanceof Interrupted) throw err; } } };
+  if (!back) {
+    await walkAlong(hand, doc, reach, grid);
+    await open(true);
+    await walkAlong(hand, doc, [way.into, end], grid);
+    await open(false);
+  } else {
+    await walkAlong(hand, doc, [way.into], grid);
+    await open(true);
+    await walkAlong(hand, doc, [way.out], grid);
+    await open(false);
+    await walkAlong(hand, doc, [...reach.slice(0, -1).reverse(), end], grid);
+  }
+}
+// A step that shows a building's inside: a practice token (Aria unless `name` says) walked in through the building's door
+// (round the walls to the door, the door opened and shut behind it: seen live, she slid in through the west wall) to
+// the square in its middle (insideSpot, or `at`, scene pixels of a square's top left), and taken hold of, so its painted
+// roof fades as it does in play when the creature you hold stands under it (shell/painted-buildings.mjs covering: the
+// roof answers the token you have selected). `place` is a building from practiceBuilding, or a box { x, y, w, h } (its
+// door is then the scene's door wall on the box's edge). With `hand`, the walk is watched leg by leg and a pause follows
+// it. Returns release(): lets go of the token, so the roof comes back for a step that shows the outside; with
+// { back: true } it also walks back out of the door to where it stood. Null when there is no such token.
 export async function insideView(ctx, place, { name = "Aria", at = null, hand = null, ms = 800 } = {}) {
   const doc = tokenNamed(ctx, name), box = place?.box ?? place;
   if (!doc || !box) return null;
   const was = { x: doc.x, y: doc.y }, to = at ?? insideSpot(box, gridOf(ctx));
-  if (doc.x !== to.x || doc.y !== to.y) await doc.update({ x: to.x, y: to.y });
+  if (doc.x !== to.x || doc.y !== to.y) await throughDoor(hand, ctx, doc, place, box, to);
   if (hand) await hand.pause(ms);
   selectOnly(doc);
   return async ({ back = false } = {}) => {
     try { doc.object?.release?.(); } catch { /* not on the canvas */ }
-    if (back && (doc.x !== was.x || doc.y !== was.y)) await doc.update(was);
+    if (back && (doc.x !== was.x || doc.y !== was.y)) await throughDoor(hand, ctx, doc, place, box, was, { back: true });
   };
 }
 // A prop tile on the practice scene, made once by its key: `square` [col, row] its top left, `size` [w, h] in squares,
@@ -1272,6 +1481,24 @@ export async function openSheet(hand, ctx, document, { tab, options = {} } = {})
 export function asidePosition(sheet, w = globalThis.innerWidth ?? 1600) {
   const width = Number(sheet?.position?.width) > 0 ? Number(sheet.position.width) : 560;
   return { left: Math.max(0, Math.round(w - width - 20)), top: 60 };
+}
+// The left edge of a sheet standing aside (asidePosition), in screen pixels: the sheet's own where it is drawn, else where
+// asidePosition puts one of its width (560 unless it has one). A step frames what the sheet is about in the open map left
+// of it (lookAt `sheet`, fieldBeside's `left`).
+export function sheetEdge(sheet = null, w = globalThis.innerWidth ?? 1600) {
+  const left = elementOf(sheet)?.getBoundingClientRect?.()?.left;
+  return Number.isFinite(left) && left > 0 ? left : asidePosition(sheet, w).left;
+}
+// A dialog or a window a step opened (an app, an element in it, or a selector) moved aside, as a sheet a step opens sits
+// (asidePosition: at the right edge, 60 px down), off the map it acts on: seen live, a Flames dialog over the fires it set,
+// the cave Tidy palette, the blast kind picker and the map builder over the field. `right` and `top` place it elsewhere
+// (beside a panel standing at the right edge). The app, else null when there is none that can be placed.
+export function dialogAside(target, { right = null, top = 60 } = {}) {
+  const app = typeof target === "string" ? appOf(here(target)) : typeof target?.setPosition === "function" ? target : appOf(target);
+  if (typeof app?.setPosition !== "function") return null;
+  const at = right === null ? asidePosition(app) : { left: Math.max(0, Math.round(right - (Number(app.position?.width) > 0 ? Number(app.position.width) : 560))), top };
+  try { app.setPosition({ ...at, top }); } catch { /* where it is */ }
+  return app;
 }
 // A sheet that drew wider than its width said, moved back in so its right edge stays on screen.
 function keepAside(sheet) {

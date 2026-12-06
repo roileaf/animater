@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {
   focusBox, fieldFrame, fieldBeside, mapSpan, settingsAside, settingsEdge, lookAt, captionStrip, ASIDE, FIELD_FLOOR,
   onCanvas, peek, point, parkAt, parking, reaches, windowsBack, workspaceAt, enterStudio, asidePosition, tokenSheet, cleanFloor, SETTINGS,
+  sheetEdge, framed, dialogAside, captionGap, openBand, BRUSH_BAR,
 } from '../../scripts/tours/tour-kit.mjs';
 import { optionStep, optionFor } from '../../scripts/tours/tour-options.mjs';
 import { onField, clickIf, demoKit } from '../../scripts/tours/tour-demo.mjs';
@@ -361,6 +362,8 @@ test('the stylesheet caps the caption and hides the aside window\'s topics; the 
   const { readFileSync } = await import('node:fs');
   const css = readFileSync(new URL('../../styles/animater.css', import.meta.url), 'utf8');
   assert.match(css, /\.an-tour-caption \{ max-height: 22vh; \}/);
+  // Raised above the Map painting bar through the variable the engine sets from captionStrip's bottom; not at the top.
+  assert.match(css, /\.an-tour-caption:not\(\.is-top\) \{ bottom: var\(--an-tour-bottom, 28px\); \}/);
   assert.match(css, /\.an-tour-caption \.an-tour-text \{[^}]*overflow-y: auto/);
   assert.match(css, new RegExp(`\.animater-settings\.${ASIDE} \.an-set-nav \{ display: none; \}`));
   const chapter = readFileSync(new URL('../../scripts/shell/tour-chapter.mjs', import.meta.url), 'utf8');
@@ -370,4 +373,96 @@ test('the stylesheet caps the caption and hides the aside window\'s topics; the 
   const showField = kit.slice(kit.indexOf('export async function showField'), kit.indexOf('export const panelSeg'));
   assert.match(showField, /hand\.pause\(500\)/);
   assert.doesNotMatch(showField, /pause\(900\)/);
+});
+
+// ---- beside an open sheet, a dialog aside, the hand over the focus, the caption beside windows and above the bar
+test('sheetEdge is the sheet as drawn, else where asidePosition puts one; lookAt `sheet` ends the open map 12 px left of it', async () => {
+  const s = settingsWindow();
+  const pans = [];
+  const drawn = { element: { style: {}, getBoundingClientRect: () => ({ left: 900, width: 700 }) } };
+  await withGlobals({ innerWidth: 1600, innerHeight: 900, document: { querySelector: (sel) => (sel === SETTINGS ? s.el : null) }, canvas: { scene: { id: 'p' }, stage: { scale: { x: 1 } }, animatePan: async (o) => { pans.push(o); } } }, async () => {
+    assert.equal(sheetEdge(drawn), 900);
+    assert.equal(sheetEdge({ position: { width: 720 } }), 860, 'not drawn yet: where asidePosition puts it');
+    assert.equal(sheetEdge(), 1020, 'no sheet: a 560 px one');
+    await lookAt({ scene: { id: 'p' } }, { x: 2000, y: 900 }, { ms: 0, sheet: true });
+    await lookAt({ scene: { id: 'p' } }, { x: 2000, y: 900 }, { ms: 0, sheet: drawn });
+  });
+  assert.equal(pans[0].x, 2000 + (800 - 1008 / 2), 'the point mid 0..1008 (the 560 px sheet at 1020, less 12)');
+  assert.equal(pans[1].x, 2000 + (800 - 888 / 2), 'the drawn sheet\'s own edge');
+});
+
+test('framed frames the focus left of the settings window (or `right`) and moves the hand over it unless hover is off', async () => {
+  const s = settingsWindow();
+  const scene = { id: 'p', grid: { size: 100 }, tokens: [] };
+  const pans = [];
+  await withGlobals({ innerWidth: 1600, innerHeight: 900, document: { querySelector: (sel) => (sel === SETTINGS ? s.el : null) }, canvas: { scene: { id: 'p' }, animatePan: async (o) => { pans.push(o); } } }, async () => {
+    const { hand, did } = fakeHand();
+    await framed(hand, { scene }, { x: 1700, y: 700, w: 400, h: 300 });
+    assert.deepEqual(parking(), { x: 520, y: 450 });
+    assert.ok(did.some(([n, p, ms]) => n === 'moveTo' && p.x === 520 && p.y === 450), 'the hand waits over the focus');
+    const quiet = fakeHand();
+    await framed(quiet.hand, { scene }, { x: 1700, y: 700 }, { right: 800, hover: false });
+    assert.deepEqual(parking(), { x: 400, y: 450 }, 'framed left of the edge it was given');
+    assert.ok(!quiet.did.some(([n]) => n === 'moveTo'));
+  });
+  assert.equal(pans.length, 2);
+  parkAt(null);
+});
+
+test('dialogAside moves an app, an element\'s app or a selector\'s to the right edge, or beside `right`', async () => {
+  const moved = [];
+  const app = { position: { width: 400 }, setPosition: (p) => moved.push(p) };
+  const el = { style: {}, closest: () => el };
+  await withGlobals({ innerWidth: 1600, document: { querySelector: (sel) => (sel === '.picker' ? el : null) }, foundry: { applications: { instances: new Map([['a', { ...app, element: el, rendered: true }]]) } } }, async () => {
+    assert.equal(dialogAside(app), app);
+    assert.deepEqual(moved.at(-1), { left: 1180, top: 60 });
+    dialogAside(app, { right: 1000, top: 130 });
+    assert.deepEqual(moved.at(-1), { left: 600, top: 130 });
+    assert.equal(dialogAside(null), null);
+    assert.equal(dialogAside('.nothing'), null, 'nothing to place');
+  });
+});
+
+test('captionGap: the widest stretch of the caption band no window covers, or null', () => {
+  const w = 1600, h = 900;
+  assert.equal(captionGap({ w, h, rects: [] }), null, 'no window over the band: centred as the CSS has it');
+  assert.equal(captionGap({ w, h, rects: [{ left: 0, right: 1600, top: 0, bottom: 300 }] }), null, 'a window above the band');
+  // An editor over the bottom right: the caption goes into the open left.
+  assert.deepEqual(captionGap({ w, h, rects: [{ left: 700, right: 1600, top: 500, bottom: 900 }] }), { x: 350, width: 668 });
+  // Two windows leave a middle gap wider than either side.
+  assert.deepEqual(captionGap({ w, h, rects: [{ left: 0, right: 300, top: 600, bottom: 900 }, { left: 1200, right: 1600, top: 600, bottom: 900 }] }), { x: 750, width: 868 });
+  // No stretch wide enough: null.
+  assert.equal(captionGap({ w, h, rects: [{ left: 200, right: 1500, top: 600, bottom: 900 }] }), null);
+});
+
+test('captionStrip lifts the caption above a drawn Map painting bar, and not above one held hidden for a demo', async () => {
+  const bar = { style: { visibility: '' }, getBoundingClientRect: () => ({ top: 500, height: 400, left: 0, width: 1600 }) };
+  const s = settingsWindow();
+  const docOf = (settings) => ({ querySelector: (sel) => (sel === BRUSH_BAR ? bar : sel === SETTINGS ? settings : null) });
+  await withGlobals({ innerWidth: 1600, innerHeight: 900, document: docOf(null) }, async () => {
+    assert.deepEqual(captionStrip(), { x: 800, width: 760, bottom: 412 });
+    bar.style.visibility = 'hidden';
+    assert.equal(captionStrip(), null);
+    bar.style.visibility = '';
+  });
+  await withGlobals({ innerWidth: 1600, innerHeight: 900, document: docOf(s.el) }, async () => {
+    assert.equal(captionStrip().bottom, 412, 'beside the settings window too');
+  });
+});
+
+test('openBand ends above a drawn bar; onCanvas hides the bar for a demo unless it is the bar\'s own (onField keepBar)', async () => {
+  const bar = { style: { visibility: '' }, getBoundingClientRect: () => ({ top: 500, height: 400 }) };
+  const document = { querySelector: (sel) => (sel === BRUSH_BAR ? bar : null) };
+  await withGlobals({ innerHeight: 900, document, foundry: { applications: { instances: new Map() } } }, async () => {
+    assert.deepEqual(openBand(), { top: 130, bottom: 484 });
+    await onCanvas(async () => {
+      assert.equal(bar.style.visibility, 'hidden');
+      assert.deepEqual(openBand(), { top: 130, bottom: 900 }, 'held hidden: the whole height');
+    });
+    assert.equal(bar.style.visibility, '');
+    await onCanvas(async () => { assert.equal(bar.style.visibility, ''); }, { bar: true });
+    await onField(async () => { assert.equal(bar.style.visibility, 'hidden'); });
+    await onField(async () => { assert.equal(bar.style.visibility, ''); }, { keepBar: true });
+  });
+  assert.equal(bar.style.visibility, '');
 });

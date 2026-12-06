@@ -14,7 +14,7 @@
 // Build remembers their dress choices in a user flag (buildDress), so the chapter closes the dialog and builds the same
 // map with its own builder instead. The two switches the button needs are turned on through ctx.set (the layer gives the
 // GM's back when the tour ends).
-import { here, waitFor, point, tool, animaterControls, showTools, frame, onPractice, dialogOpen } from "./tour-kit.mjs";
+import { here, waitFor, point, tool, animaterControls, showTools, frame, onPractice, dialogOpen, dialogAside } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, onField } from "./tour-demo.mjs";
 import { createMapBuilder } from "../shell/map-builder.mjs";
 import { MAP_PRESET_IDS } from "../engines/mapbuild/map-presets.mjs";
@@ -66,10 +66,7 @@ async function openBuilder(hand, ctx) {
 // The dialog moved to the right of the screen, under the top bar: it opens in the middle, over the map it builds (seen
 // live: the village hidden while the choices changed).
 function aside() {
-  const w = globalThis.innerWidth ?? 1600;
-  for (const app of builders()) {
-    try { app.setPosition?.({ left: Math.max(0, w - (app.position?.width || 480) - 20), top: 60 }); } catch { /* where it is */ }
-  }
+  for (const app of builders()) dialogAside(app);
 }
 
 // ---- the chapter's own builder, on the practice scene only

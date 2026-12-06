@@ -60,11 +60,13 @@ export const keepers = (...more) => [appOf(here(SETTINGS)), ...more].filter(Bool
 // A demo on the field (onCanvas): every window over the map hidden while it plays, the settings window too (decision 1:
 // the effect plays on a clear map; the hand's press on a row lets the window peek for it, tour-kit point and peek).
 // `more` are windows the demo points into, kept on screen. A last `{ keepSettings: true }` keeps the settings window too,
-// for a demo that shows the window itself changing.
+// for a demo that shows the window itself changing; `{ keepBar: true }` keeps the Map painting bar, which is otherwise
+// hidden with the windows (onCanvas), for a demo painted with the bar.
+const OPTION_KEYS = Object.freeze(["keepSettings", "keepBar"]);
 export function onField(fn, ...more) {
   const last = more.at(-1);
-  const opts = last && typeof last === "object" && !Array.isArray(last) && "keepSettings" in last ? more.pop() : {};
-  return onCanvas(fn, { keep: opts.keepSettings ? keepers(...more) : more.filter(Boolean) });
+  const opts = last && typeof last === "object" && !Array.isArray(last) && OPTION_KEYS.some((k) => k in last) ? more.pop() : {};
+  return onCanvas(fn, { keep: opts.keepSettings ? keepers(...more) : more.filter(Boolean), bar: !!opts.keepBar });
 }
 // A practice token's sheet closed without saving (closing a token's sheet never submits it).
 export async function closeSheet(token) {

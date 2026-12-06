@@ -11,6 +11,21 @@ export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export const center = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
 export class Interrupted extends Error {}
 
+// Whether the hand at `p` (screen pixels) lands on `el`: what is on top there is the element, inside it, round it, or
+// beside it in the same row or label (a switch's painted knob sits over its checkbox). Not when another window, a
+// module's widget (a calendar over the scene controls) or nothing at all lies there. True where nothing can be asked
+// (no elementFromPoint: node tests).
+export function reachesPoint(el, p) {
+  const d = globalThis.document;
+  if (!el || !p || typeof d?.elementFromPoint !== "function") return true;
+  let hit = null;
+  try { hit = d.elementFromPoint(p.x, p.y); } catch { return true; }
+  if (!hit || hit === d.body || hit === d.documentElement) return false;
+  if (hit === el || el.contains?.(hit) || hit.contains?.(el)) return true;
+  const row = el.closest?.("label, [data-row], [data-setting], .form-group, li") ?? el.parentElement;
+  return !!row && (row === hit || !!row.contains?.(hit));
+}
+
 // How much a caption box covers of what the hand needs to be seen (pure), 0 when nothing; captionSide picks by it.
 // Which edge the caption sits at, "top" or "bottom" (pure): the one whose box (`rects.top`, `rects.bottom`, each
 // { left, right, top, bottom }) covers the least of what the hand needs to be seen. The point the hand goes to now
@@ -91,6 +106,10 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
     const ok = d && Number.isFinite(d.x) && Number.isFinite(d.width);
     caption.style.left = ok ? `${Math.round(d.x)}px` : "";
     caption.style.maxWidth = ok ? `${Math.round(d.width)}px` : "";
+    // Raised above something drawn along the bottom of the screen (`bottom`, px): a CSS variable, so the caption moved
+    // to the top for the hand (is-top) is not held down by it.
+    const up = ok && Number.isFinite(d.bottom) ? `${Math.round(d.bottom)}px` : "";
+    if (up) caption.style.setProperty?.("--an-tour-bottom", up); else caption.style.removeProperty?.("--an-tour-bottom");
   };
   const dodge = (p) => {
     const here = boxOf();
@@ -126,12 +145,35 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
       await pause(ms + 120);
     };
     const press = async () => { setDown(true); await pause(220); setDown(false); };
+    // The hand on an element it is about to press, as tour-kit's point() brings it there: measured again once the hand
+    // has arrived, and found again by its selector when a redraw replaced it meanwhile (a panel drawn again by its own
+    // innerHTML while the hand travelled: seen live, the cutscene editor's World tab clicked as a detached copy, so the
+    // tab never opened and the next steps found none of its cards). Nudged when it moved by more than 8 px. Then what is
+    // on top there is asked (reachesPoint): something else over it (a calendar widget over the scene controls) is
+    // scrolled past once; when it still covers the element the hand does not press on the cover. The element (the one
+    // on screen now), and whether the hand reached it.
+    const arrive = async (el, selector, ms) => {
+      let at = center(el);
+      await moveTo(at, ms);
+      if (!el.isConnected && selector) el = root.querySelector(selector) ?? el;
+      const now = center(el);
+      if (Math.hypot(now.x - at.x, now.y - at.y) > 8) { at = now; await moveTo(at, 250); }
+      if (reachesPoint(el, at)) return { el, reached: true };
+      el.scrollIntoView?.({ block: "center", inline: "nearest" }); await pause(150);
+      if (!el.isConnected && selector) el = root.querySelector(selector) ?? el;
+      at = center(el); await moveTo(at, 300);
+      return { el, reached: reachesPoint(el, at) };
+    };
+    // The press still reaches a covered element (the step after it needs what it opens), only without the hand pressing
+    // on the widget over it.
     const click = async (selector) => {
-      const el = root.querySelector(selector); if (!el) throw new Interrupted();
+      const found = root.querySelector(selector); if (!found) throw new Interrupted();
       // Out of a folded group first (a closed <details> round it), then into the middle of its window.
-      for (let p = el.parentElement; p; p = p.parentElement) if (p.tagName === "DETAILS" && !p.open) p.open = true;
-      el.scrollIntoView({ block: "center", inline: "nearest" }); await pause(150);
-      await moveTo(center(el)); await press(); el.click(); await pause(500);
+      for (let p = found.parentElement; p; p = p.parentElement) if (p.tagName === "DETAILS" && !p.open) p.open = true;
+      found.scrollIntoView({ block: "center", inline: "nearest" }); await pause(150);
+      const { el, reached } = await arrive(found, selector);
+      if (reached) await press();
+      el.click(); await pause(500);
     };
     // `receiver` gets the moves and the release: window (Flash), or the dragged element itself
     // when the editor listens on it (the studio's keyframe dots). `cancel` is the event an
@@ -167,8 +209,11 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
       return el;
     };
     const reach = async (selector) => {
-      const el = await find(selector);
-      el.scrollIntoView({ block: "nearest" }); await pause(150); await moveTo(center(el)); await press(); return el;
+      const found = await find(selector);
+      found.scrollIntoView({ block: "nearest" }); await pause(150);
+      const { el, reached } = await arrive(found, selector);
+      if (reached) await press();
+      return el;
     };
     const choose = async (selector, value) => {
       const el = await reach(selector);

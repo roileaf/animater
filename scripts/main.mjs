@@ -18384,8 +18384,18 @@ Hooks.once("ready", () => {
       },
       repairProps: () => repairAllProps(canvas?.scene),
       // GM, touring: one fire round on the practice scene on screen now (its fires and smoke), instead of waiting for the
-      // clock's six seconds. Never on a real scene: a tour leaves those be.
-      fireRoundHere: () => { const s = canvas?.scene; if (!isTouring() || !s || tourSpares(s)) return false; fireLast.set(s.id, { at: 0 }); fireTick(); return true; },
+      // clock's six seconds. Never on a real scene: a tour leaves those be. A round still writing on that scene (the
+      // clock's own, or the one asked for before) is let finish first: the ticker passes a scene it holds by, so a round
+      // asked for meanwhile was dropped without a word (seen: the fire chapter's rounds a second and a half apart, each
+      // fire and smoke round longer than that). Resolves once the round asked for has run: true, or false off a tour's scene.
+      fireRoundHere: async () => {
+        const s = canvas?.scene;
+        if (!isTouring() || !s || tourSpares(s)) return false;
+        for (let i = 0; i < 200 && fireRunning.has(s.id); i++) await new Promise((done) => setTimeout(done, 50));
+        fireLast.set(s.id, { at: 0 });
+        await fireRoundsNow().catch((e) => runtime?.trace("props", `fire round asked for: ${e?.message ?? e}`));
+        return true;
+      },
       // What thin ice last gave the screen: holes handed to the moving water, cracked squares and holes of shards handed
       // to its painter. Zero for all three on a map with no broken ice.
       iceDrawn: () => ({ ...iceDrawn }),

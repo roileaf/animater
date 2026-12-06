@@ -15,9 +15,7 @@
 // the practice pond away again.
 import { ID } from "../core/model.mjs";
 import {
-  read, here, waitFor, point, control, quietly, offAndOn, values,
-  practiceCreature, practiceToken, resetPracticeTokens, walk, tokenSheet, revealTab, playHere, RUSH, practiceRegion,
-  cleanFloor, fieldBeside, settingsEdge, lookAt,
+  read, here, waitFor, point, control, quietly, offAndOn, values, practiceCreature, practiceToken, resetPracticeTokens, walk, tokenSheet, revealTab, playHere, RUSH, practiceRegion, cleanFloor, fieldBeside, settingsEdge, lookAt, sheetEdge,
 } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, ensure, onField, closeSheet } from "./tour-demo.mjs";
 import { optionStep, rowOf } from "./tour-options.mjs";
@@ -30,7 +28,6 @@ const rect = (x, y, width, height) => ({ type: "rectangle", x, y, width, height 
 const FIELD = Object.freeze({ x: 1000, y: 800, w: 1400, h: 600 });
 const view = (ctx, { right = settingsEdge() } = {}) => fieldBeside(ctx, right, { focus: FIELD });
 // The open map's right edge while a token sheet stands aside (tour-kit asidePosition: 560 wide, 20 from the edge).
-const besideSheet = () => (globalThis.innerWidth ?? 1600) - 600;
 // The camera close on a token: breathing, idle life, hover and breath are a few pixels on a token seen whole-field.
 const closeOn = (ctx, token, scale = 1.6) => (token ? lookAt(ctx, { x: token.x + 50 * (token.width ?? 1), y: token.y + 50 * (token.height ?? 1) }, { scale, ms: 500 }) : null);
 const SOUNDS = "details.animater-movement-sounds";
@@ -119,7 +116,7 @@ const SETUP = [
   { kind: "setup", say: "A token's sheet holds its movement sounds: gait, body, weight and tremor, with four steps to try.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
-      await view(ctx, { right: besideSheet() });
+      await view(ctx, { right: sheetEdge() - 12 });
       const b = brute(ctx);
       if (!b) return;
       const root = await tokenSheet(hand, ctx, b, "appearance");
@@ -152,7 +149,7 @@ const SETUP = [
   { kind: "setup", say: "Its voice is picked there too.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
-      await view(ctx, { right: besideSheet() });
+      await view(ctx, { right: sheetEdge() - 12 });
       const b = brute(ctx);
       if (!b) return;
       const root = await tokenSheet(hand, ctx, b, "appearance");

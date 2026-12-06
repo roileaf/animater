@@ -352,3 +352,69 @@ test("a pause asked for after the step was cut throws at once", async () => {
     assert.deepEqual(thrown, [true, true]);
   } finally { t.dom.restore(); }
 });
+
+// A pressable element of the fake page: where it is drawn, and its clicks counted.
+const pressable = (name, clicks, extra = {}) => ({
+  name, isConnected: true, parentElement: null, scrollIntoView() {}, click() { clicks.push(name); },
+  getBoundingClientRect: () => ({ left: 100, top: 100, width: 40, height: 20 }), contains: () => false, ...extra,
+});
+
+test("click presses the element drawn again while the hand travelled (found again by its selector), not the detached copy", async () => {
+  const clicks = [];
+  const stale = pressable("stale", clicks), fresh = pressable("fresh", clicks);
+  let drawn = stale;
+  const root = { querySelector: (sel) => (sel === "#tab" ? drawn : null) };
+  const t = start([{ say: "One", show: async (h) => {
+    // The panel redraws its innerHTML once the hand is on its way.
+    setTimeout(() => { stale.isConnected = false; drawn = fresh; }, 300);
+    await h.click("#tab");
+  } }], { root });
+  try {
+    await settle(2600);
+    assert.deepEqual(clicks, ["fresh"]);
+    t.button("stop").click(); await t.done;
+  } finally { t.dom.restore(); }
+});
+
+test("click and tick do not press on a widget covering the target, and still click the target", async () => {
+  const clicks = [], downs = [];
+  const target = pressable("target", clicks);
+  const root = { querySelector: (sel) => (sel === "#row" ? target : null) };
+  const t = start([{ say: "One", show: async (h) => {
+    const cursor = t.dom.cursor(), add = cursor.classList.add;
+    cursor.classList.add = (c) => { if (c === "is-down") downs.push(c); return add(c); };
+    globalThis.document.elementFromPoint = () => ({ id: "calendar-widget", contains: () => false });
+    await h.click("#row");
+    await h.tick("#row");
+    globalThis.document.elementFromPoint = () => target;
+    await h.click("#row");
+  } }], { root });
+  try {
+    await settle(7500);
+    assert.deepEqual(clicks, ["target", "target", "target"], "every press still reaches the target");
+    assert.equal(downs.length, 1, "the hand pressed only when nothing covered it");
+    t.button("stop").click(); await t.done;
+  } finally { t.dom.restore(); }
+});
+
+test("dock's bottom raises the caption through --an-tour-bottom, and lets it down again", async () => {
+  let strip = { x: 500, width: 700, bottom: 412.4 };
+  const seen = [];
+  const t = start([{ say: "One", show: async (hand) => {
+    const cap = t.dom.caption(), vars = new Map();
+    cap.style.setProperty = (k, v) => vars.set(k, v);
+    cap.style.removeProperty = (k) => vars.delete(k);
+    await new Promise((r) => setTimeout(r, 450));
+    await hand.moveTo({ x: 10, y: 10 }, 0);
+    seen.push(vars.get("--an-tour-bottom") ?? null);
+    strip = { x: 500, width: 700 };
+    await new Promise((r) => setTimeout(r, 450));
+    await hand.moveTo({ x: 20, y: 10 }, 0);
+    seen.push(vars.get("--an-tour-bottom") ?? null);
+  } }], { dock: () => strip });
+  try {
+    await settle(1400);
+    assert.deepEqual(seen, ["412px", null]);
+    t.button("stop").click(); await t.done;
+  } finally { t.dom.restore(); }
+});

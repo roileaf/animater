@@ -95,12 +95,14 @@ test('without Splatter, splatterSync is left alone', async () => {
   } finally { w.restore(); }
 });
 
-test('the pond is made once', async () => {
+test('the pond is made once a run, and never two at once', async () => {
   const w = fakeWorld();
   try {
     await runTwice(BLOOD_STEPS, fakeHand().hand, w.ctx);
+    // The stage takes the pond away (the shared fake world deletes for real), so the second run makes its own.
     const ponds = w.made.filter(([t]) => t === 'Region');
-    assert.equal(ponds.length, 1);
+    assert.equal(ponds.length, 2);
+    assert.ok(w.scene.regions.filter((r) => r.name === 'Animater practice pond').length <= 1, 'one pond at a time');
     assert.equal(ponds[0][1].name, 'Animater practice pond');
     assert.equal(ponds[0][1].flags.animater.floor, 'water');
     assert.deepEqual(ponds[0][1].shapes, [{ type: 'rectangle', x: 1400, y: 700, width: 400, height: 300 }]);
@@ -213,17 +215,6 @@ test('a hit on a Brute with no readable health says so once', async () => {
 });
 
 // ---- what each step shows is in view, on a clean floor
-// The practice scene able to delete what a stage takes away (the shared fake world makes and updates only).
-function deletes(w) {
-  const done = [];
-  w.scene.deleteEmbeddedDocuments = async (type, ids) => {
-    done.push([type, ids]);
-    const list = type === 'Wall' ? w.scene.walls : type === 'Region' ? w.scene.regions : w.scene.tokens;
-    for (const id of ids) { const i = list.findIndex((d) => d.id === id); if (i >= 0) list.splice(i, 1); }
-    return ids;
-  };
-  return done;
-}
 // The camera's pans on the fake canvas, and whether a pan shows a box whole. The screen is a narrow 1000 x 900 (as the
 // open map beside the settings window is): framed on the tokens alone, the walk east of Brute would be cut off.
 function pans(w) {
@@ -243,7 +234,7 @@ const WALKS = { x0: 1000, y0: 700, x1: 2000, y1: 1000 };
 test('the pond the blood-in-water step makes is gone at the next stage (Brute no longer stands in it)', async () => {
   const w = fakeWorld();
   try {
-    const deleted = deletes(w);
+    const deleted = w.deleted;
     withRegionPanel(w, fakeHand().hand);
     await OPTIONS().find((s) => s.field === 'bloodInWater').show(fakeHand().hand, w.ctx);
     assert.ok(w.scene.regions.some((r) => r.name === 'Animater practice pond'), 'the step has its pond');

@@ -15,7 +15,7 @@
 import { ID } from "../core/model.mjs";
 import { kindFlags } from "../ui/region-panel-model.mjs";
 import { waterKindFlags } from "../engines/motion/region-steps.mjs";
-import { here, waitFor, point, control, settingsAside, settingsEdge, fieldBeside, parking, closeApp, appOpen, SETTINGS, piece, inSheet, practiceBuilding, insideView, releaseAll, walkTo, ends, active, resetPracticeTokens, showField, CLEAR, OVERCAST, WARM } from "./tour-kit.mjs";
+import { here, waitFor, point, control, settingsAside, closeApp, appOpen, SETTINGS, piece, inSheet, practiceBuilding, insideView, releaseAll, walkTo, ends, active, resetPracticeTokens, showField, CLEAR, OVERCAST, WARM, framed, removePiece } from "./tour-kit.mjs";
 import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -54,17 +54,7 @@ async function pieces(ctx) {
   for (const [what, make] of [["the house", house], ["the oak", oak], ["the pond", pond], ["the sand", sand], ["the torch", torch], ["the lamp", lamp]]) await safe(what, () => make(ctx));
 }
 // The shelter a Roof shadows run laid, taken up (no other step is about it).
-async function noShelter(ctx) {
-  const ids = [...(ctx.scene?.tiles ?? [])].filter((t) => t?.flags?.[ID]?.tourPiece === "shelter").map((t) => t.id);
-  if (ids.length) await ctx.scene.deleteEmbeddedDocuments?.("Tile", ids);
-}
-// The camera on `focus` (with the practice tokens when they fit) in the open map, and the hand waiting over it: for a
-// step that is no option step (those frame through optionStep's focus).
-async function framed(hand, ctx, focus) {
-  await fieldBeside(ctx, settingsEdge(), { focus });
-  const p = parking();
-  if (p) await hand.moveTo?.(p, 400);
-}
+const noShelter = (ctx) => removePiece(ctx, "Tile", "shelter");
 const first = async (make, ctx) => [].concat((await safe("a practice piece", () => make(ctx))) ?? [])[0] ?? null;
 
 // Every step starts a new turn from the same afternoon: a workspace a step before left open put away, nobody held (the

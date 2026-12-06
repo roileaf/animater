@@ -15,8 +15,7 @@
 // while this screen shows the practice scene. Never pressed: a click on the map while Lift from map is picked (it cuts a
 // picture out of the map and uploads it), the "Yours" pictures, Model edges, and the prefab actions.
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, piece, frame, spot, gesture, keyTo, showTools, openBrushBar, closeBrushBar, brushBarOurs, trackBrushBar, onPractice, api, panelOn, freshField, openSection, panelSeg, dialogOpen, lookAt, mapSpan, settingsEdge, toScreen, BRUSH_BAR, PANEL } from "./tour-kit.mjs";
-import { strokeView } from "./chapter-map-painting.mjs";
+import { here, waitFor, point, piece, frame, spot, gesture, keyTo, showTools, openBrushBar, closeBrushBar, brushBarOurs, trackBrushBar, onPractice, api, panelOn, freshField, openSection, panelSeg, dialogOpen, BRUSH_BAR, PANEL, inView } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, onField } from "./tour-demo.mjs";
 import { freshDecor } from "../engines/motion/decor-regions.mjs";
 import { setBrushLift, brushChoices } from "../ui/decor-brush-bar.mjs";
@@ -53,28 +52,8 @@ async function ctrlClick(hand, sel) {
   await hand.pause(600);
 }
 
-// ---- the camera on what is laid
-// The bar covers the bottom of the screen and the top bars the top: strokes aimed near a frame's edge laid their trees at
-// the bar's top edge, half behind it, with the tokens gone off the top (seen live). The squares a stroke goes through are
-// framed first in the open band between them, as the Map painting chapter frames its own (strokeView there): the camera
-// moves only when a square is outside it; `whole: true` frames them anyway (a step's opening look at all it will lay).
-const TOP = 130;
-function openBand() {
-  const h = globalThis.innerHeight ?? 900, r = here(BRUSH_BAR)?.getBoundingClientRect?.();
-  return { top: TOP, bottom: r && r.height > 0 && r.top > TOP + 200 ? r.top - 16 : h };
-}
-const boxOf = (points) => (points.length ? { x0: Math.min(...points.map((p) => p.x)), y0: Math.min(...points.map((p) => p.y)), x1: Math.max(...points.map((p) => p.x)), y1: Math.max(...points.map((p) => p.y)) } : null);
-async function inView(ctx, squares, { whole = false } = {}) {
-  if (!onPractice(ctx) || !squares?.length) return;
-  const points = squares.map(([col, row]) => spot(col, row));
-  const shown = whole ? null : points.map(toScreen);
-  const view = strokeView({
-    scene: boxOf(points), screen: shown && shown.every(Boolean) ? boxOf(shown) : null,
-    span: mapSpan(settingsEdge()), band: openBand(), scale: globalThis.canvas?.stage?.scale?.x || 0.7,
-    h: globalThis.innerHeight ?? 900, grid: ctx.scene?.grid?.size ?? 100,
-  });
-  if (view) await lookAt(ctx, { x: view.x, y: view.y }, { scale: view.scale, ms: 500 });
-}
+// ---- the camera on what is laid: the squares a stroke goes through are framed first in the open band above the bar
+// (tour-kit inView, strokeView), as the Map painting chapter frames its own.
 
 // ---- the map, only while it is the practice scene's
 // Never while Lift from map is remembered: a press would cut the map's picture out and upload it. Framed first (inView).
@@ -158,7 +137,7 @@ const barStep = (say, look, more = {}) => ({ kind: "setup", say, ...more,
     const mine = kit.mine(ctx);
     try {
       if (!(await openBrushBar(hand, ctx))) return;
-      await onField(() => look(hand, ctx));
+      await onField(() => look(hand, ctx), { keepBar: true });
     } finally { if (mine()) closeBrushBar(); }
   } });
 // A step in the meadow's region panel, on its Decorations section: closed by its own Close button however it ends, while
@@ -273,7 +252,7 @@ const SETUP = [
           await onField(async () => {
             await stroke(hand, ctx, [[4, 10], [9, 10]]);
             await stroke(hand, ctx, [[5, 10], [8, 10]], { shiftKey: true });
-          });
+          }, { keepBar: true });
         }
       } finally { if (mine()) closeBrushBar(); }
       await hand.pause(500);

@@ -84,9 +84,13 @@ export function flashTourSteps(editor, root, tour = "slide") {
   const signature = [
     { say: "Let's build a <b>signature move</b>: a card that plays right before an attack, spell or ability animation, with its name filled in. Practice screen, never saved. Press <b>Next</b>.", show: async () => {} },
     { say: "Set <b>Plays at</b> to <b>Before an animation</b>, so recipes can use it.", show: async (h) => { await h.choose('select[data-flash-field="event"]', "action"); } },
-    { say: "In <b>Screen</b>, pick an animated background (<b>Ember fog</b>) and turn on <b>Cinematic bars</b>.", show: async (h) => {
+    // The backdrop fades in and the bars slide in over the screen's first moments (flash-render createFlash), so at the
+    // playhead's 0 the stage shows neither: the playhead is moved in, where both have come. Ember fog is JB2A's art
+    // (`jb2a`: a tour that knows JB2A is off says so).
+    { say: "In <b>Screen</b>, pick an animated background (<b>Ember fog</b>) and turn on <b>Cinematic bars</b>.", jb2a: true, show: async (h) => {
       await h.choose('select[data-flash-field="backdrop.media"]', "jb2a.ambient_fog.001.loop.large.orangeyellow");
       await h.tick('input[data-flash-field="backdrop.bars"]');
+      await h.scrubTo(900);
     } },
     { say: "Add a <b>+ Band</b>: the slanted stripe the title sits on. Give it a deep red.", show: async (h) => {
       await h.click('[data-action="flash-add"][data-kind="band"]');

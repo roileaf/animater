@@ -68,7 +68,7 @@ async function goInside(hand, ctx) {
 // The camera on the room in the open map left of where a sheet opening aside at the right edge sits (the region panel's
 // dock is the same strip: lookAt `panel: true`), so the prop, door or wall the sheet is about stays in view; and back
 // on the room in the middle of the clear map for the demo after it.
-const besideSheet = (ctx) => (onPractice(ctx) ? lookAt(ctx, spot(...ROOM_VIEW), { scale: 0.8, ms: 400, panel: true }) : null);
+const besideSheet = (ctx) => (onPractice(ctx) ? lookAt(ctx, spot(...ROOM_VIEW), { scale: 0.8, ms: 400, sheet: true }) : null);
 const onRoom = (ctx) => (onPractice(ctx) ? frame(ctx, ...ROOM_VIEW, 0.8) : null);
 
 // ---- breaking through Animater's debug api (it acts on the scene on screen, so only on the practice scene). The break

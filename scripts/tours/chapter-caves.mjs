@@ -19,7 +19,7 @@
 // setting's own).
 import { ID } from "../core/model.mjs";
 import { caveKindFlags, caveMenu } from "../engines/motion/region-steps.mjs";
-import { read, quietly, here, waitFor, point, piece, room, dark, walk, ends, lookAt, fieldBeside, settingsEdge, parking, asidePosition, toScreen, practiceToken, resetPracticeTokens, inSheet, panelOn, showMarking, showField, freshField, openSection, panelSeg, panelChoose, showTool, animaterControls, tool, trackDialog, appOf, clickOnMap, cancelAim, PANEL, CLEAR } from "./tour-kit.mjs";
+import { read, quietly, here, waitFor, point, piece, room, dark, walk, ends, lookAt, fieldBeside, settingsEdge, toScreen, practiceToken, resetPracticeTokens, inSheet, panelOn, showMarking, showField, freshField, openSection, panelSeg, panelChoose, showTool, animaterControls, tool, trackDialog, appOf, clickOnMap, cancelAim, PANEL, CLEAR, framed, removePiece, dialogAside } from "./tour-kit.mjs";
 import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -83,18 +83,7 @@ const FIRES = Object.freeze([TORCH_A, TORCH_B, BRAZIER]);
 // A lantern set down in a region for its step (a plain light, no flame: the fire looks stay on the chamber's fires), and
 // taken up by the next stage.
 const lantern = (tag) => (ctx) => piece(ctx, "AmbientLight", "lantern", [{ ...centre(REGIONS[tag].shape), config: { dim: 20, bright: 8, color: "#ffe2b0" } }]);
-async function noLantern(ctx) {
-  const ids = [...(ctx.scene?.lights ?? [])].filter((l) => l?.flags?.[ID]?.tourPiece === "lantern").map((l) => l.id);
-  if (ids.length) await ctx.scene.deleteEmbeddedDocuments?.("AmbientLight", ids);
-}
-// The camera on `focus` (with the practice tokens when they fit) in the open map, and the hand waiting over it.
-async function framed(hand, ctx, focus) {
-  await fieldBeside(ctx, settingsEdge(), { focus });
-  const p = parking();
-  if (p) await hand.moveTo?.(p, 400);
-}
-// A dialog some step opened, moved to the right edge, off the map it acts on.
-const aside = (app) => { try { app?.setPosition?.(asidePosition(app)); } catch { /* where it is */ } };
+const noLantern = (ctx) => removePiece(ctx, "AmbientLight", "lantern");
 // The inner wall's door (its door segment), else null.
 const door = async (ctx) => [].concat((await safe("the inner wall", () => inner(ctx))) ?? []).find((w) => w.door === 1) ?? null;
 async function setDoor(ctx, ds) {
@@ -268,13 +257,13 @@ const SETUP = [
         const pick = await trackDialog(hand, ctx, PICK);
         palette = appOf(pick);
         if (!pick) return;
-        aside(palette);
+        dialogAside(palette);
         await hand.pause(900);
         await hand.click(PICK);
         const yes = await trackDialog(hand, ctx, YES);
         confirm = appOf(yes);
         if (!yes) return;
-        aside(confirm);
+        dialogAside(confirm);
         await hand.pause(700);
         // Clear rubble clears the scene on screen: only while that is still the practice scene.
         if (onPractice(ctx) && here(YES)) await hand.click(YES);

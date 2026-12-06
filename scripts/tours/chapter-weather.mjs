@@ -15,7 +15,7 @@
 import { ID } from "../core/model.mjs";
 import { freshDecor } from "../engines/motion/decor-regions.mjs";
 import { tuneTouched } from "../engines/motion/weather-tune.mjs";
-import { read, here, point, optionShow, windowsBack, quietly, setting, offAndOn, values, tool, animaterControls, showTools, closeApp, appOpen, appOf, asidePosition, inSheet, panelOn, openSection, showField, practiceRegion, piece, paced, ground, CLEAR, RAIN, STORM, SNOW, OVERCAST, WINDY, BREEZE, WARM } from "./tour-kit.mjs";
+import { read, here, point, optionShow, windowsBack, quietly, setting, offAndOn, values, tool, animaterControls, showTools, closeApp, appOpen, inSheet, panelOn, openSection, showField, practiceRegion, piece, paced, ground, CLEAR, RAIN, STORM, SNOW, OVERCAST, WINDY, BREEZE, WARM, removePiece, dialogAside } from "./tour-kit.mjs";
 import { turns, onField } from "./tour-demo.mjs";
 
 // This chapter's turn guard: a step's late finally (a sheet or panel closed after a Stop or Next) acts only while its
@@ -44,15 +44,11 @@ const ROOF = Object.freeze({ x: 1450, y: 350, w: 300, h: 250 });
 const tile = (tag, src, sunlight, boxes) => (ctx) => piece(ctx, "Tile", tag, boxes.map(({ x, y, w, h }) => ({ texture: { src }, x, y, width: w, height: h, elevation: 20, flags: { [ID]: { sunlight } } })));
 const oaks = tile("oaks", "icons/svg/oak.svg", "tree", OAKS);
 const roofTile = tile("roof", "icons/svg/house.svg", "roof", [ROOF]);
-async function noRoof(ctx) {
-  const ids = [...(ctx.scene?.tiles ?? [])].filter((t) => t?.flags?.[ID]?.tourPiece === "roof").map((t) => t.id);
-  if (ids.length) await ctx.scene.deleteEmbeddedDocuments?.("Tile", ids);
-}
-// A Weather panel opened from the controls, moved to the right edge, off the field it changes.
-const aside = (el) => { const app = appOf(el); try { app?.setPosition?.(asidePosition(app)); } catch { /* where it is */ } };
+const noRoof = (ctx) => removePiece(ctx, "Tile", "roof");
+// A Weather panel opened from the controls is moved to the right edge, off the field it changes (dialogAside).
 const panelOpen = async (hand, ctx, id) => {
   const el = await appOpen(hand, ctx, id);
-  if (el) aside(el);
+  if (el) dialogAside(el);
   return el;
 };
 

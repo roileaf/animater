@@ -1,5 +1,5 @@
-// A small practice world for the creature chapters' tests: the practice scene with Aria and Brute, practice actors made
-// through ctx.doc, and a game that fails loudly on anything a tour must never do (a world setting write, a chat message,
+// A small practice world for the creature chapters' tests: the practice scene with Aria and Brute (it makes, updates and
+// deletes its walls, regions and tokens), practice actors made through ctx.doc, and a game that fails loudly on anything a tour must never do (a world setting write, a chat message,
 // a socket send). One real actor sits in game.actors: a write to it lands in `world`, which a test expects empty.
 //
 // Globals (game, foundry, canvas, document, ChatMessage) are set by fakeWorld and put back by restore().
@@ -28,7 +28,7 @@ function hpTrack(systemId, hp = { value: 0, max: 0 }) {
 
 export function fakeWorld({ systemId = 'pf2e', modules = [], values = {} } = {}) {
   const saved = Object.fromEntries(GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
-  const sets = [], made = [], plays = [], clicks = [], world = [], tracked = [], clocks = [];
+  const sets = [], made = [], plays = [], clicks = [], world = [], tracked = [], clocks = [], deleted = [];
   const user = { id: 'gm1', isGM: true, targets: new Set() };
   let next = 0;
   const id = (p) => `${p}${++next}`;
@@ -87,6 +87,13 @@ export function fakeWorld({ systemId = 'pf2e', modules = [], values = {} } = {})
       made.push(...docs.map((d) => [type, d]));
       ({ Region: scene.regions, Wall: scene.walls, Token: scene.tokens })[type]?.push(...docs);
       return docs;
+    },
+    // A stage taking a piece away: the deletions, in order ([type, ids]), in `deleted`.
+    async deleteEmbeddedDocuments(type, ids) {
+      deleted.push([type, ids]);
+      const list = ({ Region: scene.regions, Wall: scene.walls, Token: scene.tokens, Tile: scene.tiles, AmbientLight: scene.lights })[type];
+      for (const i of ids) { const at = list?.findIndex((d) => d.id === i) ?? -1; if (at >= 0) list.splice(at, 1); }
+      return ids;
     },
     async updateEmbeddedDocuments(type, updates) {
       scene.embedded.push([type, updates]);
@@ -147,7 +154,7 @@ export function fakeWorld({ systemId = 'pf2e', modules = [], values = {} } = {})
 
   for (const [k, v] of Object.entries({ game, foundry, canvas, document, ChatMessage })) Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
   const restore = () => { for (const k of GLOBALS) { if (saved[k]) Object.defineProperty(globalThis, k, saved[k]); else delete globalThis[k]; } };
-  return { game, ctx, scene, aria, brute, sets, made, plays, clicks, world, tracked, clocks, values, restore };
+  return { game, ctx, scene, aria, brute, sets, made, plays, clicks, world, tracked, clocks, values, deleted, restore };
 }
 
 // Every step's show run twice, as Back or Replay would run it again.

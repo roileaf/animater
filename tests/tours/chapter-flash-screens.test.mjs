@@ -333,3 +333,24 @@ test('the tracker step puts the workspace away and opens out a folded sidebar, f
   await withGlobals(x.over, () => { for (const fn of x.borrowed) fn(); });
   assert.equal(x.sidebar.expanded, false, "the GM's folded sidebar folded again");
 });
+
+test('the Ember fog step moves the playhead in (at 0 neither backdrop nor bars show) and says when JB2A is off', async () => {
+  const fog = flashTourSteps(null, null, 'signature').find((s) => s.jb2a);
+  assert.match(fog.say, /Ember fog/);
+  const did = [];
+  const h = { choose: async (...a) => did.push(['choose', ...a]), tick: async (s) => did.push(['tick', s]), scrubTo: async (ms) => did.push(['scrubTo', ms]) };
+  await fog.show(h);
+  assert.deepEqual(did.map(([n]) => n), ['choose', 'tick', 'scrubTo']);
+  assert.ok(did.at(-1)[1] > 0, 'the playhead moved in from 0');
+  // In the chapter: only that step carries the note, shown without a JB2A module and still played.
+  const reused = FLASH_SCREENS_STEPS.filter((s) => s.reused && s.needs);
+  assert.deepEqual(reused.map((s) => s.say), [fog.say]);
+  const x = world();
+  const env = { isGM: true, systemId: 'pf2e', modules: new Set(), jb2a: false, sequencer: false };
+  const off = chapterSteps(chapterById('flash-screens'), new Map(), x.ctx, null, { env, active: () => false });
+  const on = chapterSteps(chapterById('flash-screens'), new Map(), x.ctx, null, { env, active: (id) => id === 'jb2a_patreon' });
+  const i = FLASH_SCREENS_STEPS.findIndex((s) => s.say === fog.say);
+  assert.match(off[i].say, /turn JB2A on in Manage Modules/);
+  assert.equal(typeof off[i].surface, 'function', 'still played, on its surface');
+  assert.doesNotMatch(on[i].say, /JB2A/);
+});

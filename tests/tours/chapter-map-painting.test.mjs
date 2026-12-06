@@ -259,8 +259,8 @@ test('the bar carries the data- attributes the chapter finds its controls by', a
 });
 
 // ---- strokes framed in the open map above the bar (seen live: the cottage aimed at rows 1 to 4 never came)
-test('strokeView frames a stroke only when a square is outside the open map, centred in the band above the bar', async () => {
-  const { strokeView } = await import('../../scripts/tours/chapter-map-painting.mjs');
+test('tour-kit strokeView frames a stroke only when a square is outside the open map, centred in the band above the bar', async () => {
+  const { strokeView } = await import('../../scripts/tours/tour-kit.mjs');
   const span = { start: 400, end: 1500 }, band = { top: 130, bottom: 540 };
   // Inside the band and the span: no move.
   assert.equal(strokeView({ scene: { x0: 1000, y0: 500, x1: 1400, y1: 800 }, screen: { x0: 600, y0: 200, x1: 900, y1: 400 }, span, band, scale: 0.7, h: 900 }), null);

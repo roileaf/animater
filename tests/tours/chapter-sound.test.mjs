@@ -13,18 +13,6 @@ const rowKey = (row) => row.world ?? row.local ?? row.menu ?? row.id;
 const OPTIONS = () => SOUND_STEPS.filter((s) => s.kind === 'option');
 const keyOf = (s) => s.field ?? s.row;
 const step = (row) => SOUND_STEPS.find((s) => s.row === row);
-// The practice scene able to delete what a stage takes away (the shared fake world makes and updates only): the
-// deletions, in order.
-function deletes(w) {
-  const done = [];
-  w.scene.deleteEmbeddedDocuments = async (type, ids) => {
-    done.push([type, ids]);
-    const list = type === 'Wall' ? w.scene.walls : type === 'Region' ? w.scene.regions : w.scene.tokens;
-    for (const id of ids) { const i = list.findIndex((d) => d.id === id); if (i >= 0) list.splice(i, 1); }
-    return ids;
-  };
-  return done;
-}
 // What an option step sets through ctx.set when it is not its own row's key.
 const SETS = { volumes: 'weatherVolume' };
 
@@ -76,7 +64,7 @@ test('steps run twice with no direct writes', async () => {
 test('the wall is a painted stone wall made by the demos that hear it, and gone at the next stage', async () => {
   const w = fakeWorld();
   try {
-    const deleted = deletes(w);
+    const deleted = w.deleted;
     await step('muffleWalls').show(fakeHand().hand, w.ctx);
     await step('muffleWalls').show(fakeHand().hand, w.ctx);
     const walls = () => w.scene.walls.filter((x) => x.flags?.animater?.tourWall);
@@ -112,7 +100,6 @@ test('Aria is the listener in every walking demo', async () => {
 test('the practice room: four closed, painted, sound-blocking walls, made by its demo and gone at the next stage', async () => {
   const w = fakeWorld();
   try {
-    deletes(w);
     await step('roomAcoustics').show(fakeHand().hand, w.ctx);
     await step('roomAcoustics').show(fakeHand().hand, w.ctx);
     const room = () => w.scene.walls.filter((x) => Number.isInteger(x.flags?.animater?.tourRoom));
@@ -271,7 +258,6 @@ function floorCalls(w) {
 test('every step frames Brute\'s walks and the wall, the room demo its whole ring, and every stage cleans the floor here', async () => {
   const w = fakeWorld();
   try {
-    deletes(w);
     const list = pans(w);
     const { marks } = floorCalls(w);
     assert.deepEqual(FIELD, { x0: 1000, y0: 500, x1: 1900, y1: 1200 }, 'Aria, the wall and Brute out to square 18');

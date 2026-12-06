@@ -43,8 +43,11 @@ test('steps run twice with no direct writes', async () => {
     }
     assert.ok(w.sets.some(([k, v]) => k === 'heldTorches' && v === true), 'held torches turned on before the light tab is shown');
     assert.deepEqual(w.made.filter(([t]) => t === 'Actor').map(([, d]) => d.name), ['Aria'], 'one practice actor, for Aria');
+    // The stage takes the pond away (the shared fake world deletes for real), so each of the two runs makes its own,
+    // and never two at once.
     const ponds = w.made.filter(([t]) => t === 'Region');
-    assert.equal(ponds.length, 1, 'the pond is made once');
+    assert.equal(ponds.length, 2, 'the pond is made once a run');
+    assert.ok(w.scene.regions.filter((r) => r.flags?.animater?.floor === 'water').length <= 1, 'one pond at a time');
     assert.equal(ponds[0][1].flags.animater.floor, 'water');
     assert.deepEqual(ponds[0][1].shapes, [{ type: 'rectangle', x: 1400, y: 1100, width: 600, height: 300 }]);
     assert.ok(w.brute.updates.some((u) => u.width === 3 && u.height === 3), 'Brute is made a giant');
@@ -170,17 +173,6 @@ function floorCalls(w) {
   Object.assign(w.game.modules.get('animater').api, { debug: { floorBlood: { clear: () => cleared.push(1), hit() {} } }, clearGroundMarks: (o) => marks.push(o) });
   return { cleared, marks };
 }
-// The practice scene able to delete what a stage takes away (the shared fake world makes and updates only).
-function deletes(w) {
-  const done = [];
-  w.scene.deleteEmbeddedDocuments = async (type, ids) => {
-    done.push([type, ids]);
-    const list = type === 'Wall' ? w.scene.walls : type === 'Region' ? w.scene.regions : w.scene.tokens;
-    for (const id of ids) { const i = list.findIndex((d) => d.id === id); if (i >= 0) list.splice(i, 1); }
-    return ids;
-  };
-  return done;
-}
 // Aria's square to the giant's three squares east of Brute's, and the pond under his walk.
 const FIELD = { x0: 1000, y0: 800, x1: 2400, y1: 1400 };
 const option = (row, field) => OPTIONS().find((s) => s.row === row && s.field === field);
@@ -188,7 +180,6 @@ const option = (row, field) => OPTIONS().find((s) => s.row === row && s.field ==
 test('the pond the ripples step makes is gone at the next stage, and every stage cleans the floor here', async () => {
   const w = fakeWorld();
   try {
-    deletes(w);
     const { marks } = floorCalls(w);
     await option('cameraShake', 'giantRipples').show(fakeHand().hand, w.ctx);
     assert.ok(w.scene.regions.some((r) => r.name === 'Animater practice pond'), 'the step has its pond');

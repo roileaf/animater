@@ -25,7 +25,7 @@
 // The vermin, which run along its walls inside, are shown with Aria stood in it and held (tour-kit insideView), so its
 // roof fades; the door and the tavern are seen from outside, roofed.
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, tool, animaterControls, appOpen, closeApp, showTools, frame, spot, lookAt, gesture, onPractice, api, piece, inSheet, shut, revealTab, practiceRoom, practiceRoomBox, insideView, PRACTICE_ROOM, practiceToken, practiceCreature, restoreCreatures, cleanFloor, walkTo, releaseAll, offAndOn, panelOn, showMarking, showField, freshField, openSection, panelSwitch, closePanel, PANEL, CLEAR, sky } from "./tour-kit.mjs";
+import { here, waitFor, point, tool, animaterControls, appOpen, closeApp, showTools, frame, spot, lookAt, gesture, onPractice, api, piece, inSheet, shut, revealTab, practiceRoom, practiceRoomBox, insideView, PRACTICE_ROOM, practiceToken, practiceCreature, restoreCreatures, cleanFloor, walkTo, releaseAll, offAndOn, panelOn, showMarking, showField, freshField, openSection, panelSwitch, closePanel, PANEL, CLEAR, sky, removeBuilding, removePiece } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, ensure, onField } from "./tour-demo.mjs";
 import { optionFor } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -104,20 +104,10 @@ async function doorBack(door) {
   if ((door.ds ?? 0) !== 0) change.ds = 0;
   if (Object.keys(change).length) await safe("the door put back", () => door.update(change));
 }
-// The practice room taken off the field (a stage that does not ask for it, after a step that made it): its walls (every
-// part practiceRoom tags, a breach's split-off piece too), its floor and roof regions, and its painted roof in the
-// scene's roofs. Seen live: its shadow lay across the field for the rest of the chapter. Only the practice scene's own.
-const ROOM_WALLS = new Set(["room", "room-n", "room-e", "room-s", "room-w", "door", "window"]);
-const ROOM_REGIONS = new Set(["room-floor", "room-roof"]);
-async function roomAway(ctx) {
-  const scene = ctx.scene;
-  const walls = [...(scene?.walls ?? [])].filter((d) => ROOM_WALLS.has(d?.flags?.[ID]?.tourPiece)).map((d) => d.id);
-  const regions = [...(scene?.regions ?? [])].filter((d) => ROOM_REGIONS.has(d?.flags?.[ID]?.tourPiece)).map((d) => d.id);
-  const roofs = scene?.flags?.[ID]?.roofs;
-  if (walls.length) await safe("the room's walls taken away", () => scene.deleteEmbeddedDocuments("Wall", walls));
-  if (regions.length) await safe("the room's regions taken away", () => scene.deleteEmbeddedDocuments("Region", regions));
-  if (Array.isArray(roofs) && roofs.some((r) => r?.id === "tour-room")) await safe("the room's roof taken away", () => scene.update({ [`flags.${ID}.roofs`]: roofs.filter((r) => r?.id !== "tour-room") }));
-}
+// The practice room taken off the field (a stage that does not ask for it, after a step that made it), as tour-kit
+// removeBuilding takes a building away: its walls, its floor and roof regions and its painted roof. Seen live: its
+// shadow lay across the field for the rest of the chapter.
+const roomAway = (ctx) => safe("the room taken away", () => removeBuilding(ctx, "room"));
 
 // ---- the practice scene's own life: its floor, Outdoor life, Underground and animals, written where they differ (an
 // unset amount or size reads as the usual, as the panel shows it)
@@ -388,18 +378,15 @@ const WILD = animalRow("foxes");
 // step), inside the practice room's walls. Every stage takes it away again.
 const TAVERN = Object.freeze({ left: PRACTICE_ROOM.left, top: PRACTICE_ROOM.top, w: PRACTICE_ROOM.right - PRACTICE_ROOM.left, h: PRACTICE_ROOM.bottom - PRACTICE_ROOM.top });
 const tavernOf = (ctx) => [...(ctx.scene?.regions ?? [])].filter((r) => r?.flags?.[ID]?.tourPiece === "animal-tavern");
-async function tavernAway(ctx) {
-  const ids = tavernOf(ctx).map((r) => r.id);
-  if (ids.length) await safe("the tavern taken away", () => ctx.scene.deleteEmbeddedDocuments("Region", ids));
-}
+const tavernAway = (ctx) => safe("the tavern taken away", () => removePiece(ctx, "Region", "animal-tavern"));
 const TAVERN_MARK = async (hand, ctx, mine) => {
   const tavern = first(await safe("the tavern", () => piece(ctx, "Region", "animal-tavern", [{ name: "Practice tavern", shapes: [area(TAVERN)], flags: { [ID]: { ...kindFlags("indoors"), tavern: true } } }])));
   await showMarking(hand, ctx, tavern, { section: "air", control: 'button[role="switch"][aria-label="Tavern murmur"]', more: "air", at: middle(TAVERN), mine });
 };
 const ROOM_VIEW = Object.freeze([20, 6, 0.7]);
-// The camera on the room in the open map left of where a sheet opening aside at the right edge sits (the region panel's
-// dock is the same strip: lookAt `panel: true`), so the door the sheet is about stays in view.
-const besideSheet = (ctx) => lookAt(ctx, spot(ROOM_VIEW[0], ROOM_VIEW[1]), { scale: ROOM_VIEW[2], ms: 400, panel: true });
+// The camera on the room in the open map left of where a sheet opening aside at the right edge sits (lookAt `sheet`),
+// so the door the sheet is about stays in view.
+const besideSheet = (ctx) => lookAt(ctx, spot(ROOM_VIEW[0], ROOM_VIEW[1]), { scale: ROOM_VIEW[2], ms: 400, sheet: true });
 // The rats and bats run along the room's walls inside it: Aria stood in it and held, so its roof fades (tour-kit
 // insideView). The next stage lets go of her and puts her back.
 const inRoom = (hand, ctx) => (onPractice(ctx) ? safe("Aria inside the room", () => insideView(ctx, practiceRoomBox(), { hand, ms: 600 })) : null);
