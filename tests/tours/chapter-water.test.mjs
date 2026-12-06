@@ -179,7 +179,8 @@ test('a panel step cut by Next or Back leaves no panel open: the next stage clos
       if (w.panel.open && !cut) {
         cut = true;
         w.hand.pause = pause;
-        await optionFor('coast').show(w.hand, w.ctx);
+        // (A step with no panel moment of its own: coast now opens and closes the sea's.)
+        await optionFor('movingWater').show(w.hand, w.ctx);
         throw new Error('stopped');
       }
       return pause(...a);
@@ -189,6 +190,40 @@ test('a panel step cut by Next or Back leaves no panel open: the next stage clos
     assert.equal(w.panel.open, false, 'closed by the next stage');
     assert.equal(w.panel.closes, 1, 'by its Close button, once');
     assert.equal(w.panel.removed, 0);
+  } finally { w.restore(); }
+});
+
+test('a step whose caption names the region panel or a tile configuration shows that first: pointed at, never clicked, closed', async () => {
+  const CASES = [
+    ['coast', 'sea', `${PANEL} .an-rp-seg[aria-label="Kind of water"] button[data-value="sea"]`],
+    ['waterfalls', 'falls', `${PANEL} .an-rp-seg[aria-label="Kind of water"] button[data-value="falls"]`],
+    ['riverSounds', 'river', `${PANEL} .an-rp-compass[aria-label="Flows toward"]`],
+  ];
+  for (const [row, tag, control] of CASES) {
+    const w = waterWorld();
+    try {
+      let pressedIn = null;
+      const press = w.hand.press;
+      w.hand.press = async (...a) => { if (w.panel.open) pressedIn = w.panel.region; return press(...a); };
+      await optionFor(row).show(w.hand, w.ctx);
+      const clicks = w.did.filter(([n]) => n === 'click').map(([, s]) => s);
+      assert.ok(clicks.includes(`[id="${w.region(tag).sheet.id}"] [data-animater-open-panel]`), `${row}: the ${tag}'s panel opened from its sheet`);
+      assert.ok(clicks.includes(`${PANEL} [data-section="water"] .an-rp-title`), `${row}: its Water section`);
+      assert.equal(pressedIn, w.region(tag), `${row}: the hand pressed inside the ${tag}'s panel`);
+      assert.ok(!clicks.includes(control), `${row}: the control is never clicked`);
+      assert.equal(w.panel.open, false, `${row}: closed`);
+    } finally { w.restore(); }
+  }
+  const w = waterWorld();
+  try {
+    let pressedIn = null;
+    const press = w.hand.press;
+    w.hand.press = async (...a) => { pressedIn = w.sheets.find((s) => s.rendered) ?? pressedIn; return press(...a); };
+    await optionFor('shipRocking').show(w.hand, w.ctx);
+    const ship = w.tile('ship').sheet;
+    assert.equal(pressedIn, ship, "the ship's configuration was open when the hand pressed");
+    assert.ok(!w.did.some(([n, s]) => (n === 'click' || n === 'tick') && /rocksWithSea/.test(s)), 'its field is never changed');
+    assert.equal(ship.rendered, false, 'closed unsaved');
   } finally { w.restore(); }
 });
 

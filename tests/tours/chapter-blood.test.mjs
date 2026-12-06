@@ -5,7 +5,7 @@ import { BLOOD_STEPS, colourRows } from '../../scripts/tours/chapter-blood.mjs';
 import { Interrupted } from '../../scripts/ui/tour-engine.mjs';
 import { SETTINGS_TABS } from '../../scripts/ui/settings-window.mjs';
 import { fakeWorld, runTwice } from '../helpers/tour-world.mjs';
-import { fakeHand, expectedOptions, assertCaptions, assertNoForbidden } from '../helpers/tour-chapter-checks.mjs';
+import { fakeHand, expectedOptions, assertCaptions, assertNoForbidden, withRegionPanel } from '../helpers/tour-chapter-checks.mjs';
 
 const TAB = SETTINGS_TABS.find((t) => t.id === 'blood');
 const rowKey = (row) => row.world ?? row.local ?? row.menu ?? row.id;
@@ -104,6 +104,37 @@ test('the pond is made once', async () => {
     assert.equal(ponds[0][1].name, 'Animater practice pond');
     assert.equal(ponds[0][1].flags.animater.floor, 'water');
     assert.deepEqual(ponds[0][1].shapes, [{ type: 'rectangle', x: 1400, y: 700, width: 400, height: 300 }]);
+  } finally { w.restore(); }
+});
+
+test("bloodInWater shows the pond's panel first, at Water → Flows toward, pointed at and closed", async () => {
+  const w = fakeWorld();
+  try {
+    const { hand, did } = fakeHand();
+    const panel = withRegionPanel(w, hand);
+    await OPTIONS().find((s) => s.field === 'bloodInWater').show(hand, w.ctx);
+    const pond = w.scene.regions.find((r) => r.name === 'Animater practice pond');
+    assert.equal(pond.flags.animater.flowTo, 'e', 'the pond has a way to flow');
+    assert.deepEqual(panel.opened, [pond], "the pond's panel opened");
+    assert.ok(did.some(([n, s]) => n === 'click' && s === '.an-region-panel [data-section="water"] .an-rp-title'), 'its Water section');
+    assert.ok(panel.pressedIn.includes(pond), 'the hand pressed inside it');
+    assert.ok(!did.some(([n, s]) => n === 'click' && /Flows toward/.test(s)), 'never clicked');
+    assert.equal(panel.open, null, 'closed');
+  } finally { w.restore(); }
+});
+
+test("bloodColorsMenu shows Brute's own blood colour on his Token configuration first, then closes it unsaved", async () => {
+  const w = fakeWorld();
+  try {
+    const { hand, did } = fakeHand();
+    let pressedOpen = false;
+    const press = hand.press;
+    hand.press = async (...a) => { if (w.brute.sheet.rendered) pressedOpen = true; return press(...a); };
+    await OPTIONS().find((s) => s.row === 'bloodColorsMenu').show(hand, w.ctx);
+    assert.ok(did.some(([n, s]) => n === 'click' && s === `[id="${w.brute.sheet.id}"] nav [data-tab="appearance"]`), 'on its Appearance tab');
+    assert.ok(pressedOpen, 'the hand pressed while it was open');
+    assert.ok(!did.some(([n, s]) => (n === 'choose' || n === 'click') && /data-animater-blood-mode|button\[type="submit"\]/.test(s) && s.startsWith(`[id="${w.brute.sheet.id}"]`)), 'nothing changed or saved on it');
+    assert.equal(w.brute.sheet.rendered, false, 'closed');
   } finally { w.restore(); }
 });
 

@@ -7,7 +7,7 @@ import { chapterSteps } from '../../scripts/shell/tour-chapter.mjs';
 import { SETTINGS_TABS } from '../../scripts/ui/settings-window.mjs';
 import { PRACTICE_ROOM } from '../../scripts/tours/tour-kit.mjs';
 import { fakeWorld } from '../helpers/tour-world.mjs';
-import { fakeHand, fakeCanvas, expectedOptions, assertCaptions, assertNoForbidden } from '../helpers/tour-chapter-checks.mjs';
+import { fakeHand, fakeCanvas, expectedOptions, assertCaptions, assertNoForbidden, withRegionPanel } from '../helpers/tour-chapter-checks.mjs';
 
 const rowKey = (row) => row.world ?? row.local ?? row.menu ?? row.id;
 const ROWS = SETTINGS_TABS.flatMap((t) => t.rows);
@@ -227,6 +227,38 @@ test('off the practice scene nothing lands, moves or opens', async () => {
     assert.deepEqual(w.made, [], 'no piece made');
     assert.deepEqual(w.aria.updates, [], 'Aria is not moved');
     assert.ok(!w.did.some(([n]) => n === 'click'), 'nothing pressed');
+  } finally { w.restore(); }
+});
+
+test("regionSteps shows the steps region's panel first, at its Steps, the step it is on pointed at; then closed", async () => {
+  const w = groundWorld();
+  try {
+    const panel = withRegionPanel(w, w.hand);
+    await OPTIONS().find((s) => s.row === 'regionSteps').show(w.hand, w.ctx);
+    const steps = w.tagged('steps')[0];
+    assert.deepEqual(panel.opened, [steps], "the steps region's panel opened");
+    assert.ok(w.did.some(([n, s]) => n === 'click' && s === '.an-region-panel [data-section="steps"] .an-rp-title'), 'its Steps section');
+    assert.ok(panel.pressedIn.includes(steps), 'the hand pressed inside it');
+    assert.ok(!w.did.some(([n, s]) => n === 'click' && /an-rp-steps/.test(s)), 'no step is clicked');
+    assert.equal(panel.open, null, 'closed');
+  } finally { w.restore(); }
+});
+
+test("oldTracks shows the scene's Old tracks on its Scene configuration, once set, then closes it unsaved", async () => {
+  const w = groundWorld();
+  try {
+    const sheet = { id: 'SceneConfig-practice', rendered: false, async render() { sheet.rendered = true; }, async close() { sheet.rendered = false; } };
+    w.scene.sheet = sheet;
+    const page = globalThis.document.querySelector;
+    globalThis.document.querySelector = (sel) => (sheet.rendered && sel.startsWith('[id="SceneConfig-practice"]') ? { dataset: {}, scrollIntoView() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }), closest: () => null, click() {} } : page(sel));
+    let pressedOn = null;
+    const press = w.hand.press;
+    w.hand.press = async (...a) => { if (sheet.rendered) pressedOn = w.scene.flags.animater?.oldTracks; return press(...a); };
+    await OPTIONS().find((s) => s.row === 'oldTracks').show(w.hand, w.ctx);
+    assert.ok(w.did.some(([n, s]) => n === 'click' && s === '[id="SceneConfig-practice"] nav [data-tab="animater"]'), 'on its Animater tab');
+    assert.equal(pressedOn, 'gm', 'pointed at while the scene asks for old tracks');
+    assert.ok(!w.did.some(([n, s]) => (n === 'click' || n === 'choose') && /oldTracks"\]/.test(s ?? '')), 'never changed');
+    assert.equal(sheet.rendered, false, 'closed');
   } finally { w.restore(); }
 });
 

@@ -15,7 +15,7 @@ import { RAIN } from "./chapter-weather.mjs";
 import {
   read, here, waitFor, point, control, quietly, SETTINGS, tool, animaterControls, appOpen, closeApp, api,
   practiceCreature, practiceToken, setHp, restoreCreatures, resetPracticeTokens, selectOnly, releaseAll, walk, tokenSheet, revealTab,
-  playHere, STRIKE, practiceRegion,
+  playHere, STRIKE, practiceRegion, showMarking, showField,
 } from "./tour-kit.mjs";
 import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
@@ -208,6 +208,8 @@ const OPTIONS = [
   // this screen); the hit after it bleeds the new colour.
   opt("bloodColorsMenu", null, async (hand, ctx) => {
     const mine = kit.mine(ctx);
+    // A token's own colour, as the caption says: Brute's Token configuration, its blood colour pointed at, closed unsaved.
+    await showField(hand, ctx, brute(ctx), { tab: "appearance", control: "select[data-animater-blood-mode]", mine });
     try {
       if (!(await clickIf(hand, MENU))) return;
       if (!(await appOpen(hand, ctx, COLORS_ID))) return;
@@ -255,8 +257,11 @@ const OPTIONS = [
     }
   }),
   // Brute stands in the practice pond: his blood clouds the water.
+  // The pond runs east, so the caption's "Water → Flows toward" shows a way in its panel (shown first; the Kind of water
+  // when a pond made without one is found again).
   opt("bloodTrail", "bloodInWater", async (hand, ctx) => {
-    await safe("the practice pond", () => practiceRegion(ctx, POND, { shapes: [rect(1400, 700, 400, 300)], flags: { animater: { floor: "water" } } }));
+    const pond = await safe("the practice pond", () => practiceRegion(ctx, POND, { shapes: [rect(1400, 700, 400, 300)], flags: { animater: { floor: "water", flowTo: "e" } } }));
+    await showMarking(hand, ctx, pond, { section: "water", control: ['.an-rp-compass[aria-label="Flows toward"]', '.an-rp-seg[aria-label="Kind of water"]'], at: { x: 1600, y: 850 }, mine: kit.mine(ctx) });
     await offOn(hand, ctx, "bloodInWater", async () => { wipeFloor(); await hitLook(hand, ctx, 2200); });
   }),
   // Wet blood on Aria's next square, and Aria walking through it.

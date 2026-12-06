@@ -345,6 +345,49 @@ test('off the practice scene nothing is pressed, written or asked of the debug a
   } finally { w.restore(); }
 });
 
+test('a step whose caption names a window or the region panel opens it on the practice piece, points, never changes it, and closes it', async () => {
+  // [row, the window's sheet (by the piece it is on), what is pointed at inside it]
+  const pressOpen = (w) => {
+    const seen = [];
+    const press = w.hand.press;
+    w.hand.press = async (...a) => { seen.push([...w.sheets.filter((s) => s.rendered).map((s) => s.id), ...(w.panel.rendered ? ['animals'] : []), ...(w.state.regionPanel ? ['region'] : [])]); return press(...a); };
+    return seen;
+  };
+  const run = async (row, check) => {
+    const w = lifeWorld();
+    try {
+      const seen = pressOpen(w);
+      await OPTIONS().find((s) => s.row === row).show(w.hand, w.ctx);
+      await check(w, seen);
+      assert.ok(w.sheets.every((s) => !s.rendered), `${row}: every sheet closed`);
+      assert.equal(w.state.regionPanel, false, `${row}: no region panel left`);
+    } finally { w.restore(); }
+  };
+  await run('vermin', (w, seen) => {
+    assert.ok(w.did.some(([n, s]) => n === 'click' && s === '[id="SceneConfig-practice"] nav [data-tab="animater"]'), 'vermin: the scene on its Animater tab');
+    assert.ok(seen.some((open) => open.includes('SceneConfig-practice')), 'vermin: pointed while it was open');
+    assert.ok(!w.did.some(([n, s]) => ['click', 'tick'].includes(n) && /underground"\]/.test(s)), 'vermin: never ticked');
+  });
+  await run('doorBurst', (w, seen) => {
+    const door = w.tagged('door').find((d) => !d.flags.animater.breakWall?.breachOf);
+    assert.ok(seen.some((open) => open.includes(door.sheet.id)), "doorBurst: pointed while the door's configuration was open");
+    assert.ok(!w.did.some(([n, s]) => n === 'choose' && s.startsWith(`[id="${door.sheet.id}"]`)), 'doorBurst: nothing chosen in it');
+  });
+  await run('townLife', (w, seen) => {
+    assert.ok(seen.some((open) => open.includes('animals')), 'townLife: pointed while the Animals panel was open');
+    assert.ok(!w.state.panelPresses.some((s) => /pigeons/.test(s)), 'townLife: nothing pressed in it');
+    assert.equal(w.panel.rendered, false, 'townLife: the panel closed');
+  });
+  await run('tavernMurmur', (w, seen) => {
+    const [tavern] = w.tagged('animal-tavern');
+    assert.ok(tavern, 'tavernMurmur: a practice tavern is made');
+    assert.equal(tavern.flags.animater.tavern, true);
+    assert.ok(w.did.some(([n, s]) => n === 'click' && s === `[id="${tavern.sheet.id}"] [data-animater-open-panel]`), "tavernMurmur: the tavern's panel opened from its sheet");
+    assert.ok(seen.some((open) => open.includes('region')), 'tavernMurmur: pointed while it was open');
+    assert.ok(!w.did.some(([n, s]) => n === 'click' && /Tavern murmur/.test(s)), 'tavernMurmur: never switched');
+  });
+});
+
 test('main.mjs gives immersionDemo in api.debug', () => {
   const main = readFileSync(new URL('../../scripts/main.mjs', import.meta.url), 'utf8');
   assert.match(main, /immersionDemo: \(id\) => immersionDemo\(id\),/);

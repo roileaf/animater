@@ -443,3 +443,25 @@ test('explain-only rows are exactly ["lightOrbs","sustainThreads"]', () => {
 test('captions', () => {
   assertCaptions(TOKENSHADE_STEPS);
 });
+
+test("regionLooks shows where the look ground is given its look (its panel's Look section) before the field is cleared", async () => {
+  const x = world();
+  const make = x.scene.createEmbeddedDocuments;
+  x.scene.createEmbeddedDocuments = async (type, list) => {
+    const docs = await make.call(x.scene, type, list);
+    if (type === 'Region') for (const d of docs) d.sheet = { id: `RegionConfig-${d.id}`, rendered: false, async render() { this.rendered = true; }, async close() { this.rendered = false; } };
+    return docs;
+  };
+  const step = TOKENSHADE_STEPS.find((s) => s.kind === 'option' && s.row === 'regionLooks');
+  const { hand, did } = fakeHand();
+  let pressedWith = null;
+  const press = hand.press;
+  hand.press = async (...a) => { pressedWith ??= x.scene.regions.find((r) => r.name === 'Animater practice look ground') ?? 'none'; return press(...a); };
+  await withGlobals({ ...x.over, game: x.game, document: x.document }, () => step.show(hand, x.ctx));
+  const ground = x.scene.regions.find((r) => r.name === 'Animater practice look ground');
+  assert.ok(ground, 'the look ground is made');
+  assert.ok(did.some(([n, s]) => n === 'click' && s === `[id="${ground.sheet.id}"] [data-animater-open-panel]`), 'its panel opened from its sheet');
+  assert.equal(pressedWith, ground, 'the hand pressed in its panel');
+  assert.ok(!did.some(([n, s]) => (n === 'click' || n === 'choose') && /Animater look/.test(s)), 'the look is never changed');
+  assert.ok(x.el('.an-region-panel .an-rp-close[aria-label="Close"]').events.includes('click'), 'closed by its Close button');
+});

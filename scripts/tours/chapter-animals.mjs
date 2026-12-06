@@ -17,7 +17,7 @@
 // Bodies drawing flies, town life and the tavern's murmur are shown through the immersion demos, which draw whatever the
 // switches say: so off, nothing is shown; on, the demo plays.
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, tool, animaterControls, appOpen, closeApp, showTools, frame, spot, gesture, onPractice, api, piece, inSheet, shut, revealTab, practiceRoom, practiceToken, walkTo, releaseAll, offAndOn, panelOn, freshField, openSection, panelSwitch, closePanel, PANEL, CLEAR, sky } from "./tour-kit.mjs";
+import { here, waitFor, point, tool, animaterControls, appOpen, closeApp, showTools, frame, spot, gesture, onPractice, api, piece, inSheet, shut, revealTab, practiceRoom, PRACTICE_ROOM, practiceToken, walkTo, releaseAll, offAndOn, panelOn, showMarking, showField, freshField, openSection, panelSwitch, closePanel, PANEL, CLEAR, sky } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, ensure, onField } from "./tour-demo.mjs";
 import { optionFor } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -296,6 +296,7 @@ async function stage(ctx, { underground = false, room = false } = {}) {
   await sceneLife(ctx, { underground });
   const pieces = await field(ctx);
   await meadowBack(pieces.meadow);
+  await tavernAway(ctx);
   const walls = room ? ((await safe("the room", () => practiceRoom(ctx))) ?? {}) : {};
   await doorBack(walls.door ?? doorOf(ctx));
   await home(aria(ctx), ARIA);
@@ -318,11 +319,46 @@ const step = (kind, say, look, more = {}) => ({ kind, say,
 // the practice scene the caption still gets its moment.
 const builder = (more) => optionFor({ tab: "life", locals: LOCAL, stage: (hand, ctx) => stage(ctx, more) });
 const above = builder({}), below = builder({ underground: true, room: true }), withRoom = builder({ room: true });
-const opt = (make, row, demo, { view } = {}) => make(row, null, async (hand, ctx) => {
+// `mark(hand, ctx, mine)`: where a GM marks it, when the caption names a window or the region panel, shown first.
+const opt = (make, row, demo, { view, mark = null } = {}) => make(row, null, async (hand, ctx) => {
   if (!onPractice(ctx)) return hand.pause(2500);
   if (view) await frame(ctx, ...view);
+  if (mark) await mark(hand, ctx, kit.mine(ctx));
   await onField(() => demo(hand, ctx, kit.mine(ctx)));
 });
+// ---- where a GM marks what an option step's caption names: the window or the panel opened on the practice piece, the
+// hand pointing at the field (never clicking it), then closed unsaved.
+// Scene configuration → Animater: underground (the stage made the practice scene underground for the vermin).
+const UNDERGROUND = async (hand, ctx, mine) => {
+  keepSheet(ctx, ctx.scene);
+  await showField(hand, ctx, ctx.scene, { control: `input[name="flags.${ID}.underground"]`, mine });
+};
+// Wall configuration → Animater door, on the room's door (its Bursting through, once the step has set it).
+const DOOR = async (hand, ctx, mine) => {
+  const door = doorOf(ctx);
+  keepSheet(ctx, door);
+  await showField(hand, ctx, door, { tab: null, control: `select[name="flags.${ID}.doorBurst"]`, mine });
+};
+// Animals panel → Town: its first row.
+const TOWN = async (hand, ctx, mine) => {
+  try {
+    if (!(await openAnimals(hand, ctx))) return;
+    const town = `${ANIMALS} .animater-an-row[data-kind="pigeons"]`;
+    if ((await waitFor(hand, town, 10)) && (await point(hand, town))) await hand.pause(900);
+  } finally { if (mine()) await shutAnimals(); }
+};
+// The tavern: a room marked as one (Air → Tavern murmur), made for its step only (it would murmur through every other
+// step), inside the practice room's walls. Every stage takes it away again.
+const TAVERN = Object.freeze({ left: PRACTICE_ROOM.left, top: PRACTICE_ROOM.top, w: PRACTICE_ROOM.right - PRACTICE_ROOM.left, h: PRACTICE_ROOM.bottom - PRACTICE_ROOM.top });
+const tavernOf = (ctx) => [...(ctx.scene?.regions ?? [])].filter((r) => r?.flags?.[ID]?.tourPiece === "animal-tavern");
+async function tavernAway(ctx) {
+  const ids = tavernOf(ctx).map((r) => r.id);
+  if (ids.length) await safe("the tavern taken away", () => ctx.scene.deleteEmbeddedDocuments("Region", ids));
+}
+const TAVERN_MARK = async (hand, ctx, mine) => {
+  const tavern = first(await safe("the tavern", () => piece(ctx, "Region", "animal-tavern", [{ name: "Practice tavern", shapes: [area(TAVERN)], flags: { [ID]: { ...kindFlags("indoors"), tavern: true } } }])));
+  await showMarking(hand, ctx, tavern, { section: "air", control: 'button[role="switch"][aria-label="Tavern murmur"]', more: "air", at: middle(TAVERN), mine });
+};
 const ROOM_VIEW = Object.freeze([20, 6, 0.7]);
 // The door opened and shut again, as a creature would, with a moment to see what comes through.
 async function swing(hand, ctx, door) {
@@ -466,7 +502,7 @@ const OPTIONS = [
     debug(ctx, "rats and bats", (d) => d.verminHere?.(10));
     await hand.pause(1500);
     await offAndOn(hand, ctx, "vermin");
-  }, { view: ROOM_VIEW }),
+  }, { view: ROOM_VIEW, mark: UNDERGROUND }),
   opt(below, "verminSounds", async (hand, ctx) => {
     debug(ctx, "rats and bats", (d) => d.verminHere?.(10));
     await hand.pause(1500);
@@ -478,6 +514,8 @@ const OPTIONS = [
     const door = doorOf(ctx);
     try {
       if (door) await safe("the door's bats", () => door.update({ [`flags.${ID}.doorBurst`]: "bats", [`flags.${ID}.doorBurstWhen`]: "always" }));
+      // Where a door is set to it (the caption's Wall configuration → Animater door), now that it sends bats.
+      await DOOR(hand, ctx, mine);
       await offOn(hand, ctx, "doorBurst", () => swing(hand, ctx, doorOf(ctx)));
     } finally { if (mine()) await doorBack(doorOf(ctx)); }
   }, { view: ROOM_VIEW }),
@@ -521,8 +559,9 @@ const OPTIONS = [
       await walkTo(hand, ctx, "Brute", spot(...BRUTE), 800);
     }));
   }),
-  opt(above, "townLife", (hand, ctx) => onlyOn(hand, ctx, "townLife", "town")),
-  opt(above, "tavernMurmur", (hand, ctx) => onlyOn(hand, ctx, "tavernMurmur", "tavern")),
+  opt(above, "townLife", (hand, ctx) => onlyOn(hand, ctx, "townLife", "town"), { mark: TOWN }),
+  // In the practice room, made a tavern for this step (TAVERN_MARK).
+  opt(withRoom, "tavernMurmur", (hand, ctx) => onlyOn(hand, ctx, "tavernMurmur", "tavern"), { view: ROOM_VIEW, mark: TAVERN_MARK }),
 ];
 
 export const ANIMALS_STEPS = Object.freeze([...SHOW, ...SETUP, ...OPTIONS].map((s) => Object.freeze(s)));

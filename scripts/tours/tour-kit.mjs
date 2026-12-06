@@ -751,6 +751,51 @@ export async function openSection(hand, id) {
   if (here(`${sec}[data-open="true"]`)) return true;
   return inPanel(hand, `${sec} .an-rp-title`);
 }
+// Where a GM marks a region for an option step whose caption names the region panel: the region's panel opened as
+// panelOn opens it (the camera on `at` first), `section` opened (by its data-section id) when one is named, then the hand
+// points at `control`, a selector inside PANEL or a list tried in order, the first that shows, and rests on it so the
+// region's own value can be read. When none shows yet and `more` names the section's More line (its data-more key), that
+// line is unfolded first. Nothing is set: a missing section or control ends the moment quietly, with no press. The panel
+// closes by its Close button however the step ends, while the run is current (`mine`).
+export async function showMarking(hand, ctx, region, { section = null, control: wanted, more = null, at = null, mine = () => true } = {}) {
+  const list = [].concat(wanted ?? []).filter(Boolean).map((sel) => `${PANEL} ${sel}`);
+  if (!list.length) return;
+  const found = async () => {
+    for (let i = 0; i < 10; i++) {
+      const sel = list.find((s) => here(s));
+      if (sel) return sel;
+      await hand.pause(100);
+    }
+    return null;
+  };
+  await panelOn(hand, ctx, region, { mine, at }, async () => {
+    if (section && !(await openSection(hand, section))) return;
+    let sel = list.find((s) => here(s)) ?? null;
+    if (!sel && more) {
+      const line = `${PANEL} ${section ? `[data-section="${section}"] ` : ""}.an-rp-more[data-more="${more}"][aria-expanded="false"]`;
+      if (here(line)) await hand.click(line);
+    }
+    sel ??= await found();
+    if (!sel) return;
+    if (await point(hand, sel)) await hand.pause(900);
+  });
+}
+// The same for a caption that names a document's configuration window (a scene's, token's, light's, tile's or wall's):
+// its sheet opened on `tab` (Animater's, unless named), the hand pointing at `control` (a selector inside the sheet, or
+// a list tried in order, the first that shows) and resting on it, then the sheet closed unsaved however the step ends,
+// while the run is current (`mine`). A missing document, sheet or field ends it quietly, with no press.
+export async function showField(hand, ctx, document, { tab = "animater", control: wanted, mine = () => true } = {}) {
+  const list = [].concat(wanted ?? []).filter(Boolean);
+  if (!document || !list.length) return;
+  await inSheet(hand, ctx, document, { tab, mine }, async (root) => {
+    let sel = null;
+    for (let i = 0; i < 10 && !sel; i++) {
+      sel = list.map((s) => `${root} ${s}`).find((s) => here(s)) ?? null;
+      if (!sel) await hand.pause(100);
+    }
+    if (sel && (await point(hand, sel))) await hand.pause(900);
+  });
+}
 // One of a row of buttons, by its value ("" for the default).
 export const panelSeg = (hand, label, value) => inPanel(hand, `${PANEL} .an-rp-seg[aria-label="${label}"] button[data-value="${value}"]`);
 // A switch, by its label.

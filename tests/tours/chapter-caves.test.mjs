@@ -365,6 +365,45 @@ test('every stage clears the rubble, so later steps do not play over the pile', 
   } finally { w.restore(); }
 });
 
+test("a step whose caption names the region panel shows where its practice region is marked first: pointed at, never clicked, closed", async () => {
+  // [row, the region's tag, the section opened (none: the kind button at the panel's top)]
+  const CASES = [['caveMist', 'mist', 'cavern'], ['caveFungus', 'fungus', 'cavern'], ['caveCrystals', 'crystals', 'cavern'], ['caveLava', 'lava', null],
+    ['caveWebs', 'webs', 'cavern'], ['caveWet', 'wet', 'cavern'], ['caveSteam', 'steam', 'cavern'], ['caveFoul', 'foul', 'cavern'],
+    ['caveSkylight', 'skylight', 'air'], ['drips', 'drips', 'drips']];
+  for (const [row, tag, section] of CASES) {
+    const w = cavesWorld();
+    try {
+      let pressedIn = null;
+      const press = w.hand.press;
+      w.hand.press = async (...a) => { if (w.panel.open) pressedIn = w.panel.region; return press(...a); };
+      await optionFor(row).show(w.hand, w.ctx);
+      const clicks = w.did.filter(([n]) => n === 'click').map(([, s]) => s);
+      assert.ok(clicks.includes(`[id="${w.region(tag).sheet.id}"] [data-animater-open-panel]`), `${row}: the ${tag} region's panel opened from its sheet`);
+      if (section) assert.ok(clicks.includes(`${PANEL} [data-section="${section}"] .an-rp-title`), `${row}: its ${section} section`);
+      assert.equal(pressedIn, w.region(tag), `${row}: the hand pressed inside that panel`);
+      assert.ok(!clicks.some((s) => /data-value=|aria-label="(Lava|Open to the sky|Drips from the ceiling)"/.test(s)), `${row}: nothing in it clicked`);
+      assert.equal(w.panel.open, false, `${row}: closed`);
+    } finally { w.restore(); }
+  }
+});
+
+test("Moths and Fire sounds open the first torch's Light configuration on its Animation tab, point at its button, and close it unsaved", async () => {
+  for (const [row, label] of [['caveMoths', 'Moths'], ['fireSounds', 'Fire']]) {
+    const w = cavesWorld();
+    try {
+      let pressedIn = null;
+      const press = w.hand.press;
+      w.hand.press = async (...a) => { pressedIn = w.sheets.find((s) => s.rendered) ?? pressedIn; return press(...a); };
+      await optionFor(row).show(w.hand, w.ctx);
+      const sheet = w.light('torchA').sheet;
+      assert.equal(pressedIn, sheet, `${row}: pressed while the torch's configuration was open`);
+      assert.ok(w.did.some(([n, s]) => n === 'click' && s === `[id="${sheet.id}"] nav [data-tab="animation"]`), `${row}: on its Animation tab`);
+      assert.ok(!w.did.some(([n, s]) => n === 'click' && s.includes(`aria-label="${label}"`)), `${row}: the button is never clicked`);
+      assert.equal(sheet.rendered, false, `${row}: closed`);
+    } finally { w.restore(); }
+  }
+});
+
 test("no step's say repeats a setting hint", () => {
   assertCaptions(CAVES_STEPS);
 });

@@ -17,7 +17,7 @@
 // the layer. The Tidy up palette gets a closer with the runner before its press (its clear's message is muted on the
 // practice scene, tour-local.mjs), and is pressed only on the practice scene, never over a palette the GM has open.
 import { ID } from "../core/model.mjs";
-import { here, waitFor, tool, animaterControls, showTools, frame, spot, onPractice, api, piece, dialogOpen, practiceToken, selectOnly, releaseAll, offAndOn, values, setting, RAIN } from "./tour-kit.mjs";
+import { here, waitFor, tool, animaterControls, showTools, frame, spot, onPractice, api, piece, dialogOpen, practiceToken, selectOnly, releaseAll, offAndOn, values, setting, showMarking, showField, RAIN } from "./tour-kit.mjs";
 import { demoKit, onField, ensure } from "./tour-demo.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
 import { optionFor } from "./tour-options.mjs";
@@ -364,13 +364,18 @@ const OPTIONS = [
   opt("oldTracks", null, async (hand, ctx, mine) => {
     try {
       await sceneFlags(ctx, { [`flags.${ID}.oldTracks`]: "gm", [`flags.${ID}.oldTrackHours`]: 24, [`flags.${ID}.tracks`]: trails() });
+      // Where a scene asks for them (the caption's Scene configuration → Animater → Old tracks), now that this one does.
+      await showField(hand, ctx, ctx.scene, { control: `select[name="flags.${ID}.oldTracks"]`, mine });
       await hand.pause(1500);
       await offAndOn(hand, ctx, "oldTracks");
     } finally { if (mine()) await sceneFlags(ctx, { [`flags.${ID}.oldTracks`]: "off" }); }
   }, { view: VIEW.trails }),
   // The region bloodied, then burnt, then the switch off and on.
+  // First where the GM moves it (the caption's "its panel's Steps"): the steps region's panel, its Steps section, the
+  // step it is on pointed at.
   opt("regionSteps", null, async (hand, ctx) => {
     const steps = [...(ctx.scene?.regions ?? [])].find((r) => r?.flags?.[ID]?.tourPiece === "steps") ?? null;
+    await showMarking(hand, ctx, steps, { section: "steps", control: [".an-rp-steps button.an-rp-on", ".an-rp-steps"], mine: kit.mine(ctx) });
     await hand.pause(1800);
     if (steps && onPractice(ctx)) await safe("the steps region burnt", () => steps.update({ [`flags.${ID}.step`]: BURNT, [`flags.${ID}.stepAt`]: null }));
     await hand.pause(2500);

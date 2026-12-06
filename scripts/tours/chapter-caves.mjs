@@ -15,7 +15,7 @@
 // setting's own).
 import { ID } from "../core/model.mjs";
 import { caveKindFlags, caveMenu } from "../engines/motion/region-steps.mjs";
-import { read, quietly, here, waitFor, point, piece, room, dark, walk, ends, lookAt, toScreen, practiceToken, resetPracticeTokens, inSheet, panelOn, freshField, openSection, panelSeg, panelChoose, showTool, animaterControls, tool, trackDialog, appOf, clickOnMap, PANEL, CLEAR } from "./tour-kit.mjs";
+import { read, quietly, here, waitFor, point, piece, room, dark, walk, ends, lookAt, toScreen, practiceToken, resetPracticeTokens, inSheet, panelOn, showMarking, showField, freshField, openSection, panelSeg, panelChoose, showTool, animaterControls, tool, trackDialog, appOf, clickOnMap, PANEL, CLEAR } from "./tour-kit.mjs";
 import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -258,9 +258,10 @@ const SETUP = [
     } },
 ];
 
-// An option step: the Caves tab beside the field, the cave staged, then the camera on what the demo shows (`at`) and
-// the demo on the field.
+// An option step: the Caves tab beside the field, the cave staged, where its region is marked when the caption names
+// the region panel (MARKS), then the camera on what the demo shows (`at`) and the demo on the field.
 const opt = (row, field, demo, { at = null, ...more } = {}) => optionStep(TAB, row, field, async (hand, ctx) => {
+  if (!field && MARKS[row]) await marked(hand, ctx, MARKS[row]);
   if (at) await lookAt(ctx, at);
   await onField(() => demo(hand, ctx));
 }, { stage, ...more });
@@ -269,6 +270,28 @@ const flip = (key, { off = 1800, on = 2200 } = {}) => (hand, ctx) => offOn(hand,
 // Each value with a look, then back to what it was.
 const through = (key, list, ms = 2200) => (hand, ctx) => each(hand, ctx, key, typeof list === "function" ? list() : list, () => hand.pause(ms));
 const at = (tag) => centre(REGIONS[tag].shape);
+// Where a GM marks a region for an effect, as the caption says ("the region's right-click panel → ..."): the effect's
+// practice region, its panel's section and the control showing its kind. (Cobwebs, wet walls, steam and bad air are
+// More's Cavern choice; a region's Holds row shows only on a cavern floor, so the choice is the fallback.)
+const holds = (kind) => ({ tag: kind, section: "cavern", control: [`.an-rp-seg[aria-label="What's here"] button[data-value="${kind}"]`, 'select[aria-label="Cavern"]'], more: "cavern" });
+const dressed = (kind) => ({ tag: kind, section: "cavern", control: 'select[aria-label="Cavern"]', more: "cavern" });
+export const MARKS = Object.freeze({
+  caveMist: holds("mist"), caveFungus: holds("fungus"), caveCrystals: holds("crystals"),
+  caveWebs: dressed("webs"), caveWet: dressed("wet"), caveSteam: dressed("steam"), caveFoul: dressed("foul"),
+  // Lava is a kind of region of its own: its button among the kinds at the panel's top.
+  caveLava: { tag: "lava", control: '.an-rp-kind[aria-label="Lava"]' },
+  caveSkylight: { tag: "skylight", section: "air", control: 'button[role="switch"][aria-label="Open to the sky"]', more: "air" },
+  drips: { tag: "drips", section: "drips", control: 'button[role="switch"][aria-label="Drips from the ceiling"]' },
+  // Light configuration → Animater (its Animation tab's Animater group, main.mjs renderAmbientLightConfig): the first
+  // torch's Moths and Fire buttons.
+  caveMoths: { light: "torchA", control: '.animater-seg[aria-label="Moths"]' },
+  fireSounds: { light: "torchA", control: '.animater-seg[aria-label="Fire"]' },
+});
+const TORCH_A_LIGHT = light("torchA", TORCH_A, "torch", "#ff9a40");
+async function marked(hand, ctx, { tag, light: lamp, ...where }) {
+  if (lamp) return showField(hand, ctx, await first(TORCH_A_LIGHT, ctx), { ...where, tab: "animation", mine: kit.mine(ctx) });
+  return showMarking(hand, ctx, await first(regionOf(tag), ctx), { ...where, at: at(tag), mine: kit.mine(ctx) });
+}
 // The air stands still till a door opens on the way out: shut while it is off, opened as it comes on, shut again after
 // (while this run is current; the next stage shuts it anyway).
 const draft = (key) => async (hand, ctx) => {

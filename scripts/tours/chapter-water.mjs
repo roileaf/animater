@@ -11,7 +11,7 @@
 import { ID } from "../core/model.mjs";
 import { kindFlags } from "../ui/region-panel-model.mjs";
 import { waterKindFlags } from "../engines/motion/region-steps.mjs";
-import { here, waitFor, point, piece, fieldBeside, SETTINGS, inSheet, walkTo, ends, lookAt, practiceToken, resetPracticeTokens, panelOn, freshField, openSection, panelSeg, panelSwitch, panelChoose, paced, PANEL, CLEAR, RAIN, SNOW } from "./tour-kit.mjs";
+import { here, waitFor, point, piece, fieldBeside, SETTINGS, inSheet, walkTo, ends, lookAt, practiceToken, resetPracticeTokens, panelOn, showMarking, showField, freshField, openSection, panelSeg, panelSwitch, panelChoose, paced, PANEL, CLEAR, RAIN, SNOW } from "./tour-kit.mjs";
 import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -140,9 +140,25 @@ const SETUP = [
     } },
 ];
 
-// An option step: the Water tab beside the field, the morning staged, then the clock as the demo asks, the camera on
-// the piece it shows (`at`) and the demo on the field.
+// Where a GM marks a piece for an effect, as the caption says: a region's panel ("the region's right-click panel →
+// Water"), the section and the control showing its kind; or a tile's configuration and its field.
+const kindOf = (value) => `.an-rp-seg[aria-label="Kind of water"] button[data-value="${value}"]`;
+export const MARKS = Object.freeze({
+  coast: { panel: sea, at: { x: 2700, y: 900 }, section: "water", control: kindOf("sea") },
+  waterfalls: { panel: falls, at: { x: 1000, y: 300 }, section: "water", control: kindOf("falls") },
+  riverSounds: { panel: river, at: { x: 1000, y: 900 }, section: "water", control: '.an-rp-compass[aria-label="Flows toward"]' },
+  shipRocking: { sheet: ship, tab: "appearance", control: `input${FIELD("rocksWithSea")}` },
+});
+async function marked(hand, ctx, { panel, sheet, at, ...where }) {
+  const mine = kit.mine(ctx);
+  if (panel) await showMarking(hand, ctx, await first(panel, ctx), { ...where, at, mine });
+  else await showField(hand, ctx, await first(sheet, ctx), { ...where, mine });
+}
+// An option step: the Water tab beside the field, the morning staged, where its piece is marked when the caption names
+// the region panel or a tile's configuration (MARKS), then the clock as the demo asks, the camera on the piece it shows
+// (`at`) and the demo on the field.
 const opt = (row, field, demo, { clock = null, at = null, ...more } = {}) => optionStep(TAB, row, field, async (hand, ctx) => {
+  if (!field && MARKS[row]) await marked(hand, ctx, MARKS[row]);
   if (clock) ctx.clock(clock);
   if (at) await lookAt(ctx, at);
   await onField(() => demo(hand, ctx));

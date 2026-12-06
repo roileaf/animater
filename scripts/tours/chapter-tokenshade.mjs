@@ -21,7 +21,7 @@ import { SETTINGS_TABS } from "../ui/settings-window.mjs";
 import { CLEAR, RAIN } from "./chapter-weather.mjs";
 import { fullQuality, conditionsOn } from "./chapter-catalogs.mjs";
 import { Interrupted } from "../ui/tour-engine.mjs";
-import { doc, read, here, waitFor, point, settingsAside, quietly, setting, offAndOn, values, workspaceAt, workspaceOf, WORKSPACE, standIn, previewRecipe, onCanvas, aim, pair, creature, hoverEl, statusList } from "./tour-kit.mjs";
+import { doc, read, here, waitFor, point, settingsAside, quietly, setting, offAndOn, values, workspaceAt, workspaceOf, WORKSPACE, standIn, previewRecipe, onCanvas, aim, pair, creature, hoverEl, statusList, showMarking } from "./tour-kit.mjs";
 
 const ws = (sel) => `${WORKSPACE} ${sel}`;
 const act = (name, more = "") => ws(`[data-action="${name}"]${more}`);
@@ -205,6 +205,8 @@ const begin = async (ctx) => {
   await clearAria(ctx);
   return live;
 };
+// The check of the run going on now, taken at a step's start (a late finally asks it).
+const current = (ctx) => { const n = turns.get(ctx); return () => turns.get(ctx) === n; };
 const step = (kind, say, run) => ({
   kind, say,
   show: async (hand, ctx) => {
@@ -562,12 +564,9 @@ const OPTIONS = [
     await offAndOn(hand, ctx, "conditionValueLooks");
   }),
   // The scout walks onto a patch of ground with a region look.
+  // The ground made first, and where a GM gives it its look shown (the caption's "its right-click panel → Look"): its
+  // panel's Look section, the Creatures inside choice pointed at, then closed, before the field is cleared.
   option("regionLooks", null, async (hand, ctx, scout) => {
-    if (FIRST_REGION && ![...(ctx.scene?.regions ?? [])].some((r) => r.name === LOOK_GROUND)) {
-      await tryDoc(() => ctx.scene.createEmbeddedDocuments("Region", [{
-        name: LOOK_GROUND, shapes: [{ type: "rectangle", x: 1100, y: 1000, width: 300, height: 300 }], flags: { [ID]: { [REGION_LOOK_FLAG]: FIRST_REGION } },
-      }]));
-    }
     if (scout) {
       await tryDoc(() => scout.update({ x: (SCOUT.x - 3) * 100 }, { animate: false }));
       await hand.pause(700);
@@ -575,7 +574,16 @@ const OPTIONS = [
       await hand.pause(1800);
     }
     await offAndOn(hand, ctx, "regionLooks");
-  }),
+  }, { prepare: async (hand, ctx) => {
+    const mine = current(ctx);
+    let ground = [...(ctx.scene?.regions ?? [])].find((r) => r.name === LOOK_GROUND) ?? null;
+    if (FIRST_REGION && !ground) {
+      ground = (await tryDoc(() => ctx.scene.createEmbeddedDocuments("Region", [{
+        name: LOOK_GROUND, shapes: [{ type: "rectangle", x: 1100, y: 1000, width: 300, height: 300 }], flags: { [ID]: { [REGION_LOOK_FLAG]: FIRST_REGION } },
+      }])))?.[0] ?? null;
+    }
+    await showMarking(hand, ctx, ground, { section: "look", control: 'select[aria-label="Animater look"]', at: { x: 1250, y: 1150 }, mine });
+  } }),
   option("natureLooks", null, async (hand, ctx) => {
     await creature(ctx, ELEMENTAL);
     await hand.pause(1200);

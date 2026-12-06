@@ -106,3 +106,39 @@ export async function runAll(steps, { game = {}, ctx = {}, document = undefined,
   } finally { if (had) settings.set = was; else delete settings.set; }
   return { did, direct };
 }
+
+// The region panel on a fakeWorld page (for a step's panel moment, tour-kit showMarking): every region on the practice
+// scene gets a sheet whose Animater tab's button opens the floated panel on that region, where any control answers
+// (sections show shut, More lines folded), closed by its Close button. `hand` is wrapped to note which region's panel
+// was open at each press. Returns { open, opened, pressedIn, closes }.
+export function withRegionPanel(w, hand) {
+  const PANEL = '.an-region-panel', CLOSE = `${PANEL} .an-rp-close[aria-label="Close"]`;
+  const state = { open: null, opened: [], pressedIn: [], closes: 0 };
+  const give = (d) => {
+    if (d.sheet) return;
+    const s = { id: `RegionConfig-${d.id}`, rendered: false, async render() { s.rendered = true; return s; }, async close() { s.rendered = false; } };
+    d.sheet = s;
+  };
+  for (const r of w.scene.regions) give(r);
+  const make = w.scene.createEmbeddedDocuments;
+  w.scene.createEmbeddedDocuments = async (type, data) => {
+    const docs = await make.call(w.scene, type, data);
+    if (type === 'Region') docs.forEach(give);
+    return docs;
+  };
+  const element = (sel) => ({ click() { if (sel === CLOSE) { state.open = null; state.closes++; } }, scrollIntoView() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }), closest: () => null, dataset: {} });
+  const page = globalThis.document.querySelector;
+  globalThis.document.querySelector = (sel) => {
+    if (w.scene.regions.some((r) => r.sheet?.rendered && sel.startsWith(`[id="${r.sheet.id}"]`))) return element(sel);
+    if (state.open && sel.startsWith(PANEL) && !sel.includes('[data-open="true"]') && !sel.includes('[aria-expanded="false"]')) return element(sel);
+    return page(sel);
+  };
+  const click = hand.click, press = hand.press;
+  hand.click = async (sel, ...rest) => {
+    const r = w.scene.regions.find((x) => x.sheet?.rendered && sel === `[id="${x.sheet.id}"] [data-animater-open-panel]`);
+    if (r) { r.sheet.rendered = false; state.open = r; state.opened.push(r); }
+    return click(sel, ...rest);
+  };
+  hand.press = async (...a) => { if (state.open) state.pressedIn.push(state.open); return press(...a); };
+  return state;
+}

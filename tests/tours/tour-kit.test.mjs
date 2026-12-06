@@ -1106,6 +1106,87 @@ test('panelSeg clicks the button with that data-value; panelSwitch, panelChoose 
   });
 });
 
+// panelPage with the panel's Cave section (shut until its title is pressed) and, inside it once open, the controls
+// `inside` (selectors after PANEL), each with a size on screen; `more` lists controls that show only after the section's
+// More line is unfolded.
+function markingPage({ inside = [], more = [] } = {}) {
+  const page = panelPage(), base = page.document.querySelector;
+  page.open = false; page.unfolded = false;
+  const P = '.an-region-panel', SEC = `${P} [data-section="cavern"]`;
+  const box = { getBoundingClientRect: () => ({ left: 100, top: 200, width: 40, height: 20 }), closest: () => null, parentElement: null, scrollIntoView() {} };
+  page.document.querySelector = (sel) => {
+    if (!page.panel) return base(sel);
+    if (sel === SEC || sel === `${SEC} .an-rp-title`) return box;
+    if (sel === `${SEC}[data-open="true"]`) return page.open ? box : null;
+    if (sel === `${SEC} .an-rp-more[data-more="cavern"][aria-expanded="false"]`) return page.open && !page.unfolded ? box : null;
+    if (page.open && inside.some((s) => sel === `${P} ${s}`)) return box;
+    if (page.open && page.unfolded && more.some((s) => sel === `${P} ${s}`)) return box;
+    // Nothing else of the panel is there (its Close button is, as panelPage has it).
+    if (sel.startsWith(P) && sel !== P && !sel.includes('an-rp-close')) return null;
+    return base(sel);
+  };
+  return page;
+}
+const markingHand = (page) => {
+  const h = fakeHand(), click = h.hand.click;
+  h.hand.click = async (sel) => {
+    if (sel === '[id="RegionConfig-r"] [data-animater-open-panel]') page.panel = true;
+    if (sel === '.an-region-panel [data-section="cavern"] .an-rp-title') page.open = true;
+    if (/\.an-rp-more\[data-more="cavern"\]/.test(sel)) page.unfolded = true;
+    return click(sel);
+  };
+  return h;
+};
+
+test('showMarking opens the region panel and its section, points at the control without clicking it, then closes the panel', async () => {
+  const { showMarking } = await import('../../scripts/tours/tour-kit.mjs');
+  const page = markingPage({ inside: ['.an-rp-seg[aria-label="What\'s here"] button[data-value="mist"]'] });
+  await withGlobals({ document: page.document, canvas: undefined }, async () => {
+    const { hand, did } = markingHand(page);
+    await showMarking(hand, { track: (a) => a }, page.region, { section: 'cavern', control: ['.an-rp-seg[aria-label="Nope"]', '.an-rp-seg[aria-label="What\'s here"] button[data-value="mist"]'] });
+    const clicks = did.filter(([n]) => n === 'click').map(([, s]) => s);
+    assert.ok(clicks.includes('.an-region-panel [data-section="cavern"] .an-rp-title'), 'the section opened');
+    assert.ok(!clicks.some((s) => /data-value="mist"/.test(s)), 'the control itself is never clicked');
+    assert.equal(did.filter(([n]) => n === 'press').length, 1, 'the hand presses on it once');
+    assert.deepEqual(did.find(([n]) => n === 'moveTo')?.[1], { x: 120, y: 210 }, 'on the control');
+    assert.ok(did.some(([n, ms]) => n === 'pause' && ms === 900), 'a moment to read it');
+    assert.equal(page.panel, false, 'the panel closed');
+    assert.equal(page.closeClicks, 1, 'by its Close button');
+  });
+});
+
+test("showMarking unfolds the section's More line when the control is under it", async () => {
+  const { showMarking } = await import('../../scripts/tours/tour-kit.mjs');
+  const page = markingPage({ more: ['select[aria-label="Cavern"]'] });
+  await withGlobals({ document: page.document, canvas: undefined }, async () => {
+    const { hand, did } = markingHand(page);
+    await showMarking(hand, { track: (a) => a }, page.region, { section: 'cavern', control: 'select[aria-label="Cavern"]', more: 'cavern' });
+    assert.equal(page.unfolded, true);
+    assert.equal(did.filter(([n]) => n === 'press').length, 1);
+    assert.equal(page.panel, false);
+  });
+});
+
+test('showMarking with a missing section or control makes no press, throws nothing and still closes the panel', async () => {
+  const { showMarking } = await import('../../scripts/tours/tour-kit.mjs');
+  for (const opts of [{ section: 'cavern', control: '.an-rp-seg[aria-label="Gone"]' }, { section: 'water', control: '.an-rp-seg[aria-label="Gone"]' }, { section: 'cavern', control: 'select[aria-label="Cavern"]', more: 'cavern' }]) {
+    const page = markingPage();
+    await withGlobals({ document: page.document, canvas: undefined }, async () => {
+      const { hand, did } = markingHand(page);
+      await showMarking(hand, { track: (a) => a }, page.region, opts);
+      assert.deepEqual(did.filter(([n]) => n === 'press' || n === 'moveTo'), [], `no press (${opts.section})`);
+      assert.equal(page.panel, false, 'closed');
+    });
+  }
+  // No region: nothing opened, nothing thrown.
+  const page = markingPage();
+  await withGlobals({ document: page.document, canvas: undefined }, async () => {
+    const { hand, did } = markingHand(page);
+    await showMarking(hand, {}, null, { section: 'cavern', control: 'x' });
+    assert.deepEqual(did.filter(([n]) => n === 'click' || n === 'press'), []);
+  });
+});
+
 test('ground interpolates any numeric key', async () => {
   const { ground } = await import('../../scripts/tours/tour-kit.mjs');
   const { hand } = fakeHand();
