@@ -189,6 +189,21 @@ test('the layer eases each copy in and out rather than popping', () => {
   assert.equal(sprites[0].visible, false); assert.equal(mirror.busy, false);
 });
 
+test('a copy whose picture is destroyed under it (its token deleted) is put away, not read every frame', () => {
+  const PIXI = fakePIXI(), root = new PIXI.Container(), layer = createWaterMirror({ PIXI, root: () => root, grid: () => 100 }), view = { x: 900, y: 500, w: 1000, h: 1500 };
+  layer.water([pond]);
+  const t = token({ y: 950 });
+  layer.look({ tokens: [t], sunny: true });
+  layer.tick(0.05, { view });
+  const inner = root.children[0].children[0], s = inner.children.find((c) => c.texture);
+  assert.equal(s.visible, true);
+  // What PIXI's Texture.destroy leaves: no size to read, no longer valid.
+  Object.defineProperty(t.texture, 'width', { get() { throw new TypeError("Cannot read properties of null (reading 'width')"); } });
+  t.texture.valid = false;
+  assert.doesNotThrow(() => { for (let i = 0; i < 5; i++) layer.tick(0.016, { view }); });
+  assert.equal(s.visible, false);
+});
+
 test('between looks the drawn copy keeps up with the token as it glides', () => {
   const sprites = [];
   class Sprite { constructor(t) { this.texture = t; this.anchor = { set() {} }; this.scale = { set() {} }; this.at = null; this.position = { set: (x, y) => { this.at = { x, y }; } }; this.skew = {}; sprites.push(this); } }

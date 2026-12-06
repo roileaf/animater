@@ -436,7 +436,10 @@ export function createWaterMirror({ PIXI, root, glowRoot = null, grid: gridOf = 
       for (const [key, entry] of live) {
         const { s, c } = entry;
         entry.a += ((entry.want ? c.alpha * (sunny ? 1 : 0.75) : 0) - entry.a) * ease;
-        if (!entry.want && entry.a < 0.004) { s.visible = false; spare.push(s); live.delete(key); continue; }
+        // A copy whose picture went away under it (its token or tile deleted, the texture destroyed before the next
+        // dressing) is put away now: reading its size would throw every frame until then.
+        // (A destroyed PIXI texture is no longer valid; dressing skips those the same way.)
+        if (!c.texture?.valid || (!entry.want && entry.a < 0.004)) { s.visible = false; spare.push(s); live.delete(key); continue; }
         s.alpha = entry.a;
         const w = mirrorWobble(time, c.phase, wind), tall = c.h * w.stretch, flip = mirrorFlip(c.way), tw = Math.max(1, c.texture.width), th = Math.max(1, c.texture.height);
         // Turned over across the water's edge, and drawn out a little the way it falls: down its height where the
