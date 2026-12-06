@@ -292,7 +292,7 @@ import { cutOutArt } from "./engines/playback/art-crop.mjs";
 import { createTethers, createTetherPreview } from "./engines/playback/tethers.mjs";
 import { REGION_LOOK_FLAG, regionLookWants, syncRegionLooks, natureLook } from "./engines/playback/region-looks.mjs";
 import { lightAround, litKey, litPreset, lightDance } from "./engines/playback/surrounding-light.mjs";
-import { WINDOW_PATTERN, patternScaleOf, shaftOf, GLAZED, skyWindowOf, duskOf, sunsetTint, eraseRooms, openRooms, wallShadowQuads, wallShadowReach, shadeAcross, createWallShadows, wallSpan, windowShafts, createWindowShafts, windowGlows, createWindowGlow, windowFlashes, windowsFacing, keepToSight } from "./engines/motion/wall-shadows.mjs";
+import { WINDOW_PATTERN, patternScaleOf, shaftOf, GLAZED, skyWindowOf, duskOf, sunsetTint, eraseRooms, openRooms, wallShadowQuads, wallShadowReach, shadeAcross, createWallShadows, wallSpan, windowShafts, createWindowShafts, windowGlows, createWindowGlow, windowFlashes, visionerDaylight, shaftLitShare, windowsFacing, keepToSight } from "./engines/motion/wall-shadows.mjs";
 import { tileSunlight, tileHeight, tileLeaves, solidShare, leafShare, canopyFall, directSun, createCanopyLight, createTreeSway } from "./engines/motion/canopy-light.mjs";
 import { tileProps, propMiddle, PROP_CHOICE } from "./engines/motion/tile-props.mjs";
 import { liftedPropUpdate } from "./engines/props/lifted-props.mjs";
@@ -402,7 +402,7 @@ import { createFireSmoke, fireSize, SMOKE_FIRES, chimneyOf, chimneyPlume, SMOKE_
 import { createHeldTorches, torchPose, torchSide } from "./engines/motion/held-torch.mjs";
 import { createLightOrbs, orbPose, heldLightKind, isOrbEffect, orbCount, drawnLightIcons } from "./engines/motion/light-orb.mjs";
 import { createHeldLanterns, lanternPose } from "./engines/motion/held-lantern.mjs";
-import { sunColorByHeight, sceneSun, sunGlow, skyAir, moonLit, phaseLit, skyClear, clockSource, DEFAULT_SUN, DEFAULT_SUN_SETTING, sunElevation, darknessBySun, moonLift, fullMoon, publicSun, sunMoved } from "./engines/motion/sun.mjs";
+import { sunColorByHeight, sceneSun, sunGlow, skyAir, moonLit, phaseLit, skyClear, clockSource, DEFAULT_SUN, DEFAULT_SUN_SETTING, sunElevation, darknessBySun, moonLift, fullMoon, publicSun, sunMoved, moonNow, moonMoved, phaseFromPosition, phaseKey } from "./engines/motion/sun.mjs";
 import { sunSettingsMenu, SUN_SETTING, CLOCK_SETTING } from "./ui/sun-settings.mjs";
 import { sunConfigElement } from "./ui/scene-sun-config.mjs";
 import { createSustainThreads, sustainLinks, concentrationLinks } from "./engines/motion/sustain-threads.mjs";
@@ -1628,7 +1628,8 @@ const clockNow = ({ real = false } = {}) => {
     // written for real (darkness, the ground) asks for the real clock.
     const tourHour = real ? null : tourClock()?.hour ?? null;
     const day = tourHour !== null ? tourHour / 24 : !real && cutsceneHour !== null ? cutsceneHour / 24 : ((c.hour ?? 0) + ((c.minute ?? 0) + (c.second ?? 0) / seconds) / minutes) / hours;
-    let rise = 0.25, set = 0.75, moon = 0;
+    // (`phase`: the brightest moon's, sun.mjs MOON_PHASES, or null; `moonKnown`: a calendar told of a moon at all.)
+    let rise = 0.25, set = 0.75, moon = 0, phase = null, moonKnown = false;
     const okHours = (v) => Number.isFinite(v) && v >= 0 && v <= hours;
     // The calendar chosen in Animater settings → Sun (automatic: Calendaria, else Simple Calendar Reborn, else Foundry).
     let choice = "auto";
@@ -1643,7 +1644,11 @@ const clockNow = ({ real = false } = {}) => {
       const r = Number(ask(() => calendaria.getSunrise?.())), s = Number(ask(() => calendaria.getSunset?.()));
       if (okHours(r) && okHours(s) && s > r) { rise = r / hours; set = s / hours; }
       // The brightest moon (a world may have several), by its place in its cycle (0 new, 0.5 full).
-      try { const all = calendaria.getAllMoonPhases?.(); moon = Math.max(0, ...(Array.isArray(all) ? all : [calendaria.getMoonPhase?.(0)]).map((m) => moonLit(m?.position))); } catch { /* no moons */ }
+      try {
+        const all = calendaria.getAllMoonPhases?.(), moons = (Array.isArray(all) ? all : [calendaria.getMoonPhase?.(0)]).filter((m) => Number.isFinite(Number(m?.position)));
+        const brightest = moons.reduce((best, m) => (!best || moonLit(m.position) > moonLit(best.position) ? m : best), null);
+        moon = brightest ? moonLit(brightest.position) : 0; phase = brightest ? phaseFromPosition(brightest.position) : null; moonKnown = !!brightest;
+      } catch { /* no moons */ }
     } else if (source === "foundryvtt-simple-calendar-reborn" && globalThis.SimpleCalendar?.api) {
       // Simple Calendar Reborn: today's sunrise and sunset as timestamps; into the day from today's start.
       ask(() => {
@@ -1653,14 +1658,17 @@ const clockNow = ({ real = false } = {}) => {
         const r = (Number(date.sunrise) - start) / perDay, s = (Number(date.sunset) - start) / perDay;
         if (r >= 0 && s <= 1 && s > r) { rise = r; set = s; }
       });
-      try { const phase = globalThis.SimpleCalendar.api.getAllMoons?.()?.[0]?.currentPhase; moon = phaseLit(phase?.icon) ?? phaseLit(phase?.name) ?? 0; } catch { /* no moons */ }
+      try {
+        const now = globalThis.SimpleCalendar.api.getAllMoons?.()?.[0]?.currentPhase, lit = phaseLit(now?.icon) ?? phaseLit(now?.name);
+        moon = lit ?? 0; phase = phaseKey(now?.icon) ?? phaseKey(now?.name); moonKnown = lit !== null || phase !== null;
+      } catch { /* no moons */ }
     }
     // Moonlight (Animater settings → Sunrise and sunset colour): Foundry's own clock knows no moon.
-    try { if (hotSetting("moonLight") === false) moon = 0; } catch { /* not registered yet */ }
+    try { if (hotSetting("moonLight") === false) { moon = 0; phase = null; moonKnown = false; } } catch { /* not registered yet */ }
     // Clouds: the scene's own weather (Animater's, by its bare name), else Calendaria's now, else whatever the scene has.
     const tunedCover = weatherTuneNow().cover;
     const sky = weatherOffIn(canvas?.scene) ? 1 : tunedCover !== null ? Math.max(0.15, 1 - tunedCover) : skyClear(sceneWeatherId(weatherWordOf(canvas?.scene)) || mixCalendarWeather(tourClock(), () => (calendaria && ask(() => calendaria.getCurrentWeather?.())) || dateWeatherNow()) || weatherWordOf(canvas?.scene) || null);
-    return { day, sunrise: rise, sunset: set, moon, sky };
+    return { day, sunrise: rise, sunset: set, moon, sky, phase, moonKnown };
   } catch { return null; }
 };
 // The scene's sun now, kept until the time, the scene or the setting changes (never worked out a frame).
@@ -1694,18 +1702,37 @@ const apiSun = (scene = canvas?.scene) => {
     if (mode === "none") return null;
     const level = scene.id === canvas?.scene?.id ? canvas?.level?.flags?.[ID] : null;
     if (undergroundOf(scene.flags?.[ID], level)) return null;
-    return publicSun(sceneSun(flags, { defaults, clock: clockNow() }), mode);
+    const clock = clockNow();
+    return publicSun(sceneSun(flags, { defaults, clock }), mode, clock);
+  } catch { return null; }
+};
+// The moon for other modules (api.moon, sun.mjs moonNow): null when no calendar tells of one (or Moonlight is off), else
+// where it is now as the shadows have it; no light from it in a scene with no sun or underground. Never throws.
+const apiMoon = (scene = canvas?.scene) => {
+  try {
+    if (!scene) return null;
+    const level = scene.id === canvas?.scene?.id ? canvas?.level?.flags?.[ID] : null;
+    return moonNow(scene.flags?.[ID]?.sun ?? {}, { defaults: sunDefaults(), clock: clockNow(), dark: !!undergroundOf(scene.flags?.[ID], level) });
   } catch { return null; }
 };
 // animater.sunChanged(scene, sun) when the viewed scene's sun has really moved (sun.mjs sunMoved), or the scene changed;
-// worked out with the sun itself (refreshSun: the scene's or world's sun edited, the clock, the weather), never a frame.
-let toldSun = { scene: undefined, sun: null };
+// animater.moonChanged(scene, moon) the same for the moon (moonMoved: its phase, rising or setting too). Worked out with
+// the sun itself (refreshSun: the scene's or world's sun edited, the clock, the weather), never a frame.
+let toldSun = { scene: undefined, sun: null }, toldMoon = { scene: undefined, moon: null };
 const tellSunChanged = () => {
   try {
     const scene = canvas?.scene ?? null, sun = apiSun(scene);
-    if (toldSun.scene === (scene?.id ?? null) && !sunMoved(toldSun.sun, sun)) return;
-    toldSun = { scene: scene?.id ?? null, sun };
-    if (scene) Hooks.callAll(`${ID}.sunChanged`, scene, sun);
+    if (toldSun.scene !== (scene?.id ?? null) || sunMoved(toldSun.sun, sun)) {
+      toldSun = { scene: scene?.id ?? null, sun };
+      if (scene) Hooks.callAll(`${ID}.sunChanged`, scene, sun);
+    }
+  } catch { /* another module's handler failed */ }
+  try {
+    const scene = canvas?.scene ?? null, moon = apiMoon(scene);
+    if (toldMoon.scene !== (scene?.id ?? null) || moonMoved(toldMoon.moon, moon)) {
+      toldMoon = { scene: scene?.id ?? null, moon };
+      if (scene) Hooks.callAll(`${ID}.moonChanged`, scene, moon);
+    }
   } catch { /* another module's handler failed */ }
 };
 const refreshSun = () => {
@@ -1861,6 +1888,7 @@ Hooks.on("updateSetting", (setting) => { if (setting?.key === `${ID}.sunColor` |
 // Only the lead GM writes it, and only when it has moved; a storm's darkness holds it down as it does the clock's
 // (preUpdateScene below). It replaces Calendaria's darkness by the hour, which it turns off.
 const sunDarknessOn = () => { try { return hotSetting("darknessBySun") === true; } catch { return false; } };
+const moonDimOn = () => { try { return hotSetting("moonDimLight") === true; } catch { return false; } };
 const quietCalendarDarkness = async () => {
   try {
     if (!leadGM() || !sunDarknessOn() || !game.modules.get("calendaria")?.active) return;
@@ -1884,7 +1912,8 @@ const sunDarknessFor = (scene, clock) => {
   if (own === false || own === "false" || own === "disabled") return null;
   const hours = game.time?.calendar?.days?.hoursPerDay || 24;
   // A bright moon keeps the night from full dark (Animater settings → Moonlight).
-  const lift = hotSetting("moonLight") === false ? 0 : moonLift(clock);
+  // (In PF2e and SF2e a bright moon brings it to dim light and no lighter: "A bright moon is dim light".)
+  const lift = hotSetting("moonLight") === false ? 0 : moonLift(clock, { dimCap: moonDimOn() });
   return Math.round(darknessBySun(sunElevation({ ...clock, hours }), lift) * 1000) / 1000;
 };
 const sunDarknessSoon = () => {
@@ -1971,7 +2000,7 @@ const wallsHere = () => {
       const foot = Number(span.bottom) || 0;
       const stands = Number.isFinite(span.top) ? span.top - foot : wallShadowTall();
       const top = shorter ? foot + stands * shorter : span.top;
-      return { c: d.c, light: d.light, move: d.move, door: d.door, ds: d.ds, kind: d.flags?.[ID]?.window || null, open: d.flags?.[ID]?.windowOpen === true, slats: d.flags?.[ID]?.windowSlats === true, pattern: d.flags?.[ID]?.windowPattern, noShadow: d.flags?.[ID]?.noShadow === true, broken: !!d.flags?.[ID]?.breakWall?.broken, ...span, top };
+      return { id: d.id, c: d.c, light: d.light, move: d.move, door: d.door, ds: d.ds, kind: d.flags?.[ID]?.window || null, open: d.flags?.[ID]?.windowOpen === true, slats: d.flags?.[ID]?.windowSlats === true, pattern: d.flags?.[ID]?.windowPattern, noShadow: d.flags?.[ID]?.noShadow === true, broken: !!d.flags?.[ID]?.breakWall?.broken, ...span, top };
     });
 };
 // A region's areas as flat x, y pairs, each with its `holes` (the hole shapes drawn in it, cut out of it), from Foundry's
@@ -2163,6 +2192,43 @@ const shaftRootOf = () => {
   return shaftRoot;
 };
 const windowShaftLayer = createWindowShafts({ PIXI: globalThis.PIXI, root: shaftRootOf, render: (g, rt) => canvas.app.renderer.render(g, { renderTexture: rt, clear: true }) });
+// The same light once more over the darkness, where the floor it falls on is dark (night, or a room a region darkens): on
+// the floor under Foundry's lighting the darkness covers it, a grey band, and the sun or moon coming in is light, not
+// paint. Each shaft as strong as its floor is dark (shaftLitShare), so a sunlit room by day shows it once; kept with
+// the floor shafts and looked at again as the lighting changes (darkness, regions), baked only when that share moved.
+let shaftLitRoot = null;
+const shaftLitRootOf = () => {
+  if (!shaftLitRoot || shaftLitRoot.destroyed) {
+    shaftLitRoot = new PIXI.Container();
+    shaftLitRoot.eventMode = "none";
+    // With the window glow (99985), over the darkness and under the fog of war.
+    shaftLitRoot.zIndex = 99984;
+    canvas.effects.addChild(shaftLitRoot);
+    canvas.effects.sortChildren?.();
+    keepToSight(shaftLitRoot, canvas);
+  }
+  return shaftLitRoot;
+};
+const windowShaftLitLayer = createWindowShafts({ PIXI: globalThis.PIXI, root: shaftLitRootOf, render: (g, rt) => canvas.app.renderer.render(g, { renderTexture: rt, clear: true }) });
+let shaftLitArgs = null, shaftLitKey = "";
+const darknessAt = (x, y) => { let dark = Number(canvas.environment?.darknessLevel) || 0; try { dark = canvas.effects?.getDarknessLevel?.({ x, y, elevation: canvas.level?.elevation?.base ?? 0 }) ?? dark; } catch { /* the scene's */ } return Number(dark) || 0; };
+const buildLitShafts = () => {
+  try {
+    if (!shaftLitArgs || !canvas?.ready) { if (shaftLitKey) windowShaftLitLayer.clear(); shaftLitKey = ""; return; }
+    const lit = [];
+    for (const shaft of shaftLitArgs.shafts) {
+      const p = shaft.points, share = shaftLitShare(darknessAt((p[0] + p[2] + p[4] + p[6]) / 4, (p[1] + p[3] + p[5] + p[7]) / 4));
+      if (share > 0.02) lit.push({ ...shaft, alpha: shaft.alpha * share });
+    }
+    const key = JSON.stringify([shaftLitArgs.color, Math.round(shaftLitArgs.alpha * 100), lit.map((l) => [Math.round(l.alpha * 20), ...l.points.map(Math.round)])]);
+    if (key === shaftLitKey) return;
+    shaftLitKey = key;
+    // (No dusk dimming here: the rooms are already as dark as the lighting makes them.)
+    if (lit.length) windowShaftLitLayer.build({ ...shaftLitArgs, shafts: lit, dusk: 0 }); else windowShaftLitLayer.clear();
+  } catch { windowShaftLitLayer.clear(); shaftLitKey = ""; }
+};
+const dropLitShafts = () => { shaftLitArgs = null; buildLitShafts(); };
+Hooks.on("lightingRefresh", () => { if (shaftLitArgs) buildLitShafts(); });
 // A foot in squares, by the scene's grid (5 ft squares: 0.2; metres turned to feet).
 const footInSquares = () => { const d = Number(canvas.grid?.distance) || 5, u = String(canvas.grid?.units ?? "ft").toLowerCase(); return /^m(et(er|re)s?)?$|^m.?$/.test(u) ? 0.3048 / d : 1 / d; };
 const shaftsOn = () => { try { return hotSetting("windowLight") !== false && hotSetting("windowLightLocal") !== false && qualityRank(localQuality()) >= 2; } catch { return false; } };
@@ -2171,22 +2237,54 @@ const lightBlockedOutside = (from, to) => { try { const level = canvas.level; re
 let shaftsNow = [];
 // How high the sun is taken for a creature's shadow in window light, at most (degrees).
 const WINDOW_SUN_HIGHEST = 50;
+// Sunlight indoors for other modules (api.sunlight): the rooms and the sun's patches through their windows and doors, as
+// the shafts are worked out (the same sun, clock and clouds), kept until they are worked out again (the sun, walls, roofs
+// or regions changed), never a frame.
+let sunlightNow = null, sunlightKey = "null";
+const keepSunlight = (sun, indoors = [], shafts = []) => {
+  try {
+    const round = (pts) => Array.from(pts ?? [], (v) => Math.round(Number(v) * 10) / 10);
+    const next = !sun || !canvas?.scene ? null : Object.freeze({
+      scene: canvas.scene.id,
+      indoors: Object.freeze(indoors.map((p) => Object.freeze(round(p)))),
+      shafts: Object.freeze(shafts.map((s) => Object.freeze({ points: Object.freeze(round(s.points)), alpha: Math.round((Number(s.alpha) || 0) * 1000) / 1000, ...(s.wallId ? { wallId: s.wallId } : {}) }))),
+    });
+    const key = next ? JSON.stringify([next.scene, next.indoors, next.shafts]) : "null";
+    sunlightNow = next;
+    if (key === sunlightKey) return;
+    sunlightKey = key;
+    if (canvas?.scene) Hooks.callAll(`${ID}.sunlightChanged`, canvas.scene);
+  } catch { /* another module's handler failed */ }
+};
+const apiSunlight = (scene = canvas?.scene) => {
+  try {
+    if (!scene || !sunlightNow || sunlightNow.scene !== scene.id || scene.id !== canvas?.scene?.id) return null;
+    return Object.freeze({ indoors: sunlightNow.indoors, shafts: sunlightNow.shafts });
+  } catch { return null; }
+};
 const rebuildShafts = () => {
   shaftsNow = [];
   try {
-    if (!canvas?.ready || !shaftsOn() || !sunNow) { windowShaftLayer.clear(); return; }
+    if (!canvas?.ready || !sunNow) { keepSunlight(null); windowShaftLayer.clear(); dropLitShafts(); return; }
     const indoors = indoorPolygons(), walls = wallsHere(), grid = canvas.grid.size, height = Number(hotSetting("wallShadowHeight")) || 2;
     // A wall taller than a window, between it and the sun, keeps its light out (the walls' shadows, worked out here when
     // they are not drawn).
     const shade = indoors.length ? (wallQuads.length ? wallQuads : wallShadowQuads({ walls, sun: sunNow, grid, height })) : [];
-    const shafts = indoors.length ? windowShafts({ walls, sun: sunNow, grid, height, indoors, foot: footInSquares(), shade, blocked: lightBlockedOutside }) : [];
+    const every = indoors.length ? windowShafts({ walls, sun: sunNow, grid, height, indoors, foot: footInSquares(), shade, blocked: lightBlockedOutside }) : [];
+    keepSunlight(sunNow, indoors, every);
+    if (!shaftsOn()) { windowShaftLayer.clear(); dropLitShafts(); return; }
+    // Painted wherever the sun comes in, a rules-only daylight of another module's there or not (PF2e Visioner's lights
+    // the beam for vision and leaves the look to these).
+    const shafts = every;
     shaftsNow = sunNow.moon ? [] : shafts;
     // The colour the sun or moon has on the floors and the water.
     // Toward pink at sunset; brighter than the open floor's light, so it blazes in the dimming room.
     // The sun's own colour (as through a roof's opening and on the open ground), toward pink at sunset.
     const rgb = sunColorOf(sunNow), strength = Number(sunNow.strength) || 0;
-    windowShaftLayer.build({ shafts, bounds: canvas.dimensions.sceneRect, grid: canvas.grid.size, indoors, color: new PIXI.Color(rgb).toNumber(), alpha: sunNow.moon ? 0.55 * Math.min(1, strength / 0.2) : 0.85 * strength, dusk: duskOf(sunNow) });
-  } catch { windowShaftLayer.clear(); }
+    const drawn = { shafts, bounds: canvas.dimensions.sceneRect, grid: canvas.grid.size, indoors, color: new PIXI.Color(rgb).toNumber(), alpha: sunNow.moon ? 0.55 * Math.min(1, strength / 0.2) : 0.85 * strength, dusk: duskOf(sunNow) };
+    windowShaftLayer.build(drawn);
+    shaftLitArgs = drawn; buildLitShafts();
+  } catch { windowShaftLayer.clear(); dropLitShafts(); }
 };
 // Warm light from windows at night (wall-shadows.mjs windowGlows): a lit room's light spills out of its windows and open
 // doors onto the ground outside. Over the night's darkness (as the dawn and dusk colour), under the fog of war.
@@ -2238,7 +2336,8 @@ const rebuildGlows = () => {
     const lights = [];
     for (const source of canvas.effects?.lightSources ?? []) {
       try {
-        if (!source?.active || source.constructor?.name === "GlobalLightSource") continue;
+        // (Another module's daylight through an opening is no lamp in the room.)
+        if (!source?.active || source.constructor?.name === "GlobalLightSource" || visionerDaylight(source)) continue;
         const d = source.data ?? {}, color = d.color === null || d.color === undefined ? null : Number(d.color);
         if (d.radius > 0) lights.push({ x: d.x, y: d.y, radius: d.radius, color: Number.isFinite(color) ? color : null });
       } catch { /* a broken light never breaks the rest */ }
@@ -2263,7 +2362,7 @@ const rebuildGlows = () => {
 };
 const glowsSoon = () => { if (!glowTimer) glowTimer = setTimeout(rebuildGlows, 300); };
 // Light through a window shows only where this screen's vision reaches, as Foundry's own lights do; a token selected or let go changes that.
-Hooks.on("sightRefresh", () => { keepToSight(glowRoot, canvas); keepToSight(shaftRoot, canvas); });
+Hooks.on("sightRefresh", () => { keepToSight(glowRoot, canvas); keepToSight(shaftRoot, canvas); keepToSight(shaftLitRoot, canvas); });
 // A light lit, moved or put out in a room (a lamp, a hearth, a creature carrying a torch indoors).
 for (const hook of ["createAmbientLight", "updateAmbientLight", "deleteAmbientLight", "createToken", "deleteToken", "lightingRefresh"]) Hooks.on(hook, () => { glowsSoon(); });
 // The air around the lamps (engines/motion/lamp-air.mjs): sparks off the fires and dust turning in the light, drawn over
@@ -3789,7 +3888,8 @@ const plainFloorOf = (region) => regionFloor({ name: region.name, flag: plainFlo
 // LIGHT_LUX): a torch is nothing beside the noon sun, shows from dusk and is all the light by night; under a roof, where
 // daylight does not reach, always its whole.
 const lampAgainstSky = (x, y) => { let dark = Number(canvas.environment?.darknessLevel) || 0; try { dark = canvas.effects?.getDarknessLevel?.({ x, y, elevation: canvas.level?.elevation?.base ?? 0 }) ?? dark; } catch { /* the scene's */ } return LIGHT_LUX.lamp / (LIGHT_LUX.lamp + skyLux(dark)); };
-const floorLightSources = () => { const out = []; for (const s of canvas.effects?.lightSources ?? []) { if (!s.active || s.sourceId === "globalLight" || s.isDarkness) continue; let strength = 1; try { strength = underCeiling({ x: s.x, y: s.y }) ? 1 : lampAgainstSky(s.x, s.y); } catch { /* whole */ } out.push({ x: s.x, y: s.y, radius: s.radius || s.data?.dim || 0, color: s.colorRGB ?? null, strength }); } return out; };
+// (Another module's daylight through an opening, PF2e Visioner's, is no lamp: the sun is counted already.)
+const floorLightSources = () => { const out = []; for (const s of canvas.effects?.lightSources ?? []) { if (!s.active || s.sourceId === "globalLight" || s.isDarkness || visionerDaylight(s)) continue; let strength = 1; try { strength = underCeiling({ x: s.x, y: s.y }) ? 1 : lampAgainstSky(s.x, s.y); } catch { /* whole */ } out.push({ x: s.x, y: s.y, radius: s.radius || s.data?.dim || 0, color: s.colorRGB ?? null, strength }); } return out; };
 // Whether a region's middle is under a roof, where the sun and moon don't reach.
 const roofedRegion = (areas) => { let x = 0, y = 0, n = 0; for (const area of areas) for (let i = 0; i + 1 < area.length; i += 2) { x += area[i]; y += area[i + 1]; n++; } return n > 0 && underCeiling({ x: x / n, y: y / n }); };
 // What this screen's quality level (core/quality.mjs) leaves of the floors, kept for the frame's tick.
@@ -9543,7 +9643,7 @@ function skyTick() {
   skyMark("under life");
   if (underWanted || mothsSetOn || underLife.busy) tickUnderLife(seconds);
   skyMark("window light");
-  windowShaftLayer.tick(seconds);
+  windowShaftLayer.tick(seconds); windowShaftLitLayer.tick(seconds);
   // Again next frame while a creature's silhouette is still being made.
   // A creature hovering in a glow: its shadow moves with it, drawn a dozen times a second.
   if (!glowShadowsDirty && bodyLift.size && windowGlowLayer.built && performance.now() - glowBobAt > 80) { for (const id of bodyLift.keys()) if (windowGlowLayer.casts(id)) { glowShadowsDirty = true; glowBobAt = performance.now(); break; } }
@@ -9584,6 +9684,9 @@ Hooks.on("canvasTearDown", () => {
   canopyRoot = null; skyRoot = null;
   try { shaftRoot?.destroy({ children: true }); } catch { /* gone with the canvas */ }
   shaftRoot = null;
+  windowShaftLitLayer.clear(); shaftLitArgs = null; shaftLitKey = "";
+  try { shaftLitRoot?.destroy({ children: true }); } catch { /* gone with the canvas */ }
+  shaftLitRoot = null;
   try { wallShadowRoot?.destroy({ children: true }); } catch { /* gone with the canvas */ }
   wallShadowRoot = null;
 });
@@ -16105,6 +16208,9 @@ Hooks.once("init", () => {
   registerSetting("moonLight", { name: "Moonlight",
     hint: "By night the moon tints the map silver-blue and casts faint shadows from creatures and walls, by how much of it is lit: bright at full moon, nothing at new moon. Needs Calendaria or Simple Calendar Reborn for the moon's phase.",
     scope: "world", config: true, type: Boolean, default: true });
+  registerSetting("moonDimLight", { name: "A bright moon is dim light",
+    hint: "With Darkness follows the sun and Moonlight on: a clear gibbous or full moon high in the sky brings the night to just under the line where the game's darkness begins (0.749, dim light under PF2e's light rules) and never lighter; a crescent or new moon, a low moon or a cloudy sky leaves it darkness. Off, the moon only takes the edge off the night. On by default in Pathfinder and Starfinder 2e.",
+    scope: "world", config: true, type: Boolean, default: ["pf2e", "sf2e"].includes(game.system?.id), onChange: () => { try { sunDarknessSoon(); } catch { /* not ready */ } } });
   registerSetting("sunColorStrength", { name: "Colour strength",
     hint: "How strongly dawn and dusk colour the map.",
     scope: "world", config: true, type: Number, range: { min: 0.1, max: 1, step: 0.05 }, default: 0.6 });
@@ -18303,6 +18409,15 @@ Hooks.once("ready", () => {
     // else frozen { from, toward (compass degrees clockwise from map-north: where it sits, the way its light travels),
     // height (degrees up), strength 0–1 after clouds, moon, mode 'time' | 'fixed' }. Hook animater.sunChanged(scene, sun).
     sun: (scene) => apiSun(scene ?? canvas?.scene),
+    // The moon over a scene now, read-only: null when no calendar tells of one, else frozen { phase, lit, up, from,
+    // toward, height (negative under the horizon), strength }, in api.sun's compass. Hook animater.moonChanged(scene, moon).
+    moon: (scene) => apiMoon(scene ?? canvas?.scene),
+    // Sunlight indoors on the viewed scene, read-only: null, or frozen { indoors: [flat x, y polygons], shafts: [{ points
+    // (a flat quad, its first two points the opening), alpha, wallId? }] }. Hook animater.sunlightChanged(scene).
+    sunlight: (scene) => apiSunlight(scene ?? canvas?.scene),
+    // The painted roofs' container (named "animater.paintedRoofs", under canvas.interface), or null before any is drawn.
+    // It is made again with each canvas; add filters to its list, never replace it (its first is the roofs' own light).
+    paintedRoofLayer: () => { try { return buildings.roofLayer?.() ?? null; } catch { return null; } },
     // Cutscenes on this scene: open(id?) the editor, list() them, present(nameOrId) to every screen, stop().
     cutscene: cutsceneApi(),
     // Moments, for a macro or another module: moment({ kind, strength, where, x, y, radius, ids, ms, fade, colour,

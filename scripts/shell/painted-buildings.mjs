@@ -588,6 +588,8 @@ export function createPaintedBuildings(ctx) {
 
   return {
     walls, doors, windows, roofs, dressing,
+    /** The painted roofs' container ("animater.paintedRoofs" under canvas.interface), or null before any is drawn. */
+    roofLayer: () => (roofRoot && !roofRoot.destroyed ? roofRoot : null),
     /** The scene's walls as the engines want them. The map painting bar wants this too. */
     wallList,
     /** Which way the light is coming from, and the key a picture painted under it is kept by. */

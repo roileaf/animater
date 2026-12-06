@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.20.0
+
+- **Every moon phase lightens the night.** With Darkness follows the sun and Moonlight on, a moon now lightens the night by how much of it is lit, how high it stands and how clear the sky is, not only a full moon. A thin moon takes a little off the dark and a full moon in a clear sky takes the most.
+- **A bright moon is dim light** (new world setting, on by default in Pathfinder and Starfinder 2e). A clear gibbous or full moon high in the sky brings the night's darkness to 0.749, just under where PF2e's darkness begins, and never lighter. A crescent or new moon, a low moon or a cloudy sky leaves it darkness. The night darkens and lightens smoothly, with no jumps.
+- **Works with PF2e Visioner's daylight.** Visioner's daylight through windows and openings is now invisible rules light, so vision and the light rules see the beam while Animater paints how it looks: its window shafts, moonbeams and glows always show. Those lights are not counted as lamps on Animater's floors, water, snow or window glows, so nothing is lit twice.
+- **Window light shows in dark rooms.** Sunlight and moonlight through a window now look like light on a dark floor, at night or in a room a region darkens, instead of a faint grey band. They show the same on a sunlit floor as before.
+- **For other modules: the sun, the moon and indoor sunlight.** `api.sun(scene)` says where the sun or moon sits, how high it is and how strong it is. `api.moon(scene)` gives the moon's phase, how much of it is lit and where it is, even below the horizon. `api.sunlight(scene)` gives the rooms and the patches of sunlight through their windows. The hooks `animater.sunChanged`, `animater.moonChanged` and `animater.sunlightChanged` fire when these really change, never every frame. `api.paintedRoofLayer()` returns the painted roofs' container. Details are in the README.
+
 ## 4.19.3
 
 - **Heard footsteps stop at walls that block sound.** A hidden or invisible creature behind a wall that blocks sound no longer leaves footstep marks on your screen. Footstep marks now follow the same rule as hearing: a wall that blocks sound stops them, an open door lets them through, and a closed one stops them again. A wall that blocks only sight still lets you hear the steps, so the marks still show.

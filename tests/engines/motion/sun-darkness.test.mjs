@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { sunElevation, darknessBySun, moonLift, MOON_LIFT, solarGeometry } from '../../../scripts/engines/motion/sun.mjs';
+import { sunElevation, darknessBySun, moonLift, MOON_LIFT, MOON_DIM_MOST, moonLit, phaseLit, skyClear, solarGeometry } from '../../../scripts/engines/motion/sun.mjs';
 
 // 19 Sarenith in the test world: sunrise 04:17, sunset 19:43 (15.4 hours of day: midsummer at about 45°).
 const clock = (h) => ({ day: h / 24, sunrise: 4.288 / 24, sunset: 19.712 / 24, hours: 24 });
@@ -49,19 +49,44 @@ test('darkness follows the light outdoors, as the eye sees it: a little at sunse
   for (let h = 19.7; h < 22.5; h += 0.1) assert.ok(dark(h + 0.1) >= dark(h) - 1e-9, 'never lightens through dusk');
 });
 
-test('only a full moon high in a clear sky keeps the night from full dark; none by day, at other phases or overcast', () => {
-  assert.equal(moonLift({ ...clock(0), moon: 0.5, sky: 1 }), 0, 'a half moon leaves it fully dark');
-  assert.equal(moonLift({ ...clock(0), moon: 0.9, sky: 1 }), 0, 'gibbous too');
-  assert.ok(moonLift({ ...clock(0), moon: 0.98, sky: 1 }) > 0, 'a day from full still counts');
+test('every phase lifts the night by how much is lit, how high and how clear; none by day, at new moon or overcast', () => {
   const night = { ...clock(0), moon: 1, sky: 1 };
   const full = moonLift(night);
   assert.ok(full > MOON_LIFT * 0.9 && full <= MOON_LIFT, 'full moon near its height at midnight');
   assert.ok(Math.abs(darknessBySun(sunElevation(night), full) - (1 - full)) < 1e-9);
+  const half = moonLift({ ...night, moon: 0.5 }), crescent = moonLift({ ...night, moon: 0.25 });
+  assert.ok(Math.abs(half - full / 2) < 1e-9, 'a half moon lifts half as much');
+  assert.ok(crescent > 0 && crescent < half, 'a crescent a little');
   assert.equal(moonLift({ ...clock(12), moon: 1 }), 0, 'by day');
   assert.equal(moonLift({ ...night, moon: 0 }), 0, 'new moon');
   assert.equal(moonLift({ ...night, sky: 0 }), 0, 'overcast');
   assert.ok(moonLift({ ...clock(20), moon: 1, sky: 1 }) < full / 2, 'low just after sunset');
   assert.equal(darknessBySun(sunElevation(clock(13)), full), 0, 'the moon never darkens the day');
+});
+
+// PF2e: darkness from 0.75, dim light below it.
+const pf2eDark = (c) => Math.round(darknessBySun(sunElevation(c), moonLift(c, { dimCap: true })) * 1000) / 1000;
+test('with the dim-light cap a clear bright moon high up is dim light (0.749) and never lighter; thin moons and clouds stay darkness', () => {
+  const night = { ...clock(0), sky: 1 };
+  assert.equal(pf2eDark({ ...night, moon: 1 }), 0.749, 'full moon');
+  assert.equal(pf2eDark({ ...night, moon: phaseLit('waxing-gibbous') }), 0.749, 'gibbous');
+  assert.ok(pf2eDark({ ...night, moon: moonLit(0.375) }) <= 0.749, 'gibbous by its cycle');
+  assert.equal(1 - MOON_DIM_MOST, 0.749);
+  assert.ok(pf2eDark({ ...night, moon: phaseLit('waxing-crescent') }) >= 0.75, 'crescent is darkness');
+  assert.ok(pf2eDark({ ...night, moon: moonLit(0.125) }) >= 0.75, 'crescent by its cycle');
+  assert.equal(pf2eDark({ ...night, moon: 0 }), 1, 'new moon');
+  for (const w of ['overcast', 'cloudy', 'partly-cloudy', 'rain']) assert.ok(pf2eDark({ ...night, moon: 1, sky: skyClear(w) }) >= 0.75, `${w} stays darkness`);
+  // No jumps: through the night, and across every phase and sky.
+  for (let h = 18; h < 30; h += 0.05) { const a = pf2eDark({ ...clock(h % 24), moon: 1, sky: 1 }), b = pf2eDark({ ...clock((h + 0.05) % 24), moon: 1, sky: 1 }); assert.ok(Math.abs(a - b) < 0.03, `smooth at ${h.toFixed(2)}h`); }
+  for (let m = 0; m < 1; m += 0.01) assert.ok(Math.abs(pf2eDark({ ...night, moon: m }) - pf2eDark({ ...night, moon: m + 0.01 })) < 0.01, 'smooth across phases');
+  for (let k = 0; k < 1; k += 0.01) assert.ok(Math.abs(pf2eDark({ ...night, moon: 1, sky: k }) - pf2eDark({ ...night, moon: 1, sky: k + 0.01 })) < 0.01, 'smooth across clouds');
+  assert.equal(pf2eDark({ ...clock(13), moon: 1 }), 0, 'never darkens the day');
+});
+
+test('main wires the cap: a world setting on by default in PF2e and SF2e, passed to moonLift', () => {
+  const main = fs.readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
+  assert.ok(/registerSetting\("moonDimLight", \{[^}]*default: \["pf2e", "sf2e"\]\.includes\(game\.system\?\.id\)/.test(main), 'the setting, on in PF2e and SF2e');
+  assert.ok(main.includes('moonLift(clock, { dimCap: moonDimOn() })'), 'the darkness by the sun asks for the cap');
 });
 
 test('main wires it: off by default, the lead GM alone writes the active scene, Calendaria\'s own turned off', () => {

@@ -219,6 +219,11 @@ const OPTIONS = [
     await hand.pause(2400);
   }, { explainOnly: true }),
   opt("sunColor", "moonLight", flip("moonLight"), { clock: { hour: 23 }, needs: CALENDARS, without: "Moon phases come from Calendaria or Simple Calendar Reborn." }),
+  // Like darkness by the sun, whose darkness it caps: the timer stands still in a tour, so it is only shown.
+  opt("sunColor", "moonDimLight", async (hand) => {
+    await point(hand, control("moonDimLight"));
+    await hand.pause(2400);
+  }, { explainOnly: true }),
 ];
 
 export const SUN_SHADOWS_STEPS = Object.freeze([...SHOW, ...SETUP, ...OPTIONS].map((step) => Object.freeze(step)));

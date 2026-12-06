@@ -161,17 +161,21 @@ export function moonFromClock({ day, sunrise = 0.25, sunset = 0.75, east = COMPA
   return strength > 0.01 ? { angle: east + 180 * t, height, strength, moon: true } : null;
 }
 
-// How much the moon lifts the night's darkness (pure, 0–MOON_LIFT): only a full moon does (`clock.moon`, how much of it
-// is lit, at least FULL_MOON: about a day either side of it), by how high it stands (it crosses the night sky as
-// moonFromClock has it) and how clear the sky is (`clock.sky`). A full moon high in a clear sky leaves the night at
-// 1 - MOON_LIFT dark; any other phase, a set moon or an overcast sky leave it fully dark.
-export const MOON_LIFT = 0.2, FULL_MOON = 0.97;
+// How much the moon lifts the night's darkness (pure, 0–MOON_LIFT): every phase does, by how much of it is lit
+// (`clock.moon` 0–1), how high it stands (it crosses the night sky as moonFromClock has it, full once 20° up) and how
+// clear the sky is (`clock.sky`). A full moon high in a clear sky leaves the night at 1 - MOON_LIFT dark; a new moon, a
+// set moon or a covered sky leave it fully dark, and everything between is in proportion: no step anywhere.
+// `dimCap` (Animater settings → "A bright moon is dim light", PF2e and SF2e): the lift is stronger (MOON_DIM_LIFT) and
+// held at MOON_DIM_MOST, so a clear gibbous or full moon high up brings the night to 0.749 (dim light under PF2e's light
+// rules, which start darkness at 0.75) and never lighter, while a crescent, a new moon or a cloudy sky stays darkness.
+export const MOON_LIFT = 0.2, FULL_MOON = 0.97, MOON_DIM_LIFT = 0.335, MOON_DIM_MOST = 0.251;
 export const fullMoon = (lit) => (Number(lit) || 0) >= FULL_MOON;
-export function moonLift({ day, sunrise = 0.25, sunset = 0.75, moon = 0, sky = 1 } = {}) {
-  const f = ((Number(day) % 1) + 1) % 1;
-  if (!(sunset > sunrise) || !fullMoon(moon) || (f > sunrise && f < sunset)) return 0;
+export function moonLift({ day, sunrise = 0.25, sunset = 0.75, moon = 0, sky = 1 } = {}, { dimCap = false } = {}) {
+  const f = ((Number(day) % 1) + 1) % 1, lit = clamp01(Number(moon) || 0);
+  if (!(sunset > sunrise) || !(lit > 0) || (f > sunrise && f < sunset)) return 0;
   const t = ((((f - sunset) % 1) + 1) % 1) / (1 - (sunset - sunrise)), height = MOON_NOON * Math.sin(Math.PI * clamp01(t));
-  return MOON_LIFT * clamp01(height / 20) * clamp01(Number(sky ?? 1));
+  const by = lit * clamp01(height / 20) * clamp01(Number(sky ?? 1));
+  return dimCap ? Math.min(MOON_DIM_MOST, MOON_DIM_LIFT * by) : MOON_LIFT * by;
 }
 
 // How much of the sky is clear (0 covered, 1 clear) under a weather: a calendar's (Calendaria's ids) or a scene's own
@@ -249,7 +253,7 @@ export const sunReach = (up, height) => Math.max(0, up) / Math.tan((Math.max(3, 
 // For other modules (api.sun): where the sun is, in compass terms. Inside, angles are screen degrees toward the sun (0
 // right / east, 90 down / south, COMPASS); outside they are compass degrees clockwise from map-north (up the map), so
 // north -90 → 0, east 0 → 90, south 90 → 180, west 180 → 270: compass = screen + 90, wrapped into 0–360. null if not a number.
-const round2 = (v) => Math.round(v * 100) / 100;
+const round2 = (v) => Math.round(v * 100) / 100, round3 = (v) => Math.round(v * 1000) / 1000;
 export function compassFromScreen(screenDegrees) {
   const d = Number(screenDegrees);
   if (!Number.isFinite(d)) return null;
@@ -258,11 +262,14 @@ export function compassFromScreen(screenDegrees) {
 // A resolved sun (sceneSun's) as the plain frozen object other modules get: { from, toward, height, strength, moon, mode },
 // `from` where it sits and `toward` the way its light travels (compass degrees), `height` degrees up, `strength` 0–1
 // after clouds, `moon` when the light is the moon's, `mode` 'time' or 'fixed'. null when nothing shines.
-export function publicSun(sun, mode = 'fixed') {
+// When the light is the moon's, `clock` adds its `phase` (MOON_PHASES, or null) and `lit` (0–1, clock.moon).
+export function publicSun(sun, mode = 'fixed', clock = null) {
   if (!sun || mode === 'none') return null;
   const from = compassFromScreen(sun.angle), height = Number(sun.height), strength = clamp01(Number(sun.strength) || 0);
   if (from === null || !Number.isFinite(height) || !(strength > 0)) return null;
-  return Object.freeze({ from, toward: round2((from + 180) % 360), height: round2(height), strength: round2(strength) || 0.01, moon: sun.moon === true, mode: mode === 'time' ? 'time' : 'fixed' });
+  const moon = sun.moon === true;
+  return Object.freeze({ from, toward: round2((from + 180) % 360), height: round2(height), strength: round2(strength) || 0.01, moon, mode: mode === 'time' ? 'time' : 'fixed',
+    ...(moon ? { phase: MOON_PHASES.includes(clock?.phase) ? clock.phase : null, lit: round3(clamp01(Number(clock?.moon) || 0)) } : {}) });
 }
 // Whether the public sun has moved enough to tell other modules (never per frame): a degree round, a degree up or down,
 // 0.02 of strength, or gaining, losing or swapping its light (sun ↔ moon).
@@ -272,4 +279,65 @@ export function sunMoved(before, after) {
   const turn = Math.abs(((after.from - before.from + 540) % 360) - 180);
   const e = 1e-9; // (rounded values: 0.82 - 0.8 is a hair under 0.02)
   return turn >= 1 - e || Math.abs(after.height - before.height) >= 1 - e || Math.abs(after.strength - before.strength) >= 0.02 - e;
+}
+
+// The moon's phases, as other modules get them (api.moon, api.sun's moon), in the order of its cycle.
+export const MOON_PHASES = Object.freeze(['new', 'waxing-crescent', 'first-quarter', 'waxing-gibbous', 'full', 'waning-gibbous', 'last-quarter', 'waning-crescent']);
+// The phase at `position` through the cycle (0 new, 0.25 first quarter, 0.5 full, 0.75 last quarter, 1 new again), each
+// named over the eighth of the cycle round it; null if not a number.
+export function phaseFromPosition(position) {
+  const p = Number(position);
+  if (!Number.isFinite(p)) return null;
+  return MOON_PHASES[Math.floor(((((p % 1) + 1) % 1) * 8 + 0.5)) % 8];
+}
+// A calendar's phase name or icon ("Waxing Gibbous", "waxing-gibbous", "First Quarter", "Third Quarter", "Full Moon") as
+// one of MOON_PHASES, or null when it does not say which (a bare "gibbous" or "crescent" could be either side).
+export function phaseKey(name) {
+  const t = String(name ?? '').toLowerCase().replace(/[_\s]+/g, '-');
+  if (!t) return null;
+  if (/new/.test(t)) return 'new';
+  if (/full/.test(t)) return 'full';
+  if (/quarter|half/.test(t)) return /first/.test(t) ? 'first-quarter' : /last|third/.test(t) ? 'last-quarter' : /wax/.test(t) ? 'first-quarter' : /wan/.test(t) ? 'last-quarter' : null;
+  const side = /wax/.test(t) ? 'waxing' : /wan/.test(t) ? 'waning' : null;
+  if (!side) return null;
+  return /gibbous/.test(t) ? `${side}-gibbous` : /crescent/.test(t) ? `${side}-crescent` : null;
+}
+
+// Where the moon is over a scene now, for other modules (api.moon; pure): null when no calendar moon is known
+// (`clock.moonKnown`), else frozen { phase, lit, up, from, toward, height, strength }. The same moon the shadows use:
+// with the sun following the time of day it crosses the sky from sunset to sunrise (moonFromClock), and by day it is
+// under the far horizon, `height` negative, still placed; with a fixed sun it stands where the scene puts it by night
+// (fixedAt) and as far under the horizon by day. `strength` is its shadows' (as lit, as high, the scene's strength,
+// under clouds), 0 while it is down, in a scene with no sun (mode none) or where `dark` says no light reaches.
+export function moonNow(sceneFlags = {}, { defaults = DEFAULT_SUN_SETTING, clock = null, dark = false } = {}) {
+  if (!clock || clock.moonKnown !== true) return null;
+  const { sunrise = 0.25, sunset = 0.75 } = clock, f = ((Number(clock.day) % 1) + 1) % 1;
+  if (!(sunset > sunrise) || !Number.isFinite(f)) return null;
+  const flags = sceneFlags?.mode ? sceneFlags : { ...DEFAULT_SUN_SETTING, ...(defaults ?? {}) }, mode = flags.mode || 'fixed';
+  const lit = clamp01(Number(clock.moon) || 0), sky = clamp01(clock.sky ?? 1), night = !(f > sunrise && f < sunset);
+  const scale = mode === 'none' || dark ? 0 : clamp01(Number.isFinite(Number(flags?.strength)) && flags?.strength !== '' && flags?.strength !== undefined ? Number(flags.strength) : 1);
+  let angle, height, strength;
+  if (mode === 'fixed') {
+    angle = directionOf(flags?.from, DEFAULT_SUN.angle);
+    const h = heightOf(flags?.height, DEFAULT_SUN.height);
+    height = night ? h : -h;
+    strength = night ? lit * MOON_SHADOW * scale * sky : 0;
+  } else {
+    const east = directionOf(flags?.east, COMPASS.e);
+    if (night) {
+      const t = ((((f - sunset) % 1) + 1) % 1) / (1 - (sunset - sunrise));
+      angle = east + 180 * clamp01(t); height = MOON_NOON * Math.sin(Math.PI * clamp01(t));
+    } else {
+      const t = (f - sunrise) / (sunset - sunrise);
+      angle = east + 180 + 180 * t; height = -MOON_NOON * Math.sin(Math.PI * t);
+    }
+    strength = height > 0 ? lit * clamp01(height / 8) * MOON_SHADOW * scale * sky : 0;
+  }
+  const from = compassFromScreen(angle);
+  return Object.freeze({ phase: MOON_PHASES.includes(clock.phase) ? clock.phase : null, lit: round3(lit), up: night && height > 0, from, toward: round2((from + 180) % 360), height: round2(height), strength: round3(strength) });
+}
+// Whether the moon has moved enough to tell other modules (sunMoved's steps), or rose, set or changed phase.
+export function moonMoved(before, after) {
+  if (!before || !after) return !before !== !after;
+  return before.phase !== after.phase || before.up !== after.up || sunMoved(before, after);
 }
