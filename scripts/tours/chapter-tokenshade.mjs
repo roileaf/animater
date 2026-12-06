@@ -21,7 +21,7 @@ import { SETTINGS_TABS } from "../ui/settings-window.mjs";
 import { CLEAR, RAIN } from "./chapter-weather.mjs";
 import { fullQuality, conditionsOn } from "./chapter-catalogs.mjs";
 import { Interrupted } from "../ui/tour-engine.mjs";
-import { doc, read, here, waitFor, point, settingsAside, quietly, setting, offAndOn, values, workspaceAt, workspaceOf, WORKSPACE, standIn, previewRecipe, onCanvas, aim, pair, creature, hoverEl, statusList, showMarking } from "./tour-kit.mjs";
+import { doc, read, here, waitFor, point, optionShow, quietly, setting, offAndOn, values, workspaceAt, workspaceOf, WORKSPACE, standIn, previewRecipe, onCanvas, aim, pair, creature, hoverEl, statusList, showMarking } from "./tour-kit.mjs";
 
 const ws = (sel) => `${WORKSPACE} ${sel}`;
 const act = (name, more = "") => ws(`[data-action="${name}"]${more}`);
@@ -382,6 +382,13 @@ const SETUP = [
 const SCOUT = { name: "Practice scout", x: 12, y: 11 };
 const ELEMENTAL = { name: "Practice fire elemental", x: 14, y: 12 };
 const LOOK_GROUND = "Animater practice look ground";
+const GROUND = Object.freeze({ x: 1100, y: 1000, w: 300, h: 300 });
+// What an option step frames with Aria and Brute beside the settings window (fieldBeside's focus, scene pixels): the
+// scout's square, unless a step's demo plays on more (the look ground, the elemental's square, the red light). Seen
+// live: the scout, made after the camera had framed the two tokens alone, sat at the edge of a 38 px field, and the
+// looks on it were taken for nothing happening.
+const square = (x, y) => ({ x: x * 100, y: y * 100, w: 100, h: 100 });
+const ON_SCOUT = Object.freeze(square(SCOUT.x, SCOUT.y));
 const TOUR_LIGHT = "tourLight";
 const tokenNamed = (ctx, name) => [...(ctx.scene?.tokens ?? [])].find((t) => t.name === name) ?? null;
 const statusId = () => {
@@ -481,26 +488,31 @@ async function hurt(hand, scout) {
   await hand.pause(1000);
 }
 
-// An option step: the Look & light tab beside the field, looks on, the row's screen switch on, an extra's row on, the
-// field staged, the scout there, then the demo on a clear field (only the settings window kept up). `prepare` runs
-// before the field is cleared (a step that works in the studio first).
+// An option step (tour-kit optionShow): the workspace a step before left open put away, the Look & light tab beside the
+// field, looks on, the row's screen switch on, an extra's row on, the field staged and the scout there, then the camera
+// on the tokens and the step's `focus` (the scout's square unless said) once the scout stands, and the demo on a clear
+// field: every window hidden, the settings window too, peeking back only while the hand presses one of its switches
+// (seen live: the studio, the settings, a region sheet and its palette stacked over the map while the look played).
+// `prepare` runs before the field is cleared (a step that works in the studio or a region's panel first).
 // A row's screen switch, as the settings window lists it (read when a step runs: the settings window imports the tour).
 const localOf = (row) => SETTINGS_TABS.flatMap((t) => t.rows).find((r) => r.world === row)?.local ?? null;
-const option = (row, field, demo, { explainOnly = false, prepare = null } = {}) => ({
+const option = (row, field, demo, { explainOnly = false, prepare = null, focus = ON_SCOUT } = {}) => ({
   kind: "option", row, ...(field ? { field } : {}), ...(explainOnly ? { explainOnly: true } : {}),
   show: async (hand, ctx) => {
     const live = await begin(ctx);
     try {
-      const settings = await settingsAside(ctx, "look");
-      await looksOn(ctx);
-      const local = localOf(row);
-      if (local && read(local) === false) await quietly(ctx, local, true);
-      if (field && read(row) === false) await setting(hand, ctx, row, true);
-      await stage(ctx);
-      const scout = await creature(ctx, SCOUT);
+      let scout = null;
+      await optionShow(ctx, "look", { hand, focus, stage: async () => {
+        await looksOn(ctx);
+        const local = localOf(row);
+        if (local && read(local) === false) await quietly(ctx, local, true);
+        if (field && read(row) === false) await setting(hand, ctx, row, true);
+        await stage(ctx);
+        scout = await creature(ctx, SCOUT);
+      } });
       aim(ctx);
       if (prepare) await prepare(hand, ctx, scout);
-      await onCanvas(() => demo(hand, ctx, scout), { keep: [settings].filter(Boolean) });
+      await onCanvas(() => demo(hand, ctx, scout));
     } finally { if (live()) studioBack(ctx); }
   },
 });
@@ -579,25 +591,28 @@ const OPTIONS = [
     let ground = [...(ctx.scene?.regions ?? [])].find((r) => r.name === LOOK_GROUND) ?? null;
     if (FIRST_REGION && !ground) {
       ground = (await tryDoc(() => ctx.scene.createEmbeddedDocuments("Region", [{
-        name: LOOK_GROUND, shapes: [{ type: "rectangle", x: 1100, y: 1000, width: 300, height: 300 }], flags: { [ID]: { [REGION_LOOK_FLAG]: FIRST_REGION } },
+        name: LOOK_GROUND, shapes: [{ type: "rectangle", x: GROUND.x, y: GROUND.y, width: GROUND.w, height: GROUND.h }], flags: { [ID]: { [REGION_LOOK_FLAG]: FIRST_REGION } },
       }])))?.[0] ?? null;
     }
     await showMarking(hand, ctx, ground, { section: "look", control: 'select[aria-label="Animater look"]', at: { x: 1250, y: 1150 }, mine });
-  } }),
+  }, focus: [GROUND, square(SCOUT.x - 3, SCOUT.y), ON_SCOUT] }),
   option("natureLooks", null, async (hand, ctx) => {
     await creature(ctx, ELEMENTAL);
     await hand.pause(1200);
     await offAndOn(hand, ctx, "natureLooks");
-  }),
-  // Dark, with a red light beside the scout.
+  }, { focus: [ON_SCOUT, square(ELEMENTAL.x, ELEMENTAL.y)] }),
+  // Dark, with a red light beside the scout: a soft, flickering one (seen live, a plain dim 3 bright 1 light read as a
+  // hard red disc beside a small token, not as a fire whose colour the scout catches).
   option("litBySurroundings", null, async (hand, ctx) => {
     await darkness(ctx, 0.8);
     await tryDoc(() => ctx.scene.createEmbeddedDocuments("AmbientLight", [{
-      x: (SCOUT.x + 1.5) * 100, y: (SCOUT.y + 0.5) * 100, config: { dim: 3, bright: 1, color: "#ff3018" }, flags: { [ID]: { [TOUR_LIGHT]: true } },
+      x: (SCOUT.x + 1.5) * 100, y: (SCOUT.y + 0.5) * 100,
+      config: { dim: 3, bright: 1, color: "#ff3018", alpha: 0.35, attenuation: 0.85, luminosity: 0.5, animation: { type: "torch", speed: 3, intensity: 3 } },
+      flags: { [ID]: { [TOUR_LIGHT]: true } },
     }]));
     await hand.pause(1200);
     await offAndOn(hand, ctx, "litBySurroundings");
-  }),
+  }, { focus: [ON_SCOUT, square(SCOUT.x + 1, SCOUT.y)] }),
   option("heldTorches", null, async (hand, ctx, scout) => {
     await torch(scout);
     await hand.pause(1000);

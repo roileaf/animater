@@ -465,3 +465,37 @@ test("regionLooks shows where the look ground is given its look (its panel's Loo
   assert.ok(!did.some(([n, s]) => (n === 'click' || n === 'choose') && /Animater look/.test(s)), 'the look is never changed');
   assert.ok(x.el('.an-region-panel .an-rp-close[aria-label="Close"]').events.includes('click'), 'closed by its Close button');
 });
+
+// Seen live: the scout made after the camera framed Aria and Brute alone, the looks played beside a 38 px token under
+// the settings window, and the studio, the settings and a region sheet stacked over the map.
+test('an option frames the scout once it stands, and its demo plays with the settings window hidden', async () => {
+  const x = world();
+  const setEl = { style: { visibility: '' } };
+  const settings = { id: 'settings', rendered: true, hasFrame: true, element: setEl, setPosition() {} };
+  x.over.foundry.applications.instances.set('settings', settings);
+  x.ctx.openSettings = async () => settings;
+  const pans = [];
+  Object.assign(x.canvas, { scene: { id: 'practice' }, animatePan: async (t) => { pans.push({ ...t, scout: x.scene.tokens.some((tk) => tk.name === 'Practice scout') }); }, stage: { scale: { x: 1 } } });
+  x.scene.grid = { size: 100 };
+  const step = TOKENSHADE_STEPS.find((s) => s.kind === 'option' && s.row === 'conditionLooks' && !s.field);
+  const { hand } = studioHand(x);
+  const during = [];
+  const pause = hand.pause;
+  hand.pause = async (n) => { if (n === 2200) during.push(setEl.style.visibility); return pause(n); };
+  await withGlobals({ ...x.over, game: x.game, document: x.document, innerWidth: 1600, innerHeight: 900 }, () => step.show(hand, x.ctx));
+  const after = pans.filter((p) => p.scout);
+  assert.ok(after.length >= 1, 'framed again once the scout stands');
+  assert.ok(after.at(-1).y >= 1000, 'down to the scout on row 11');
+  assert.ok(during.length >= 2 && during.every((v) => v === 'hidden'), 'the settings window hidden while each look plays');
+  assert.equal(setEl.style.visibility, '', 'and back after');
+});
+
+test('the red light beside the scout is soft and flickers', async () => {
+  const x = world();
+  const step = TOKENSHADE_STEPS.find((s) => s.row === 'litBySurroundings');
+  const { hand } = studioHand(x);
+  await withGlobals({ ...x.over, game: x.game, document: x.document }, () => step.show(hand, x.ctx));
+  const [, , [light]] = x.writes.find(([k, a]) => k === 'scene' && a === 'createAmbientLight');
+  assert.ok(light.config.alpha < 0.5 && light.config.attenuation > 0.5, 'soft');
+  assert.equal(light.config.animation.type, 'torch');
+});
