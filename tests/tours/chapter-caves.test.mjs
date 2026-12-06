@@ -51,10 +51,17 @@ function cavesWorld({ values = {} } = {}) {
     }
     return docs;
   };
-  // Two DialogV2 windows, found by the element their buttons sit in.
+  // Lights taken up again (a step's lantern), recorded.
+  const deleted = [];
+  w.scene.deleteEmbeddedDocuments = async (type, ids) => {
+    deleted.push([type, ...ids]);
+    if (type === 'AmbientLight') for (const i of ids) { const at = w.scene.lights.findIndex((d) => d.id === i); if (at >= 0) w.scene.lights.splice(at, 1); }
+    return ids;
+  };
+  // Two DialogV2 windows, found by the element their buttons sit in (placed where a step moves them).
   const dialogOf = (name) => {
     const frame = { name };
-    const app = { element: frame, rendered: false, closes: 0, async close() { app.rendered = false; app.closes++; } };
+    const app = { element: frame, rendered: false, closes: 0, placed: [], setPosition(p) { app.placed.push(p); }, async close() { app.rendered = false; app.closes++; } };
     globalThis.foundry.applications.instances.set(name, app);
     return app;
   };
@@ -107,7 +114,7 @@ function cavesWorld({ values = {} } = {}) {
     return click(sel, ...rest);
   };
   return {
-    ...w, sheets, panel, palette, confirm, armed, hand, did, log,
+    ...w, sheets, panel, palette, confirm, armed, hand, did, log, deleted,
     region: (tag) => w.scene.regions.find((r) => r.flags?.animater?.tourPiece === tag),
     light: (tag) => w.scene.lights.find((l) => l.flags?.animater?.tourPiece === tag),
     door: () => w.scene.walls.find((x) => x.flags?.animater?.tourPiece === 'inner' && x.door === 1),
@@ -205,7 +212,14 @@ test('pieces are made once across two runs', async () => {
     const count = (type) => w.made.filter(([t]) => t === type).length;
     assert.equal(count('Region'), 12, 'the cave regions and the way out, once');
     assert.equal(count('Wall'), 7, 'the chamber and the inner wall, once');
-    assert.equal(count('AmbientLight'), 3, 'two torches and a brazier, once');
+    const lights = w.made.filter(([t]) => t === 'AmbientLight').map(([, d]) => d.flags.animater.tourPiece);
+    assert.equal(lights.filter((t) => t !== 'lantern').length, 3, 'two torches and a brazier, once');
+    // A lantern for each run of mist, cobwebs, wet walls, steam, bad air and drips (six steps, four runs), each taken up.
+    assert.equal(lights.filter((t) => t === 'lantern').length, 24, 'a lantern per lit step run');
+    assert.equal(w.light('lantern'), undefined, 'no lantern left on the floor');
+    // Painted natural rock, the inner door painted as a door.
+    assert.ok(w.scene.walls.every((x) => x.flags.animater.material === 'natural'), 'every cave wall is painted rock');
+    assert.ok(w.door().flags.animater.door, 'the inner door is painted');
   } finally { w.restore(); }
 });
 
@@ -427,4 +441,50 @@ test("Moths and Fire sounds open the first torch's Light configuration on its An
 
 test("no step's say repeats a setting hint", () => {
   assertCaptions(CAVES_STEPS);
+});
+
+test('every cave region lies on the scene, not in its padding, and the dark ones get a lantern for their step', async () => {
+  const w = cavesWorld();
+  try {
+    await CAVES_STEPS[0].show(w.hand, w.ctx);
+    // The practice scene: 30 by 18 squares with a padding of 0.1 (300 px across, 200 down).
+    for (const r of w.scene.regions) {
+      const { x, y, width, height } = r.shapes[0];
+      assert.ok(x >= 300 && y >= 200 && x + width <= 3300 && y + height <= 2000, `${r.name} is on the scene`);
+    }
+    for (const [row, tag] of [['caveMist', 'mist'], ['caveWebs', 'webs'], ['caveWet', 'wet'], ['caveSteam', 'steam'], ['caveFoul', 'foul'], ['drips', 'drips']]) {
+      let during = null;
+      const set = w.ctx.set;
+      w.ctx.set = async (k, v) => { if (k === row && v === true) during ??= w.light('lantern') ?? false; return set(k, v); };
+      await optionFor(row).show(w.hand, w.ctx);
+      w.ctx.set = set;
+      const { x, y, width, height } = w.region(tag).shapes[0];
+      assert.ok(during, `${row}: a lantern while it plays`);
+      assert.deepEqual([during.x, during.y], [x + width / 2, y + height / 2], `${row}: in the middle of its region`);
+      assert.equal(during.config.animation, undefined, `${row}: a plain light, no flame`);
+    }
+    // The next stage takes it up; the fungus glows by itself.
+    await optionFor('caveFungus').show(w.hand, w.ctx);
+    assert.equal(w.light('lantern'), undefined);
+  } finally { w.restore(); }
+});
+
+test('option steps frame their region or the fires, and the Tidy palette and its confirm sit at the right edge', async () => {
+  const w = cavesWorld();
+  const pans = [];
+  globalThis.canvas.animatePan = async (t) => { pans.push(t); };
+  globalThis.canvas.stage = { scale: { x: 1 } };
+  try {
+    for (const [row, y0, y1] of [['caveLava', 1000, 1650], ['caveSteam', 1400, 1850], ['caveSoot', 420, 900], ['lampEmbers', 420, 900]]) {
+      pans.length = 0;
+      await optionFor(row).show(w.hand, w.ctx);
+      const { y } = pans.at(-1);
+      assert.ok(y >= y0 && y <= y1, `${row}: framed on it (y ${y})`);
+    }
+    await SETUPS()[3].show(w.hand, w.ctx);
+    for (const app of [w.palette, w.confirm]) {
+      assert.equal(app.placed.length, 1, 'placed once');
+      assert.equal(app.placed[0].top, 60);
+    }
+  } finally { w.restore(); }
 });

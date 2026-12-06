@@ -8,10 +8,12 @@
 // the hour, weather and ground ice through ctx.clock, the regions, tiles and Aria on the practice scene. The region
 // panel saves to the practice pond, which every step puts back to plain still water. The panel is closed by its own
 // Close button, the tile configuration without saving. Option steps carry no `say` (their caption is the setting's own).
+// Each step frames the water it is about (the pond, the river and its fall, the sea with its rock and ship), again after
+// a region's panel has been shown (the panel docks at the right of the open map, the pond framed left of it).
 import { ID } from "../core/model.mjs";
 import { kindFlags } from "../ui/region-panel-model.mjs";
 import { waterKindFlags } from "../engines/motion/region-steps.mjs";
-import { here, waitFor, point, piece, fieldBeside, SETTINGS, inSheet, walkTo, ends, lookAt, practiceToken, resetPracticeTokens, panelOn, showMarking, showField, freshField, openSection, panelSeg, panelSwitch, panelChoose, paced, PANEL, CLEAR, RAIN, SNOW } from "./tour-kit.mjs";
+import { here, waitFor, point, piece, fieldBeside, settingsEdge, parking, SETTINGS, inSheet, walkTo, ends, lookAt, practiceToken, resetPracticeTokens, panelOn, showMarking, showField, freshField, openSection, panelSeg, panelSwitch, panelChoose, paced, PANEL, CLEAR, RAIN, SNOW } from "./tour-kit.mjs";
 import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -19,10 +21,17 @@ import { fullQuality } from "./chapter-catalogs.mjs";
 const TAB = "water";
 const FIELD = (key) => `[name="flags.${ID}.${key}"]`;
 const SWITCH = (label) => `${PANEL} button[role="switch"][aria-label="${label}"]`;
-// Where the camera looks for a piece far from the practice tokens (lookAt), and Aria's centre just above the pond, so
+// Where the camera looks for the pond beside its panel (panelOn's lookAt), and Aria's centre just above the pond, so
 // still water below her mirrors her.
-const POND_VIEW = Object.freeze({ x: 600, y: 1200 }), SEA_VIEW = Object.freeze({ x: 2600, y: 850 }), FALLS_VIEW = Object.freeze({ x: 1000, y: 450 });
+const POND_VIEW = Object.freeze({ x: 600, y: 1200 });
 const POND_EDGE = Object.freeze({ x: 500, y: 1100 });
+// What the steps frame (tour-kit focusBox, scene pixels): the pond, the river's middle reach, the fall with the river
+// below it, and the coast with its rock and ship.
+const POND = Object.freeze({ x: 250, y: 1150, w: 500, h: 300 });
+const RIVER = Object.freeze({ x: 900, y: 500, w: 200, h: 800 });
+const FALLS = Object.freeze({ x: 900, y: 150, w: 200, h: 500 });
+const ROCK = Object.freeze({ x: 2250, y: 800, w: 200, h: 200 }), SHIP = Object.freeze({ x: 2550, y: 500, w: 300, h: 200 });
+const COAST = Object.freeze([ROCK, SHIP, { x: 2400, y: 400, w: 600, h: 800 }]);
 // The whole practice field (3000 by 1800), for the show: every piece of water in view.
 const FIELD_MIDDLE = Object.freeze({ x: 1500, y: 900 });
 const wholeField = () => Math.min(1, ((globalThis.innerWidth ?? 1600) * 0.9) / 3000, ((globalThis.innerHeight ?? 900) * 0.9) / 1800);
@@ -42,10 +51,16 @@ const river = region("river", "Practice river", rect(900, 0, 200, 1800), { ...wa
 const sea = region("sea", "Practice sea", rect(2400, 0, 600, 1800), { ...water("sea"), sea: true });
 const falls = region("falls", "Practice falls", rect(900, 200, 200, 200), { ...water("falls"), waterfall: true });
 const tile = (tag, src, box, flags) => (ctx) => piece(ctx, "Tile", tag, [{ texture: { src }, ...box, flags: { [ID]: flags } }]);
-const rock = tile("rock", "icons/svg/mountain.svg", { x: 2250, y: 800, width: 200, height: 200 }, { wavesBreak: true });
-const ship = tile("ship", "icons/svg/anchor.svg", { x: 2550, y: 500, width: 300, height: 200 }, { rocksWithSea: true });
+const rock = tile("rock", "icons/svg/mountain.svg", { x: ROCK.x, y: ROCK.y, width: ROCK.w, height: ROCK.h }, { wavesBreak: true });
+const ship = tile("ship", "icons/svg/anchor.svg", { x: SHIP.x, y: SHIP.y, width: SHIP.w, height: SHIP.h }, { rocksWithSea: true });
 const PIECES = Object.freeze([["the pond", pond], ["the river", river], ["the sea", sea], ["the waterfall", falls], ["the rock", rock], ["the ship", ship]]);
 const first = async (make, ctx) => [].concat((await safe("a practice piece", () => make(ctx))) ?? [])[0] ?? null;
+// The camera on `focus` (with the practice tokens when they fit) in the open map, and the hand waiting over it.
+async function framed(hand, ctx, focus) {
+  await fieldBeside(ctx, settingsEdge(), { focus });
+  const p = parking();
+  if (p) await hand.moveTo?.(p, 400);
+}
 
 // The pond as it was made: still water, no depth, way or current of its own, reflecting, no drips. The panel steps
 // change it; every step puts back only what differs.
@@ -96,7 +111,8 @@ const SETUP = [
   { kind: "setup", say: "A region's panel, opened from its sheet, says what water it is: this pond becomes a deep river running north-east.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
-      await panelOn(hand, ctx, await first(pond, ctx), { mine: kit.mine(ctx) }, async () => {
+      // The pond framed beside the panel, so it is seen turning into a river.
+      await panelOn(hand, ctx, await first(pond, ctx), { mine: kit.mine(ctx), at: POND_VIEW }, async () => {
         if (!(await openSection(hand, "water"))) return;
         await panelSeg(hand, "Kind of water", "river");
         await clickIf(hand, `${PANEL} .an-rp-compass[aria-label="Flows toward"] button[aria-label="North-east"]`);
@@ -113,7 +129,7 @@ const SETUP = [
   { kind: "setup", say: "Under More, the same panel lets water drip from above, and marks a coast or a waterfall.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
-      await panelOn(hand, ctx, await first(pond, ctx), { mine: kit.mine(ctx) }, async () => {
+      await panelOn(hand, ctx, await first(pond, ctx), { mine: kit.mine(ctx), at: POND_VIEW }, async () => {
         if (!(await openSection(hand, "water"))) return;
         if (!(await clickIf(hand, `${PANEL} [data-section="water"] .an-rp-more[aria-expanded="false"]`))) return;
         for (const label of ["Coast waves and tide", "Waterfall spray"]) if (await waitFor(hand, SWITCH(label), 10)) await point(hand, SWITCH(label));
@@ -128,6 +144,8 @@ const SETUP = [
       await stage(hand, ctx);
       const stone = await first(rock, ctx);
       if (!stone) return;
+      // The rock and the ship in view beside the configuration (it opens at the right edge).
+      await framed(hand, ctx, [ROCK, SHIP]);
       await inSheet(hand, ctx, stone, { tab: "appearance", mine: kit.mine(ctx) }, async (root) => {
         const waves = `${root} input${FIELD("wavesBreak")}`;
         if (!(await waitFor(hand, waves, 10))) return;
@@ -135,7 +153,6 @@ const SETUP = [
         if (here(`${root} input${FIELD("rocksWithSea")}`)) await point(hand, `${root} input${FIELD("rocksWithSea")}`);
         await hand.pause(1200);
       });
-      await lookAt(ctx, SEA_VIEW);
       await onField(() => hand.pause(2400));
     } },
 ];
@@ -155,15 +172,18 @@ async function marked(hand, ctx, { panel, sheet, at, ...where }) {
   if (panel) await showMarking(hand, ctx, await first(panel, ctx), { ...where, at, mine });
   else await showField(hand, ctx, await first(sheet, ctx), { ...where, mine });
 }
-// An option step: the Water tab beside the field, the morning staged, where its piece is marked when the caption names
-// the region panel or a tile's configuration (MARKS), then the clock as the demo asks, the camera on the piece it shows
-// (`at`) and the demo on the field.
-const opt = (row, field, demo, { clock = null, at = null, ...more } = {}) => optionStep(TAB, row, field, async (hand, ctx) => {
-  if (!field && MARKS[row]) await marked(hand, ctx, MARKS[row]);
+// An option step: the Water tab beside the field, the morning staged, the camera on the water it shows (`focus`, a box as
+// tour-kit focusBox takes it), where its piece is marked when the caption names the region panel or a tile's
+// configuration (MARKS) and the camera back on the focus after it, then the clock as the demo asks and the demo on the
+// field.
+const opt = (row, field, demo, { clock = null, focus = null, ...more } = {}) => optionStep(TAB, row, field, async (hand, ctx) => {
+  if (!field && MARKS[row]) {
+    await marked(hand, ctx, MARKS[row]);
+    if (focus) await fieldBeside(ctx, settingsEdge(), { focus });
+  }
   if (clock) ctx.clock(clock);
-  if (at) await lookAt(ctx, at);
   await onField(() => demo(hand, ctx));
-}, { stage, ...more });
+}, { stage, ...(focus ? { focus: () => focus } : {}), ...more });
 // Off with a look, then on with a look, then back to what it was.
 const flip = (key, { off = 1800, on = 2200 } = {}) => (hand, ctx) => offOn(hand, ctx, key, (lit) => hand.pause(lit ? on : off));
 // Each value with a look, then back to what it was.
@@ -182,28 +202,29 @@ const icePace = (key) => (hand, ctx) => keeping(ctx, key, () => paced(hand, ctx,
 const heard = async (ctx) => { await ensure(ctx, "riverSounds"); await ensure(ctx, "riverSoundsLocal"); };
 
 const OPTIONS = [
-  opt("coast", null, flip("coast"), { at: SEA_VIEW }),
-  opt("movingWater", null, flip("movingWater")),
-  opt("waterMirror", null, byThePond(flip("waterMirror")), { at: POND_VIEW }),
+  opt("coast", null, flip("coast"), { focus: COAST }),
+  opt("movingWater", null, flip("movingWater"), { focus: RIVER }),
+  opt("waterMirror", null, byThePond(flip("waterMirror")), { focus: [POND, POND_EDGE] }),
   // Foundry's own dynamic ring on Aria (water-mirror.mjs reads the token's ring.enabled); the next stage takes it off.
   opt("waterMirror", "waterMirrorRings", byThePond(async (hand, ctx) => {
     const aria = practiceToken(ctx, "Aria");
     if (aria && !aria.ring?.enabled) await safe("Aria's ring", () => aria.update({ "ring.enabled": true }));
     await through("waterMirrorRings", [false, true])(hand, ctx);
-  }), { at: POND_VIEW }),
-  opt("rainRings", null, flip("rainRings"), { clock: { weather: RAIN } }),
+  }), { focus: [POND, POND_EDGE] }),
+  // Rings on the pond and the river.
+  opt("rainRings", null, flip("rainRings"), { clock: { weather: RAIN }, focus: [POND, RIVER] }),
   // The pond and river frozen over: ice on the tour clock's ground, which main.mjs lays over the game clock's.
-  opt("frozenWater", null, flip("frozenWater"), { clock: { weather: SNOW, ground: { wet: 0, snow: 0, ice: 1 } } }),
-  opt("frozenWater", "iceHoursLeast", icePace("iceHoursLeast"), { clock: { weather: SNOW } }),
-  opt("frozenWater", "iceHoursMost", icePace("iceHoursMost"), { clock: { weather: SNOW } }),
-  opt("waterfalls", null, flip("waterfalls"), { at: FALLS_VIEW }),
+  opt("frozenWater", null, flip("frozenWater"), { clock: { weather: SNOW, ground: { wet: 0, snow: 0, ice: 1 } }, focus: [POND, RIVER] }),
+  opt("frozenWater", "iceHoursLeast", icePace("iceHoursLeast"), { clock: { weather: SNOW }, focus: [POND, RIVER] }),
+  opt("frozenWater", "iceHoursMost", icePace("iceHoursMost"), { clock: { weather: SNOW }, focus: [POND, RIVER] }),
+  opt("waterfalls", null, flip("waterfalls"), { focus: FALLS }),
   opt("waterfalls", "waterfallVolume", async (hand, ctx) => {
     await heard(ctx);
     await through("waterfallVolume", [0.3, 2])(hand, ctx);
-  }, { at: FALLS_VIEW }),
-  opt("riverSounds", null, flip("riverSounds")),
-  opt("riverSounds", "riverVolume", through("riverVolume", [0.3, 2])),
-  opt("shipRocking", null, flip("shipRocking"), { at: SEA_VIEW }),
+  }, { focus: FALLS }),
+  opt("riverSounds", null, flip("riverSounds"), { focus: RIVER }),
+  opt("riverSounds", "riverVolume", through("riverVolume", [0.3, 2]), { focus: RIVER }),
+  opt("shipRocking", null, flip("shipRocking"), { focus: [SHIP, ROCK] }),
 ];
 
 export const WATER_STEPS = Object.freeze([...SHOW, ...SETUP, ...OPTIONS].map((step) => Object.freeze(step)));

@@ -42,9 +42,11 @@ test('its steps run on a fake hand and ctx without throwing and only ever write 
     modules: { get: () => ({ api: { weatherBurst: (asked) => { bursts.push(asked); return asked; } } }) },
   };
   const made = [];
+  const taken = [];
   const scene = {
-    id: 'prac', regions: [], flags: {},
-    createEmbeddedDocuments: async (type, data) => { const docs = data.map((d, i) => ({ id: `r${made.length + i}`, ...d })); made.push(...docs.map((d) => [type, d])); scene.regions.push(...docs); return docs; },
+    id: 'prac', regions: [], tiles: [], flags: {},
+    createEmbeddedDocuments: async (type, data) => { const docs = data.map((d, i) => ({ id: `r${made.length + i}`, ...d })); made.push(...docs.map((d) => [type, d])); (type === 'Tile' ? scene.tiles : scene.regions).push(...docs); return docs; },
+    deleteEmbeddedDocuments: async (type, ids) => { taken.push([type, ...ids]); scene.tiles = scene.tiles.filter((t) => !ids.includes(t.id)); return ids; },
     update: async () => scene,
   };
   const sets = [], clocks = [], opened = [];
@@ -67,8 +69,16 @@ test('its steps run on a fake hand and ctx without throwing and only ever write 
     assert.ok(clocks.some((c) => c.ground && c.ground.wet > 0.5), 'the ground gets wet through the tour clock');
     assert.ok(bursts.length && bursts.every((b) => b.here === true), 'a weather burst stays on this screen');
     assert.ok(did.some(([name]) => name === 'click'), 'the setup steps work the real interface');
-    assert.equal(made.length, 2, 'two practice regions, made once each');
-    assert.ok(made.every(([type]) => type === 'Region'));
+    const regions = made.filter(([type]) => type === 'Region'), tiles = made.filter(([type]) => type === 'Tile');
+    assert.equal(regions.length, 2, 'two practice regions, made once each');
+    assert.equal(made.length, regions.length + tiles.length, 'only regions and tiles');
+    // The oaks once (two tree tiles), and a roof tile for each run of Snow on roofs and trees, taken up by the next stage.
+    const tagged = (tag) => tiles.filter(([, d]) => d.flags.animater.tourPiece === tag).map(([, d]) => d);
+    assert.equal(tagged('oaks').length, 2, 'two oak tiles, made once');
+    assert.ok(tagged('oaks').every((d) => d.flags.animater.sunlight === 'tree' && d.texture.src === 'icons/svg/oak.svg'));
+    assert.equal(tagged('roof').length, 2, 'a roof tile per run of the snow-on-roofs step');
+    assert.ok(tagged('roof').every((d) => d.flags.animater.sunlight === 'roof'));
+    assert.ok(!scene.tiles.some((t) => t.flags.animater.tourPiece === 'roof'), 'no roof tile left after the steps after it');
   } finally {
     globalThis.game = savedGame;
   }
@@ -208,4 +218,32 @@ test("no step's say repeats a setting hint", () => {
     assert.ok((plain.match(/[.!?](\s|$)/g) ?? []).length <= 2, `one or two sentences: ${plain}`);
     for (const hint of HINTS) assert.ok(!plain.toLowerCase().includes(hint), `"${plain}" repeats a hint`);
   }
+});
+
+test('demos play with the settings window away, the tree steps frame the oaks, and the Weather panels sit at the right edge', async () => {
+  const saved = { game: globalThis.game, document: globalThis.document, foundry: globalThis.foundry, canvas: globalThis.canvas };
+  const settings = { style: { visibility: '' }, getBoundingClientRect: () => ({ left: 1040, top: 60, width: 540, height: 600 }), classList: { toggle() {} } };
+  const app = { rendered: true, hasFrame: true, element: settings, setPosition() {} };
+  const panelEl = { closest: (s) => (s === '.application' ? panelEl : null), getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }) };
+  const placed = [];
+  const panel = { id: 'animater-weather', element: panelEl, rendered: true, position: { width: 400 }, setPosition(p) { placed.push(p); }, close() {} };
+  globalThis.foundry = { applications: { instances: new Map([['settings', app], ['animater-weather', panel]]) } };
+  globalThis.document = { querySelector: (sel) => (sel.startsWith('#animater-weather') ? panelEl : { getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }) }), querySelectorAll: () => [] };
+  globalThis.game = { settings: { get: () => true, set: async () => { throw new Error('direct'); } }, modules: { get: () => null } };
+  const pans = [];
+  const scene = { id: 'prac', regions: [{ name: 'Animater practice grove' }], tiles: [], tokens: [{ x: 1000, y: 800 }, { x: 1500, y: 800 }], grid: { size: 100 }, flags: {}, update: async () => scene,
+    createEmbeddedDocuments: async (type, data) => { const docs = data.map((d, i) => ({ id: `t${scene.tiles.length + i}`, ...d })); if (type === 'Tile') scene.tiles.push(...docs); return docs; } };
+  globalThis.canvas = { scene, animatePan: async (t) => { pans.push(t); } };
+  let hiddenDuring = null;
+  const ctx = { scene, set: async (key) => { if (key === 'treeSway') hiddenDuring ??= settings.style.visibility; }, clock: () => {}, openSettings: async () => app, track: (a) => a };
+  try {
+    const { hand } = fakeHand();
+    await WEATHER_STEPS.find((s) => s.row === 'treeSway').show(hand, ctx);
+    assert.equal(hiddenDuring, 'hidden', 'the settings window is away while the trees sway');
+    assert.equal(settings.style.visibility, '', 'and back after');
+    const { y } = pans.at(-1);
+    assert.ok(y >= 350 && y <= 700, `framed on the oaks (y ${y})`);
+    await WEATHER_STEPS.find((s) => s.field === 'weatherFade').show(hand, ctx);
+    assert.ok(placed.length && placed.every((p) => p.top === 60 && p.left > 1000), 'the Weather panel at the right edge');
+  } finally { Object.assign(globalThis, saved); for (const k of ['document', 'foundry', 'canvas']) if (saved[k] === undefined) delete globalThis[k]; }
 });

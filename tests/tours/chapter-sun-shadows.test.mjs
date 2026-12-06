@@ -39,6 +39,14 @@ function sunWorld({ modules = [] } = {}) {
     for (const d of docs) { d.sheet = sheetOf(`${type}Config-${d.id}`); sheets.push(d.sheet); }
     return docs;
   };
+  // Tiles taken up again (the Roof shadows step's shelter), recorded.
+  const deleted = [];
+  w.scene.deleteEmbeddedDocuments = async (type, ids) => {
+    deleted.push([type, ...ids]);
+    const list = ({ Tile: w.scene.tiles, AmbientLight: w.scene.lights })[type];
+    if (list) for (const i of ids) { const at = list.findIndex((d) => d.id === i); if (at >= 0) list.splice(at, 1); }
+    return ids;
+  };
   // The sun menu: rendered once the settings row's button is pressed.
   const menu = { id: 'animater-sun', rendered: false, closes: 0, async close() { menu.rendered = false; menu.closes++; } };
   globalThis.foundry.applications.instances.set(menu.id, menu);
@@ -61,7 +69,7 @@ function sunWorld({ modules = [] } = {}) {
   const sunWrites = [];
   const update = w.scene.update;
   w.scene.update = async (change) => { if (Object.keys(change).some((k) => k.startsWith('flags.animater.sun'))) sunWrites.push(structuredClone(change)); return update.call(w.scene, change); };
-  return { ...w, sheets, menu, dial, hand, did, sunWrites, tile: (tag) => w.scene.tiles.find((t) => t.flags?.animater?.tourPiece === tag), walls: (tag) => w.scene.walls.filter((x) => x.flags?.animater?.tourPiece === tag) };
+  return { ...w, sheets, menu, dial, hand, did, sunWrites, deleted, tile: (tag) => w.scene.tiles.find((t) => t.flags?.animater?.tourPiece === tag), walls: (tag) => w.scene.walls.filter((x) => x.flags?.animater?.tourPiece === tag) };
 }
 
 test('the sun chapter claims and covers every claimed Light row and extra in order', () => {
@@ -117,13 +125,27 @@ test('pieces are made once across two runs', async () => {
     const house = w.walls('house');
     assert.ok(house.length >= 4, 'the house is walled');
     assert.equal(count('Wall'), house.length, 'the house walls made once');
-    assert.equal(count('Tile'), 2, 'the oak and the roof, once');
+    // The oak once; the Roof shadows step's shelter once per run of it (four runs), each taken up by the next stage.
+    const tiles = w.made.filter(([t]) => t === 'Tile').map(([, d]) => d.flags.animater.tourPiece);
+    assert.equal(tiles.filter((t) => t === 'oak').length, 1, 'the oak, once');
+    assert.equal(tiles.filter((t) => t === 'shelter').length, 4, 'a shelter per Roof shadows run');
+    assert.equal(w.tile('shelter'), undefined, 'no shelter left after the steps after it');
+    assert.ok(!tiles.includes('roof'), 'no house glyph laid over the painted roof');
     const oak = w.tile('oak');
     assert.deepEqual([oak.x, oak.y, oak.width, oak.height, oak.elevation], [600, 500, 300, 300, 20]);
     assert.equal(oak.texture.src, 'icons/svg/oak.svg');
     assert.equal(oak.flags.animater.sunlight, 'tree');
-    assert.equal(w.tile('roof').flags.animater.sunlight, 'roof');
-    assert.equal(w.tile('roof').texture.src, 'icons/svg/house.svg');
+    const shelter = w.made.find(([t, d]) => t === 'Tile' && d.flags.animater.tourPiece === 'shelter')[1];
+    assert.equal(shelter.flags.animater.sunlight, 'roof');
+    assert.equal(shelter.texture.src, 'icons/svg/house.svg');
+    // The painted roof: one entry in the scene's roofs, however often the house is staged.
+    assert.deepEqual((w.scene.flags.animater?.roofs ?? []).map((r) => r.id), ['tour-house']);
+    // The window in the west wall, toward the afternoon sun.
+    const pane = house.filter((x) => x.flags.animater.window);
+    assert.equal(pane.length, 1);
+    assert.equal(pane[0].c[0], pane[0].c[2]);
+    assert.equal(pane[0].c[0], 1700, 'the west wall');
+    assert.ok(house.every((x) => x.flags.animater.material === 'timber'), 'painted timber walls');
     const regions = w.scene.regions.map((r) => r.flags?.animater?.tourPiece).sort();
     assert.deepEqual(regions, ['house-floor', 'house-roof', 'pond', 'sand'], 'the house is a painted building: its floor and its roof region');
     assert.equal(count('Region'), 4);
@@ -228,7 +250,7 @@ test("no step's say repeats a setting hint", () => {
 test('Light through trees, Roof shadows and the Sun menu first show the configuration window their caption names, unchanged', async () => {
   for (const [row, sheetOf, tab, field] of [
     ['canopyLight', (w) => w.tile('oak').sheet, 'overhead', /sunlight/],
-    ['roofLight', (w) => w.tile('roof').sheet, 'overhead', /sunlight/],
+    ['roofLight', (w) => w.sheets.find((s) => s.id.startsWith('TileConfig-') && s.id !== w.tile('oak')?.sheet.id), 'overhead', /sunlight/],
     ['sunMenu', (w) => w.scene.sheet, 'animater', /animater-sun|data-mode/],
     ['sunColor', (w) => w.scene.sheet, 'animater', /skyColour/],
   ]) {
@@ -243,4 +265,36 @@ test('Light through trees, Roof shadows and the Sun menu first show the configur
       assert.equal(sheet.rendered, false, `${row}: closed`);
     } finally { w.restore(); }
   }
+});
+
+test('steps frame what their caption is about, and the window light step views the house from inside, then lets go', async () => {
+  const w = sunWorld();
+  const pans = [];
+  globalThis.canvas.animatePan = async (t) => { pans.push(t); };
+  globalThis.canvas.stage = { scale: { x: 1 } };
+  try {
+    const focusOf = (row, field) => { pans.length = 0; return optionFor(row, field); };
+    // The house: its window light frames it, stands Aria inside it (the roof fades for the token held) and lets go.
+    const step = focusOf('windowLight');
+    let held = null;
+    const flip = w.ctx.set;
+    w.ctx.set = async (key, value) => { if (key === 'windowLight') held ??= w.aria.object.controlled ? [w.aria.x, w.aria.y] : false; return flip(key, value); };
+    await step.show(w.hand, w.ctx);
+    w.ctx.set = flip;
+    assert.ok(pans.length >= 2, 'framed beside the settings and again after the stage');
+    const last = pans.at(-1);
+    assert.ok(last.y >= 400 && last.y <= 800, 'on the house');
+    assert.deepEqual(held, [2000, 600], 'Aria held in the middle of the house while it plays');
+    assert.equal(w.aria.object.controlled, false, 'let go after');
+    assert.deepEqual([w.aria.x, w.aria.y], [1000, 800], 'and home again');
+    // The pond for the glints, the sand for the shimmer.
+    await focusOf('surfaceGlints').show(w.hand, w.ctx);
+    assert.ok(pans.at(-1).y > 1100, 'on the pond');
+    await focusOf('heatShimmer').show(w.hand, w.ctx);
+    assert.ok(pans.at(-1).y > 1100, 'on the sand');
+    // A later stage lets go of a token still held.
+    w.aria.object.controlled = true;
+    await focusOf('groundShadows').show(w.hand, w.ctx);
+    assert.equal(w.aria.object.controlled, false);
+  } finally { w.restore(); }
 });

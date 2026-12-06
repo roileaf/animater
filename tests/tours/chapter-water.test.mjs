@@ -228,7 +228,7 @@ test('a step whose caption names the region panel or a tile configuration shows 
   } finally { w.restore(); }
 });
 
-test('the show puts the whole field in view, and the next stage frames the practice tokens again', async () => {
+test('the show puts the whole field in view, the next stage frames the practice tokens again, and the panel steps the pond', async () => {
   const w = waterWorld();
   try {
     const pans = [];
@@ -239,10 +239,13 @@ test('the show puts the whole field in view, and the next stage frames the pract
     assert.ok(pans[0].scale > 0 && pans[0].scale < 1, 'zoomed out');
     assert.equal(pans[0].y, 900, 'on the middle of the field');
     await SETUPS()[0].show(w.hand, w.ctx);
-    assert.equal(pans.length, 2, 'framed again once');
-    assert.equal(pans[1].y, 850, 'on Aria and Brute');
+    assert.equal(pans[1].y, 850, 'framed again on Aria and Brute');
+    // Then the pond, beside where its panel docks (it was under the calendar at the bottom left, the panel over the rest).
+    assert.equal(pans.length, 3);
+    assert.equal(pans[2].y, 1200, 'on the pond');
     await SETUPS()[1].show(w.hand, w.ctx);
-    assert.equal(pans.length, 2, 'not again');
+    assert.equal(pans.length, 4, 'the tokens not framed again: only the pond');
+    assert.equal(pans[3].y, 1200);
   } finally { w.restore(); }
 });
 
@@ -292,4 +295,22 @@ test('the reflection demos walk Aria to the pond and ring her for the rings', as
 
 test("no step's say repeats a setting hint", () => {
   assertCaptions(WATER_STEPS);
+});
+
+test('option steps frame the water they are about, again after its panel or sheet has been shown', async () => {
+  const w = waterWorld();
+  try {
+    const pans = [];
+    w.scene.grid = { size: 100 };
+    globalThis.canvas.animatePan = async (t) => { pans.push(t); };
+    globalThis.canvas.stage = { scale: { x: 1 } };
+    const optionOf = (row, field) => WATER_STEPS.find((s) => s.kind === 'option' && s.row === row && s.field === field);
+    for (const [row, field, y0, y1] of [['coast', undefined, 400, 1200], ['waterMirror', undefined, 1100, 1450], ['rainRings', undefined, 500, 1450], ['waterfalls', undefined, 150, 650], ['riverSounds', undefined, 500, 1300], ['shipRocking', undefined, 500, 1000]]) {
+      pans.length = 0;
+      await optionOf(row, field).show(w.hand, w.ctx);
+      assert.ok(pans.length >= 2, `${row}: framed beside the settings and after the stage`);
+      const { y } = pans.at(-1);
+      assert.ok(y >= y0 && y <= y1, `${row}: the last frame is on its water (y ${y})`);
+    }
+  } finally { w.restore(); }
 });

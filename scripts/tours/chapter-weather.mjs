@@ -2,6 +2,12 @@
 // work on the practice scene, then where it is set up (the Weather panels, the Clouds button, the scene's own Weather
 // block, a region's Air), then every row of the Weather & seasons tab and its extras, each changed live.
 //
+// The field holds a grove (a grass region full of painted trees), two oak tiles beside it (Trees in the wind and Snow on
+// roofs and trees act on tree tiles), and, for Snow on roofs and trees alone, a roof tile (its file name says roof),
+// which the next stage takes up. A demo plays on a clear map (onField: the settings window away while it plays, back for
+// the hand's press); the step that is about the trees frames them, and the Weather panels sit at the right edge, off
+// the field they change.
+//
 // Everything a demo changes stays on this screen: settings go through ctx.set (the tour's settings layer), the weather,
 // hour, season and ground through ctx.clock (the tour's clock), and documents only on the practice scene, which is
 // deleted when the tour ends. An option step's caption is its setting's own name and hint (tour-chapter.mjs), so option
@@ -9,8 +15,8 @@
 import { ID } from "../core/model.mjs";
 import { freshDecor } from "../engines/motion/decor-regions.mjs";
 import { tuneTouched } from "../engines/motion/weather-tune.mjs";
-import { read, here, point, settingsAside, quietly, setting, offAndOn, values, tool, animaterControls, showTools, closeApp, appOpen, inSheet, panelOn, openSection, showField, practiceRegion, paced, ground, CLEAR, RAIN, STORM, SNOW, OVERCAST, WINDY, BREEZE, WARM } from "./tour-kit.mjs";
-import { turns } from "./tour-demo.mjs";
+import { read, here, point, optionShow, windowsBack, quietly, setting, offAndOn, values, tool, animaterControls, showTools, closeApp, appOpen, appOf, asidePosition, inSheet, panelOn, openSection, showField, practiceRegion, piece, paced, ground, CLEAR, RAIN, STORM, SNOW, OVERCAST, WINDY, BREEZE, WARM } from "./tour-kit.mjs";
+import { turns, onField } from "./tour-demo.mjs";
 
 // This chapter's turn guard: a step's late finally (a sheet or panel closed after a Stop or Next) acts only while its
 // run is still current.
@@ -30,29 +36,53 @@ const rect = (x, y, width, height) => ({ type: "rectangle", x, y, width, height 
 const region = practiceRegion;
 const grove = (ctx) => region(ctx, GROVE, { shapes: [rect(200, 200, 700, 1300)], flags: { [ID]: { floor: "grass", decor: freshDecor("surface", 18) } } });
 const hollow = (ctx) => region(ctx, HOLLOW, { shapes: [rect(1200, 1100, 700, 500)], flags: { [ID]: { floor: "grass" } } });
+const HOLLOW_BOX = Object.freeze({ x: 1200, y: 1100, w: 700, h: 500 });
+// Tiles, made once by their tags (piece): two oaks north of the practice tokens (the grove's trees are painted
+// decorations, which the tree tiles' rows leave alone), and the roof tile the snow-on-roofs step lays.
+const OAKS = Object.freeze([{ x: 650, y: 400, w: 300, h: 300 }, { x: 1100, y: 350, w: 250, h: 250 }]);
+const ROOF = Object.freeze({ x: 1450, y: 350, w: 300, h: 250 });
+const tile = (tag, src, sunlight, boxes) => (ctx) => piece(ctx, "Tile", tag, boxes.map(({ x, y, w, h }) => ({ texture: { src }, x, y, width: w, height: h, elevation: 20, flags: { [ID]: { sunlight } } })));
+const oaks = tile("oaks", "icons/svg/oak.svg", "tree", OAKS);
+const roofTile = tile("roof", "icons/svg/house.svg", "roof", [ROOF]);
+async function noRoof(ctx) {
+  const ids = [...(ctx.scene?.tiles ?? [])].filter((t) => t?.flags?.[ID]?.tourPiece === "roof").map((t) => t.id);
+  if (ids.length) await ctx.scene.deleteEmbeddedDocuments?.("Tile", ids);
+}
+// A Weather panel opened from the controls, moved to the right edge, off the field it changes.
+const aside = (el) => { const app = appOf(el); try { app?.setPosition?.(asidePosition(app)); } catch { /* where it is */ } };
+const panelOpen = async (hand, ctx, id) => {
+  const el = await appOpen(hand, ctx, id);
+  if (el) aside(el);
+  return el;
+};
 
-// Every demo starts from the same quiet afternoon: the scene with no weather, wind or climate of its own (a setup step
-// may have set some), the grove there, weather easing in quickly, then the hour, season, weather and ground given.
+// Every demo starts from the same quiet afternoon: a workspace a step before left open put away, the scene with no
+// weather, wind or climate of its own (a setup step may have set some), the grove and the oaks there and no roof tile,
+// weather easing in quickly, then the hour, season, weather and ground given.
 async function stage(ctx, clock = {}) {
   kit.begin(ctx);
+  try { await windowsBack(ctx); } catch { /* where it is */ }
   const own = ctx.scene?.flags?.[ID] ?? {};
   if (ctx.scene?.weather || own.weatherOff || tuneTouched(own.weatherTune) || own.wind || own.windFrom || own.cold) {
     await ctx.scene.update?.({ weather: "", [`flags.${ID}.weatherOff`]: false, [`flags.${ID}.weatherTune`]: null, [`flags.${ID}.wind`]: "", [`flags.${ID}.windFrom`]: "", [`flags.${ID}.cold`]: "" });
   }
   await grove(ctx);
+  await oaks(ctx);
+  await noRoof(ctx);
   if (read("weatherFade") !== QUICK_FADE) await quietly(ctx, "weatherFade", QUICK_FADE);
   ctx.clock({ hour: 13, season: "summer", weather: CLEAR, ground: { wet: 0, snow: 0 }, ...clock });
 }
-// An option step: the settings tab beside the field, the scene staged, then the demo. The feature is on for it (a GM
-// may have turned it off, on this screen or for everyone): every row here has its screen's switch at `${row}Local`.
-const option = (row, field, demo, { clock = {}, explainOnly = false } = {}) => ({
+// An option step: the settings tab beside the field and the scene staged (tour-kit optionShow: the camera on the practice
+// tokens and the step's `focus`, framed again after the stage), then the demo on a clear map (onField). The feature is on
+// for it (a GM may have turned it off, on this screen or for everyone): every row here has its screen's switch at
+// `${row}Local`.
+const option = (row, field, demo, { clock = {}, explainOnly = false, focus = null } = {}) => ({
   kind: "option", row, ...(field ? { field } : {}), ...(explainOnly ? { explainOnly: true } : {}),
   show: async (hand, ctx) => {
-    await settingsAside(ctx, "weather");
-    await stage(ctx, clock);
+    await optionShow(ctx, "weather", { hand, focus, stage: (h, c) => stage(c, clock) });
     if (read(`${row}Local`) === false) await quietly(ctx, `${row}Local`, true);
     if (field && read(row) === false) await setting(hand, ctx, row, true);
-    await demo(hand, ctx);
+    await onField(() => demo(hand, ctx));
   },
 });
 
@@ -71,7 +101,7 @@ async function weatherPanelAt(hand, ctx, list) {
     await animaterControls(hand);
     if (!here(tool("animaterWeather"))) return;
     await hand.click(tool("animaterWeather"));
-    if (!(await appOpen(hand, ctx, `${ID}-weather`))) return;
+    if (!(await panelOpen(hand, ctx, `${ID}-weather`))) return;
     const sel = list.find((s) => here(s));
     if (sel && (await point(hand, sel))) await hand.pause(900);
   } finally { if (mine()) await closeApp(`${ID}-weather`); }
@@ -95,7 +125,7 @@ const SETUP = [
       await showTools(ctx, ["toolWeather"]);
       await animaterControls(hand);
       await hand.click(tool("animaterWeather"));
-      if (!(await appOpen(hand, ctx, `${ID}-weather`))) return;
+      if (!(await panelOpen(hand, ctx, `${ID}-weather`))) return;
       await pickWeather(hand, PANEL, "rain", "rain");
       await hand.choose(`${PANEL} [data-tune="amount"]`, "1.6");
       await hand.click(`${PANEL} [data-action="setFrom"][data-from="w"]`);
@@ -111,11 +141,11 @@ const SETUP = [
       await showTools(ctx, ["toolWeather"]);
       await animaterControls(hand);
       await hand.click(tool("animaterWeatherAll"));
-      if (!(await appOpen(hand, ctx, `${ID}-all-weather`))) return;
+      if (!(await panelOpen(hand, ctx, `${ID}-all-weather`))) return;
       await pickWeather(hand, ALL_PANEL, "snow", "snow");
       await hand.pause(2000);
       await hand.click(tool("animaterWeather"));
-      if (await appOpen(hand, ctx, `${ID}-weather`)) {
+      if (await panelOpen(hand, ctx, `${ID}-weather`)) {
         await pickWeather(hand, PANEL, "rain", "rain");
         await hand.pause(2200);
         await hand.click(`${PANEL} [data-action="resetAll"]`);
@@ -156,7 +186,8 @@ const SETUP = [
       const practice = await hollow(ctx);
       // The panel opened from the region's sheet as a GM opens it, handed to the runner, and closed by its own Close
       // button however the step ends (while this run is current).
-      await panelOn(hand, ctx, practice, { mine: kit.mine(ctx) }, async () => {
+      // The hollow framed beside the panel (docked at the right of the open map), so the snow shows in all of it.
+      await panelOn(hand, ctx, practice, { mine: kit.mine(ctx), at: { x: HOLLOW_BOX.x + HOLLOW_BOX.w / 2, y: HOLLOW_BOX.y + HOLLOW_BOX.h / 2 } }, async () => {
         if (!(await openSection(hand, "air"))) return;
         const air = `.an-region-panel [data-section="air"]`;
         await hand.choose(`${air} select[aria-label="Weather here"]`, "snow");
@@ -215,8 +246,8 @@ const OPTIONS = [
   option("localGusts", null, (hand, ctx) => offAndOn(hand, ctx, "localGusts", { off: 2500, on: 3000 }), { clock: { weather: WINDY } }),
   // A wind spell needs a spell with the air trait cast by a system's sheet: the switch is shown, not the gust.
   option("localGusts", "windSpells", (hand, ctx) => offAndOn(hand, ctx, "windSpells", { off: 800, on: 800 }), { clock: { weather: BREEZE }, explainOnly: true }),
-  option("treeSway", null, (hand, ctx) => offAndOn(hand, ctx, "treeSway", { off: 2500, on: 3000 }), { clock: { weather: WINDY } }),
-  option("fallingLeaves", null, (hand, ctx) => offAndOn(hand, ctx, "fallingLeaves", { off: 2500, on: 3500 }), { clock: { weather: BREEZE, season: "autumn" } }),
+  option("treeSway", null, (hand, ctx) => offAndOn(hand, ctx, "treeSway", { off: 2500, on: 3000 }), { clock: { weather: WINDY }, focus: OAKS }),
+  option("fallingLeaves", null, (hand, ctx) => offAndOn(hand, ctx, "fallingLeaves", { off: 2500, on: 3500 }), { clock: { weather: BREEZE, season: "autumn" }, focus: OAKS }),
   option("morningMist", null, (hand, ctx) => offAndOn(hand, ctx, "morningMist"), { clock: { hour: 6.5 } }),
   // Wet, then drying: the hours of rain and sun pass in a few seconds.
   option("wetGround", null, async (hand, ctx) => {
@@ -242,7 +273,11 @@ const OPTIONS = [
     await ground(hand, ctx, { snow: 1 }, { snow: 0 }, 3000);
   }, { clock: { season: "winter" } }),
   option("snowCover", "thawHours", (hand, ctx) => paced(hand, ctx, "thawHours", [2, 240], { snow: 1 }, { snow: 0 }, { snow: 0.9 }), { clock: { weather: WARM, season: "winter" } }),
-  option("tileSnow", null, (hand, ctx) => offAndOn(hand, ctx, "tileSnow"), { clock: { weather: SNOW, season: "winter", ground: { wet: 0, snow: 1 } } }),
+  // The oaks and a roof tile laid for this step (the next stage takes it up), under the snow lying on the ground.
+  option("tileSnow", null, async (hand, ctx) => {
+    await roofTile(ctx);
+    await offAndOn(hand, ctx, "tileSnow");
+  }, { clock: { weather: SNOW, season: "winter", ground: { wet: 0, snow: 1 } }, focus: [OAKS, ROOF] }),
   // The year going round on the grass.
   option("seasonGround", null, async (hand, ctx) => {
     for (const season of ["spring", "summer", "autumn", "winter"]) { ctx.clock({ season }); await hand.pause(1400); }

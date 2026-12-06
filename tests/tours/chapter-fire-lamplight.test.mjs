@@ -243,3 +243,54 @@ test("Flames on fire lights first shows the torch's Flame buttons on its Light c
     assert.equal(sheet.rendered, false, 'closed');
   } finally { w.restore(); }
 });
+
+test('the rose window step starts from the painted glass, shows the daylight from inside and the night glow from outside', async () => {
+  const w = fireWorld();
+  try {
+    const step = SETUPS()[2];
+    const seen = [];
+    const clock = w.ctx.clock;
+    w.ctx.clock = (state) => { if (state.hour !== undefined) seen.push([state.hour, w.aria.object.controlled, w.aria.x, w.aria.y]); return clock(state); };
+    await step.show(w.hand, w.ctx);
+    const pane = w.walls('house').find((x) => x.flags.animater.window);
+    assert.equal(pane.c[0], 1700, 'the window is in the west wall');
+    assert.equal(pane.flags.animater.window, 'roseWindow');
+    assert.ok(w.walls('house').every((x) => x.flags.animater.material === 'timber'), 'painted walls');
+    assert.deepEqual((w.scene.flags.animater?.roofs ?? []).map((r) => r.id), ['tour-house'], 'one painted roof');
+    assert.deepEqual(seen.find(([h]) => h === 14), [14, true, 2000, 600], 'by day Aria is held inside, under the faded roof');
+    assert.deepEqual(seen.filter(([h]) => h === 22).at(-1), [22, false, 1000, 800], 'by night she is let go and home: the roof back, the glow seen from outside');
+    // Run again: the pane is plain glass before the select is shown, never a pane with no window at all.
+    const writes = [];
+    const update = pane.update;
+    pane.update = async (c) => { writes.push(c); return update.call(pane, c); };
+    await step.show(w.hand, w.ctx);
+    assert.equal(writes[0]['flags.animater.window'], 'glassWindow');
+    assert.ok(!writes.some((c) => c['flags.animater.window'] === ''));
+  } finally { w.restore(); }
+});
+
+test('the Flames dialog is moved to the right edge, and every step frames what it is about', async () => {
+  const w = fireWorld();
+  const pans = [];
+  globalThis.canvas.animatePan = async (t) => { pans.push(t); };
+  try {
+    const placed = [];
+    w.dialog.setPosition = (p) => { placed.push(p); };
+    await SETUPS()[1].show(w.hand, w.ctx);
+    assert.equal(placed.length, 1, 'the dialog is placed once');
+    assert.equal(placed[0].top, 60);
+    assert.ok(placed[0].left > 800, 'at the right edge, off the fires');
+    // The option steps frame the three fires (x 1000 to 1700, y 600 to 1100), with or without the tokens.
+    for (const step of OPTIONS()) {
+      pans.length = 0;
+      await step.show(w.hand, w.ctx);
+      assert.ok(pans.length >= 2, `${keyOf(step)}: framed beside the settings and again after the stage`);
+      const { y } = pans.at(-1);
+      assert.ok(y >= 600 && y <= 1100, `${keyOf(step)}: on the fires`);
+    }
+    // The show frames the fires and the house, and the hand waits over them.
+    w.did.length = 0;
+    await FIRE_LAMPLIGHT_STEPS[0].show(w.hand, w.ctx);
+    assert.ok(w.did.some(([n]) => n === 'moveTo'), 'the hand comes onto the field');
+  } finally { w.restore(); }
+});

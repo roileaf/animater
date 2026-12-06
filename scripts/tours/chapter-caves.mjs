@@ -4,9 +4,13 @@
 // scene's own configuration, a region's Cavern section, the Cave-in and Clear rubble buttons), and every row the chapter
 // claims, each live.
 //
-// The field gets its practice pieces once, by their tags (piece): the chamber's walls (room) and an inner wall between
-// its two rooms with a door in it, the fire lights, a region for each cave effect, and a cave mouth (a region marked as
-// opening outside), the way out the drafts run toward. What the chapter writes stays on this screen: settings through
+// The field gets its practice pieces once, by their tags (piece): the chamber's walls (room: painted natural rock, open to
+// the sky as a cave is) and an inner wall of the same rock between its two rooms with a painted door in it, the fire
+// lights, a region for each cave effect, and a cave mouth (a region marked as opening outside), the way out the drafts
+// run toward. Every region lies on the scene itself (none in its padding, where nothing is drawn). A step about mist,
+// cobwebs, wet walls, steam, bad air or drips sets a lantern down in its region for that step alone (in the deep dark
+// they would be drawn unseen); the next stage takes it up. Each option step frames what it is about (its region, the
+// fires, Brute's walk), again after its region's panel has been shown. What the chapter writes stays on this screen: settings through
 // ctx.set, the hour through ctx.clock, the scene's underground flags, darkness and rubble, the regions, the door, the
 // lights and Aria and Brute on the practice scene. The region panel saves to the practice crystals, which every step
 // puts back as they were made. The scene's configuration is closed without saving, the panel by its own Close button,
@@ -15,10 +19,12 @@
 // setting's own).
 import { ID } from "../core/model.mjs";
 import { caveKindFlags, caveMenu } from "../engines/motion/region-steps.mjs";
-import { read, quietly, here, waitFor, point, piece, room, dark, walk, ends, lookAt, toScreen, practiceToken, resetPracticeTokens, inSheet, panelOn, showMarking, showField, freshField, openSection, panelSeg, panelChoose, showTool, animaterControls, tool, trackDialog, appOf, clickOnMap, cancelAim, PANEL, CLEAR } from "./tour-kit.mjs";
+import { read, quietly, here, waitFor, point, piece, room, dark, walk, ends, lookAt, fieldBeside, settingsEdge, parking, asidePosition, toScreen, practiceToken, resetPracticeTokens, inSheet, panelOn, showMarking, showField, freshField, openSection, panelSeg, panelChoose, showTool, animaterControls, tool, trackDialog, appOf, clickOnMap, cancelAim, PANEL, CLEAR } from "./tour-kit.mjs";
 import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
+import { doorFor } from "../engines/motion/door-paint.mjs";
+import { WALL_THICK } from "../engines/motion/wall-paint.mjs";
 
 const TAB = "caves";
 const FIELD = (key) => `[name="flags.${ID}.${key}"]`;
@@ -32,7 +38,8 @@ const CHAMBER = Object.freeze({ x: 600, y: 400, w: 1400, h: 900 });
 const rect = (x, y, width, height) => ({ type: "rectangle", x, y, width, height });
 const centre = (s) => Object.freeze({ x: s.x + s.width / 2, y: s.y + s.height / 2 });
 // Each region: its shape and the flags the engine reads. Crystals, cobwebs and wet walls grow from walls, so they sit in
-// the chamber's corners and along its west wall; the rest lie on open floor round it.
+// the chamber's corners and along its west wall; the rest lie on open floor round it, the fungus and the steam in the
+// passages south of it (the scene's own squares start at x 300: west of the chamber they lay half in the padding).
 const REGIONS = Object.freeze({
   crystals: { name: "Practice crystals", shape: rect(600, 400, 400, 300), flags: caveKindFlags({}, "crystals") },
   webs: { name: "Practice cobwebs", shape: rect(1600, 400, 400, 300), flags: caveKindFlags({}, "webs") },
@@ -45,15 +52,21 @@ const REGIONS = Object.freeze({
   // The way out: main.mjs rebuildDraft seeds the air's openings from a region marked opensOutside (or a door at the map's
   // edge), so with none the drafts would have nowhere to run.
   mouth: { name: "Practice cave mouth", shape: rect(1850, 720, 150, 260), flags: { opensOutside: true } },
-  fungus: { name: "Practice fungus", shape: rect(50, 300, 500, 600), flags: caveKindFlags({}, "fungus") },
-  steam: { name: "Practice steam", shape: rect(50, 1000, 500, 600), flags: caveKindFlags({}, "steam") },
+  fungus: { name: "Practice fungus", shape: rect(650, 1400, 550, 450), flags: caveKindFlags({}, "fungus") },
+  steam: { name: "Practice steam", shape: rect(1300, 1400, 550, 450), flags: caveKindFlags({}, "steam") },
   foul: { name: "Practice bad air", shape: rect(2100, 300, 400, 600), flags: caveKindFlags({}, "foul") },
   lava: { name: "Practice lava", shape: rect(2100, 1000, 800, 650), flags: caveKindFlags({}, "lava") },
 });
 const regionOf = (tag) => (ctx) => piece(ctx, "Region", tag, [{ name: REGIONS[tag].name, shapes: [REGIONS[tag].shape], flags: { [ID]: REGIONS[tag].flags } }]);
 const crystals = regionOf("crystals");
-const chamber = (ctx) => room(ctx, "chamber", CHAMBER);
-const inner = (ctx) => piece(ctx, "Wall", "inner", [{ c: [1300, 400, 1300, 800] }, { c: [1300, 800, 1300, 900], door: 1 }, { c: [1300, 900, 1300, 1300] }]);
+// Painted natural rock (a wall with no material draws nothing on the token layer), its door the one that goes with it.
+const ROCK = Object.freeze({ material: "natural", age: 0, thick: WALL_THICK });
+const chamber = (ctx) => room(ctx, "chamber", CHAMBER, { material: "natural" });
+const inner = (ctx) => piece(ctx, "Wall", "inner", [
+  { c: [1300, 400, 1300, 800], flags: { [ID]: { ...ROCK } } },
+  { c: [1300, 800, 1300, 900], door: 1, ds: 0, flags: { [ID]: { ...ROCK, door: doorFor("natural"), hinge: "near", swing: "in" } } },
+  { c: [1300, 900, 1300, 1300], flags: { [ID]: { ...ROCK } } },
+]);
 const light = (tag, at, type, color) => (ctx) => piece(ctx, "AmbientLight", tag, [{ x: at.x, y: at.y, config: { dim: 20, bright: 10, color, animation: { type } } }]);
 // torchA against the north wall, torchB beside the inner door, the brazier in Brute's room.
 const TORCH_A = Object.freeze({ x: 900, y: 420 }), TORCH_B = Object.freeze({ x: 1280, y: 780 }), BRAZIER = Object.freeze({ x: 1600, y: 900 });
@@ -65,6 +78,23 @@ const PIECES = Object.freeze([
   ...Object.keys(REGIONS).map((tag) => [`the ${tag}`, regionOf(tag)]),
 ]);
 const first = async (make, ctx) => [].concat((await safe("a practice piece", () => make(ctx))) ?? [])[0] ?? null;
+// What the fire steps frame: the two torches and the brazier.
+const FIRES = Object.freeze([TORCH_A, TORCH_B, BRAZIER]);
+// A lantern set down in a region for its step (a plain light, no flame: the fire looks stay on the chamber's fires), and
+// taken up by the next stage.
+const lantern = (tag) => (ctx) => piece(ctx, "AmbientLight", "lantern", [{ ...centre(REGIONS[tag].shape), config: { dim: 20, bright: 8, color: "#ffe2b0" } }]);
+async function noLantern(ctx) {
+  const ids = [...(ctx.scene?.lights ?? [])].filter((l) => l?.flags?.[ID]?.tourPiece === "lantern").map((l) => l.id);
+  if (ids.length) await ctx.scene.deleteEmbeddedDocuments?.("AmbientLight", ids);
+}
+// The camera on `focus` (with the practice tokens when they fit) in the open map, and the hand waiting over it.
+async function framed(hand, ctx, focus) {
+  await fieldBeside(ctx, settingsEdge(), { focus });
+  const p = parking();
+  if (p) await hand.moveTo?.(p, 400);
+}
+// A dialog some step opened, moved to the right edge, off the map it acts on.
+const aside = (app) => { try { app?.setPosition?.(asidePosition(app)); } catch { /* where it is */ } };
 // The inner wall's door (its door segment), else null.
 const door = async (ctx) => [].concat((await safe("the inner wall", () => inner(ctx))) ?? []).find((w) => w.door === 1) ?? null;
 async function setDoor(ctx, ds) {
@@ -100,12 +130,13 @@ async function torchOut(ctx) {
   if (aria?.light?.animation?.type) await aria.update({ "light.animation.type": null });
 }
 
-// Every step starts a new turn from the same cave: no panel left open, the pieces there, Full quality (the cave's looks
+// Every step starts a new turn from the same cave: no panel left open, the pieces there and no lantern, Full quality (the cave's looks
 // are drawn from Balanced up; the layer gives the GM's back when the tour ends), the scene underground and dark, the
 // inner door shut, no rubble on the floor, the crystals plain, Aria and Brute home and unlit, three in the afternoon (the
 // shaft's daylight).
 async function stage(hand, ctx) {
   await freshField(kit, ctx, PIECES);
+  await safe("the lantern", () => noLantern(ctx));
   await fullQuality(ctx);
   await safe("the underground", () => underground(ctx));
   await clearRubble(ctx);
@@ -154,7 +185,8 @@ const SHOW = [
   { kind: "show", say: "Underground maps get their own air, light and life.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
-      // Across the chamber: Aria's room, then Brute's.
+      // The chamber framed, then across it: Aria's room, then Brute's.
+      await framed(hand, ctx, CHAMBER);
       await onField(async () => {
         await lookAt(ctx, { x: 900, y: 850 }, { ms: 900 });
         await hand.pause(1500);
@@ -236,11 +268,13 @@ const SETUP = [
         const pick = await trackDialog(hand, ctx, PICK);
         palette = appOf(pick);
         if (!pick) return;
+        aside(palette);
         await hand.pause(900);
         await hand.click(PICK);
         const yes = await trackDialog(hand, ctx, YES);
         confirm = appOf(yes);
         if (!yes) return;
+        aside(confirm);
         await hand.pause(700);
         // Clear rubble clears the scene on screen: only while that is still the practice scene.
         if (onPractice(ctx) && here(YES)) await hand.click(YES);
@@ -252,18 +286,25 @@ const SETUP = [
     } },
 ];
 
-// An option step: the Caves tab beside the field, the cave staged, where its region is marked when the caption names
-// the region panel (MARKS), then the camera on what the demo shows (`at`) and the demo on the field.
-const opt = (row, field, demo, { at = null, ...more } = {}) => optionStep(TAB, row, field, async (hand, ctx) => {
-  if (!field && MARKS[row]) await marked(hand, ctx, MARKS[row]);
-  if (at) await lookAt(ctx, at);
+// An option step: the Caves tab beside the field, the cave staged, the camera on what the demo shows (`focus`, a box as
+// tour-kit focusBox takes it: its region, the fires), a lantern in its region when it is one the dark would hide
+// (`lit`), where its region is marked when the caption names the region panel (MARKS), then the camera back on the
+// focus (the panel framed it beside itself) and the demo on the field.
+const opt = (row, field, demo, { focus = null, lit = null, ...more } = {}) => optionStep(TAB, row, field, async (hand, ctx) => {
+  if (lit) await safe("the lantern", () => lantern(lit)(ctx));
+  if (!field && MARKS[row]) {
+    await marked(hand, ctx, MARKS[row]);
+    if (focus) await fieldBeside(ctx, settingsEdge(), { focus });
+  }
   await onField(() => demo(hand, ctx));
-}, { stage, ...more });
+}, { stage, ...(focus ? { focus: () => focus } : {}), ...more });
 // Off with a look, then on with a look, then back to what it was.
 const flip = (key, { off = 1800, on = 2200 } = {}) => (hand, ctx) => offOn(hand, ctx, key, (lit) => hand.pause(lit ? on : off));
 // Each value with a look, then back to what it was.
 const through = (key, list, ms = 2200) => (hand, ctx) => each(hand, ctx, key, typeof list === "function" ? list() : list, () => hand.pause(ms));
 const at = (tag) => centre(REGIONS[tag].shape);
+// A region's shape, to frame.
+const area = (tag) => REGIONS[tag].shape;
 // Where a GM marks a region for an effect, as the caption says ("the region's right-click panel → ..."): the effect's
 // practice region, its panel's section and the control showing its kind. (Cobwebs, wet walls, steam and bad air are
 // More's Cavern choice; a region's Holds row shows only on a cavern floor, so the choice is the fallback.)
@@ -314,22 +355,24 @@ const steps = async (hand, doc, dx, n) => {
   }
 };
 
+// (The fungus glows and the lava burns by their own light; the crystals catch the first torch's.)
 const OPTIONS = [
-  opt("caveMist", null, flip("caveMist"), { at: at("mist") }),
-  opt("caveFungus", null, flip("caveFungus"), { at: at("fungus") }),
-  opt("caveCrystals", null, flip("caveCrystals"), { at: at("crystals") }),
-  opt("caveLava", null, flip("caveLava"), { at: at("lava") }),
-  opt("caveWebs", null, flip("caveWebs"), { at: at("webs") }),
-  opt("caveWet", null, flip("caveWet"), { at: at("wet") }),
-  opt("caveSteam", null, flip("caveSteam"), { at: at("steam") }),
-  opt("caveFoul", null, flip("caveFoul"), { at: at("foul") }),
-  opt("caveSoot", null, flip("caveSoot"), { at: TORCH_A }),
+  opt("caveMist", null, flip("caveMist"), { focus: area("mist"), lit: "mist" }),
+  opt("caveFungus", null, flip("caveFungus"), { focus: area("fungus") }),
+  opt("caveCrystals", null, flip("caveCrystals"), { focus: [area("crystals"), TORCH_A] }),
+  opt("caveLava", null, flip("caveLava"), { focus: area("lava") }),
+  opt("caveWebs", null, flip("caveWebs"), { focus: area("webs"), lit: "webs" }),
+  opt("caveWet", null, flip("caveWet"), { focus: area("wet"), lit: "wet" }),
+  opt("caveSteam", null, flip("caveSteam"), { focus: area("steam"), lit: "steam" }),
+  opt("caveFoul", null, flip("caveFoul"), { focus: area("foul"), lit: "foul" }),
+  // Soot on the walls behind the fires.
+  opt("caveSoot", null, flip("caveSoot"), { focus: FIRES }),
   // Encouraged by the scene's own "often" (main.mjs eyeRate); they may still not come in a few seconds.
   opt("caveEyes", null, async (hand, ctx) => {
     if (ctx.scene?.flags?.[ID]?.eyes !== "often") await safe("the eyes", () => ctx.scene.update({ [`flags.${ID}.eyes`]: "often" }));
     await flip("caveEyes", { off: 4000, on: 4000 })(hand, ctx);
-  }),
-  opt("caveMoths", null, flip("caveMoths"), { at: TORCH_A }),
+  }, { focus: CHAMBER }),
+  opt("caveMoths", null, flip("caveMoths"), { focus: FIRES }),
   // Two steps with it off; with it on, eight over the pebbles (two out and back, twice, inside the band and clear of the
   // inner door): a kick is all but certain.
   opt("cavePebbles", null, async (hand, ctx) => {
@@ -340,32 +383,33 @@ const OPTIONS = [
       if (lit) for (let i = 0; i < 2; i++) { await steps(hand, aria, -1, 2); await steps(hand, aria, 1, 2); } else { await steps(hand, aria, -1, 1); await steps(hand, aria, 1, 1); }
       await hand.pause(800);
     });
-  }, { at: at("pebbles") }),
+  }, { focus: area("pebbles") }),
   opt("caveRubble", null, async (hand, ctx) => {
     await caveIn(hand, ctx);
     await hand.pause(1500);
     await flip("caveRubble")(hand, ctx);
-  }, { at: CAVE_AT }),
-  opt("caveSkylight", null, flip("caveSkylight"), { at: at("skylight") }),
+  }, { focus: { x: CAVE_AT.x - 150, y: CAVE_AT.y - 150, w: 300, h: 300 } }),
+  opt("caveSkylight", null, flip("caveSkylight"), { focus: area("skylight") }),
   // A heat haze bends the map: Map distortion on for it, through the layer.
   opt("fireHaze", null, async (hand, ctx) => {
     for (const key of ["mapDistortion", "mapDistortionLocal"]) await ensure(ctx, key);
     await flip("fireHaze")(hand, ctx);
-  }, { at: BRAZIER }),
-  opt("fireSmoke", null, flip("fireSmoke"), { at: BRAZIER }),
-  opt("fireSmoke", "fireSmokeAmount", through("fireSmokeAmount", () => ends("fireSmokeAmount", [0.25, 2])), { at: BRAZIER }),
-  opt("roomSmoke", null, flip("roomSmoke", { off: 2000, on: 3000 }), { at: TORCH_A }),
-  opt("lampEmbers", null, flip("lampEmbers"), { at: BRAZIER }),
-  opt("torchDraft", null, draft("torchDraft"), { at: TORCH_B }),
-  opt("fireSounds", null, flip("fireSounds"), { at: TORCH_A }),
-  opt("fireSounds", "fireVolume", through("fireVolume", [0.3, 2]), { at: TORCH_A }),
+  }, { focus: FIRES }),
+  opt("fireSmoke", null, flip("fireSmoke"), { focus: FIRES }),
+  opt("fireSmoke", "fireSmokeAmount", through("fireSmokeAmount", () => ends("fireSmokeAmount", [0.25, 2])), { focus: FIRES }),
+  opt("roomSmoke", null, flip("roomSmoke", { off: 2000, on: 3000 }), { focus: FIRES }),
+  opt("lampEmbers", null, flip("lampEmbers"), { focus: FIRES }),
+  // The flames leaning toward the opened door and the cave mouth beyond it.
+  opt("torchDraft", null, draft("torchDraft"), { focus: [FIRES, area("mouth")] }),
+  opt("fireSounds", null, flip("fireSounds"), { focus: FIRES }),
+  opt("fireSounds", "fireVolume", through("fireVolume", [0.3, 2]), { focus: FIRES }),
   // Aria holding a torch: her own fire light (main.mjs lightKindOf reads a token's torch light as held).
   opt("fireSounds", "heldFireSounds", async (hand, ctx) => {
     const aria = practiceToken(ctx, "Aria");
     if (aria) await safe("Aria's torch", () => aria.update({ light: { dim: 4, bright: 2, animation: { type: "torch" } } }));
     await flip("heldFireSounds")(hand, ctx);
   }),
-  opt("lampMotes", null, flip("lampMotes"), { at: TORCH_A }),
+  opt("lampMotes", null, flip("lampMotes"), { focus: FIRES }),
   // Brute as a 3x3 giant (a Huge creature's steps shake the ceiling): up three squares with it off, back with it on.
   opt("ceilingDust", null, async (hand, ctx) => {
     const brute = practiceToken(ctx, "Brute");
@@ -376,9 +420,9 @@ const OPTIONS = [
       await safe("Brute's walk", () => walk(brute, 0, lit ? 3 : -3));
       await hand.pause(2200);
     });
-  }, { at: BRUTE_GIANT }),
-  opt("drips", null, flip("drips"), { at: at("drips") }),
-  opt("drafts", null, draft("drafts"), { at: TORCH_B }),
+  }, { focus: { x: BRUTE_GIANT.x - 150, y: BRUTE_GIANT.y - 300, w: 300, h: 600 } }),
+  opt("drips", null, flip("drips"), { focus: area("drips"), lit: "drips" }),
+  opt("drafts", null, draft("drafts"), { focus: [FIRES, area("mouth")] }),
 ];
 
 export const CAVES_STEPS = Object.freeze([...SHOW, ...SETUP, ...OPTIONS].map((step) => Object.freeze(step)));

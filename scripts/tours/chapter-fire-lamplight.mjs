@@ -2,14 +2,18 @@
 // a campfire burning as painted flames; then where a fire is set up (a light's own configuration, the Flames button in
 // the lighting controls for many lights at once, a wall made a window), and every row the chapter claims, each live.
 //
-// The field gets its practice pieces once, by their tags (piece): the three fire lights, the house of walls from the
-// sun chapter (room: a door, a glass window, a roof) and a lamp inside it, whose glow shows through the window by night.
+// The field gets its practice pieces once, by their tags (piece): the three fire lights, the house from the sun chapter
+// (practiceBuilding: painted timber walls, a door, a glass window in the west wall, a painted roof and its roof region)
+// and a lamp inside it, whose glow shows through the window by night. Each step frames what it is about (the fires, or
+// the house); the rose window's daylight is seen from inside (Aria stands in the house and is held, so its roof fades:
+// insideView), its night glow from outside (let go, the roof back). The Flames dialog sits at the right edge, off the
+// fires it sets.
 // What the chapter writes stays on this screen: settings through ctx.set, the hour and weather through ctx.clock, the
 // darkness, the lights' flames and the window on the practice scene. The light and wall configurations are closed
 // without saving. The Flames button sets every light of the scene on screen, so it is pressed only while that is the
 // practice scene. Option steps carry no `say` (their caption is the setting's own).
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, tool, piece, inSheet, room, trackDialog, appOf, showTool, dark, controlsGroup, showField, CLEAR, WINDY } from "./tour-kit.mjs";
+import { here, waitFor, point, tool, piece, inSheet, practiceBuilding, insideView, releaseAll, settingsEdge, fieldBeside, parking, asidePosition, trackDialog, appOf, showTool, dark, controlsGroup, showField, CLEAR, WINDY } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -19,6 +23,9 @@ const FIELD = (key) => `[name="flags.${ID}.${key}"]`;
 // The sun chapter's house (chapter-sun-shadows.mjs): each chapter has a practice scene of its own, so it is built here
 // the same way.
 const HOUSE = Object.freeze({ x: 1700, y: 400, w: 600, h: 400 });
+// The three fires out of doors, as one focus (tour-kit focusBox): the torch, the brazier and the campfire.
+const TORCH = Object.freeze({ x: 1000, y: 600 }), BRAZIER = Object.freeze({ x: 1300, y: 1000 }), CAMPFIRE = Object.freeze({ x: 1700, y: 1100 });
+const FIRES = Object.freeze([TORCH, BRAZIER, CAMPFIRE]);
 // The Flames dialog (main.mjs setFlamesAsk): a DialogV2 prompt whose form has a Fire select.
 const FLAMES = '.application:has(select[name="fireKind"])';
 const APPLY = `${FLAMES} [data-action="ok"]`;
@@ -28,21 +35,31 @@ const { safe, offOn, each } = kit;
 
 // ---- the practice pieces, made once (Back and Replay find them again by their tags)
 const light = (tag, x, y, type, color) => (ctx) => piece(ctx, "AmbientLight", tag, [{ x, y, config: { dim: 20, bright: 10, color, animation: { type } } }]);
-const torch = light("torch", 1000, 600, "torch", "#ff9a40");
-const brazier = light("brazier", 1300, 1000, "fire", "#ff8030");
-const campfire = light("campfire", 1700, 1100, "fire", "#ff7a28");
+const torch = light("torch", TORCH.x, TORCH.y, "torch", "#ff9a40");
+const brazier = light("brazier", BRAZIER.x, BRAZIER.y, "fire", "#ff8030");
+const campfire = light("campfire", CAMPFIRE.x, CAMPFIRE.y, "fire", "#ff7a28");
 const lamp = light("lamp", 2000, 600, "torch", "#ffc070");
-const house = (ctx) => room(ctx, "house", HOUSE, { door: true, window: "glass", roof: true });
+const house = (ctx) => practiceBuilding(ctx, "house", HOUSE, { material: "timber", door: true, window: { side: "w", kind: "glass" }, roof: true });
 async function pieces(ctx) {
   for (const [what, make] of [["the torch", torch], ["the brazier", brazier], ["the campfire", campfire], ["the house", house], ["the lamp", lamp]]) await safe(what, () => make(ctx));
 }
 const first = async (make, ctx) => [].concat((await safe("a practice piece", () => make(ctx))) ?? [])[0] ?? null;
+// The camera on `focus` (with the practice tokens when they fit) in the open map, and the hand waiting over it: for a
+// step that is no option step (those frame through optionStep's focus).
+async function framed(hand, ctx, focus) {
+  await fieldBeside(ctx, settingsEdge(), { focus });
+  const p = parking();
+  if (p) await hand.moveTo?.(p, 400);
+}
 
-// Every step starts a new turn from the same night: the pieces there, every light a plain fire again (so Replay and
-// Back show the setups change them each time), Full quality (flames are not drawn below Balanced; the layer gives the
-// GM's quality back when the tour ends), the practice scene dark, ten at night under a clear sky.
+// Every step starts a new turn from the same night: a workspace a step before left open put away, nobody held (the
+// house's roof back), the pieces there, every light a plain fire again (so Replay and Back show the setups change them
+// each time), Full quality (flames are not drawn below Balanced; the layer gives the GM's quality back when the tour
+// ends), the practice scene dark, ten at night under a clear sky.
 async function stage(hand, ctx) {
   kit.begin(ctx);
+  await kit.windowsBack(ctx);
+  releaseAll();
   await pieces(ctx);
   await plainLights(ctx);
   await fullQuality(ctx);
@@ -65,14 +82,17 @@ async function controlsBack(name) {
   if (!name || globalThis.ui?.controls?.control?.name === name) return;
   try { await globalThis.ui?.controls?.activate?.({ control: name }); } catch { /* where it is */ }
 }
-// The house's window: the glass pane in its east wall (room), else none.
-const windowOf = (walls) => (walls ?? []).find((w) => w.sight === 0 && w.light === 0 && w.move === 20) ?? null;
+// The house's window: the painted glass pane in its west wall (practiceBuilding's window part), else none.
+const windowOf = (built) => built?.parts?.window?.[0] ?? null;
+// The glass the house is built with (the rose window step makes it a rose window).
+const GLASS = "glassWindow";
 
 // ---- the chapter
 const SHOW = [
   { kind: "show", say: "Torches and fires burn as painted flames.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
+      await framed(hand, ctx, [...FIRES, HOUSE]);
       await onField(() => hand.pause(2500));
     } },
 ];
@@ -83,6 +103,8 @@ const SETUP = [
       await stage(hand, ctx);
       const fire = await first(torch, ctx);
       if (!fire) return;
+      // The fires in view beside the configuration (it opens at the right edge).
+      await framed(hand, ctx, FIRES);
       // The configuration previews the light as it changes: the flames show from the first click.
       await inSheet(hand, ctx, fire, { tab: "animation", mine: kit.mine(ctx) }, async (root) => {
         const kind = `${root} .animater-seg[aria-label="Fire"] button[data-seg="lantern"]`;
@@ -100,6 +122,7 @@ const SETUP = [
     show: async (hand, ctx) => {
       await stage(hand, ctx);
       if (!onPractice(ctx)) return;
+      await framed(hand, ctx, FIRES);
       // A GM who hid the button still sees it (the layer gives their choice back after the tour).
       await showTool(ctx, "toolFlames");
       const mine = kit.mine(ctx);
@@ -111,6 +134,8 @@ const SETUP = [
         const el = await trackDialog(hand, ctx, APPLY);
         dialog = appOf(el);
         if (!el) return;
+        // At the right edge, off the fires it is about to set.
+        try { dialog?.setPosition?.(asidePosition(dialog)); } catch { /* where it is */ }
         await chooseIf(hand, `${FLAMES} select[name="fireKind"]`, "brazier");
         await hand.pause(500);
         await chooseIf(hand, `${FLAMES} select[name="sparks"]`, "true");
@@ -127,13 +152,13 @@ const SETUP = [
   { kind: "setup", say: "A wall's configuration can make it a window: this one becomes a rose window, by day and by night.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
-      const { walls } = (await safe("the house", () => house(ctx))) ?? {};
-      const pane = windowOf(walls);
+      const pane = windowOf(await safe("the house", () => house(ctx)));
       if (!pane) return;
+      await framed(hand, ctx, HOUSE);
       // The light through it by day and its glow by night.
       for (const key of ["windowLight", "windowLightLocal", "windowGlow", "windowGlowLocal"]) await ensure(ctx, key);
       // Plain glass first, so Replay shows the change again.
-      if (pane.flags?.[ID]?.window) await safe("the window", () => pane.update({ [`flags.${ID}.window`]: "" }));
+      if (pane.flags?.[ID]?.window !== GLASS) await safe("the window", () => pane.update({ [`flags.${ID}.window`]: GLASS }));
       await inSheet(hand, ctx, pane, { mine: kit.mine(ctx) }, async (root) => {
         const pick = `${root} select${FIELD("window")}`;
         if (!(await waitFor(hand, pick, 10))) return;
@@ -142,24 +167,30 @@ const SETUP = [
         await hand.pause(1200);
       });
       await safe("the window", () => pane.update({ [`flags.${ID}.window`]: "roseWindow" }));
-      // Two in the afternoon, the sun through it; then ten at night, the lamp's glow out of it.
-      await safe("the daylight", () => dark(ctx, 0));
-      ctx.clock({ hour: 14 });
-      await onField(() => hand.pause(2400));
+      // Two in the afternoon, the sun through it onto the floor, seen from inside (Aria in the house and held, its roof
+      // faded); then ten at night, the lamp's glow out of it, seen from outside (let go, the roof back). However the step
+      // ends she is let go while this run is current (the next stage lets go anyway).
+      const mine = kit.mine(ctx);
+      const release = await safe("the inside view", () => insideView(ctx, HOUSE, { hand, ms: 600 }));
+      try {
+        await safe("the daylight", () => dark(ctx, 0));
+        ctx.clock({ hour: 14 });
+        await onField(() => hand.pause(2400));
+      } finally { if (release && mine()) await safe("the practice tokens", () => release({ back: true })); }
       await safe("the darkness", () => dark(ctx, 0.75));
       ctx.clock({ hour: 22 });
       await onField(() => hand.pause(2400));
     } },
 ];
 
-// An option step: the Light tab beside the field, the night staged, then the clock as the demo asks and the demo on the
-// field.
+// An option step: the Light tab beside the field, the night staged, the camera on the three fires, then the clock as the
+// demo asks and the demo on the field.
 // (`mark(hand, ctx)`: where the caption says a GM sets it, shown first.)
 const opt = (row, field, demo, { clock = null, mark = null, ...more } = {}) => optionStep(TAB, row, field, async (hand, ctx) => {
   if (mark) await mark(hand, ctx);
   if (clock) ctx.clock(clock);
   await onField(() => demo(hand, ctx));
-}, { stage, ...more });
+}, { stage, focus: () => FIRES, ...more });
 // Off with a look, then on with a look, then back to what it was.
 const flip = (key, { off = 1800, on = 2200 } = {}) => (hand, ctx) => offOn(hand, ctx, key, (lit) => hand.pause(lit ? on : off));
 // Each value with a look, then back to what it was.
