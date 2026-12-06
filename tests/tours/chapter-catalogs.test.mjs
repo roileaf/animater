@@ -139,7 +139,12 @@ test('its steps run on a fake hand and ctx and only write through ctx', async ()
   assert.equal(w.docs.filter(([, name]) => name === 'Practice scout').length, 1, 'the scout is made once');
   assert.equal(w.made.filter(([type]) => type === 'Wall').length, 1, 'the practice wall is made once');
   assert.deepEqual(w.made.find(([type]) => type === 'Wall')[1].c, [1250, 650, 1250, 1050]);
-  assert.equal(w.made.filter(([type, d]) => type === 'Token' && d.name === 'Practice scout').length, 1, 'the scout token is made once');
+  // The scout's token goes after its demo, as the wolf's does (it stayed below Brute through the last steps): each run
+  // places it afresh (its actor is made once, above) and takes it off again.
+  const scouts = w.made.filter(([type, d]) => type === 'Token' && d.name === 'Practice scout').length;
+  assert.ok(scouts >= 1, 'the scout token is placed');
+  assert.equal(w.deleted.filter((n) => n === 'Practice scout').length, scouts, 'the scout token is taken off after each look');
+  assert.deepEqual(w.made.find(([type]) => type === 'Wall')[1].flags, { animater: { material: 'dressed', age: 0, thick: 0.17 } }, 'the wall is painted');
   assert.ok(w.deleted.filter((n) => n === 'Practice wolf').length >= 2, 'the wolf goes after each look');
   assert.equal(w.loads, 1, 'the catalogs load once');
   assert.ok(w.refreshes > 0, 'lasting looks are refreshed after each lastingMode value');
@@ -429,4 +434,75 @@ test('Replay over a sleeping run: weapon mode and filter both end on the one bas
 
 test('captions', () => {
   assertCaptions(CATALOGS_STEPS);
+});
+
+// Seen live (the user's report): the Weapon effect size hits played under the settings window with the weapon catalog
+// stacked behind it, over the map.
+function withWindows(w) {
+  const instances = w.over.foundry.applications.instances;
+  const wsEl = { style: { visibility: '' } }, setEl = { style: { visibility: '' } };
+  instances.get('animater-workspace').element = wsEl;
+  const settings = { id: 'settings', rendered: true, hasFrame: true, element: setEl, setPosition() {} };
+  instances.set('settings', settings);
+  w.ctx.openSettings = async () => settings;
+  const seen = [];
+  const api = w.game.modules.get('animater').api, preview = api.preview;
+  api.preview = async (r) => { seen.push({ workspace: wsEl.style.visibility, settings: setEl.style.visibility }); return preview(r); };
+  return { wsEl, setEl, seen };
+}
+
+test('Weapon effect size: the hits play with the settings window and the weapon catalog both hidden', async () => {
+  const w = world({ jb2a: false, gmWorkspace: true });
+  const { wsEl, setEl, seen } = withWindows(w);
+  const step = CATALOGS_STEPS.find((s) => s.row === 'weaponScale');
+  const { hand, did } = fakeHand();
+  await withGlobals({ ...w.over, game: w.game, document: w.document }, () => step.show(hand, w.ctx));
+  assert.ok(did.some(([n, sel]) => n === 'click' && /data-page="weapons"/.test(sel)), 'the weapon catalog is opened for it');
+  assert.equal(seen.length, 2, 'a hit after each size');
+  assert.ok(seen.every((v) => v.workspace === 'hidden' && v.settings === 'hidden'), 'no window over the map while a hit plays');
+  assert.equal(wsEl.style.visibility, '', 'the workspace back after the demo');
+  assert.equal(setEl.style.visibility, '', 'the settings back after the demo');
+});
+
+test('a demo about the workspace itself keeps it up; one on the map hides it', async () => {
+  const w = world({ jb2a: false, gmWorkspace: true });
+  const { wsEl } = withWindows(w);
+  const during = [];
+  const step = CATALOGS_STEPS.find((s) => s.row === 'crossoverCatalog');
+  const { hand } = fakeHand();
+  const pause = hand.pause;
+  hand.pause = async (n) => { during.push(wsEl.style.visibility); return pause(n); };
+  await withGlobals({ ...w.over, game: w.game, document: w.document }, () => step.show(hand, w.ctx));
+  assert.ok(during.length > 0 && during.every((v) => v === ''), 'the borrowed pages show in the workspace beside the settings');
+});
+
+test('option steps frame the wall, and the creature a demo places', async () => {
+  const w = world({ jb2a: false });
+  const pans = [];
+  w.over.canvas = { ...w.over.canvas, scene: { id: 'practice' }, animatePan: async (t) => { pans.push(t); }, stage: { scale: { x: 1 } } };
+  w.ctx.scene.grid = { size: 100 };
+  const lasting = CATALOGS_STEPS.find((s) => s.row === 'lastingMode');
+  const { hand } = fakeHand();
+  await withGlobals({ ...w.over, game: w.game, document: w.document, innerWidth: 1600, innerHeight: 900 }, () => lasting.show(hand, w.ctx));
+  assert.ok(pans.length >= 1, 'the camera frames the field');
+  // The scout's square (15, 11) is in what is framed: the box's centre moves below the tokens' row.
+  assert.ok(pans.every((p) => p.y > 850), 'framed down to the scout, not only the tokens');
+});
+
+test('a step clears the notice an earlier step left in the workspace', async () => {
+  const ws = fakeWs({ message: 'Removed from plug & play.' });
+  const w = world({ workspace: ws, gmWorkspace: true });
+  const { hand } = fakeHand();
+  await withGlobals({ ...w.over, game: w.game, document: w.document }, () => bySay(/Filters and search/).show(hand, w.ctx));
+  assert.equal(ws.message, '');
+});
+
+test('catalog previews say JB2A shows their art, and still point at the buttons without it', () => {
+  for (const re of [/Each entry previews/, /Customize copies/]) {
+    const s = bySay(re);
+    assert.equal(s.needs((id) => id === 'jb2a_patreon'), true);
+    assert.equal(s.needs(() => false), false);
+    assert.equal(s.showWithout, true);
+    assert.match(s.without, /JB2A/);
+  }
 });

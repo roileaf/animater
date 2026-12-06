@@ -9,12 +9,21 @@
 // practice scene, which is deleted when the tour ends. Play animation, Reset and Restore are only pointed at. The GM's
 // own workspace, if it was open before the tour, is borrowed: its Customize buttons (which add a draft to it or jump it
 // to the Studio) are then only pointed at.
+//
+// What a step shows on the map is never under a window: an option step first puts away the workspace a step before
+// left open (tour-kit optionShow, windowsBack), frames the practice tokens with the piece its demo plays on (the wall,
+// the wolf's square, the scout's), and its demo then plays with every window hidden, the settings window too, which
+// only peeks back while the hand presses one of its switches (seen live: the Weapon effect size hits played under the
+// settings window and the weapon catalog stacked over the map). Only a demo about the workspace itself (the borrowed
+// pages, the NPC page's own switches) keeps it up.
 import { ID } from "../core/model.mjs";
 import { QUALITY_CHOICES } from "../core/quality.mjs";
 import { PRESETS, LIBRARY } from "../engines/tokenshade/presets.mjs";
 import { SETTINGS_TABS } from "../ui/settings-window.mjs";
 import { catalogNavigation, dndSettingKey, sfSettingKey, dhSettingKey, dsSettingKey } from "../catalogs/shared/catalog-system.mjs";
-import { doc, read, here, waitFor, point, settingsAside, quietly, setting, offAndOn, values, workspaceAt, workspaceOf, WORKSPACE, catalogUi, standIn, previewRecipe, hasJb2a, hasSequencer, onCanvas, aim, creature, statusList } from "./tour-kit.mjs";
+import { JB2A_MODULES } from "../engines/camera/lens-friend-hit.mjs";
+import { WALL_THICK } from "../engines/motion/wall-paint.mjs";
+import { doc, read, here, waitFor, point, optionShow, quietly, setting, offAndOn, values, workspaceAt, workspaceOf, WORKSPACE, catalogUi, standIn, previewRecipe, hasJb2a, hasSequencer, onCanvas, withPeek, aim, creature, statusList } from "./tour-kit.mjs";
 
 const api = () => globalThis.game?.modules?.get?.(ID)?.api;
 const appById = (id) => globalThis.foundry?.applications?.instances?.get?.(id);
@@ -131,14 +140,19 @@ async function keepSearch(ctx, fn) {
 }
 
 // ---- the practice scene
-// A practice wall between Aria and Brute (12.5 squares across), made once.
+// A practice wall between Aria and Brute (12.5 squares across), made once: a painted stone wall (a bare wall draws
+// nothing on the token layer, so the shots stopped at, or stuck in, a wall nobody could see).
 const WALL = [1250, 650, 1250, 1050];
 async function wall(ctx) {
   const there = [...(ctx.scene?.walls ?? [])].find((w) => String(w.c) === String(WALL));
   if (there) return there;
-  const [made] = (await ctx.scene?.createEmbeddedDocuments?.("Wall", [{ c: [...WALL] }])) ?? [];
+  const [made] = (await ctx.scene?.createEmbeddedDocuments?.("Wall", [{ c: [...WALL], flags: { [ID]: { material: "dressed", age: 0, thick: WALL_THICK } } }])) ?? [];
   return made ?? null;
 }
+// What an option step frames beside the settings window with the practice tokens (fieldBeside's focus, scene pixels):
+// the wall between them, and a square a demo puts a creature on.
+const WALL_FOCUS = Object.freeze({ x0: WALL[0], y0: WALL[1], x1: WALL[2], y1: WALL[3] });
+const square = (x, y) => ({ x: x * 100, y: y * 100, w: 100, h: 100 });
 // Token filters and big magic need Full quality on this screen.
 export async function fullQuality(ctx) {
   if (FULL && read("quality") !== FULL) await quietly(ctx, "quality", FULL);
@@ -170,22 +184,26 @@ async function each(hand, ctx, key, list, after) {
 }
 const offOn = (hand, ctx, key, after) => each(hand, ctx, key, [false, true], after);
 
-// An option step: the settings tab beside the field, Aria aiming at Brute, the row's screen switch on, an extra's row
-// on, then the demo on a clear field (only the settings kept up, and the workspace when the demo works in it).
+// An option step: the workspace a step before left open put away (unless this one opens it), the settings tab beside
+// the field with the camera on the practice tokens and the step's `focus` (the wall unless said), Aria aiming at
+// Brute, the row's screen switch on, an extra's row on, the workspace on its page when the step names one, then the
+// demo on a clear field: every window hidden, the settings window peeking back only for the hand's presses. `inWindow`:
+// the demo is the workspace itself (its borrowed pages, the NPC page's switches), kept up beside the settings.
 // A row's screen switch, as the settings window lists it (read when a step runs: the settings window imports the tour).
 const localOf = (row) => SETTINGS_TABS.flatMap((t) => t.rows).find((r) => r.world === row)?.local ?? null;
-const option = (row, field, demo, { tab, explainOnly = false, workspace = null } = {}) => ({
+const option = (row, field, demo, { tab, explainOnly = false, workspace = null, inWindow = false, focus = WALL_FOCUS } = {}) => ({
   kind: "option", row, ...(field ? { field } : {}), ...(explainOnly ? { explainOnly: true } : {}),
   show: async (hand, ctx) => {
     gmWorkspace(ctx);
     nextTurn(ctx);
-    const settings = await settingsAside(ctx, tab);
+    quiet();
+    await optionShow(ctx, tab, { hand, focus, workspace: !!workspace });
     aim(ctx);
     const local = localOf(row);
     if (local && read(local) === false) await quietly(ctx, local, true);
     if (field && read(row) === false) await setting(hand, ctx, row, true);
-    const keep = [settings];
-    if (workspace && (await catalogAt(hand, ctx, workspace))) keep.push(appById("animater-workspace"));
+    const keep = [];
+    if (workspace && (await catalogAt(hand, ctx, workspace)) && inWindow) keep.push(appById("animater-workspace"));
     await onCanvas(() => demo(hand, ctx), { keep: keep.filter(Boolean) });
   },
 });
@@ -193,7 +211,16 @@ const impacts = (row, field, demo, more = {}) => option(row, field, demo, { tab:
 const automation = (row, field, demo, more = {}) => option(row, field, demo, { tab: "automation", ...more });
 
 // ---- the chapter
-const step = (kind, say, run, more = {}) => ({ kind, say, ...more, show: async (hand, ctx) => { gmWorkspace(ctx); nextTurn(ctx); await run(hand, ctx); } });
+// The workspace's notice line cleared as a step begins (the workspace's own studio entry does the same): seen live,
+// "Removed from plug & play." and "Weapon catalog settings updated." stayed on through the steps after the one that
+// said them. Shown at the next draw, which the step's own page click makes.
+function quiet() {
+  const w = workspaceOf();
+  if (w?.message) w.message = "";
+}
+// Catalog previews show JB2A's art: without it, the caption says so (the step still points at the buttons).
+const JB2A_PREVIEW = { needs: (active) => JB2A_MODULES.some((id) => active(id)), showWithout: true, without: "Catalog previews show JB2A's art; turn JB2A on in Manage Modules to see them." };
+const step = (kind, say, run, more = {}) => ({ kind, say, ...more, show: async (hand, ctx) => { gmWorkspace(ctx); nextTurn(ctx); quiet(); await run(hand, ctx); } });
 
 const SHOW = [
   step("show", "Aria casts at Brute and the spell catalog animates it, with no recipe made.", async (hand, ctx) => {
@@ -201,11 +228,12 @@ const SHOW = [
     if (!(await catalogAt(hand, ctx, "spells"))) return;
     await keepSearch(ctx, async () => {
       await fireball(hand);
-      // The workspace tucks itself away while the cast plays; the GM's other windows are hidden.
+      // Every window hidden while the cast plays, the workspace peeking back only for the press (it tucks itself away
+      // as it plays, unless the GM turned that off).
       await onCanvas(async () => {
-        await hand.click(act("preview"));
+        await withPeek(act("preview"), () => hand.click(act("preview")));
         await hand.pause(3000);
-      }, { keep: [appById("animater-workspace")].filter(Boolean) });
+      });
     });
   }, { when: (env) => env.jb2a && env.sequencer }),
   step("show", "Catalog animations take their art from JB2A, played by Sequencer; turn both on in Manage Modules. Here a stand-in plays the same way.", async (hand, ctx) => {
@@ -282,7 +310,7 @@ const SETUP = [
       // A cue Listen started stops with the step.
       for (const audio of doc()?.querySelectorAll?.(`${WORKSPACE} audio`) ?? []) { try { audio.pause?.(); } catch { /* gone */ } }
     }
-  }),
+  }, JB2A_PREVIEW),
   step("setup", "Customize copies the entry into the Studio as your own recipe.", async (hand, ctx) => {
     if (!(await spells(hand, ctx))) return;
     // It saves a recipe and jumps the window to the Studio: in the GM's own workspace, only pointed at.
@@ -290,7 +318,7 @@ const SETUP = [
     await hand.click(act(ui().copy));
     if (await waitFor(hand, ws(".an-studio"))) await hand.pause(2000);
     await workspaceAt(hand, ctx, "spells");
-  }),
+  }, JB2A_PREVIEW),
   step("setup", "Token motion and sounds have their own switches, and a volume.", async (hand, ctx) => {
     if (!(await spells(hand, ctx))) return;
     const u = ui();
@@ -352,10 +380,11 @@ const projectile = () => standIn("projectile", "icons/svg/sword.svg");
 const teleport = () => standIn("teleport", "icons/svg/aura.svg", { subject: "source" });
 const blast = () => standIn("impact", "icons/svg/explosion.svg", { scale: 3 });
 const lookAfter = (hand, recipe, ms = 2200) => async () => { play(recipe()); await hand.pause(ms); };
-// The weapons catalog's first melee entry on the canvas, else a stand-in hit.
+// The weapons catalog's first melee entry on the canvas (the workspace, held hidden for the demo, peeking back only for
+// the press), else a stand-in hit.
 async function weaponHit(hand) {
   if (hasJb2a() && hasSequencer() && here(act("preview"))) {
-    await hand.click(act("preview"));
+    await withPeek(act("preview"), () => hand.click(act("preview")));
   } else play(standIn("impact", "icons/svg/sword.svg"));
   await hand.pause(2400);
 }
@@ -387,7 +416,7 @@ const OPTIONS = [
       const wolf = await creature(ctx, { name: "Practice wolf", x: 13, y: 12 });
       try { await hand.pause(2500); } finally { try { await wolf?.delete?.(); } catch { /* gone with the scene */ } }
     });
-  }),
+  }, { focus: [WALL_FOCUS, square(13, 12)] }),
   impacts("mapDistortion", null, async (hand, ctx) => {
     await fullQuality(ctx);
     await offOn(hand, ctx, "mapDistortion", lookAfter(hand, blast, 2400));
@@ -400,7 +429,7 @@ const OPTIONS = [
     // Melee for the look, and the weapon mode put back however it ends.
     await keepView(ctx, ["weaponMode"], async () => {
       const melee = act("weapon-mode", '[data-mode="melee"]');
-      if (pf2e() && here(melee)) await hand.click(melee);
+      if (pf2e() && here(melee)) await withPeek(melee, () => hand.click(melee));
       await each(hand, ctx, "weaponScale", [0.5, 3], () => weaponHit(hand));
     });
   }, { workspace: "weapons" }),
@@ -412,14 +441,15 @@ const OPTIONS = [
   automation("crossoverCatalog", null, async (hand, ctx) => {
     await offAndOn(hand, ctx, "crossoverCatalog", { off: 1200, on: 1200 });
     await point(hand, ws(systemId() === "sf2e" ? '[data-page^="pf2e-"]' : '[data-page^="sf2e-"]'));
-  }, { workspace: "spells" }),
+  }, { workspace: "spells", inWindow: true }),
   // Shows only in a translated world.
   automation("originalNames", null, (hand, ctx) => offAndOn(hand, ctx, "originalNames", { off: 900, on: 900 }), { explainOnly: true }),
   // Each needs an NPC using an ability: the page's own switch follows the row.
-  automation("npcAbilities", null, (hand, ctx) => offAndOn(hand, ctx, "npcAbilities", { off: 1200, on: 1200 }), { explainOnly: true, workspace: "npc-abilities" }),
-  automation("npcAbilityGuess", null, (hand, ctx) => offAndOn(hand, ctx, "npcAbilityGuess", { off: 1200, on: 1200 }), { explainOnly: true, workspace: "npc-abilities" }),
-  automation("npcStrikeGuess", null, (hand, ctx) => offAndOn(hand, ctx, "npcStrikeGuess", { off: 1200, on: 1200 }), { explainOnly: true, workspace: "npc-abilities" }),
-  // A practice scout frightened, shown under each choice, then the condition taken off again.
+  automation("npcAbilities", null, (hand, ctx) => offAndOn(hand, ctx, "npcAbilities", { off: 1200, on: 1200 }), { explainOnly: true, workspace: "npc-abilities", inWindow: true }),
+  automation("npcAbilityGuess", null, (hand, ctx) => offAndOn(hand, ctx, "npcAbilityGuess", { off: 1200, on: 1200 }), { explainOnly: true, workspace: "npc-abilities", inWindow: true }),
+  automation("npcStrikeGuess", null, (hand, ctx) => offAndOn(hand, ctx, "npcStrikeGuess", { off: 1200, on: 1200 }), { explainOnly: true, workspace: "npc-abilities", inWindow: true }),
+  // A practice scout frightened, shown under each choice, then the condition taken off again and the scout taken off the
+  // field, as the wolf is (seen live: left standing, it stayed below Brute through the last steps).
   automation("lastingMode", null, async (hand, ctx) => {
     await fullQuality(ctx);
     await conditionsOn(ctx);
@@ -436,8 +466,9 @@ const OPTIONS = [
       });
     } finally {
       if (on) { try { await actor.toggleStatusEffect(status, { active: false }); } catch { /* gone with the scene */ } }
+      try { await scout?.delete?.(); } catch { /* gone with the scene */ }
     }
-  }),
+  }, { focus: [WALL_FOCUS, square(15, 11)] }),
   // Needs a lasting spell area placed on the map.
   automation("areaLoopMode", null, (hand, ctx) => values(hand, ctx, "areaLoopMode", choicesOf("areaLoopMode", ["loop", "once", "turn"]), 900), { explainOnly: true }),
   automation("catalogTokenFx", null, async (hand, ctx) => {
