@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FLOOR_COVER, COVER_WAYS, coverPieces, restingCover, stepCover, coverMoving, floorColourOf, colourGap, PART_SPRING, coverWeather, coverAmountOf, coverSway, COVER_BURIED, coverTint, FLOOR_TONES, COVER_TINT, COVER_QUIET } from '../../../scripts/engines/motion/floor-cover.mjs';
+import { FLOOR_COVER, COVER_WAYS, coverPieces, restingCover, stepCover, coverMoving, floorColourOf, colourGap, PART_SPRING, coverWeather, coverAmountOf, coverSway, COVER_BURIED, coverTint, coverColour, FLOOR_TONES, COVER_TINT, COVER_QUIET } from '../../../scripts/engines/motion/floor-cover.mjs';
 import { paintKitPiece } from '../../../scripts/engines/motion/decor-kit.mjs';
 import { DECOR_IDS } from '../../../scripts/engines/motion/decor-paint.mjs';
 import { FLOORS } from '../../../scripts/engines/motion/movement-feel.mjs';
@@ -166,19 +166,22 @@ test("the cover leans toward its floor's colour: the map's own where read, else 
   assert.equal(g, 255, 'its brightest channel kept at full: a tint, not a darkening');
   assert.ok(b < r && r < g, 'a green floor leans it green');
   assert.ok(b >= Math.round(255 * (1 - COVER_TINT)) - 1, 'no further than the tint');
+  assert.deepEqual(coverColour([1, 2, 3], 'grass'), [1, 2, 3]); assert.deepEqual(coverColour(null, 'stone'), FLOOR_TONES.stone);
+  assert.deepEqual(coverColour([1, 2, 3], 'grass', { snow: 0.5 }), FLOOR_TONES.snow, 'under lying snow it leans white');
+  assert.deepEqual(coverColour([1, 2, 3], 'water', { snow: 1 }), [1, 2, 3], 'water takes no snow');
   assert.ok(COVER_QUIET.shadow < 0.22 && COVER_QUIET.alpha < 1, 'quieter than a decoration');
 });
 
 test('grass is drawn as fine blades with no line round them, moss as grain; decorations keep their own look', () => {
   const calls = [];
   const make = (w, h) => ({ width: w, height: h, getContext: () => new Proxy({}, { get: (t, p) => (p in t ? t[p] : p.startsWith('create') ? () => ({ addColorStop() {} }) : (...a) => { calls.push(p); }), set: (t, p, v) => { t[p] = v; return true; } }) });
-  for (const id of ['grass', 'plumes', 'duneGrass', 'moss', 'lichen']) {
+  for (const id of ['grass', 'plumes', 'duneGrass', 'moss', 'lichen', 'fern', 'agave']) {
     calls.length = 0; paintKitPiece(id, 3, 150, { finish: 'rich', blades: true }, make);
     assert.equal(calls.filter((c) => c === 'stroke').length, 0, id + ': no line drawn round it');
     calls.length = 0; paintKitPiece(id, 3, 150, { finish: 'rich' }, make);
     assert.ok(calls.includes('stroke'), id + ': as a decoration it keeps its line');
   }
   const main = read('scripts/main.mjs'), draw = read('scripts/engines/motion/floor-cover-draw.mjs');
-  for (const text of ['const coverPaint = (kind, seed, px, look) => paintKitPiece(kind, seed, px, { finish: "rich", ...look, blades: true }) ?? paintDecor(kind, seed, px, look);', 'paint: coverPaint });', 'list.push({ id: "scene", floor: base, colour, pieces:', 'list.push({ id: f.id, floor: f.floor, still: f.still, colour, pieces:']) assert.ok(main.includes(text), text);
+  for (const text of ['const coverPaint = (kind, seed, px, look) => paintKitPiece(kind, seed, px, { finish: "rich", ...look, blades: true }) ?? paintDecor(kind, seed, px, look);', 'paint: coverPaint });', 'list.push({ id: "scene", floor: base, colour: coverColour(colour, base, weather), pieces:', 'list.push({ id: f.id, floor: f.floor, still: f.still, colour: coverColour(colour, f.floor, weather), pieces:']) assert.ok(main.includes(text), text);
   for (const text of ['const tint = coverTint(field.colour ?? FLOOR_TONES[field.floor]);', 'p.view.tint = tint; p.view.alpha = COVER_QUIET.alpha;', 's.alpha = COVER_QUIET.shadow;']) assert.ok(draw.includes(text), text);
 });

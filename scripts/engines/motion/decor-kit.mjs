@@ -713,6 +713,27 @@ const grainPatch = (g, rng, cx, cy, rx, ry, colours, count, size) => {
 };
 const HAIR = {
   grass(g, s, rng, o) { return hairClump(g, s, rng, o.green); },
+  fern(g, s, rng, o) {
+    // A fern the fine way: fronds arching from one crown, each a hair-thin rib with tiny leaflets down both sides, smaller
+    // toward the tip, dark at the crown and lighter out along it; no line round anything.
+    const a = rng() * 6.28, n = 7, base = hexOf(mix(o.green, '#5a6a48', 0.25));
+    for (let i = 0; i < n; i++) {
+      const t = a + (i / n) * 6.283 + (rng() - 0.5) * 0.35, len = s * (0.66 + rng() * 0.24), bend = (rng() - 0.5) * 0.5, v = varied(base, rng, 1.4), root = mix(v, '#0c0904', 0.32), tip = mix(v, '#e4e0a0', 0.32);
+      const rib = Array.from({ length: 13 }, (_, k) => { const u = (k / 12) * len, tt = t + bend * (k / 12); return [Math.cos(tt) * u, Math.sin(tt) * u, tt]; });
+      for (let k = 1; k < 13; k++) { const [x, y, tt] = rib[k], ll = len * 0.24 * (1 - (k / 13) * 0.75), col = mix(root, tip, k / 12); for (const e of [-1, 1]) hairBlade(g, [x, y], tt + e * (0.85 + rng() * 0.2), ll, s * 0.034, col, mix(col, tip, 0.4), e * 0.3); }
+      hairBlade(g, [0, 0], t, len, s * 0.014, root, tip, bend);
+    }
+    return [];
+  },
+  agave(g, s, rng, o) {
+    // A spiky plant the fine way: a rosette of narrow stiff blades, each lighter toward its point; no line, no inked thorn.
+    const a = rng() * 6.28, col = hexOf(mix('#6a8a6a', '#7a7a62', 0.2));
+    for (const [n, k, off] of [[11, 1, 0], [8, 0.66, 0.3], [5, 0.38, 0.1]]) for (let i = 0; i < n; i++) {
+      const t = a + off + (i / n) * 6.283 + (rng() - 0.5) * 0.16, len = s * 0.8 * k * (0.9 + rng() * 0.15), v = varied(hexOf(shade(col, (1 - k) * 0.2)), rng, 1.3);
+      hairBlade(g, [0, 0], t, len, s * 0.05 * (0.6 + k * 0.4), mix(v, '#0c0904', 0.45), mix(v, '#e6ecc8', 0.4), (rng() - 0.5) * 0.12);
+    }
+    return [];
+  },
   plumes(g, s, rng, o) {
     // Seeding grass: the same fine blades gone straw, with a few feathery heads of tiny grains near their tips.
     const gold = o.season === 'winter' ? '#9a8a62' : o.season === 'spring' ? '#a4a050' : '#b89a52', straw = hexOf(mix(gold, o.green, 0.3)), out = hairClump(g, s, rng, straw, { count: 40, reach: 0.78, width: 0.014 });
@@ -2046,6 +2067,7 @@ const RICH = {
     return [hull];
   },
   fern(g, s, rng, o, pal) {
+    if (o.blades) return HAIR.fern(g, s, rng, o);
     // A fern: fronds arching out from one crown, each a rib with leaflets down both sides growing smaller to its tip.
     const a = rng() * 6.28, out = [circle(0, 0, s * 0.24, 12)], n = 8;
     for (let i = 0; i < n; i++) {
@@ -2057,6 +2079,7 @@ const RICH = {
     return out;
   },
   agave(g, s, rng, o, pal) {
+    if (o.blades) return HAIR.agave(g, s, rng, o);
     // A spiky plant: a rosette of stiff pointed blades, a dark thorn at each tip.
     const a = rng() * 6.28, out = [circle(0, 0, s * 0.24, 12)], col = '#6a8a6a';
     for (const [n, k, off] of [[9, 1, 0], [7, 0.66, 0.35], [5, 0.36, 0.1]]) for (let i = 0; i < n; i++) {
@@ -2685,7 +2708,8 @@ export function paintKitPiece(id, seed, px, look = {}, make = (w, h) => (typeof 
     if (o.wet > 0 && !old?.water) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = `rgba(10,14,18,${0.3 * Math.min(1, o.wet)})`; g.fillRect(0, 0, w, w); g.restore(); }
     // Snow: lying in patches on whatever is there, more of them the more it has snowed. (In the map the snow layer
     // lays its own over standing things and this is asked for none; this is for where there is no such layer.)
-    if (o.snow > 0) { const sr = seeded((seed >>> 0) * 13 + 5), sn = Math.min(1, o.snow); g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = `rgba(196,212,226,${0.2 * sn})`; g.fillRect(0, 0, w, w); g.filter = `blur(${Math.max(1, w * 0.012)}px)`; for (let i = 0, n = Math.round(10 + 70 * sn); i < n; i++) { g.fillStyle = `rgba(242,247,251,${0.5 + 0.4 * sn})`; g.beginPath(); g.ellipse(sr() * w, sr() * w, w * (0.03 + sr() * 0.07), w * (0.02 + sr() * 0.05), sr() * 3, 0, 6.283); g.fill(); } g.filter = 'none'; g.restore(); }
+    if (o.snow > 0) { const sr = seeded((seed >>> 0) * 13 + 5), sn = Math.min(1, o.snow); g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop'; // (Fine blades are too thin to catch the patches: they frost over instead, more as more snow lies.)
+    g.fillStyle = `rgba(214,226,236,${(o.blades ? 0.55 : 0.2) * sn})`; g.fillRect(0, 0, w, w); g.filter = `blur(${Math.max(1, w * 0.012)}px)`; for (let i = 0, n = Math.round(10 + 70 * sn); i < n; i++) { g.fillStyle = `rgba(242,247,251,${0.5 + 0.4 * sn})`; g.beginPath(); g.ellipse(sr() * w, sr() * w, w * (0.03 + sr() * 0.07), w * (0.02 + sr() * 0.05), sr() * 3, 0, 6.283); g.fill(); } g.filter = 'none'; g.restore(); }
   }
   let maps = null; if (raw) { maps = make(w, w); const m = maps.getContext('2d'); m.filter = `blur(${Math.max(0.8, unit * 0.007)}px)`; m.drawImage(raw, 0, 0); m.filter = 'none'; }
   // Its outline filled, for the shadows the engines cast of it (as decor-paint's paintDecor gives every decoration).

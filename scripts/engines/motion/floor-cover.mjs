@@ -190,6 +190,11 @@ export const COVER_QUIET = Object.freeze({ shadow: 0.12, alpha: 0.88 });
  * The tint that pulls a piece toward its floor's colour (pure), as 0xRRGGBB for a sprite's tint (which multiplies): the floor's
  * hue at full brightness, mixed with white by how little it pulls, so the piece takes the floor's hue without going darker.
  */
+/** The colour a field's cover leans toward (pure): its floor's as read off the map, else the usual one; under lying snow, the snow's (water and lava never take snow). */
+export function coverColour(colour, floor, { snow = 0 } = {}) {
+  if (!SNOWLESS.has(floor) && (Number(snow) || 0) >= 0.5) return FLOOR_TONES.snow;
+  return Array.isArray(colour) ? colour : FLOOR_TONES[floor] ?? null;
+}
 export function coverTint(colour, strength = COVER_TINT) {
   if (!Array.isArray(colour) || !(strength > 0)) return 0xffffff;
   const top = Math.max(1, ...colour.slice(0, 3)), k = Math.min(1, strength);
