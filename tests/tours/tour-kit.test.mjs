@@ -602,6 +602,22 @@ test('practiceCreature lets Interrupted through and gives null on any other fail
   } finally { w.restore(); }
 });
 
+test('resetPracticeTokens with animate false puts a pushed token back at once', async () => {
+  const w = fakeWorld();
+  const calls = [];
+  w.scene.updateEmbeddedDocuments = async (...args) => { calls.push(args); };
+  try {
+    w.brute.x = 1550;
+    await resetPracticeTokens(w.ctx, { animate: false });
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0][1], [{ _id: w.brute.id, x: 1500 }]);
+    assert.deepEqual(calls[0][2], { animate: false });
+    calls.length = 0;
+    await resetPracticeTokens(w.ctx);
+    assert.equal(calls[0].length, 2, 'by default no options: the move animates as before');
+  } finally { w.restore(); }
+});
+
 test('resetPracticeTokens puts Aria and Brute back', async () => {
   const w = fakeWorld();
   try {

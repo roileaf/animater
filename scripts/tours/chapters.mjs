@@ -38,6 +38,7 @@ import { FIRE_SMOKE_ICE_STEPS } from "./chapter-fire-smoke-ice.mjs";
 import { GROUND_MARKS_STEPS } from "./chapter-ground-marks.mjs";
 import { ANIMALS_STEPS } from "./chapter-animals.mjs";
 import { MOMENTS_STEPS } from "./chapter-moments.mjs";
+import { ENERGY_BLAST_STEPS } from "./chapter-energy-blast.mjs";
 
 // The sheet and tool surfaces that have no data export of their own, so nothing lists them but this.
 export const SURFACES = Object.freeze([
@@ -168,7 +169,7 @@ export const CHAPTERS = Object.freeze([
 
   // The GM's table tools
   chapter("moments", "table", "Moments and flyovers", "fa-solid fa-hourglass-half", 4, { tools: ["toolMoments"], surfaces: ["panel.moments"] }, MOMENTS_STEPS),
-  chapter("energy-blast", "table", "Energy blast", "fa-solid fa-burst", 4, { rows: ["energyBlast"], tools: ["toolEnergyBlast"], surfaces: ["panel.blast"] }),
+  chapter("energy-blast", "table", "Energy blast", "fa-solid fa-burst", 4, { rows: ["energyBlast"], tools: ["toolEnergyBlast"], surfaces: ["panel.blast"] }, ENERGY_BLAST_STEPS),
   chapter("interface", "table", "Interface and performance", "fa-solid fa-gauge-high", 4, {
     rows: ["quality", "controlButtons", "tuckDuringPlayback", "windowIcons", "sequencerSpeedups"],
   }),

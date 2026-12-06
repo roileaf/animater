@@ -446,8 +446,8 @@ const forget = (key) => {
 const TOUR_FLAGS = Object.freeze(["boss", "bossFallen", "voice", "movementSound", "bloodColor", "breathFrom", "noShadow", "torchHand", "lightAs", "ridingOn"]);
 // Aria and Brute back where the practice scene put them (cutscene-practice-scene.mjs), one square, shown, walking and
 // unlit, with no tour flags: a stage runs this so Back and Replay start from the same field. One update, only of what
-// differs.
-export async function resetPracticeTokens(ctx) {
+// differs. `animate: false` puts them back at once (a token a demo pushed does not slide back across the field).
+export async function resetPracticeTokens(ctx, { animate = true } = {}) {
   const updates = [];
   for (const { name, x, y } of PRACTICE_TOKENS) {
     const doc = tokenNamed(ctx, name);
@@ -461,7 +461,7 @@ export async function resetPracticeTokens(ctx) {
     }
     if (Object.keys(change).length) updates.push({ _id: doc.id, ...change });
   }
-  if (updates.length) await ctx.scene.updateEmbeddedDocuments("Token", updates);
+  if (updates.length) await ctx.scene.updateEmbeddedDocuments("Token", updates, ...(animate ? [] : [{ animate: false }]));
 }
 // The actor type of an npc or a pc in this system.
 export function actorType(kind, systemId) {

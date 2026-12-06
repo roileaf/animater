@@ -18275,6 +18275,9 @@ Hooks.once("ready", () => {
     // What each part of the ambient frame (skyTick) costs over `ms`: [{ part, msPerFrame, worstMs }], worst first.
     skyCost: (ms) => skyCost(ms),
     stopMoments: () => { if (!game.user?.isGM) return false; momentsStopEverywhere(); return true; },
+    // An energy blast set off without the aim ring (GM only): { kind (one of BLAST_TYPES), x, y (scene pixels), squares }, on
+    // every screen on this scene, as the Energy blast button's click sets one off. True when it went off.
+    energyBlast: ({ kind = "fire", x, y, squares = 2 } = {}) => { if (!game.user?.isGM || !canvas?.ready || !blastsOn() || !BLAST_TYPES.some((t) => t.id === kind) || !Number.isFinite(x) || !Number.isFinite(y)) return false; fireBlast({ x, y }, kind, squares * canvas.grid.size); return true; },
     moments: () => clone(MOMENTS),
     creatureShowcase:tokenId=>clone(showcaseTools.snapshot(tokenId)),
     bossEntrance:(tokenId,options)=>showcaseTools.playBoss(tokenId,options),
