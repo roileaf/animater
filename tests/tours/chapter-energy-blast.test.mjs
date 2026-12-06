@@ -314,3 +314,41 @@ test('no step\'s say repeats a hint', () => {
     for (const hint of hints) assert.ok(!plain.includes(hint), `"${plain}" repeats "${hint}"`);
   }
 });
+
+test('the blast dialogs open aside, at the right edge, not over the tokens', async () => {
+  const w = blastWorld();
+  const placed = [];
+  for (const a of [w.pick, w.editor, w.manage, w.confirm]) a.setPosition = (p) => { placed.push([a.id, p]); };
+  try {
+    await run(w);
+    for (const id of ['pick', 'editor', 'manage', 'confirm']) assert.ok(placed.some(([a, p]) => a === id && p.left === 1020 && p.top === 60), `${id} placed aside`);
+  } finally { w.restore(); }
+});
+
+test('the ring is brought in over the map (pointer moves on the view) before the wheel sizes it and the press fires it', async () => {
+  const w = blastWorld();
+  try {
+    await ENERGY_BLAST_STEPS[1].show(w.hand, w.ctx);
+    const events = w.view.dispatched;
+    const firstWheel = events.findIndex((e) => e.type === 'wheel');
+    const moves = events.slice(0, firstWheel).filter((e) => e.type === 'pointermove' && e.buttons === 0);
+    assert.ok(moves.length >= 10, 'moves over the view first');
+    assert.deepEqual([moves.at(-1).clientX, moves.at(-1).clientY], [1300, 850], 'ending on the midpoint');
+    assert.ok(w.fired.some(([aim]) => aim === 'cold'), 'then fired');
+  } finally { w.restore(); }
+});
+
+test('every stage cleans the floor of the marks an earlier blast left, and the option steps frame the tokens and the crate', async () => {
+  const w = blastWorld();
+  const cleared = [], pans = [];
+  w.game.modules.get('animater').api.clearGroundMarks = (o) => { cleared.push(o); };
+  w.canvas.animatePan = async (t) => { pans.push(t); };
+  try {
+    await ENERGY_BLAST_STEPS[0].show(w.hand, w.ctx);
+    await OPTIONS()[0].show(w.hand, w.ctx);
+    assert.equal(cleared.length, 2, 'once a stage');
+    assert.ok(cleared.every((o) => o?.everyone === false), 'on this screen only');
+    // The focus (1000..1800 by 600..900) with the tokens: its middle in the open map, the whole width here.
+    assert.ok(pans.some((p) => p.y === 750 && p.scale > 0), 'framed on the tokens and the crate');
+  } finally { w.restore(); }
+});

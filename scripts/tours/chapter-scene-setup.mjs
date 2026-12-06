@@ -11,7 +11,7 @@
 // saving; the handout dialog is only ever previewed and cancelled, never saved. Option steps carry no `say` (their
 // caption is the setting's own).
 import { ID } from "../core/model.mjs";
-import { read, here, waitFor, point, quietly, tool, animaterControls, piece, openSheet, trackDialog, appOf, showField } from "./tour-kit.mjs";
+import { read, here, waitFor, point, quietly, tool, animaterControls, piece, openSheet, trackDialog, appOf, showField, fieldBeside, settingsEdge, parking } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { tourDemo } from "../shell/tour-demos.mjs";
@@ -20,6 +20,8 @@ import { PRACTICE_FLAG, PRACTICE_OWNER } from "../shell/cutscene-practice-scene.
 const TAB = "scenes";
 const FIELD = (key) => `[name="flags.${ID}.${key}"]`;
 const WALL = Object.freeze([700, 600, 1400, 600]);
+// The wall with a square of ground each side of it, for the camera (tour-kit focusBox: a rect in scene pixels).
+const WALL_VIEW = Object.freeze({ x: WALL[0], y: WALL[1] - 100, width: WALL[2] - WALL[0], height: 200 });
 const HANDOUT = "Practice handout";
 // The handout dialog (main.mjs handoutAsk): a DialogV2 whose content is .animater-handout-ask.
 const ASK = ".application:has(.animater-handout-ask)";
@@ -28,10 +30,14 @@ const PREVIEW = `${ASK} [data-action="preview"]`, CANCEL = `${ASK} [data-action=
 const kit = demoKit("Setting up a scene");
 const { safe, offOn, each } = kit;
 
-// Every step starts a new turn: a cut step's late finally then leaves this one's windows alone.
+// Every step starts a new turn: a cut step's late finally then leaves this one's windows alone. A workspace a step
+// before left open is put away (the show and the setup go through no option step, which would).
 async function stage(hand, ctx) {
   kit.begin(ctx);
+  await kit.windowsBack(ctx);
 }
+// The camera on `focus` (scene pixels) in the open map, beside the settings window while it shows.
+const lookOn = (ctx, focus) => fieldBeside(ctx, settingsEdge(), { focus });
 // Whether this screen shows the practice scene (the arrival plays on whatever map is drawn).
 const onPractice = (ctx) => !!ctx.scene && (globalThis.canvas?.scene ?? ctx.scene)?.id === ctx.scene.id;
 // The arrival overlay ended at once: it takes a press to end it early (main.mjs playArrival).
@@ -39,13 +45,17 @@ function endArrival() {
   try { here(".animater-arrival")?.dispatchEvent?.(new Event("pointerdown")); } catch { /* gone */ }
 }
 // The practice scene arriving again, as the party would see it on being pulled here, and a look. Next, Back or Stop
-// mid-way ends the beat, unless a later step has begun (its own arrival is then the one on screen).
+// mid-way ends the beat, unless a later step has begun (its own arrival is then the one on screen). The hand rests over
+// the field the scene arrives on (its parking spot, the middle of what the camera last framed): seen live, it stayed
+// on the last thing a step had pointed at, or in the screen's corner on a fresh step, pointing at nothing.
 async function arrive(hand, ctx, ms) {
   if (!onPractice(ctx)) return;
   await ensure(ctx, "sceneArrivalLocal");
   const mine = kit.mine(ctx);
   let done = false;
   await onField(async () => {
+    const rest = parking();
+    if (rest) await hand.moveTo?.(rest, 400);
     try {
       tourDemo("arrival", ctx.scene);
       await hand.pause(ms);
@@ -114,12 +124,25 @@ async function painted(ctx) {
   for (const key of ["paintedWalls", "paintedWallsLocal"]) await ensure(ctx, key);
 }
 const paint = (wall, material) => safe("the wall's paint", () => wall.update({ [`flags.${ID}.material`]: material }));
+// `fn` played with the Walls layer active on this screen, where Foundry draws its own wall lines, then the layer the GM
+// had back. Put back only while the Walls layer is still the active one (a later step that chose another is left be),
+// however it ends: a Stop must not leave the GM on the Walls layer. Off a drawn canvas `fn` simply plays.
+export async function onWallsLayer(fn) {
+  const canvas = globalThis.canvas, walls = canvas?.walls, was = canvas?.activeLayer ?? canvas?.tokens;
+  if (!walls?.activate || was === walls) return fn();
+  try { walls.activate(); } catch { return fn(); }
+  try { return await fn(); } finally {
+    if (canvas.activeLayer === walls) { try { (was?.activate ? was : canvas.tokens)?.activate?.(); } catch { /* left where it is */ } }
+  }
+}
 
 // ---- the chapter
 const SHOW = [
   { kind: "show", say: "Each scene can open with its own entrance.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
+      // The field framed (the practice tokens), which also gives the hand its place to rest while the scene arrives.
+      await lookOn(ctx, null);
       await arrivalHere(ctx, "sweep");
       await arrive(hand, ctx, 3200);
     } },
@@ -167,6 +190,8 @@ const SETUP = [
       await painted(ctx);
       const wall = await wallHere(ctx);
       if (!wall) return;
+      // The camera on the wall (its sheet opens aside, at the right edge), so it is seen bare and then brick.
+      await lookOn(ctx, WALL_VIEW);
       // Bare first, so Replay shows it painted again.
       if (wall.flags?.[ID]?.material) await paint(wall, "");
       const mine = kit.mine(ctx);
@@ -219,13 +244,15 @@ const OPTIONS = [
     });
   }),
   // The brick wall, painted and then plain. First where its material is set (the caption's "a wall's own
-  // configuration"): the wall's sheet, its Material pointed at, closed unsaved.
+  // configuration"): the wall's sheet, its Material pointed at, closed unsaved. Off, the wall is as Foundry draws it,
+  // which is only on the Walls layer (on the token layer a wall without paint draws nothing: seen live, the wall simply
+  // vanished, though the caption says such walls "stay as Foundry draws them"), so the Walls layer is shown for that look.
   opt("paintedWalls", null, async (hand, ctx) => {
     const wall = await wallHere(ctx);
     if (wall && wall.flags?.[ID]?.material !== "brick") await paint(wall, "brick");
     await showField(hand, ctx, wall, { tab: null, control: `select${FIELD("material")}`, mine: kit.mine(ctx) });
-    await offOn(hand, ctx, "paintedWalls", (on) => onField(() => hand.pause(on ? 2600 : 2000)));
-  }),
+    await offOn(hand, ctx, "paintedWalls", (on) => onField(() => (on ? hand.pause(2600) : onWallsLayer(() => hand.pause(2400)))));
+  }, { focus: () => WALL_VIEW }),
 ];
 
 export const SCENE_SETUP_STEPS = Object.freeze([...SHOW, ...SETUP, ...OPTIONS].map((step) => Object.freeze(step)));

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chapterById } from '../../scripts/tours/chapters.mjs';
-import { SCENE_SETUP_STEPS } from '../../scripts/tours/chapter-scene-setup.mjs';
+import { SCENE_SETUP_STEPS, onWallsLayer } from '../../scripts/tours/chapter-scene-setup.mjs';
 import { registerTourDemo } from '../../scripts/shell/tour-demos.mjs';
 import { beginTour, endTour } from '../../scripts/shell/tour-session.mjs';
 import { installTourSettings } from '../../scripts/shell/tour-settings.mjs';
@@ -260,5 +260,57 @@ test('the painted walls step shows where a wall is given its material, and the h
     assert.ok(seen.includes(true), 'its Material pointed at while it was open');
     assert.equal(wall.sheet.rendered, false, 'and closed again');
     assert.ok(!did.some(([n, s]) => n === 'choose' && /flags\.animater\.material"/.test(s)), 'never chosen');
+  } finally { w.restore(); }
+});
+
+test('onWallsLayer shows the Walls layer for the look, then gives the GM their layer back, even when cut short', async () => {
+  const was = Object.getOwnPropertyDescriptor(globalThis, 'canvas');
+  const layer = (name) => ({ name, activate() { canvas.activeLayer = this; } });
+  const canvas = { tokens: layer('tokens'), walls: layer('walls'), lighting: layer('lighting') };
+  canvas.activeLayer = canvas.lighting;
+  Object.defineProperty(globalThis, 'canvas', { value: canvas, configurable: true, writable: true });
+  try {
+    let during = null;
+    await onWallsLayer(async () => { during = canvas.activeLayer.name; });
+    assert.equal(during, 'walls', 'the Walls layer while it plays');
+    assert.equal(canvas.activeLayer.name, 'lighting', "the GM's own layer back");
+    await assert.rejects(onWallsLayer(async () => { throw new Interrupted(); }));
+    assert.equal(canvas.activeLayer.name, 'lighting', 'back after a Stop too');
+    // A later step that chose another layer meanwhile is left be.
+    await onWallsLayer(async () => { canvas.tokens.activate(); });
+    assert.equal(canvas.activeLayer.name, 'tokens');
+    // Already on the Walls layer: nothing changes.
+    canvas.walls.activate();
+    await onWallsLayer(async () => {});
+    assert.equal(canvas.activeLayer.name, 'walls');
+  } finally { if (was) Object.defineProperty(globalThis, 'canvas', was); else delete globalThis.canvas; }
+});
+
+test('Painted walls off shows the wall on the Walls layer (as Foundry draws it), on the token layer again after', async () => {
+  const w = sceneWorld();
+  const layer = (name) => ({ name, activate() { globalThis.canvas.activeLayer = this; } });
+  Object.assign(globalThis.canvas, { tokens: layer('tokens'), walls: layer('walls') });
+  globalThis.canvas.activeLayer = globalThis.canvas.tokens;
+  const seen = [];
+  const { hand } = fakeHand();
+  const pause = hand.pause;
+  hand.pause = async (...a) => { seen.push([w.values.paintedWalls, globalThis.canvas.activeLayer.name]); return pause(...a); };
+  try {
+    await OPTIONS().find((s) => s.row === 'paintedWalls').show(hand, w.ctx);
+    assert.ok(seen.some(([on, l]) => on === false && l === 'walls'), 'off: the Walls layer');
+    assert.ok(seen.some(([on, l]) => on === true && l === 'tokens'), 'on: the token layer');
+    assert.equal(globalThis.canvas.activeLayer.name, 'tokens', 'left on the token layer');
+  } finally { w.restore(); }
+});
+
+test('the scene arriving has the hand resting over the field, not where a step left it', async () => {
+  const w = sceneWorld();
+  globalThis.canvas.animatePan = async () => {};
+  const { hand, did } = fakeHand();
+  try {
+    await SCENE_SETUP_STEPS[0].show(hand, w.ctx);
+    const moves = did.filter(([n]) => n === 'moveTo');
+    assert.ok(moves.length, 'the hand moved');
+    assert.equal(moves.at(-1)[1].y, 450, "to the framed field's middle");
   } finally { w.restore(); }
 });

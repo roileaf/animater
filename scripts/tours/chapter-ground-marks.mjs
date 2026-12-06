@@ -17,7 +17,7 @@
 // the layer. The Tidy up palette gets a closer with the runner before its press (its clear's message is muted on the
 // practice scene, tour-local.mjs), and is pressed only on the practice scene, never over a palette the GM has open.
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, tool, animaterControls, showTools, frame, spot, onPractice, api, piece, dialogOpen, practiceToken, selectOnly, releaseAll, offAndOn, values, setting, showMarking, showField, RAIN } from "./tour-kit.mjs";
+import { here, waitFor, point, tool, animaterControls, showTools, frame, spot, onPractice, api, piece, dialogOpen, practiceToken, selectOnly, releaseAll, offAndOn, values, setting, showMarking, showField, fieldBeside, settingsEdge, cleanFloor, RAIN } from "./tour-kit.mjs";
 import { demoKit, onField, ensure } from "./tour-demo.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
 import { optionFor } from "./tour-options.mjs";
@@ -49,8 +49,8 @@ const START = Object.freeze([4, 1]);
 const SCORCH = Object.freeze([6, 5]), FROST = Object.freeze([9, 5]), REACT = SCORCH;
 const HEARD = Object.freeze([[3, 5], [4, 4], [5, 5]]);
 const TRAILS = Object.freeze([[1, 8], [8, 9], [18, 10]]);
-// The camera's views: the floors, the pond, the marks, the trails, the steps region.
-const VIEW = Object.freeze({ floors: [14.5, 2, 0.55], pond: [24, 2, 0.8], marks: [7.5, 4, 0.8], trails: [4.5, 8, 0.8], steps: [10.5, 13.5, 0.8] });
+// The show and setup steps' views (a square and a zoom): the floors and the marks. Option steps frame their own focus.
+const VIEW = Object.freeze({ floors: [14.5, 2, 0.55], marks: [7.5, 4, 0.8] });
 
 // A rectangle of squares (col, row its top left; w by h), in scene pixels.
 function area(col, row, w, h) {
@@ -58,6 +58,23 @@ function area(col, row, w, h) {
   return { type: "rectangle", x: a.x - half, y: a.y - half, width: w * SIZE(), height: h * SIZE() };
 }
 const floorSquare = (kind) => [STRIP.left + 2 * FLOORS.indexOf(kind), STRIP.top];
+// What each option step's demo plays on, in scene pixels, for the camera (optionFor's `focus`: framed with the practice
+// tokens beside the settings window, or alone when that would be too small, tour-kit fieldFrame). Seen live: the camera
+// stayed on the whole field beside the window, so Aria walked round a floor under the window or the calendar at 35 px,
+// the pond was half under the window, and the spells' marks played where nobody looked.
+const FOCUS = Object.freeze({
+  // The show's two marks, a reaction's spot and the heard steps beside them.
+  marks: () => area(2, 3, 9, 4),
+  floor: (kind) => () => area(...floorSquare(kind), 2, 2),
+  pond: () => area(DEEP.left, DEEP.top, DEEP.w, DEEP.h),
+  trails: () => area(1, 8, 8, 3),
+  steps: () => area(STEPS_AT.left, STEPS_AT.top, STEPS_AT.w, STEPS_AT.h),
+});
+// Most movement demos walk, fly or burrow on the dirt.
+const DIRT = FOCUS.floor("dirt");
+// The camera on `focus` in the open map (beside the settings window while it shows, the whole width while a demo holds
+// it hidden), for a show or setup step.
+const lookOn = (ctx, focus) => fieldBeside(ctx, settingsEdge(), { focus });
 const floorFlags = (kind) => (kind === "water" ? kindFlags("water") : { ...kindFlags("ground"), floor: kind });
 // The steps region: grass with its own list of steps, on the bloodied one; the demo moves it on to burnt (its own
 // "Burnt" step, else ash, else the first look that burns).
@@ -117,9 +134,12 @@ async function swimOut(hand, ctx, kind) {
   await walk(hand, ctx, t, [c + 1, r + 1], { action: "swim", ms: 1800 });
   await hand.pause(1200);
 }
-// Down into the dirt, along under it, and up again.
+// Down into the dirt, along under it, and up again. The play is noted (dug): the holes a burrow leaves are the
+// engine's own, kept on this screen or with the scene, and the next stage takes them away.
+const dug = new WeakSet();
 async function burrow(hand, ctx) {
   const [c, r] = floorSquare("dirt"), t = aria(ctx);
+  dug.add(ctx);
   await walk(hand, ctx, t, [c, r], { place: true });
   await walk(hand, ctx, t, [c, r], { action: "burrow", elevation: -5, ms: 900 });
   await walk(hand, ctx, t, [c + 1, r + 1], { action: "burrow", elevation: -5, ms: 1200 });
@@ -200,20 +220,28 @@ async function tidyClear(hand, ctx, mine) {
 const selected = new WeakSet();
 
 // Every step starts a new turn: no palette or selection a cut step left (its finally runs late and no longer counts as
-// current), then, on the practice scene, Full quality and the screen switches the show and setup need (ground marks and
-// movement effects on this screen, movement effects for everyone) through the layer, the marks left on this screen
-// cleared, the pieces made or found, the steps region on its blood step, the scene dry
-// and without old tracks, Aria on her start (walking, on the ground, shown), a quiet summer afternoon and the camera on
-// `view`. False off the practice scene.
+// current), no workspace a step before left open, then, on the practice scene, Full quality and the screen switches the
+// show and setup need (ground marks and movement effects on this screen, movement effects for everyone) through the
+// layer, the floor clean (tour-kit cleanFloor: the marks and prints left on this screen, and any blood), the burrow holes
+// an earlier step dug taken away (seen live: a hole from the burrowing steps sat in the heard footsteps steps), the
+// pieces made or found, the steps region on its blood step, the scene dry and without old tracks, Aria on her start
+// (walking, on the ground, shown), a quiet summer afternoon and the camera on `view` (none for an option step: its focus
+// frames it). False off the practice scene.
 async function stage(hand, ctx, view = VIEW.floors) {
   kit.begin(ctx);
   if (asked.has(ctx)) await shutDialogs();
   if (selected.has(ctx)) { selected.delete(ctx); releaseAll(); }
+  await kit.windowsBack(ctx);
   if (!onPractice(ctx)) return false;
   await fullQuality(ctx);
   for (const key of ["groundMarksLocal", "movementFeelLocal", "movementFeel"]) await ensure(ctx, key);
   // This screen only (everyone: false sends nothing), and only while it shows the practice scene.
-  if (onPractice(ctx)) { try { api()?.clearGroundMarks?.({ everyone: false }); } catch (error) { kit.quiet("the marks cleared", error); } }
+  if (onPractice(ctx)) await cleanFloor(ctx);
+  // The rubble clear takes the burrow holes (main.mjs clearRubble): the scene on screen, so only on the practice scene.
+  if (onPractice(ctx) && (dug.has(ctx) || ctx.scene?.flags?.[ID]?.burrowHoles !== undefined)) {
+    dug.delete(ctx);
+    try { await api()?.debug?.clearRubble?.(); } catch (error) { kit.quiet("the burrow holes cleared", error); }
+  }
   const { steps } = await field(ctx);
   if (steps && steps.flags?.[ID]?.step !== BLOOD) await safe("the steps region", () => steps.update({ [`flags.${ID}.step`]: BLOOD, [`flags.${ID}.stepAt`]: null }));
   await sceneBack(ctx);
@@ -221,7 +249,7 @@ async function stage(hand, ctx, view = VIEW.floors) {
   const want = { x: p.x - half, y: p.y - half, movementAction: "walk", elevation: 0, hidden: false };
   if (t && Object.entries(want).some(([k, v]) => (t[k] ?? (k === "elevation" ? 0 : undefined)) !== v)) await safe("Aria on her start", () => t.update(want, { animate: false }));
   ctx.clock({ hour: 13, season: "summer", weather: null, ground: { wet: 0, snow: 0 } });
-  await frame(ctx, ...view);
+  if (view) await frame(ctx, ...view);
   return true;
 }
 // A show or setup step: staged, then `look(hand, ctx, mine)`. Off the practice scene the caption still gets its moment.
@@ -230,12 +258,13 @@ const step = (kind, say, look, view) => ({ kind, say,
     if (!(await stage(hand, ctx, view))) return hand.pause(2500);
     await look(hand, ctx, kit.mine(ctx));
   } });
-// An option step on the Ground & tracks tab: staged, the screen switch on, then the demo on the field (the GM's windows
-// out of the way, the settings kept), framed on `view`. Off the practice scene the caption still gets its moment.
-const option = optionFor({ tab: "ground", locals: LOCAL, stage: (hand, ctx) => stage(hand, ctx) });
-const opt = (row, field, demo, { view, ...more } = {}) => option(row, field, async (hand, ctx) => {
+// An option step on the Ground & tracks tab: staged, the screen switch on, the camera on its `focus` (FOCUS: what the
+// demo plays on, framed beside the settings window by optionStep, after the stage), then the demo on the field with every
+// window over it hidden, the settings window too (onField: it comes back for each press on a row). Off the practice
+// scene the caption still gets its moment.
+const option = optionFor({ tab: "ground", locals: LOCAL, stage: (hand, ctx) => stage(hand, ctx, null) });
+const opt = (row, field, demo, more = {}) => option(row, field, async (hand, ctx) => {
   if (!onPractice(ctx)) return hand.pause(2500);
-  if (view) await frame(ctx, ...view);
   await onField(() => demo(hand, ctx, kit.mine(ctx)));
 }, more);
 // A switch on with a look (`on()`), off with another (`off()`), then back on unless it was off to start with.
@@ -254,7 +283,8 @@ const SHOW = [
     await hand.pause(900);
     mark(ctx, FROST, "cold");
     await hand.pause(1500);
-    await frame(ctx, ...VIEW.floors);
+    // Close on the mud, so the prints crossing it can be seen (at the whole strip's zoom they were a few specks).
+    await lookOn(ctx, FOCUS.floor("mud")());
     await round(hand, ctx, "mud");
   }), VIEW.marks),
 ];
@@ -282,19 +312,19 @@ const OPTIONS = [
   opt("groundMarks", null, (hand, ctx) => offOn(hand, ctx, "groundMarks", async (on) => {
     if (on) mark(ctx, SCORCH, "fire");
     await hand.pause(on ? 2200 : 1800);
-  }), { view: VIEW.marks }),
+  }), { focus: FOCUS.marks }),
   // Minutes can't be shown in seconds: the setting is changed beside a fresh mark.
   opt("groundMarks", "groundMarkMinutes", async (hand, ctx) => {
     mark(ctx, SCORCH, "fire");
     await values(hand, ctx, "groundMarkMinutes", [1, 60]);
-  }, { view: VIEW.marks, explainOnly: true }),
+  }, { focus: FOCUS.marks, explainOnly: true }),
   // Off: fire, then frost on the same spot, and nothing happens; on, the same hisses out in smoke.
   opt("elementReactions", null, (hand, ctx) => offOn(hand, ctx, "elementReactions", async () => {
     mark(ctx, REACT, "fire");
     await hand.pause(900);
     mark(ctx, REACT, "cold");
     await hand.pause(1600);
-  }), { view: VIEW.marks }),
+  }), { focus: FOCUS.marks }),
   // Frost on the grass is ice underfoot: icy prints across it; off, the grass's own prints back.
   opt("marksChangeFloor", null, (hand, ctx) => {
     const [c, r] = floorSquare("grass");
@@ -303,15 +333,15 @@ const OPTIONS = [
       await hand.pause(800);
       await round(hand, ctx, "grass");
     }, () => round(hand, ctx, "grass"));
-  }),
+  }, { focus: FOCUS.floor("grass") }),
   // First where a scene's floor is set (the caption's "Set each scene's floor in its configuration"): Scene
   // configuration → Animater → Floor, pointed at, closed unsaved.
   opt("movementFeel", null, async (hand, ctx, mine) => {
     await showField(hand, ctx, ctx.scene, { control: [`[data-scene-row="floor"] select`, `[data-scene-row="floor"]`], mine });
     await onThenOff(hand, ctx, "movementFeel", () => round(hand, ctx, "dirt"), () => round(hand, ctx, "dirt"));
-  }),
-  opt("movementFeel", "stepKickAmount", (hand, ctx) => each(hand, ctx, "stepKickAmount", [0, 1.5], () => round(hand, ctx, "dirt"))),
-  opt("movementFeel", "trackedPrints", (hand, ctx) => offOn(hand, ctx, "trackedPrints", () => across(hand, ctx, "mud", "stone"))),
+  }, { focus: DIRT }),
+  opt("movementFeel", "stepKickAmount", (hand, ctx) => each(hand, ctx, "stepKickAmount", [0, 1.5], () => round(hand, ctx, "dirt")), { focus: DIRT }),
+  opt("movementFeel", "trackedPrints", (hand, ctx) => offOn(hand, ctx, "trackedPrints", () => across(hand, ctx, "mud", "stone")), { focus: () => [FOCUS.floor("mud")(), FOCUS.floor("stone")()] }),
   // Rain on the practice scene itself (what the setting reads) and in the sky; dry again however it ends.
   opt("movementFeel", "weatherOnGround", async (hand, ctx, mine) => {
     try {
@@ -322,31 +352,31 @@ const OPTIONS = [
       // After a Stop the clock refuses (and the tour drops it anyway).
       if (mine()) { await sceneBack(ctx); try { ctx.clock({ weather: null }); } catch { /* stopped */ } }
     }
-  }),
-  opt("movementFeel", "walkedPathHighlight", (hand, ctx) => each(hand, ctx, "walkedPathHighlight", ["hide", "off", "fade"], () => round(hand, ctx, "dirt"))),
-  opt("movementFeel", "flightDust", (hand, ctx) => offOn(hand, ctx, "flightDust", () => fly(hand, ctx))),
+  }, { focus: DIRT }),
+  opt("movementFeel", "walkedPathHighlight", (hand, ctx) => each(hand, ctx, "walkedPathHighlight", ["hide", "off", "fade"], () => round(hand, ctx, "dirt")), { focus: DIRT }),
+  opt("movementFeel", "flightDust", (hand, ctx) => offOn(hand, ctx, "flightDust", () => fly(hand, ctx)), { focus: DIRT }),
   // Stealth is a matter of who perceives what: the GM sees everything, so it is shown on a hidden walk, not proven.
-  opt("movementFeel", "movementStealth", (hand, ctx, mine) => unseen(ctx, mine, () => offOn(hand, ctx, "movementStealth", () => round(hand, ctx, "dirt", { hidden: true }))), { explainOnly: true }),
+  opt("movementFeel", "movementStealth", (hand, ctx, mine) => unseen(ctx, mine, () => offOn(hand, ctx, "movementStealth", () => round(hand, ctx, "dirt", { hidden: true }))), { focus: DIRT, explainOnly: true }),
   ...footprints.map(([key, kind]) => opt("movementFeel", key, (hand, ctx) => each(hand, ctx, key, [2, 0], async () => {
     await round(hand, ctx, kind);
     await hand.pause(2500);
-  }))),
-  opt("movementFeel", "swimWakeSeconds", (hand, ctx) => each(hand, ctx, "swimWakeSeconds", [0.5, 0], async () => { await swim(hand, ctx, 0); await swim(hand, ctx, -5); }), { view: VIEW.pond }),
-  opt("movementFeel", "underwaterBubbleSeconds", (hand, ctx) => each(hand, ctx, "underwaterBubbleSeconds", [0.5, 0], async () => { await swim(hand, ctx, 0); await swim(hand, ctx, -5); }), { view: VIEW.pond }),
+  }), { focus: FOCUS.floor(kind) })),
+  opt("movementFeel", "swimWakeSeconds", (hand, ctx) => each(hand, ctx, "swimWakeSeconds", [0.5, 0], async () => { await swim(hand, ctx, 0); await swim(hand, ctx, -5); }), { focus: FOCUS.pond }),
+  opt("movementFeel", "underwaterBubbleSeconds", (hand, ctx) => each(hand, ctx, "underwaterBubbleSeconds", [0.5, 0], async () => { await swim(hand, ctx, 0); await swim(hand, ctx, -5); }), { focus: FOCUS.pond }),
   opt("movementFeel", "underwaterLooks", async (hand, ctx) => {
     await under(hand, ctx);
     await offOn(hand, ctx, "underwaterLooks", () => hand.pause(1800));
-  }, { view: VIEW.pond }),
+  }, { focus: FOCUS.pond }),
   opt("movementFeel", "underwaterOpacity", async (hand, ctx) => {
     await under(hand, ctx);
     await each(hand, ctx, "underwaterOpacity", [0.1, 0.8], () => hand.pause(1800));
-  }, { view: VIEW.pond }),
-  opt("movementFeel", "swimOutOnLand", (hand, ctx) => offOn(hand, ctx, "swimOutOnLand", () => swimOut(hand, ctx, "grass")), { view: VIEW.pond }),
-  opt("movementFeel", "dripAfterSwimming", (hand, ctx) => offOn(hand, ctx, "dripAfterSwimming", () => swimOut(hand, ctx, "stone")), { view: VIEW.pond }),
-  opt("movementFeel", "burrowTrailSeconds", (hand, ctx) => each(hand, ctx, "burrowTrailSeconds", [1, 0], () => burrow(hand, ctx))),
+  }, { focus: FOCUS.pond }),
+  opt("movementFeel", "swimOutOnLand", (hand, ctx) => offOn(hand, ctx, "swimOutOnLand", () => swimOut(hand, ctx, "grass")), { focus: () => [FOCUS.pond(), FOCUS.floor("grass")()] }),
+  opt("movementFeel", "dripAfterSwimming", (hand, ctx) => offOn(hand, ctx, "dripAfterSwimming", () => swimOut(hand, ctx, "stone")), { focus: () => [FOCUS.pond(), FOCUS.floor("stone")()] }),
+  opt("movementFeel", "burrowTrailSeconds", (hand, ctx) => each(hand, ctx, "burrowTrailSeconds", [1, 0], () => burrow(hand, ctx)), { focus: DIRT }),
   // 0 hides every path under the floor; at the usual -10 a burrow 5 down still shows.
-  opt("movementFeel", "burrowTrailDepth", (hand, ctx) => each(hand, ctx, "burrowTrailDepth", [0, -10], () => burrow(hand, ctx))),
-  opt("movementFeel", "burrowHoles", (hand, ctx) => offOn(hand, ctx, "burrowHoles", () => burrow(hand, ctx))),
+  opt("movementFeel", "burrowTrailDepth", (hand, ctx) => each(hand, ctx, "burrowTrailDepth", [0, -10], () => burrow(hand, ctx)), { focus: DIRT }),
+  opt("movementFeel", "burrowHoles", (hand, ctx) => offOn(hand, ctx, "burrowHoles", () => burrow(hand, ctx)), { focus: DIRT }),
   // The caption's Clear rubble button in the Animater controls: shown (through the layer), its Tidy up group pointed at,
   // nothing pressed.
   opt("movementFeel", "burrowHolesStay", async (hand, ctx) => {
@@ -354,8 +384,8 @@ const OPTIONS = [
     await animaterControls(hand, "animaterTidy");
     if (await point(hand, tool("animaterTidy"))) await hand.pause(900);
     await offOn(hand, ctx, "burrowHolesStay", () => burrow(hand, ctx));
-  }),
-  opt("movementFeel", "burrowSink", (hand, ctx) => offOn(hand, ctx, "burrowSink", () => burrow(hand, ctx))),
+  }, { focus: DIRT }),
+  opt("movementFeel", "burrowSink", (hand, ctx) => offOn(hand, ctx, "burrowSink", () => burrow(hand, ctx)), { focus: DIRT }),
   // Brute selected and Aria hidden: as Brute, her walk gives nothing away; perceiving everything, it shows.
   opt("movementGmPerception", null, async (hand, ctx, mine) => {
     selected.add(ctx);
@@ -363,15 +393,15 @@ const OPTIONS = [
       selectOnly(brute(ctx));
       await unseen(ctx, mine, () => each(hand, ctx, "movementGmPerception", ["token", "all"], () => round(hand, ctx, "dirt", { hidden: true })));
     } finally { if (mine()) { selected.delete(ctx); releaseAll(); } }
-  }),
+  }, { focus: DIRT }),
   // Sneaking is a system's own action, which the tour does not take.
   opt("quietSneaking", null, (hand, ctx) => offAndOn(hand, ctx, "quietSneaking"), { explainOnly: true }),
   // Three heard steps, then off (they go) and on with three more.
   opt("heardSteps", null, async (hand, ctx) => {
     await heard(hand, ctx);
     await offOn(hand, ctx, "heardSteps", async (on) => { if (on) await heard(hand, ctx); else await hand.pause(1500); });
-  }, { view: VIEW.marks }),
-  opt("heardSteps", "heardStepsPlace", (hand, ctx) => each(hand, ctx, "heardStepsPlace", ["vague", "exact"], (value) => heard(hand, ctx, { vague: value === "vague" })), { view: VIEW.marks }),
+  }, { focus: FOCUS.marks }),
+  opt("heardSteps", "heardStepsPlace", (hand, ctx) => each(hand, ctx, "heardStepsPlace", ["vague", "exact"], (value) => heard(hand, ctx, { vague: value === "vague" })), { focus: FOCUS.marks }),
   // Three trails written to the practice scene for the GM's eyes, off and on, then the scene's old tracks off again.
   opt("oldTracks", null, async (hand, ctx, mine) => {
     try {
@@ -381,18 +411,20 @@ const OPTIONS = [
       await hand.pause(1500);
       await offAndOn(hand, ctx, "oldTracks");
     } finally { if (mine()) await sceneFlags(ctx, { [`flags.${ID}.oldTracks`]: "off" }); }
-  }, { view: VIEW.trails }),
+  }, { focus: FOCUS.trails }),
   // The region bloodied, then burnt, then the switch off and on.
   // First where the GM moves it (the caption's "its panel's Steps"): the steps region's panel, its Steps section, the
   // step it is on pointed at.
   opt("regionSteps", null, async (hand, ctx) => {
     const steps = [...(ctx.scene?.regions ?? [])].find((r) => r?.flags?.[ID]?.tourPiece === "steps") ?? null;
-    await showMarking(hand, ctx, steps, { section: "steps", control: [".an-rp-steps button.an-rp-on", ".an-rp-steps"], mine: kit.mine(ctx) });
+    // The camera on the region beside where its panel docks (showMarking's `at`), not under the panel.
+    const box = FOCUS.steps(), at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await showMarking(hand, ctx, steps, { section: "steps", control: [".an-rp-steps button.an-rp-on", ".an-rp-steps"], at, mine: kit.mine(ctx) });
     await hand.pause(1800);
     if (steps && onPractice(ctx)) await safe("the steps region burnt", () => steps.update({ [`flags.${ID}.step`]: BURNT, [`flags.${ID}.stepAt`]: null }));
     await hand.pause(2500);
     await offAndOn(hand, ctx, "regionSteps");
-  }, { view: VIEW.steps }),
+  }, { focus: FOCUS.steps }),
 ];
 
 export const GROUND_MARKS_STEPS = Object.freeze([...SHOW, ...SETUP, ...OPTIONS].map((s) => Object.freeze(s)));

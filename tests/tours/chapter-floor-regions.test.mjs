@@ -222,3 +222,13 @@ test('both switches are set through ctx.set', async () => {
 test("no step's say repeats a setting hint", () => {
   assertCaptions(FLOOR_REGIONS_STEPS);
 });
+
+test('the hand is over the Floor regions button before it presses it (pointed at, then clicked)', async () => {
+  const w = floorWorld();
+  try {
+    await FLOOR_REGIONS_STEPS[0].show(w.hand, w.ctx);
+    const press = w.did.findIndex(([n]) => n === 'press'), click = w.did.findIndex(([n, s]) => n === 'click' && s === TOOL);
+    assert.ok(press >= 0 && click > press, 'a press over the button, then its click');
+    assert.ok(w.did.slice(0, press).some(([n]) => n === 'moveTo'), 'the hand went there first');
+  } finally { w.restore(); }
+});

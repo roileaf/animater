@@ -317,3 +317,36 @@ test('optionFor makes optionStep steps on its tab, turning the chapter\'s screen
     assert.equal(explained.field, 'f');
   } finally { w.restore(); }
 });
+
+test('an option step frames what its demo plays on (its floor, the pond), the tokens left out when they would make it small', async () => {
+  const w = groundWorld();
+  const width = Object.getOwnPropertyDescriptor(globalThis, 'innerWidth');
+  Object.defineProperty(globalThis, 'innerWidth', { value: 900, configurable: true, writable: true });
+  const pans = [];
+  w.canvas.animatePan = async (t) => { pans.push(t); };
+  try {
+    await OPTIONS().find((s) => s.field === 'movementFootprintMudSeconds').show(w.hand, w.ctx);
+    // The mud is squares 18-19 of row 0: (2100, 200) to (2300, 400) on the scene with its padding.
+    assert.ok(pans.some((p) => p.x === 2200 && p.y === 300), 'the camera on the mud');
+    pans.length = 0;
+    await OPTIONS().find((s) => s.field === 'underwaterOpacity').show(w.hand, w.ctx);
+    assert.ok(pans.some((p) => p.x === 3000 && p.y === 400), 'the camera on the deep pond');
+  } finally {
+    if (width) Object.defineProperty(globalThis, 'innerWidth', width); else delete globalThis.innerWidth;
+    w.restore();
+  }
+});
+
+test('the stage takes away the burrow holes a burrowing step dug, through the rubble clear, only on the practice scene', async () => {
+  const w = groundWorld();
+  let cleared = 0;
+  w.game.modules.get('animater').api.debug.clearRubble = () => { cleared++; return true; };
+  try {
+    await OPTIONS().find((s) => s.field === 'burrowHoles').show(w.hand, w.ctx);
+    assert.equal(cleared, 0, 'nothing dug before it');
+    await OPTIONS().find((s) => s.row === 'heardSteps' && !s.field).show(w.hand, w.ctx);
+    assert.equal(cleared, 1, 'the next stage clears the holes');
+    await OPTIONS().find((s) => s.field === 'heardStepsPlace').show(w.hand, w.ctx);
+    assert.equal(cleared, 1, 'once');
+  } finally { w.restore(); }
+});

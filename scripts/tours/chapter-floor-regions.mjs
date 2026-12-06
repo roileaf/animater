@@ -11,7 +11,7 @@
 // pointed at only (it downloads a model after the GM agrees). Option steps carry no `say` (their caption is the
 // setting's own).
 import { here, waitFor, point, tool, animaterControls, showTool, onCanvas } from "./tour-kit.mjs";
-import { demoKit, clickIf, chooseIf, ensure } from "./tour-demo.mjs";
+import { demoKit, clickIf, chooseIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 
 const TAB = "ground";
@@ -69,6 +69,8 @@ async function clearMade(ctx) {
 async function stage(hand, ctx) {
   kit.begin(ctx);
   await shutOurs(ctx);
+  // A workspace a step before left open put away (the show and the setup go through no option step, which would).
+  await kit.windowsBack(ctx);
   const ready = await practiceMap(hand, ctx);
   await clearMade(ctx);
   return ready;
@@ -92,6 +94,10 @@ async function openFloors(hand, ctx) {
     pressed.add(ctx);
     ctx.track?.({ close: () => shutFloors(floorsApp()) });
   }
+  // The hand shows the button the caption names before the press (point: scrolled out from under anything over the
+  // controls, a calendar widget there, and the hand kept off it if it stays covered). Seen live, the button was pressed
+  // with the hand left in the screen's corner, and the window simply came.
+  await point(hand, tool(FLOORS));
   if (!(await clickIf(hand, tool(FLOORS)))) return null;
   // It reads the map first: a moment.
   const el = await waitFor(hand, ROOT, 60);
@@ -158,13 +164,14 @@ const SETUP = [
 
 // An option step: the Ground tab beside the field, the turn staged, then the switch off and on with the Animater
 // controls open: the button comes and goes with it, and is pointed at while it shows. The controls draw again when
-// either switch changes, so they are opened again for each look.
+// either switch changes, so they are opened again for each look. The settings window is held hidden meanwhile (onField:
+// it comes back for each press on its switch), so the controls and the map are clear while the button comes and goes.
 const look = (hand) => async (lit) => {
   await animaterControls(hand, lit ? FLOORS : "animaterWeather");
   if (lit && here(tool(FLOORS))) await point(hand, tool(FLOORS));
   await hand.pause(lit ? 2000 : 1600);
 };
-const opt = (row, field, demo) => optionStep(TAB, row, field, demo, { stage });
+const opt = (row, field, demo) => optionStep(TAB, row, field, (hand, ctx) => onField(() => demo(hand, ctx)), { stage });
 
 const OPTIONS = [
   // The button needs its own screen's switch too: a GM who hid it still sees it come and go.

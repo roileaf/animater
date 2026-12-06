@@ -12,7 +12,7 @@
 import { ID } from "../core/model.mjs";
 import { kindFlags } from "../ui/region-panel-model.mjs";
 import { waterKindFlags } from "../engines/motion/region-steps.mjs";
-import { here, waitFor, point, piece, inSheet, resetPracticeTokens, panelOn, freshField, openSection, panelSeg, panelSwitch, panelChoose, appOpen, closeApp, PANEL, CLEAR } from "./tour-kit.mjs";
+import { here, waitFor, point, piece, inSheet, resetPracticeTokens, panelOn, freshField, openSection, panelSeg, panelSwitch, panelChoose, appOpen, closeApp, walkTo, lookAt, mapSpan, panelDock, panelWidth, settingsEdge, PANEL, CLEAR } from "./tour-kit.mjs";
 import { demoKit, clickIf } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 
@@ -69,8 +69,24 @@ async function staged(hand, ctx) {
   await safe("the practice tokens", () => resetPracticeTokens(ctx));
   ctx.clock({ hour: 11, weather: CLEAR });
 }
-// A region's panel (tour-kit panelOn) with the camera on the region first, since the panel opens by it on screen.
-const onPanel = (hand, ctx, doc, made, look) => panelOn(hand, ctx, doc, { mine: kit.mine(ctx), at: centre(made.shape) }, look);
+// The zoom that fits `shape` (scene pixels) whole in the open map left of where the region panel docks (tour-kit
+// panelDock), with a square of margin round it, never past full size (pure but for the screen). lookAt keeps the zoom it
+// has unless given one: seen live, the yard framed at the chapter's starting zoom reached in under the panel all the
+// same, and the stage was a sliver at the edge.
+export function panelZoom(shape, { right = panelDock(settingsEdge(), panelWidth()), h = globalThis.innerHeight ?? 900 } = {}) {
+  const { start, end } = mapSpan(right);
+  return Math.min(1, (0.85 * Math.max(200, end - start)) / (shape.width + 200), (0.7 * h) / (shape.height + 200));
+}
+// A region's panel (tour-kit panelOn) with the camera on the region first, since the panel opens by it on screen: framed
+// whole beside where the panel docks (panelZoom; `view`, a shape round more than the region, when the step is about its
+// surroundings too: the jetty with the water under it), then the panel opened there.
+const onPanel = async (hand, ctx, doc, made, look, view = made.shape) => {
+  // (Framed here, so panelOn is given no `at` of its own: it would pan again to the same spot.)
+  if (doc) await lookAt(ctx, centre(view), { panel: true, scale: panelZoom(view) });
+  return panelOn(hand, ctx, doc, { mine: kit.mine(ctx) }, look);
+};
+// The jetty with the inlet it stands out over, framed together: the posts and the rails are in the water.
+const PIER_VIEW = Object.freeze(rect(300, 950, 600, 650));
 // A choice's options as the panel drew them, else none.
 const optionsOf = (sel) => [...(here(sel)?.options ?? [])].map((o) => o.value);
 
@@ -107,7 +123,12 @@ const SETUP = [
   { kind: "setup", say: "Ground picks what the floor is made of and paints it over the map.",
     show: async (hand, ctx) => {
       await staged(hand, ctx);
-      await onPanel(hand, ctx, await first(yard, ctx), YARD, async () => {
+      // The practice scene paints its regions' floors (floorTextures "on"), so the yard comes painted already and the
+      // switch would take the paint away. Unpainted here first (the next stage puts it back as made), the floor picked
+      // shows only once the switch paints it.
+      const doc = await first(yard, ctx);
+      if (doc && doc.flags?.[ID]?.texture !== "off") await safe("the yard unpainted", () => doc.update({ [`flags.${ID}.texture`]: "off" }));
+      await onPanel(hand, ctx, doc, YARD, async () => {
         if (!(await openSection(hand, "ground"))) return;
         // Cobbles where the list has them, else its first floor of its own ("From the scene" is the empty one).
         const sel = `${PANEL} select[aria-label="Floor"]`, list = optionsOf(sel);
@@ -126,7 +147,7 @@ const SETUP = [
         await hand.pause(1200);
         await panelSwitch(hand, "Posts");
         await hand.pause(1800);
-      });
+      }, PIER_VIEW);
     } },
   { kind: "setup", say: "Steps are the states a region moves through, rain-soaked or trampled; Edit steps opens their full list.",
     show: async (hand, ctx) => {
@@ -148,6 +169,9 @@ const SETUP = [
   { kind: "setup", say: "Look gives every creature inside a Tokenshade look, and More softens the region's edge.",
     show: async (hand, ctx) => {
       await staged(hand, ctx);
+      // A creature inside for the look to show on: Aria walks into the yard (the next stage puts her back). Seen live,
+      // she stood outside it and the look was chosen with nobody to wear it.
+      await walkTo(hand, ctx, "Aria", centre(YARD.shape), 600);
       await onPanel(hand, ctx, await first(yard, ctx), YARD, async () => {
         if (!(await openSection(hand, "look"))) return;
         // The first look the GM's Tokenshade offers ("None" is the empty one); none offered, only the list is shown.
@@ -190,7 +214,8 @@ const OPTIONS = [
       if (await waitFor(hand, hint, 10)) await point(hand, hint);
       await hand.pause(1600);
     }));
-  }, { stage: staged }),
+    // The yard whose sheet the hint is read from, framed beside the settings window (its sheet opens aside, over it).
+  }, { stage: staged, focus: () => YARD.shape }),
 ];
 
 export const REGION_PANEL_STEPS = Object.freeze([...SHOW, ...SETUP, ...OPTIONS].map((step) => Object.freeze(step)));

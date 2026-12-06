@@ -293,3 +293,47 @@ test("regionPanelOpens goes back to the user's value", async () => {
 test("no step's say repeats a setting hint", () => {
   assertCaptions(REGION_PANEL_STEPS);
 });
+
+test('panelZoom fits a region whole in the open map left of the docked panel, never past full size', async () => {
+  const { panelZoom } = await import('../../scripts/tours/chapter-region-panel.mjs');
+  assert.equal(panelZoom({ width: 600, height: 400 }, { right: 1276, h: 900 }), 1, 'the yard on a wide screen: full size');
+  assert.ok(Math.abs(panelZoom({ width: 600, height: 650 }, { right: 1276, h: 900 }) - (0.7 * 900) / 850) < 1e-9, 'the pier, by its height');
+  assert.ok(Math.abs(panelZoom({ width: 600, height: 400 }, { right: 700, h: 900 }) - (0.85 * 700) / 800) < 1e-9, 'beside the settings window, by its width');
+});
+
+test('each panel step frames its region with a zoom of its own before the panel opens, the pier with its water', async () => {
+  const w = panelWorld();
+  const pans = [];
+  globalThis.canvas.animatePan = async (t) => { pans.push(t); };
+  try {
+    for (const s of SETUPS()) await s.show(w.hand, w.ctx);
+    assert.equal(pans.length, SETUPS().length, 'one pan a step: panelOn is not asked to pan again');
+    for (const p of pans) assert.ok(p.scale > 0 && p.scale <= 1, 'a zoom is given');
+    // The deck step is centred on the jetty and the inlet together (300..900 by 950..1600), not on the jetty alone.
+    assert.equal(pans[2].y, 950 + 650 / 2);
+  } finally { w.restore(); }
+});
+
+test('the Ground step unpaints the yard first (the practice scene paints every floor), so its switch paints the floor picked', async () => {
+  const w = panelWorld();
+  try {
+    await REGION_PANEL_STEPS[0].show(w.hand, w.ctx);
+    const yard = w.region('yard'), was = yard.update, textures = [];
+    yard.update = async function (c) { if (`flags.animater.texture` in c) textures.push(c['flags.animater.texture']); return was.call(this, c); };
+    await SETUPS()[1].show(w.hand, w.ctx);
+    assert.deepEqual(textures, ['off', 'on'], 'unpainted, then painted by the switch');
+    await SETUPS()[2].show(w.hand, w.ctx);
+    assert.equal(textures.at(-1), '', 'the next stage puts it back as made');
+  } finally { w.restore(); }
+});
+
+test('the Look step walks Aria into the yard, so the look has a creature to show on', async () => {
+  const w = panelWorld();
+  try {
+    await SETUPS()[4].show(w.hand, w.ctx);
+    const inside = w.aria.updates.find((c) => c.x === 550 && c.y === 450);
+    assert.ok(inside, "Aria's centre on the yard's centre (600, 500)");
+    await SETUPS()[5].show(w.hand, w.ctx);
+    assert.deepEqual([w.aria.x, w.aria.y], [1000, 800], 'and the next stage puts her back');
+  } finally { w.restore(); }
+});
