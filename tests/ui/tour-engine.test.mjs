@@ -282,3 +282,35 @@ test("an aborted signal ends the tour and runs cleanup (the editor closing under
     assert.equal(late.cleaned.length, 1, "already aborted: ends at once");
   } finally { t.dom.restore(); }
 });
+
+test("Next and Stop wake a pause under way: the cut step's finally runs at once, not when its pause would end", async () => {
+  const order = [];
+  const t = start([
+    { say: "One", show: async (hand) => { try { await hand.pause(60000); } finally { order.push("one cut"); } } },
+    { say: "Two", show: async (hand) => { try { await hand.pause(60000); } finally { order.push("two cut"); } } },
+  ], { cleanup: () => { order.push("cleanup"); } });
+  try {
+    await settle();
+    t.button("next").disabled = false; t.button("next").click(); await settle();
+    assert.deepEqual(order, ["one cut"], "Next woke step one's pause");
+    const at = Date.now();
+    t.button("stop").click(); await t.done; await settle();
+    assert.ok(Date.now() - at < 1000, "Stop did not wait for the pause");
+    assert.deepEqual(order.slice().sort(), ["cleanup", "one cut", "two cut"]);
+  } finally { t.dom.restore(); }
+});
+
+test("a pause asked for after the step was cut throws at once", async () => {
+  let thrown = null;
+  const t = start([{ say: "One", show: async (hand) => {
+    try { await hand.pause(60000); } finally {
+      const at = Date.now();
+      try { await hand.pause(60000); } catch (e) { thrown = [e instanceof Interrupted, Date.now() - at < 1000]; }
+    }
+  } }]);
+  try {
+    await settle();
+    t.button("stop").click(); await t.done; await settle();
+    assert.deepEqual(thrown, [true, true]);
+  } finally { t.dom.restore(); }
+});

@@ -22,8 +22,12 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
 
   let run = 0, ended = false, finish, how = "stopped";
   const done = new Promise((r) => { finish = r; });
+  // Pauses under way, woken when the run changes (Next, Back, Replay, Stop): a cut step throws Interrupted at once, so
+  // its finally runs while the tour is still on, not seconds after Stop.
+  const sleepers = new Set();
+  const bump = () => { run++; for (const wake of [...sleepers]) wake(); return run; };
   // Only Next on the last step passes "finished"; everything else (Stop, Esc, a click outside, an abort event) stops.
-  const end = (result) => { if (ended) return; ended = true; how = result === "finished" ? "finished" : "stopped"; run++; finish(); };
+  const end = (result) => { if (ended) return; ended = true; how = result === "finished" ? "finished" : "stopped"; bump(); finish(); };
   const onPointer = (e) => { if (e.isTrusted && !caption.contains(e.target)) end(); };
   // Foundry's KeyboardManager listens on window in the bubble phase, and its "dismiss" binding
   // closes the window. This capture listener on window runs before it, so Esc only ends the tour.
@@ -55,7 +59,15 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
     let extra = {};
     const check = () => { if (id !== run) throw new Interrupted(); };
     const setDown = (on) => { if (on) cursor.classList.add("is-down"); else cursor.classList.remove("is-down"); };
-    const pause = async (ms) => { await wait(ms); check(); };
+    const pause = async (ms) => {
+      check();
+      await new Promise((resolve) => {
+        const wake = () => { clearTimeout(timer); sleepers.delete(wake); resolve(); };
+        const timer = setTimeout(wake, ms);
+        sleepers.add(wake);
+      });
+      check();
+    };
     const moveTo = async (p, ms = 1100) => { check(); place(p, ms); await pause(ms + 120); };
     const press = async () => { setDown(true); await pause(220); setDown(false); };
     const click = async (selector) => {
@@ -133,7 +145,7 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
   const snapshots = [];
   let index = 0;
   const go = async (i, { replay = false } = {}) => {
-    const id = ++run;
+    const id = bump();
     index = i;
     if (replay || snapshots[i]) restore(snapshots[i]); else snapshots[i] = snapshot();
     caption.innerHTML = `<span class="an-tour-step">Step ${i + 1} of ${steps.length}</span><span class="an-tour-text">${steps[i].say}</span><span class="an-tour-nav"><button type="button" data-tour="back" ${i === 0 ? "disabled" : ""}>‹ Back</button><button type="button" data-tour="replay" title="Show this step again">↺</button><button type="button" data-tour="next" class="is-primary" disabled title="Available once this step has been shown">${i === steps.length - 1 ? "Finish" : "Next ›"}</button><button type="button" data-tour="stop" title="Stop the guide">✕</button></span>`;

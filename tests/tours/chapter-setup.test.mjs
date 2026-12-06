@@ -112,16 +112,33 @@ function interrupting(ms) {
 const fxStep = SETUP_STEPS.find((s) => /Tokenshade filters/.test(s.say));
 const ownStep = SETUP_STEPS.find((s) => /Your own recipes/.test(s.say));
 
-test('stopped between the two presses, a switch is flipped back (an even number of clicks)', async () => {
-  for (const [step, ms, re] of [[fxStep, 900, /catalogTokenFx/], [ownStep, 1200, /data-action="automation"/]]) {
+const SWITCHES = [[fxStep, 900, /catalogTokenFx/, 'catalogTokenFx'], [ownStep, 1200, /data-action="automation"/, 'automatic']];
+
+test('cut by Next or Back between the two presses, the switch goes back through the layer, never by a click', async () => {
+  for (const [step, ms, re, key] of SWITCHES) {
     const w = world();
     const { hand, did } = interrupting(ms);
     await withGlobals(w.over, () => assert.rejects(step.show(hand, w.ctx), Interrupted));
-    const byHand = did.filter(([n, sel]) => n === 'click' && re.test(sel)).length;
-    const plain = w.plain.filter((sel) => re.test(sel)).length;
-    assert.equal(byHand, 1, 'one press before the stop');
-    assert.equal(plain, 1, 'flipped back with a plain click');
-    assert.equal((byHand + plain) % 2, 0);
+    assert.equal(did.filter(([n, sel]) => n === 'click' && re.test(sel)).length, 1, 'one press before the cut');
+    assert.equal(w.plain.filter((sel) => re.test(sel)).length, 0, 'no plain click flips it back');
+    assert.deepEqual(w.sets.at(-1), [key, true], 'the value it started from, through ctx.set');
+    assert.equal(w.direct.length, 0, 'nothing reaches game.settings.set');
+  }
+});
+
+test('stopped between the two presses after the layer is gone, nothing is written and nothing is clicked', async () => {
+  // Stop: the session has ended by the time the finally runs, so ctx.set throws (tour-chapter's alive guard) and a
+  // click on the GM's own workspace would save for real.
+  for (const [step, ms, re] of SWITCHES) {
+    const w = world();
+    const { hand } = interrupting(ms);
+    let touring = true;
+    const set = w.ctx.set;
+    w.ctx.set = async (...a) => { if (!touring) throw new Interrupted(); return set(...a); };
+    hand.pause = ((pause) => async (t) => { if (t === ms) { touring = false; throw new Interrupted(); } return pause(t); })(hand.pause);
+    await withGlobals(w.over, () => assert.rejects(step.show(hand, w.ctx), Interrupted));
+    assert.equal(w.plain.filter((sel) => re.test(sel)).length, 0, 'no plain click');
+    assert.equal(w.direct.length, 0, 'no game.settings.set');
   }
 });
 

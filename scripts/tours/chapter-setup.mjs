@@ -7,7 +7,7 @@
 // so it is only pointed at.
 import { ID } from "../core/model.mjs";
 import { starterRecipes } from "../core/presets.mjs";
-import { here, waitFor, point, workspaceAt, WORKSPACE, onCanvas } from "./tour-kit.mjs";
+import { here, waitFor, point, read, quietly, workspaceAt, workspaceOf, WORKSPACE, onCanvas } from "./tour-kit.mjs";
 
 const api = () => globalThis.game?.modules?.get?.(ID)?.api;
 const appById = (id) => globalThis.foundry?.applications?.instances?.get?.(id);
@@ -26,9 +26,12 @@ async function press(hand, selector) {
   await point(hand, selector);
   return false;
 }
-// A switch pressed off, a look, then back on. Next, Back or Stop between the presses (Interrupted out of a pause)
-// flips it back at once, with a plain click: the hand is interrupted by then.
-async function twice(hand, selector, ms) {
+// A switch pressed off, a look, then back on. Next, Back or Stop between the presses (Interrupted out of a pause) puts
+// its setting (`key`) back through the settings layer, never with a click: after Stop the layer is gone, and a click on
+// the GM's own workspace would save the flip for real. After Stop ctx.set throws, and the layer has put the real value
+// back already.
+async function twice(hand, ctx, selector, key, ms) {
+  const was = read(key);
   let clicks = 0;
   try {
     if (await press(hand, selector)) clicks++;
@@ -36,9 +39,11 @@ async function twice(hand, selector, ms) {
     if (await press(hand, selector)) clicks++;
     await hand.pause(ms);
   } finally {
-    if (clicks % 2) {
-      const el = here(selector);
-      if (el && !el.disabled) { try { el.click?.(); } catch { /* the tour's settings layer restores it */ } }
+    if (clicks % 2 && was !== undefined) {
+      try {
+        await quietly(ctx, key, was);
+        workspaceOf()?.render?.();
+      } catch { /* stopped: the layer restores it */ }
     }
   }
 }
@@ -94,11 +99,11 @@ const SETUP = [
   }),
   step("setup", "Tokenshade filters and FXMaster scene effects can join catalog animations, each with its own switch.", async (hand, ctx) => {
     if (!(await setupPage(hand, ctx))) return;
-    for (const key of ["catalogTokenFx", "catalogSceneFx"]) await twice(hand, fx(key), 900);
+    for (const key of ["catalogTokenFx", "catalogSceneFx"]) await twice(hand, ctx, fx(key), key, 900);
   }),
   step("setup", "Your own recipes can play automatically too, beside the catalogs.", async (hand, ctx) => {
     if (!(await setupPage(hand, ctx))) return;
-    await twice(hand, at('[data-action="automation"]'), 1200);
+    await twice(hand, ctx, at('[data-action="automation"]'), "automatic", 1200);
   }),
 ];
 
