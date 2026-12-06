@@ -6,7 +6,7 @@ import { FIRE_SMOKE_ICE_STEPS } from '../../scripts/tours/chapter-fire-smoke-ice
 import { chapterSteps } from '../../scripts/shell/tour-chapter.mjs';
 import { fireRoundDue, fireNextLast } from '../../scripts/engines/props/fire-rounds.mjs';
 import { fakeWorld } from '../helpers/tour-world.mjs';
-import { fakeHand, fakeCanvas, assertCaptions, assertNoForbidden } from '../helpers/tour-chapter-checks.mjs';
+import { fakeHand, fakeCanvas, assertCaptions, assertNoForbidden, pressesWhile } from '../helpers/tour-chapter-checks.mjs';
 
 const PANEL = '.an-region-panel';
 const NEVER = /data-edges="model"|data-own-add|data-own-art|savePrefab|dropPrefab|placePrefab|animater-breakable-(all|none)/;
@@ -245,4 +245,26 @@ test('the hearth configuration is with the runner before it draws: a Stop mid-re
     assert.equal(sheet.rendered, false, 'the hearth configuration closed');
     await run.catch(() => {});
   } finally { w.restore(); }
+});
+
+test('each scene fire switch a caption names is shown where it is set: Scene configuration, Animater tab, its row', async () => {
+  for (const [i, key] of [[1, 'fireSpreads'], [2, 'fireBurnRounds'], [3, 'smokeFills'], [7, 'coldFreezes']]) {
+    const w = fireWorld();
+    try {
+      const sheet = { id: 'SceneConfig-practice', rendered: false, async render() { sheet.rendered = true; return sheet; }, async close() { sheet.rendered = false; } };
+      w.sheets.push(sheet);
+      w.scene.sheet = sheet;
+      const asked = [];
+      const query = globalThis.document.querySelector;
+      globalThis.document.querySelector = (sel) => { asked.push(sel); return query(sel); };
+      const seen = pressesWhile(w.hand, () => sheet.rendered);
+      await FIRE_SMOKE_ICE_STEPS[i].show(w.hand, w.ctx);
+      assert.ok(asked.some((s) => s === `[id="${sheet.id}"] [data-scene-row="${key}"]`), `${key}: its row looked for`);
+      assert.ok(seen.includes(true), `${key}: the hand pressed while the scene configuration was open`);
+      assert.ok(w.did.some(([n, s]) => n === 'click' && s === `[id="${sheet.id}"] nav [data-tab="animater"]`), `${key}: on the Animater tab`);
+      assert.ok(!w.did.some(([n, s]) => ['click', 'tick', 'choose'].includes(n) && String(s).includes('data-scene-row')), `${key}: the row is never changed`);
+      assert.equal(sheet.rendered, false, `${key}: closed unsaved`);
+      assert.ok(w.tracked.length >= 1, `${key}: the sheet goes to the runner`);
+    } finally { w.restore(); }
+  }
 });

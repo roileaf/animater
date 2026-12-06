@@ -19,7 +19,7 @@
 // (its box ticked in the form only; the light's flag is written on the practice light itself); the region panel saves
 // Burns on the practice field, which every stage puts back.
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, frame, spot, onPractice, api, piece, inSheet, shut, revealTab, practiceRoom, practiceProp, panelOn, freshField, openSection, panelSwitch, PRACTICE_ROOM } from "./tour-kit.mjs";
+import { here, waitFor, point, frame, spot, onPractice, api, piece, inSheet, showField, shut, revealTab, practiceRoom, practiceProp, panelOn, freshField, openSection, panelSwitch, PRACTICE_ROOM } from "./tour-kit.mjs";
 import { demoKit, onField } from "./tour-demo.mjs";
 import { kindFlags } from "../ui/region-panel-model.mjs";
 import { waterKindFlags } from "../engines/motion/region-steps.mjs";
@@ -105,6 +105,15 @@ function keepSheet(ctx, doc) {
   ctx.track?.({ close: async () => { try { await sheet.close?.(); } catch { /* closed */ } } });
 }
 
+// Where a fire switch is set, as its caption names it: the practice scene's configuration, Animater tab, "Breaking, fire
+// and ice", the hand on the switch's row, then closed unsaved (the stage has the switches on, so the rows under Fire
+// spreads show).
+async function sceneRow(hand, ctx, key, mine) {
+  if (!onPractice(ctx)) return;
+  keepSheet(ctx, ctx.scene);
+  await showField(hand, ctx, ctx.scene, { control: `[data-scene-row="${key}"]`, mine });
+}
+
 // Every step starts a new turn: no region panel or sheet a cut step left (its finally runs late and no longer counts as
 // current), then, on the practice scene, the fire switches on (`flags` over them), the room and pieces made or found,
 // the door shut, the hearth not smoking, the field's Burns off, nothing burning, broken, smoking or frozen, and the
@@ -141,32 +150,42 @@ const SHOW = [
 ];
 
 const SETUP = [
-  step("setup", "With <b>Fire spreads</b> off a fire stays where it started; on, it spreads round by round.", (hand, ctx, { props }) => onField(async () => {
-    await sceneFlags(ctx, { fireSpreads: false });
-    await light(hand, ctx, props.crate1);
-    await rounds(hand, ctx, 2);
-    await mend(ctx);
-    await sceneFlags(ctx, { fireSpreads: true });
-    await light(hand, ctx, props.crate1);
-    await rounds(hand, ctx, 3);
-  })),
-  step("setup", "<b>Fires burn for</b> sets how many rounds before what burns is charred.", (hand, ctx, { props }) => onField(async () => {
-    // The engine only lengthens a burn (burnRoundsOf: below the 3-round default counts as the default), so the short
-    // run is the default, charred by round 4, and the long one still burns at round 4.
-    await sceneFlags(ctx, { fireBurnRounds: null });
-    await light(hand, ctx, props.crate1);
-    await rounds(hand, ctx, 4);
-    await mend(ctx);
-    await sceneFlags(ctx, { fireBurnRounds: 8 });
-    await light(hand, ctx, props.crate1);
-    await rounds(hand, ctx, 4);
-  })),
-  step("setup", "Smoke fills a closed room, then drains out of an open door.", (hand, ctx, { walls, props }) => onField(async () => {
-    await light(hand, ctx, props.crate2);
-    await rounds(hand, ctx, 4);
-    if (walls.door && onPractice(ctx)) await safe("the door open", () => walls.door.update({ ds: 1 }));
-    await rounds(hand, ctx, 3);
-  })),
+  // Each fire switch is first shown where it is set (sceneRow), then played.
+  step("setup", "With <b>Fire spreads</b> off a fire stays where it started; on, it spreads round by round.", async (hand, ctx, { props }, mine) => {
+    await sceneRow(hand, ctx, "fireSpreads", mine);
+    await onField(async () => {
+      await sceneFlags(ctx, { fireSpreads: false });
+      await light(hand, ctx, props.crate1);
+      await rounds(hand, ctx, 2);
+      await mend(ctx);
+      await sceneFlags(ctx, { fireSpreads: true });
+      await light(hand, ctx, props.crate1);
+      await rounds(hand, ctx, 3);
+    });
+  }),
+  step("setup", "<b>Fires burn for</b> sets how many rounds before what burns is charred.", async (hand, ctx, { props }, mine) => {
+    await sceneRow(hand, ctx, "fireBurnRounds", mine);
+    await onField(async () => {
+      // The engine only lengthens a burn (burnRoundsOf: below the 3-round default counts as the default), so the short
+      // run is the default, charred by round 4, and the long one still burns at round 4.
+      await sceneFlags(ctx, { fireBurnRounds: null });
+      await light(hand, ctx, props.crate1);
+      await rounds(hand, ctx, 4);
+      await mend(ctx);
+      await sceneFlags(ctx, { fireBurnRounds: 8 });
+      await light(hand, ctx, props.crate1);
+      await rounds(hand, ctx, 4);
+    });
+  }),
+  step("setup", "Smoke fills a closed room, then drains out of an open door.", async (hand, ctx, { walls, props }, mine) => {
+    await sceneRow(hand, ctx, "smokeFills", mine);
+    await onField(async () => {
+      await light(hand, ctx, props.crate2);
+      await rounds(hand, ctx, 4);
+      if (walls.door && onPractice(ctx)) await safe("the door open", () => walls.door.update({ ds: 1 }));
+      await rounds(hand, ctx, 3);
+    });
+  }),
   step("setup", "A fire light can fill its room too: tick <b>Fills the room with smoke</b> on a hearth that really smokes.", async (hand, ctx, { hearth }, mine) => {
     if (!hearth) return;
     const name = `input[name="flags.${ID}.smokeSource"]`;
@@ -202,7 +221,8 @@ const SETUP = [
   }, [18, 13]),
   // The stage has repaired whatever an earlier step set going.
   step("setup", "A powder keg goes off from fire and breaks everything near it.", (hand, ctx, { props }) => onField(() => light(hand, ctx, props.keg, 2500)), [16, 12]),
-  step("setup", "<b>Cold freezes water</b>: a cold spell lays thin ice on a still pond, and fire melts it.", async (hand, ctx, { pond }) => {
+  step("setup", "<b>Cold freezes water</b>: a cold spell lays thin ice on a still pond, and fire melts it.", async (hand, ctx, { pond }, mine) => {
+    await sceneRow(hand, ctx, "coldFreezes", mine);
     if (!pond) return;
     const at = middle(POND);
     await onField(async () => {
