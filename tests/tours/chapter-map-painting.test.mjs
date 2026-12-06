@@ -93,9 +93,8 @@ test('its steps run twice on a fake hand, ctx and canvas, writing only through c
     assert.ok(w.keys.some((e) => e.key === 'Enter'), 'Enter lays a path');
     assert.ok(!w.keys.some((e) => e.key === 'Escape'), 'Escape is never sent (it is Stop)');
     assert.ok(events(w, 'wheel').length >= 2, 'the wheel over the raised ground');
-    const heights = w.scene.regions.filter((r) => r.flags?.animater?.tourPiece === 'heights');
-    assert.equal(heights.length, 1, 'one raised region, made once');
-    assert.equal(heights[0].flags.animater.height, 10);
+    // The raised ground is the Heights step's alone: the last step's clean field took it away again.
+    assert.equal(w.scene.regions.filter((r) => r.flags?.animater?.tourPiece === 'heights').length, 0, 'no raised ground left after Heights');
     // Every tab of the bar was used, and the bar was closed again.
     const clicks = w.did.filter(([n]) => n === 'click').map(([, s]) => s);
     for (const tab of ['select', 'floors', 'paths', 'walls', 'decor', 'heights']) assert.ok(clicks.includes(`${BAR} [data-tab="${tab}"]`), tab);
@@ -191,7 +190,7 @@ test('off the practice scene nothing touches the map, the brush or a scene', asy
   } finally { w.restore(); }
 });
 
-test('each step starts from a clean field: what the brush laid before goes, the tour pieces stay', async () => {
+test('each step starts from a clean field: what the brush laid before goes, and the raised ground, the tour wall stays', async () => {
   const w = paintWorld();
   try {
     await w.scene.createEmbeddedDocuments('Wall', [{ c: [0, 0, 100, 0], flags: { animater: { material: 'brick' } } }, { c: [0, 0, 0, 100], flags: { animater: { tourWall: true } } }]);
@@ -199,9 +198,10 @@ test('each step starts from a clean field: what the brush laid before goes, the 
     w.scene.flags = { animater: { roofs: [{ id: 'r1' }] } };
     await MAP_PAINTING_STEPS[1].show(w.hand, w.ctx);
     assert.deepEqual(w.scene.walls.map((d) => d.flags.animater.tourWall ?? false), [true], 'the painted wall went, the tour wall stayed');
-    assert.deepEqual(w.scene.regions.map((r) => r.name), ['Raised 30 ft']);
+    assert.deepEqual(w.scene.regions.map((r) => r.name), [], 'the road and the raised ground from before went');
     assert.deepEqual(w.scene.flags.animater.roofs, [], 'the painted roofs went');
-    // The heights step puts the raised ground back at 10 ft (the wheel raised it on the last run).
+    // The heights step makes the raised ground again, at 10 ft, once however often it is shown.
+    await MAP_PAINTING_STEPS[8].show(w.hand, w.ctx);
     await MAP_PAINTING_STEPS[8].show(w.hand, w.ctx);
     const raised = w.scene.regions.filter((r) => r.flags.animater.tourPiece === 'heights');
     assert.equal(raised.length, 1);
@@ -256,4 +256,39 @@ test('the bar carries the data- attributes the chapter finds its controls by', a
     assert.ok(all(bar.element, (n) => n.dataset?.choice === 'Texture').length === 1, 'a choice by its label');
     bar.close();
   });
+});
+
+// ---- strokes framed in the open map above the bar (seen live: the cottage aimed at rows 1 to 4 never came)
+test('strokeView frames a stroke only when a square is outside the open map, centred in the band above the bar', async () => {
+  const { strokeView } = await import('../../scripts/tours/chapter-map-painting.mjs');
+  const span = { start: 400, end: 1500 }, band = { top: 130, bottom: 540 };
+  // Inside the band and the span: no move.
+  assert.equal(strokeView({ scene: { x0: 1000, y0: 500, x1: 1400, y1: 800 }, screen: { x0: 600, y0: 200, x1: 900, y1: 400 }, span, band, scale: 0.7, h: 900 }), null);
+  // Under the bar: framed, at the zoom it has when the box fits, lowered so its middle lands mid-band.
+  const v = strokeView({ scene: { x0: 1000, y0: 500, x1: 1400, y1: 800 }, screen: { x0: 600, y0: 500, x1: 900, y1: 700 }, span, band, scale: 0.7, h: 900 });
+  assert.equal(v.scale, 0.7);
+  assert.equal(v.x, 1200);
+  // Screen y of the box middle = 450 + (650 - v.y) * scale = the band's middle (335).
+  assert.ok(Math.abs(450 + (650 - v.y) * v.scale - 335) < 1e-6);
+  // A box too big for the band: zoomed out to fit, never under 0.3.
+  const big = strokeView({ scene: { x0: 0, y0: 0, x1: 2000, y1: 800 }, screen: null, span, band, scale: 0.7, h: 900 });
+  assert.ok(big.scale < 0.7 && big.scale >= 0.3);
+  assert.ok((800 + 200) * big.scale <= band.bottom - band.top);
+  assert.equal(strokeView({ scene: { x0: 0, y0: 0, x1: 99999, y1: 99999 }, span, band }).scale, 0.3);
+  assert.equal(strokeView({ scene: null, span, band }), null);
+});
+
+test('the show frames all it paints, and every stroke lands inside the open map it framed', async () => {
+  const w = paintWorld();
+  const pans = [];
+  w.canvas.animatePan = async (t) => { pans.push(t); };
+  try {
+    await MAP_PAINTING_STEPS[0].show(w.hand, w.ctx);
+    // The step's opening look, past the stage's own frame: centred on the cottage, road, oaks and tokens together.
+    assert.ok(pans.length >= 2, 'the step frames what it paints');
+    const house = events(w, 'pointerdown')[0];
+    assert.ok(house, 'the cottage stroke went out');
+    // The cottage now starts below the top row the old one was aimed at (rows 1 to 4, under the top bars).
+    assert.ok(house.clientY >= 200 + 2 * 100, 'the cottage is aimed at rows 2 to 5');
+  } finally { w.restore(); }
 });

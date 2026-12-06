@@ -16,7 +16,7 @@
 // Model edges (a 456 MB download kept in the browser), the "Yours" pictures (a file picker and a user flag), saving,
 // setting down or forgetting a prefab (a user flag), Lift from map (an upload), Build a whole map and Read the whole map.
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, piece, frame, spot, gesture, keyTo, wheelAt, showTools, openBrushBar, closeBrushBar, brushBarOurs, onPractice, BRUSH_BAR } from "./tour-kit.mjs";
+import { here, waitFor, point, piece, frame, spot, gesture, keyTo, wheelAt, showTools, openBrushBar, closeBrushBar, brushBarOurs, onPractice, lookAt, mapSpan, settingsEdge, toScreen, BRUSH_BAR } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, onField } from "./tour-demo.mjs";
 import { heightRegionData, heightName } from "../engines/regions/heights.mjs";
 import { WALL_MATERIAL_CHOICES } from "../engines/motion/wall-paint.mjs";
@@ -38,16 +38,58 @@ async function toTab(hand, key) {
   return true;
 }
 
+// ---- the camera on what is painted
+// The bar covers the bottom of the screen (up to 46% of it, by tab), Foundry's scene list and a module's top bar (a
+// calendar) the top. Strokes aimed at squares near the top of a frame landed under those, or off the view, and showed
+// nothing (seen live: the show's cottage at rows 1 to 4 never came, the bar still read "Nothing on this map yet"; Select's
+// oak painted at the top edge, the tokens gone off screen). So the squares a stroke goes through are framed first, in
+// the open map between the top and the bar's top edge: the camera moves only when one of them is outside it.
+const TOP = 130;
+// Where to look (pure): null when every point of `screen` (the stroke's squares on screen, a box in client px) is inside
+// the open map (`span` across, `band` down) with a margin; else the scene point to centre on, at the zoom it has or
+// closer out so `scene` (the squares' box in scene px, a square's margin round it) fits, never under 0.3. The point is
+// lowered so the box's middle lands in the middle of the band, not of the screen (lookAt centres on the screen's).
+export function strokeView({ scene, screen = null, span, band, scale = 1, h = 900, grid = 100, margin = 48 }) {
+  if (!scene) return null;
+  if (screen && screen.x0 >= span.start + margin && screen.x1 <= span.end - margin && screen.y0 >= band.top + margin / 2 && screen.y1 <= band.bottom - margin / 2) return null;
+  const w = scene.x1 - scene.x0 + 2 * grid, tall = scene.y1 - scene.y0 + 2 * grid;
+  const fit = Math.min(scale, (span.end - span.start - 2 * margin) / w, (band.bottom - band.top - margin) / tall);
+  const s = Math.max(0.3, Math.min(1, fit));
+  return { x: (scene.x0 + scene.x1) / 2, y: (scene.y0 + scene.y1) / 2 + (h / 2 - (band.top + band.bottom) / 2) / s, scale: s };
+}
+// The open band down the screen: from below the top bars to the bar's top edge (the whole height when no bar is drawn).
+function openBand() {
+  const h = globalThis.innerHeight ?? 900, r = here(BRUSH_BAR)?.getBoundingClientRect?.();
+  const bottom = r && r.height > 0 && r.top > TOP + 200 ? r.top - 16 : h;
+  return { top: TOP, bottom };
+}
+const boxOf = (points) => (points.length ? { x0: Math.min(...points.map((p) => p.x)), y0: Math.min(...points.map((p) => p.y)), x1: Math.max(...points.map((p) => p.x)), y1: Math.max(...points.map((p) => p.y)) } : null);
+// The camera on `squares` (strokeView), only on the practice scene; `whole: true` frames them even when in view (a
+// step's opening look at all it will paint).
+async function inView(ctx, squares, { whole = false } = {}) {
+  if (!onPractice(ctx) || !squares?.length) return;
+  const points = squares.map(([col, row]) => spot(col, row));
+  const shown = whole ? null : points.map(toScreen);
+  const view = strokeView({
+    scene: boxOf(points), screen: shown && shown.every(Boolean) ? boxOf(shown) : null,
+    span: mapSpan(settingsEdge()), band: openBand(), scale: globalThis.canvas?.stage?.scale?.x || 0.7,
+    h: globalThis.innerHeight ?? 900, grid: ctx.scene?.grid?.size ?? 100,
+  });
+  if (view) await lookAt(ctx, { x: view.x, y: view.y }, { scale: view.scale, ms: 500 });
+}
+
 // ---- the map, only while it is the practice scene's
-// A press and a stroke through squares of the scene (spot), then a moment for the brush to save it.
+// A press and a stroke through squares of the scene (spot), framed first (inView), then a moment for the brush to save it.
 async function stroke(hand, ctx, squares, opts = {}) {
   if (!onPractice(ctx)) return false;
+  await inView(ctx, squares);
   await gesture(hand, squares.map(([col, row]) => spot(col, row)), opts);
   await hand.pause(500);
   return true;
 }
-// Single clicks at each square in turn (a path's points), then Enter lays them.
+// Single clicks at each square in turn (a path's points), all of them framed first, then Enter lays them.
 async function points(hand, ctx, squares) {
+  await inView(ctx, squares);
   for (const square of squares) await stroke(hand, ctx, [square]);
   if (!onPractice(ctx)) return;
   keyTo("Enter");
@@ -65,8 +107,9 @@ async function lay(hand, ctx, kind, from, to) {
 
 // ---- the practice pieces
 // What the tour made itself (by tag), which the clean field keeps: everything else on the practice scene was laid by the
-// brush on an earlier run.
-const tourMade = (d) => d?.flags?.[ID]?.tourPiece !== undefined || d?.flags?.[ID]?.tourWall === true;
+// brush on an earlier run. The Heights step's raised ground is the tour's too, but only that step wants it: left, it sat
+// at the top left of the next step's field (seen live), so the clean field takes it as well and Heights makes it again.
+const tourMade = (d) => (d?.flags?.[ID]?.tourPiece !== undefined && d.flags[ID].tourPiece !== "heights") || d?.flags?.[ID]?.tourWall === true;
 async function cleanField(ctx) {
   const scene = ctx.scene;
   if (!scene) return;
@@ -97,7 +140,7 @@ async function stage(hand, ctx) {
   if (!onPractice(ctx)) return false;
   await showTools(ctx, ["mapMaking", "toolDecorate"]);
   await safe("a clean field", () => cleanField(ctx));
-  await frame(ctx, 12, 9, 0.7);
+  await frame(ctx, 10, 6, 0.7);
   return true;
 }
 // A step: staged, the bar opened from its button, `look` played on the field (the GM's windows out of the way), and the
@@ -113,33 +156,38 @@ const step = (kind, say, look) => ({ kind, say,
   } });
 
 // ---- the chapter
-// The two buildings sit clear of Aria (square 7, 6) and Brute (square 12, 6).
+// Aria stands on square (7, 6) and Brute on (12, 6). What a step paints sits round them, and each step first frames all
+// it will paint with the tokens (inView, whole): the cottage left of Aria, the oaks up between them and the right, the
+// road below them.
+const TOKENS = [[7, 6], [12, 6]];
+const OAKS = [[15, 2], [19, 4]];
 const SHOW = [
   step("show", "A cottage, a road and a few trees painted onto the empty practice field.", async (hand, ctx) => {
-    await frame(ctx, 14, 8, 0.6);
-    if (await toTab(hand, "walls") && await pick(hand, '[data-wall-mode="house"]')) await stroke(hand, ctx, [[2, 1], [7, 4]]);
+    await inView(ctx, [[2, 2], [6, 5], [2, 9], [18, 10], ...OAKS, ...TOKENS], { whole: true });
+    if (await toTab(hand, "walls") && await pick(hand, '[data-wall-mode="house"]')) await stroke(hand, ctx, [[2, 2], [6, 5]]);
     if (await toTab(hand, "paths")) {
       await pick(hand, '[data-path-shape="line"]');
-      if (await pick(hand, '[data-path="road"]')) await points(hand, ctx, [[2, 11], [10, 10], [18, 12]]);
+      if (await pick(hand, '[data-path="road"]')) await points(hand, ctx, [[2, 9], [10, 9], [18, 10]]);
     }
-    await lay(hand, ctx, "oak", [20, 3], [26, 6]);
+    await lay(hand, ctx, "oak", ...OAKS);
     await hand.pause(1500);
   }),
 ];
 
 const SETUP = [
+  // Each tab opened in turn, so the bar shows what each tool holds.
   step("setup", "The <b>Map painting</b> button opens this bar: six tools, in the order a map is made.", async (hand) => {
     for (const key of TOOLS) {
-      await point(hand, TAB(key));
-      await hand.pause(500);
+      await toTab(hand, key);
+      await hand.pause(300);
     }
     await hand.pause(800);
   }),
   step("setup", "Select picks up what was painted: drag it, turn it, mirror or copy it.", async (hand, ctx) => {
-    await frame(ctx, 23, 5, 0.9);
-    await lay(hand, ctx, "oak", [20, 3], [26, 6]);
+    await inView(ctx, [...OAKS, ...TOKENS], { whole: true });
+    await lay(hand, ctx, "oak", ...OAKS);
     if (!(await toTab(hand, "select"))) return;
-    await stroke(hand, ctx, [[23, 4]]);
+    await stroke(hand, ctx, [[17, 3]]);
     // The things to do to what is picked float beside it on the map.
     if (await clickIf(hand, FLOAT("flip"), 10)) await hand.pause(800);
     if (await clickIf(hand, FLOAT("copy"), 5)) await hand.pause(900);
@@ -147,7 +195,8 @@ const SETUP = [
     if (here(FLOAT("savePrefab"))) { await point(hand, FLOAT("savePrefab")); await hand.pause(600); }
     if (await clickIf(hand, FLOAT("remove"), 5)) await hand.pause(900);
   }),
-  step("setup", "Ground swatches and their edges; this brush follows the map's own picture, so on a map like this one the ground is laid with Paths.", async (hand) => {
+  // The swatches clicked through, then ground laid the way the caption says this field takes it: a box of it with Paths.
+  step("setup", "Ground swatches and their edges; this brush follows the map's own picture, so on a map like this one the ground is laid with Paths.", async (hand, ctx) => {
     if (!(await toTab(hand, "floors"))) return;
     for (const floor of ["grass", "water", "cavern"]) { await pick(hand, `[data-floor="${floor}"]`); await hand.pause(600); }
     // Cave growth: what it holds (the first kind).
@@ -155,57 +204,63 @@ const SETUP = [
     for (const edges of ["colour", "off"]) { await pick(hand, `[data-edges="${edges}"]`); await hand.pause(600); }
     // Model downloads the smart model (456 MB, kept in the browser): pointed at only.
     await point(hand, inBar('[data-edges="model"]'));
-    await hand.pause(900);
+    await hand.pause(700);
+    if (await toTab(hand, "paths") && await pick(hand, '[data-path-shape="box"]') && await pick(hand, '[data-area-floor="sand"]')) {
+      await stroke(hand, ctx, [[8, 8], [12, 11]]);
+      await hand.pause(900);
+    }
   }),
   step("setup", "Roads, streams, fences and hedges along a line, or ground filled in a box.", async (hand, ctx) => {
+    await inView(ctx, [[3, 10], [21, 13], ...TOKENS], { whole: true });
     if (!(await toTab(hand, "paths"))) return;
     await pick(hand, '[data-path-shape="line"]');
-    if (await pick(hand, '[data-path="fence"]')) await points(hand, ctx, [[2, 11], [10, 10], [18, 12]]);
-    if (await pick(hand, '[data-path-shape="box"]') && await pick(hand, '[data-area-floor="water"]')) await stroke(hand, ctx, [[20, 10], [26, 15]]);
+    if (await pick(hand, '[data-path="fence"]')) await points(hand, ctx, [[3, 11], [9, 10], [15, 12]]);
+    if (await pick(hand, '[data-path-shape="box"]') && await pick(hand, '[data-area-floor="water"]')) await stroke(hand, ctx, [[17, 10], [21, 13]]);
     // The fence taken hold of, its middle point dragged, and laid again along its new line.
     if (await pick(hand, '[data-path-shape="edit"]')) {
-      await stroke(hand, ctx, [[10, 10]]);
-      await stroke(hand, ctx, [[10, 10], [10, 13]]);
+      await stroke(hand, ctx, [[9, 10]]);
+      await stroke(hand, ctx, [[9, 10], [9, 13]]);
       if (onPractice(ctx)) keyTo("Enter");
       await hand.pause(1200);
     }
   }),
   step("setup", "Whole houses, rooms, round towers and single walls, in any material.", async (hand, ctx) => {
+    await inView(ctx, [[2, 1], [17, 11], ...TOKENS], { whole: true });
     if (!(await toTab(hand, "walls"))) return;
     if (await pick(hand, '[data-wall-mode="rect"]')) {
       const material = WALL_MATERIAL_CHOICES[1]?.id;
       if (material) await pick(hand, `[data-wall-material="${material}"]`);
-      await stroke(hand, ctx, [[16, 1], [20, 5]]);
+      await stroke(hand, ctx, [[2, 1], [5, 4]]);
     }
-    if (await pick(hand, '[data-wall-mode="round"]')) await stroke(hand, ctx, [[22, 8], [24, 8]]);
-    if (await pick(hand, '[data-wall-mode="draw"]')) await stroke(hand, ctx, [[2, 15], [8, 15], [8, 17]]);
+    if (await pick(hand, '[data-wall-mode="round"]')) await stroke(hand, ctx, [[15, 3], [17, 3]]);
+    if (await pick(hand, '[data-wall-mode="draw"]')) await stroke(hand, ctx, [[3, 9], [9, 9], [9, 11]]);
     await hand.pause(1200);
   }),
   step("setup", "Then doors, windows, a roof and furniture go in, and a building can be moved, made a region or rubbed out.", async (hand, ctx) => {
     if (!(await toTab(hand, "walls"))) return;
-    // The room and the single wall to work on (the field starts clean).
-    if (await pick(hand, '[data-wall-mode="rect"]')) await stroke(hand, ctx, [[16, 1], [20, 5]], { ms: 600 });
-    if (await pick(hand, '[data-wall-mode="draw"]')) await stroke(hand, ctx, [[2, 15], [8, 15]], { ms: 600 });
-    await frame(ctx, 17, 4, 0.9);
+    // The room and the single wall to work on (the field starts clean), both in one frame with the tokens.
+    await inView(ctx, [[14, 1], [20, 6], [3, 9], [9, 9], ...TOKENS], { whole: true });
+    if (await pick(hand, '[data-wall-mode="rect"]')) await stroke(hand, ctx, [[15, 1], [19, 5]], { ms: 600 });
+    if (await pick(hand, '[data-wall-mode="draw"]')) await stroke(hand, ctx, [[3, 9], [9, 9]], { ms: 600 });
     const at = async (mode, squares) => { if (await pick(hand, `[data-wall-mode="${mode}"]`)) { await stroke(hand, ctx, squares); await hand.pause(500); } };
-    await at("door", [[18, 5]]);
-    await at("window", [[16, 3]]);
-    await at("roof", [[18, 3]]);
-    if (await pick(hand, '[data-wall-mode="furnish"]') && await pick(hand, '[data-furnish="kitchen"]')) { await stroke(hand, ctx, [[18, 3]]); await hand.pause(500); }
-    await at("move", [[18, 3], [18, 4]]);
-    await at("region", [[18, 4]]);
-    await frame(ctx, 6, 14, 0.9);
-    await at("erase", [[2, 15], [8, 15]]);
+    await at("door", [[17, 5]]);
+    await at("window", [[15, 3]]);
+    await at("roof", [[17, 3]]);
+    if (await pick(hand, '[data-wall-mode="furnish"]') && await pick(hand, '[data-furnish="kitchen"]')) { await stroke(hand, ctx, [[17, 3]]); await hand.pause(500); }
+    await at("move", [[17, 3], [17, 4]]);
+    await at("region", [[17, 4]]);
+    await at("erase", [[3, 9], [9, 9]]);
   }),
+  // Scattered in the open field below the tokens, not at the bar's edge.
   step("setup", "Decorate scatters trees, rocks and clutter with a brush; its choices have a chapter of their own.", async (hand, ctx) => {
-    await frame(ctx, 18, 14, 0.9);
-    await lay(hand, ctx, "boulder", [17, 14], [19, 16]);
+    await inView(ctx, [[7, 9], [13, 11], ...TOKENS], { whole: true });
+    await lay(hand, ctx, "boulder", [7, 9], [13, 11]);
     await hand.pause(1200);
   }),
   step("setup", "Raised ground, its height changed with the wheel, and a ramp, ladder or bridge up its edge.", async (hand, ctx) => {
     await safe("the raised ground", () => raised(ctx));
-    await frame(ctx, 4, 5, 0.9);
     if (!(await toTab(hand, "heights"))) return;
+    await inView(ctx, [[1, 1], [7, 9], [7, 6]], { whole: true });
     if (await pick(hand, '[data-height-mode="raise"]')) {
       for (let i = 0; i < 2; i++) { if (onPractice(ctx)) await wheelAt(hand, spot(4, 4), -100); await hand.pause(700); }
     }
@@ -221,9 +276,12 @@ const SETUP = [
     }
     if (opened) await pick(hand, '[data-more][aria-expanded="true"]');
   }),
+  // The Buildings tab's Yours row pointed at (adding opens a file picker), then the stroke laid before it taken back by
+  // Undo and laid again by Redo, the hand on each.
   step("setup", "Your own pictures can join any row, kept with you, and Undo takes a stroke back.", async (hand, ctx) => {
     // A stroke to take back (the field starts clean).
-    await lay(hand, ctx, "boulder", [23, 14], [25, 15]);
+    await inView(ctx, [[8, 9], [11, 10], ...TOKENS], { whole: true });
+    await lay(hand, ctx, "boulder", [8, 9], [11, 10]);
     if (await toTab(hand, "walls")) {
       await pick(hand, '[data-wall-mode="draw"]');
       // Adding one opens a file picker and keeps it in the GM's own flag: pointed at only.
