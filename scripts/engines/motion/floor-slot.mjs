@@ -9,6 +9,9 @@ export const MAP_SORT = Object.freeze({
   heightShadows: 649,
   decorFlat: 641,
   decorShadows: 651,
+  // Floor cover (main.mjs; engines/motion/floor-cover.mjs): the grass, flowers, leaves and pebbles a floor is filled with,
+  // over the decorations' shadows and under the decorations themselves, so a bush stands over the tufts round it.
+  floorCover: 653,
   decorations: 655,
   heightFaces: 656,
   // The painted carriers (main.mjs): on the map under the creatures, where the lighting reaches them. Drawn on the

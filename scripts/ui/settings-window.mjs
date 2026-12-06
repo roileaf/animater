@@ -106,6 +106,7 @@ export const SETTINGS_TABS = Object.freeze([
     { world: "quietSneaking" },
     { world: "heardSteps", local: "heardStepsLocal", extras: ["heardStepsPlace"] },
     { world: "oldTracks", local: "oldTracksLocal" },
+    { world: "floorCover", local: "floorCoverLocal" },
     { world: "regionSteps", local: "regionStepsLocal" },
     // Both of this button's switches in one place: the world's experimental tick, and each screen's "show it".
     // They used to sit a tab and a settings window apart — a GM turned one off, saw the other still on, and read the
@@ -128,7 +129,7 @@ export const SETTINGS_TABS = Object.freeze([
     { world: "lightFlames", local: "lightFlamesLocal", extras: ["lightFlamesView"] },
     { world: "windFlames", local: "windFlamesLocal" },
     { menu: "sunMenu" },
-    { world: "sunColor", local: "sunColorLocal", extras: ["sunColorStrength", "timeOfDayColor", "darknessBySun", "moonLight"] },
+    { world: "sunColor", local: "sunColorLocal", extras: ["sunColorStrength", "timeOfDayColor", "darknessBySun", "moonLight", "moonDimLight"] },
   ] },
   { id: "weather", group: "The map", label: "Weather & seasons", icon: "fa-solid fa-cloud-sun-rain", rows: [
     { world: "weatherOnMap", local: "weatherOnMapLocal", extras: ["weatherFallsDown", "weatherFade", "weatherBurstPlayers"] },

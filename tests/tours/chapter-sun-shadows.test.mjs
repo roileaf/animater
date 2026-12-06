@@ -15,7 +15,7 @@ const SUN_MENU = '.animater-settings [data-menu="sunMenu"]';
 const VALUES = {
   groundShadows: true, shadowsOverTokens: true, shadowShapes: true, lightShadows: true, wallShadows: true, wallShadowHeight: 2, windowLight: true, canopyLight: true,
   roofLight: true, cloudShadows: true, surfaceGlints: true, heatShimmer: true, windowGlow: true, sunColor: true, sunColorStrength: 0.6, timeOfDayColor: true,
-  darknessBySun: false, moonLight: true, quality: 'balanced', mapDistortion: true,
+  darknessBySun: false, moonLight: true, moonDimLight: true, quality: 'balanced', mapDistortion: true,
 };
 for (const key of ['groundShadows', 'shadowsOverTokens', 'shadowShapes', 'lightShadows', 'wallShadows', 'windowLight', 'canopyLight', 'roofLight', 'cloudShadows', 'surfaceGlints', 'heatShimmer', 'windowGlow', 'sunColor']) VALUES[`${key}Local`] = true;
 
@@ -94,7 +94,7 @@ test('its steps run on a fake hand and ctx without throwing and only ever write 
     assert.deepEqual(w.world, [], 'no real document is written');
     const set = new Set(w.sets.map(([k]) => k));
     // The sun menu is a window, darkness by sun only explained, and the time of day colour a sweep of the clock.
-    for (const s of OPTIONS().filter((o) => !['sunMenu', 'darknessBySun', 'timeOfDayColor'].includes(keyOf(o)))) assert.ok(set.has(keyOf(s)), `the ${keyOf(s)} step sets it through ctx.set`);
+    for (const s of OPTIONS().filter((o) => !['sunMenu', 'darknessBySun', 'moonDimLight', 'timeOfDayColor'].includes(keyOf(o)))) assert.ok(set.has(keyOf(s)), `the ${keyOf(s)} step sets it through ctx.set`);
     assert.ok(w.sets.some(([k, v]) => k === 'quality' && v === 'full'), 'heat shimmer is shown at Full quality');
     // The clock: the show sweeps the day, the options set their hours and weather.
     const hours = w.clocks.map((c) => c.hour).filter((h) => h !== undefined);

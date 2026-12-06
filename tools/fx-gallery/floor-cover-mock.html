@@ -1,0 +1,167 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Floor cover mock</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #101214; color: #eee; font: 14px system-ui, sans-serif; overflow: hidden; }
+  #stage { position: fixed; inset: 0; }
+  #hud { position: fixed; right: 12px; bottom: 10px; background: rgba(12, 14, 16, 0.86); padding: 10px 14px; border-radius: 8px; max-width: 360px; line-height: 1.4; }
+  #hud h1 { font-size: 16px; margin: 0 0 4px; }
+  #hud p { margin: 4px 0; color: #bbb; font-size: 12.5px; }
+  #hud label { display: flex; gap: 8px; align-items: center; font-size: 13px; margin-top: 6px; }
+  #err { position: fixed; bottom: 8px; left: 8px; color: #f88; font: 12px monospace; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="hud">
+  <h1>Floor cover</h1>
+  <p>Each floor filled with the decor kit's own small pieces. Plants lean away from whoever walks through and swing back like a spring. Leaves, pebbles and scraps slide aside and stay moved. Lily pads drift back.</p>
+  <p>Tokens walk by themselves. Drag in any panel to walk there yourself. The last panel is a real battlemap: cover only where the map is meadow-coloured, so the paths stay bare.</p>
+  <label>Amount <input id="amount" type="range" min="25" max="200" step="25" value="100"><output id="amountOut">100%</output></label>
+</div>
+<div id="err"></div>
+<script type="module">
+import * as PIXI from '/preview-pixi.mjs';
+import { createFloorTextures } from '/modules/animater/scripts/engines/motion/floor-looks.mjs';
+import { paintDecor, paintSeedOf, DECOR_KINDS } from '/modules/animater/scripts/engines/motion/decor-paint.mjs';
+import { FLOOR_COVER, coverPieces, restingCover, stepCover, floorColourOf } from '/modules/animater/scripts/engines/motion/floor-cover.mjs';
+const $ = (id) => document.getElementById(id), fail = (e) => { $('err').textContent = String(e?.message ?? e); console.error(e); };
+window.addEventListener('error', (e) => fail(e.error ?? e.message)); window.addEventListener('unhandledrejection', (e) => fail(e.reason));
+
+// ?floor=grass shows one floor alone, large (?floor=map the battlemap).
+const only = new URLSearchParams(location.search).get('floor');
+const ALL = ['grass', 'dirt', 'sand', 'snow', 'water', 'mud', 'pebbles', 'stone', 'wood', 'metal', 'ice', 'glass', 'lava'];
+const FLOORS = only ? ALL.filter((f) => f === only) : ALL, SHOW_MAP = !only || only === 'map';
+const GRID = 100, W = only ? 1200 : 600, H = only ? 800 : 450, COLS = only ? 1 : 4;
+const app = new PIXI.Application({ background: 0x101214, resizeTo: window, antialias: true });
+$('stage').append(app.view);
+const world = new PIXI.Container(); app.stage.addChild(world);
+const rows = Math.ceil((FLOORS.length + (SHOW_MAP ? 1 : 0)) / COLS);
+const fit = () => { const k = Math.min(window.innerWidth / (COLS * W), window.innerHeight / (rows * H)); world.scale.set(k); world.position.set((window.innerWidth - COLS * W * k) / 2, (window.innerHeight - rows * H * k) / 2); };
+fit(); window.addEventListener('resize', fit);
+
+// The decor kit's pictures, painted once a kind, look and variant, at twice the map's resolution.
+const pictures = new Map();
+const pictureFor = (p) => {
+  const key = `${p.kind}|${JSON.stringify(p.look)}|${p.seed % 6}`;
+  if (!pictures.has(key)) {
+    const px = (DECOR_KINDS[p.kind]?.size ?? 0.6) * GRID * 2, made = paintDecor(p.kind, paintSeedOf({ kind: p.kind, seed: p.seed }), px, p.look);
+    pictures.set(key, made ? { art: PIXI.Texture.from(made.canvas), shadow: made.shadow ? PIXI.Texture.from(made.shadow) : null, px } : null);
+  }
+  return pictures.get(key);
+};
+
+const token = await PIXI.Assets.load('boss-looks-art/dwarf-warrior.webp');
+const map = await PIXI.Assets.load('bokken-canopy-map.webp');
+const panels = [];
+const label = (box, text) => { const t = new PIXI.Text(text, { fill: 0xffffff, fontSize: 26, fontWeight: '600', stroke: 0x000000, strokeThickness: 5 }); t.position.set(12, 8); box.addChild(t); };
+
+function makeToken(box) {
+  const c = new PIXI.Container(), s = new PIXI.Sprite(token), r = GRID / 2;
+  s.anchor.set(0.5); s.width = s.height = GRID;
+  const mask = new PIXI.Graphics().beginFill(0xffffff).drawCircle(0, 0, r).endFill(); s.mask = mask;
+  const ring = new PIXI.Graphics().lineStyle(4, 0xd9b45a).drawCircle(0, 0, r);
+  const shadow = new PIXI.Graphics().beginFill(0x000000, 0.28).drawEllipse(5, 8, r * 0.95, r * 0.95).endFill();
+  c.addChild(shadow, s, mask, ring); box.addChild(c); return c;
+}
+
+function fillPanel(panel) {
+  for (const v of panel.views) v.destroy({ children: true });
+  panel.views = [];
+  const amount = Number($('amount').value) / 100;
+  const pieces = coverPieces({ floor: panel.floor, bounds: { x: 0, y: 0, w: W, h: H }, grid: GRID, sample: panel.sample, colour: panel.colour, amount, seed: 17 + panel.index * 101, inside: (x, y) => y > 44 || x > 260 }).map(restingCover);
+  // Flat things first, then by height and from the top, so a reed stands over the pad beside it.
+  pieces.sort((a, b) => (DECOR_KINDS[a.kind]?.height ?? 0) - (DECOR_KINDS[b.kind]?.height ?? 0) || a.y - b.y);
+  for (const p of pieces) {
+    const pic = pictureFor(p); if (!pic) continue;
+    const scale = (p.size * GRID) / pic.px;
+    if (pic.shadow) { const s = new PIXI.Sprite(pic.shadow); s.anchor.set(0.5); s.tint = 0x000000; s.alpha = 0.22; s.scale.set(scale); s.rotation = p.turn; s.position.set(p.x + 4, p.y + 6); panel.shadows.addChild(s); panel.views.push(s); p.shadowView = s; }
+    let view;
+    if (p.way === 'part') {
+      view = new PIXI.SimplePlane(pic.art, 5, 5);
+      view.pivot.set(pic.art.width / 2, pic.art.height / 2);
+      p.rest = Float32Array.from(view.geometry.getBuffer('aVertexPosition').data);
+      // How much each point bends: none at the root in the middle, most at the tips, curving (a stem bends, it does not slide).
+      const half = pic.art.width / 2; p.tips = Float32Array.from({ length: p.rest.length / 2 }, (_, v) => Math.min(1, Math.hypot(p.rest[v * 2] - half, p.rest[v * 2 + 1] - half) / half) ** 1.6);
+    } else { view = new PIXI.Sprite(pic.art); view.anchor.set(0.5); }
+    view.scale.set(scale); view.rotation = p.turn; view.position.set(p.x, p.y);
+    panel.cover.addChild(view); panel.views.push(view); p.view = view; p.baseScale = scale; p.width = pic.art.width;
+  }
+  panel.pieces = pieces;
+}
+
+async function addPanel(index, floor, real) {
+  const box = new PIXI.Container(); box.position.set((index % COLS) * W, Math.floor(index / COLS) * H); world.addChild(box);
+  const clip = new PIXI.Graphics().beginFill(0xffffff).drawRect(0, 0, W, H).endFill(); box.addChild(clip); box.mask = clip;
+  const ground = new PIXI.Container(); box.addChild(ground);
+  const panel = { index, floor, box, views: [], pieces: [], sample: null, colour: null, t: index * 2.1, drag: null };
+  if (real) {
+    // A real battlemap: its meadow read from its own colour.
+    const k = Math.max(W / map.width, H / map.height) * 1.6, ox = -map.width * k * 0.32, oy = -map.height * k * 0.3;
+    const s = new PIXI.Sprite(map); s.scale.set(k); s.position.set(ox, oy); ground.addChild(s);
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(map.baseTexture.resource.source, ox, oy, map.width * k, map.height * k);
+    const px = g.getImageData(0, 0, W, H).data;
+    panel.sample = (x, y) => { const i = (Math.floor(y) * W + Math.floor(x)) * 4; return [px[i], px[i + 1], px[i + 2]]; };
+    // (Its meadow's colour: what most of it is. On a live map, read under the region the GM marked as grass.)
+    panel.colour = floorColourOf({ bounds: { x: 0, y: 0, w: W, h: H }, sample: panel.sample, step: 12 });
+    label(box, 'Your own map: grass where it is meadow');
+  } else {
+    const layer = new PIXI.Container(); ground.addChild(layer);
+    const poly = [0, 0, W, 0, W, H, 0, H];
+    const sync = () => engine.sync([{ id: floor, areas: [poly], floor, style: '', seconds: 1, edge: 0, scale: 1, blades: false, shine: true, roofed: false }]);
+    const engine = createFloorTextures({ PIXI, root: () => layer, grid: () => GRID, pixels: (t) => app.renderer.extract.pixels(t), render: (o, renderTexture, clear, transform) => app.renderer.render(o, { renderTexture, clear, transform }), renderer: () => app.renderer, tileReady: () => setTimeout(sync, 0), tileSize: () => 512 });
+    sync(); panel.engine = engine;
+    label(box, floor[0].toUpperCase() + floor.slice(1));
+  }
+  panel.shadows = new PIXI.Container(); panel.cover = new PIXI.Container(); box.addChild(panel.shadows, panel.cover);
+  panel.token = makeToken(box);
+  panel.at = { x: W / 2, y: H / 2 }; panel.last = { ...panel.at };
+  box.eventMode = 'static'; box.hitArea = new PIXI.Rectangle(0, 0, W, H);
+  box.on('pointerdown', (e) => { panel.drag = box.toLocal(e.global); });
+  box.on('globalpointermove', (e) => { if (panel.drag) panel.drag = box.toLocal(e.global); });
+  const up = () => { panel.drag = null; }; box.on('pointerup', up); box.on('pointerupoutside', up);
+  fillPanel(panel);
+  panels.push(panel);
+}
+
+for (let i = 0; i < FLOORS.length; i++) await addPanel(i, FLOORS[i], false);
+if (SHOW_MAP) await addPanel(FLOORS.length, 'grass', true);
+$('amount').addEventListener('input', () => { $('amountOut').textContent = `${$('amount').value}%`; for (const p of panels) fillPanel(p); });
+
+let clock = 0;
+app.ticker.add(() => {
+  const dt = Math.min(0.05, app.ticker.deltaMS / 1000); clock += dt;
+  for (const panel of panels) {
+    try { panel.engine?.tick(dt, {}); } catch { /* compiling */ }
+    // Where its token is: wandering a slow loop, or where it is dragged.
+    let x, y;
+    if (panel.drag) { const k = Math.min(1, dt * 6); x = panel.at.x + (panel.drag.x - panel.at.x) * k; y = panel.at.y + (panel.drag.y - panel.at.y) * k; }
+    else { panel.t += dt; const t = panel.t; x = W / 2 + Math.sin(t * 0.55) * W * 0.34; y = H / 2 + 20 + Math.sin(t * 0.9 + 1) * H * 0.3; }
+    const vx = (x - panel.at.x) / dt, vy = (y - panel.at.y) / dt;
+    panel.at = { x, y }; panel.token.position.set(x, y);
+    stepCover(panel.pieces, [{ x, y, r: GRID / 2, vx, vy }], { dt, grid: GRID, slide: FLOOR_COVER[panel.floor].slide });
+    for (const p of panel.pieces) {
+      if (!p.view) continue;
+      if (p.way === 'part') {
+        // The tips lean, the root stays: the plane's outer points moved by the lean, turned into the picture's own frame.
+        const c = Math.cos(-p.turn), s = Math.sin(-p.turn), lx = (p.bx * c - p.by * s) * p.width, ly = (p.bx * s + p.by * c) * p.width;
+        const buf = p.view.geometry.getBuffer('aVertexPosition'), d = buf.data;
+        for (let v = 0; v < p.tips.length; v++) { const tip = p.tips[v]; d[v * 2] = p.rest[v * 2] + lx * tip; d[v * 2 + 1] = p.rest[v * 2 + 1] + ly * tip; }
+        buf.update();
+        // Pressed down as it leans: from overhead a stem bent over looks shorter, the nearest under half.
+        p.view.scale.set(p.baseScale * (1 - 0.4 * Math.min(1, Math.hypot(p.bx, p.by) / 0.75)));
+      } else {
+        const bob = p.way === 'drift' ? Math.sin(p.bob) * 1.5 : 0;
+        p.view.position.set(p.x + p.ox, p.y + p.oy + bob); p.view.rotation = p.turn + p.turned;
+        if (p.shadowView) { p.shadowView.position.set(p.x + p.ox + 4, p.y + p.oy + 6); p.shadowView.rotation = p.view.rotation; }
+      }
+    }
+  }
+});
+globalThis.floorCoverMock = { raw: () => panels, panels: () => panels.map((p) => ({ floor: p.floor, pieces: p.pieces.length, leaning: p.pieces.filter((q) => Math.hypot(q.bx, q.by) > 0.05).length, moved: p.pieces.filter((q) => Math.hypot(q.ox, q.oy) > 5).length })) };
+</script>
+</body>
+</html>

@@ -187,7 +187,7 @@ export function windowShafts({ walls = [], sun = null, grid = 100, height = 2, i
     // already make the bands). Thrown open, whatever it is, its leaves are out of the way and the light comes in whole, as
     // through a doorway; a curtain's cloth has none.
     const framed = Number(wall.door) > 0 ? false : PRINTS[open.kind] ?? false;
-    out.push({ points: [ax + dx * near, ay + dy * near, bx + dx * near, by + dy * near, bx + dx * fb, by + dy * fb, ax + dx * fa, ay + dy * fa], alpha, slats: open.kind === 'shuttered' ? Math.max(3, Math.round((far - near) / (grid * 0.3))) : 0, panes: framed, leaves: typeof wall.kind === 'string' && /Window$/.test(wall.kind), scale: patternScaleOf(wall.pattern), soft: open.kind === 'frosted', wall: hit, from: [ax, ay, bx, by] });
+    out.push({ ...(wall.id ? { wallId: wall.id } : {}), points: [ax + dx * near, ay + dy * near, bx + dx * near, by + dy * near, bx + dx * fb, by + dy * fb, ax + dx * fa, ay + dy * fa], alpha, slats: open.kind === 'shuttered' ? Math.max(3, Math.round((far - near) / (grid * 0.3))) : 0, panes: framed, leaves: typeof wall.kind === 'string' && /Window$/.test(wall.kind), scale: patternScaleOf(wall.pattern), soft: open.kind === 'frosted', wall: hit, from: [ax, ay, bx, by] });
   }
   return out;
 }
@@ -976,3 +976,21 @@ export function createWallShadows({ PIXI, root, render }) {
 
 // What it draws with, for warming ahead of the first frame (scene-shaders.mjs).
 export const WINDOW_SHADER_SOURCES = Object.freeze([[MOTES_VERT, GLOW_FRAG], [MOTES_VERT, MOTES_FRAG]]);
+
+// Another module's daylight (PF2e Visioner's "Daylight Through Opening" and its lights along api.sunlight's shafts:
+// light sources whose sourceId starts with this) is rules-only light for vision, drawn with no colour: Animater still
+// paints the shaft, glow and moonbeam through the opening and only leaves those sources out of its lamps (no lamp for the
+// floors, water and snow, nor for a room's window glow), so the light is never counted twice.
+export const VISIONER_DAYLIGHT = 'pf2e-visioner.daylight.';
+export const visionerDaylight = (source) => String(source?.sourceId ?? '').startsWith(VISIONER_DAYLIGHT);
+
+// How much of a window's light is drawn again over the darkness (pure, 0–1) by how dark the floor it falls on is (0 day –
+// 1 night, Foundry's darkness there): none on a lit floor, where the light on the floor shows as it is; all of it from
+// 0.7 dark, where the darkness would cover the patch on the floor to a grey band. Smooth between, so dusk eases it in.
+export const SHAFT_LIT_FROM = 0.2, SHAFT_LIT_FULL = 0.7;
+export function shaftLitShare(darkness) {
+  const d = Number(darkness);
+  if (!Number.isFinite(d)) return 0;
+  const t = Math.min(1, Math.max(0, (d - SHAFT_LIT_FROM) / (SHAFT_LIT_FULL - SHAFT_LIT_FROM)));
+  return t * t * (3 - 2 * t);
+}

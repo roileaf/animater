@@ -95,7 +95,7 @@ const ORDER = {
 const IN_USE = {
   air: (own) => ['regionWeather', 'cold', 'openSky', 'openSides', 'skyWindow', 'skyPattern', 'indoorEdge', 'opensOutside', 'tavern'].some((k) => set(own[k])) || dressed(own),
   animals: (own) => regionHasAnimals(own) || animalSizeOf(own) !== 1 || animalPaceOf(own.regionAnimalPace) !== 1 || own.animalSound === 'off' || outAtAllHours(own) || set(own.keepOut),
-  look: (own) => ['texture', 'textureStyles', 'tokenshade', 'stepEdgeOff'].some((k) => set(own[k])) || (own.stepEdge !== undefined && own.stepEdge !== null && own.stepEdge !== ''),
+  look: (own) => ['texture', 'textureStyles', 'tokenshade', 'stepEdgeOff', 'floorCover'].some((k) => set(own[k])) || (own.stepEdge !== undefined && own.stepEdge !== null && own.stepEdge !== ''),
   drips: (own) => ['drips', 'dripPace', 'dripDepth'].some((k) => set(own[k])),
   steps: (own) => !!own.stepsEdited || Number(own.step) > 0 || own.stepHidden === true,
   // (Or only told that the things lifted from the map standing in it break: props/lifted-props.mjs.)

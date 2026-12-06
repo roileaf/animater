@@ -32,7 +32,7 @@ const { safe, keeping, offOn, each } = kit;
 // Each claimed row's screen switch, where it has one of its own (Heard footsteps on my screen...): turned on for its
 // demo. Kept here, since importing settings-window.mjs would make an import cycle through the welcome tour; the test
 // holds it against SETTINGS_TABS. GM perceives movement is a screen setting itself.
-export const LOCAL = Object.freeze({ groundMarks: "groundMarksLocal", elementReactions: "elementReactionsLocal", movementFeel: "movementFeelLocal", heardSteps: "heardStepsLocal", oldTracks: "oldTracksLocal", regionSteps: "regionStepsLocal" });
+export const LOCAL = Object.freeze({ groundMarks: "groundMarksLocal", elementReactions: "elementReactionsLocal", movementFeel: "movementFeelLocal", heardSteps: "heardStepsLocal", oldTracks: "oldTracksLocal", floorCover: "floorCoverLocal", regionSteps: "regionStepsLocal" });
 
 // ---- the practice pieces, in squares of the scene (spot). Aria (square 7, 6) is moved to her own start by every stage;
 // Brute (12, 6) stays, and everything here is two squares and more clear of him. The nine floors lie in a row along the
@@ -183,6 +183,7 @@ async function sceneBack(ctx) {
   if (ctx.scene?.weather) change.weather = "";
   const tracks = ctx.scene?.flags?.[ID]?.oldTracks;
   if (tracks !== undefined && tracks !== "off") change[`flags.${ID}.oldTracks`] = "off";
+  if (ctx.scene?.flags?.[ID]?.floorCover) change[`flags.${ID}.floorCover`] = "";
   await sceneFlags(ctx, change);
 }
 // The three trails, an hour, eight hours and eighteen old by the game's clock, all on mud.
@@ -412,6 +413,15 @@ const OPTIONS = [
       await offAndOn(hand, ctx, "oldTracks");
     } finally { if (mine()) await sceneFlags(ctx, { [`flags.${ID}.oldTracks`]: "off" }); }
   }, { focus: FOCUS.trails }),
+  // Where a scene asks for it (the caption's Scene configuration → Animater → Floor cover), pointed at, then the practice
+  // floors covered: Aria walks a round through the grass, which parts round her, off and on; the scene bare again after.
+  opt("floorCover", null, async (hand, ctx, mine) => {
+    try {
+      await showField(hand, ctx, ctx.scene, { control: [`[data-scene-row="floorCover"] select`, `[data-scene-row="floorCover"]`], mine });
+      await sceneFlags(ctx, { [`flags.${ID}.floorCover`]: "on" });
+      await offOn(hand, ctx, "floorCover", () => round(hand, ctx, "grass"));
+    } finally { if (mine()) await sceneBack(ctx); }
+  }, { focus: FOCUS.floor("grass") }),
   // The region bloodied, then burnt, then the switch off and on.
   // First where the GM moves it (the caption's "its panel's Steps"): the steps region's panel, its Steps section, the
   // step it is on pointed at.
