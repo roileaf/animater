@@ -218,3 +218,29 @@ test("the glow's play() is not awaited (Sequencer resolves it at the effect's en
 test('captions', () => {
   assertCaptions(WHAT_ANIMATER_IS_STEPS);
 });
+
+// Seen live: the cast and the hover played wherever the GM's camera was, and the option's settings window covered the
+// right half of the map while the tooltip went off and on.
+test('the cast and the hover frame the tokens, and the option hides its settings window while it plays', async () => {
+  const w = world();
+  const pans = [];
+  w.ctx.scene.id = 'practice';
+  w.ctx.scene.tokens = w.ctx.scene.tokens.map((t, i) => ({ ...t, x: 1000 + 500 * i, y: 800, width: 1, height: 1 }));
+  w.over.canvas = { ...w.over.canvas, scene: { id: 'practice' }, animatePan: async (t) => { pans.push(t); } };
+  const settingsEl = { style: { visibility: '' }, classList: { toggle() {} }, getBoundingClientRect: () => ({ left: 1040, width: 540 }) };
+  const settings = { rendered: true, hasFrame: true, element: settingsEl, setPosition() {} };
+  w.over.foundry.applications.instances.set('animater-settings', settings);
+  w.ctx.openSettings = async () => settings;
+  const seen = [];
+  w.over.Hooks = { callAll: (name, _t, on) => { if (name === 'hoverToken' && on) seen.push(settingsEl.style.visibility); } };
+  const { hand } = fakeHand();
+  await withGlobals(w.over, async () => {
+    await WHAT_ANIMATER_IS_STEPS[0].show(hand, w.ctx);
+    assert.ok(pans.length >= 1, 'the cast frames the tokens');
+    pans.length = 0;
+    await WHAT_ANIMATER_IS_STEPS.at(-1).show(hand, w.ctx);
+  });
+  assert.ok(pans.length >= 1, 'the option frames Aria beside its window');
+  assert.deepEqual(seen, ['hidden'], 'the settings window is hidden while the tooltip demo plays');
+  assert.equal(settingsEl.style.visibility, '', 'and back after');
+});

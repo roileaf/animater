@@ -7,7 +7,7 @@
 // never re-rendered: its item-sheet button (which re-renders the workspace window) is then only pointed at.
 import { ID } from "../core/model.mjs";
 import { tourSequence } from "../shell/tour-local.mjs";
-import { doc, read, here, waitFor, point, settingsAside, quietly, offAndOn, tool, animaterControls, workspaceAt, WORKSPACE, hover, toScreen, onCanvas, pair, aim, emberShot, SEQUENCER_WITHOUT } from "./tour-kit.mjs";
+import { doc, read, here, waitFor, point, optionShow, quietly, offAndOn, tool, animaterControls, workspaceAt, WORKSPACE, hover, toScreen, onCanvas, pair, aim, emberShot, fieldBeside, asidePosition, SEQUENCER_WITHOUT } from "./tour-kit.mjs";
 
 const api = () => globalThis.game?.modules?.get?.(ID)?.api;
 const appById = (id) => globalThis.foundry?.applications?.instances?.get?.(id);
@@ -40,6 +40,10 @@ function gmWorkspace(ctx) {
   if (!hadWorkspace.has(ctx)) hadWorkspace.set(ctx, appById("animater-workspace")?.rendered === true);
   return hadWorkspace.get(ctx);
 }
+// The camera on the two practice tokens across the whole open map (the windows are hidden while a demo plays), `focus`
+// a token to frame them round: the cast and the hover played with the tokens wherever the GM's camera was.
+const onTokens = (ctx, focus = null) => fieldBeside(ctx, globalThis.innerWidth ?? 1600, { focus });
+const tokenBox = (t) => (t ? { x: t.x, y: t.y, w: 100 * (t.width ?? 1), h: 100 * (t.height ?? 1) } : null);
 const step = (kind, say, run, more = {}) => ({ kind, say, ...more, show: async (hand, ctx) => { gmWorkspace(ctx); await run(hand, ctx); } });
 
 // ---- the chapter
@@ -50,6 +54,7 @@ const SHOW = [
     aim(ctx);
     // Windows the GM had open would hide the cast.
     await onCanvas(async () => {
+      await onTokens(ctx);
       try { await api()?.preview?.(emberShot()); } catch { /* nothing to play it from */ }
       await hand.pause(2600);
     });
@@ -70,7 +75,8 @@ const SETUP = [
     const sheet = item?.sheet;
     if (!sheet?.render) return;
     ctx.track?.(sheet);
-    await sheet.render({ force: true });
+    // Opened at the right of the screen, as the tour opens its sheets (seen live: over the workspace's middle).
+    await sheet.render({ force: true, position: asidePosition(sheet) });
     const root = `[id="${sheet.id}"]`;
     if (!(await waitFor(hand, root))) return;
     const v1 = `${root} .animater-open`, v2 = `${root} [data-action="animaterOpen"]`;
@@ -97,6 +103,7 @@ const SETUP = [
     if (read("hoverExplain") === false) await quietly(ctx, "hoverExplain", true);
     // The workspace and the sheet the steps before opened would hide the token.
     await onCanvas(async () => {
+      await onTokens(ctx, tokenBox(aria));
       await glowOn(hand, aria, 7000);
       const at = aria?.object?.center && toScreen(aria.object.center);
       if (at) await hand.moveTo(at, 700);
@@ -133,16 +140,17 @@ const SETUP = [
 const OPTIONS = [
   { kind: "option", row: "hoverExplain", show: async (hand, ctx) => {
     gmWorkspace(ctx);
-    const settings = await settingsAside(ctx, "interface");
     const { aria } = pair(ctx);
-    // Only the settings stay up, beside the token.
+    // The workspace the steps before opened put away, the tab aside, Aria framed beside it (optionShow); then the
+    // window hidden too while the tooltip goes off and on (decision 1), peeking for the hand's presses on its switch.
+    await optionShow(ctx, "interface", { hand, focus: tokenBox(aria) });
     await onCanvas(async () => {
       await glowOn(hand, aria, 8000);
       try {
         hover(aria, true);
         await offAndOn(hand, ctx, "hoverExplain", { off: 1800, on: 2200 });
       } finally { hover(aria, false); }
-    }, { keep: [settings] });
+    });
   } },
 ];
 
