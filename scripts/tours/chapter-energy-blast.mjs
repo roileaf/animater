@@ -18,7 +18,7 @@
 // ring armed by a step and never fired is called off by a right press on the map (the next stage, or the step's finally
 // while the run is current); a Stop ends it with the scene switching back (canvasTearDown).
 import { ID } from "../core/model.mjs";
-import { read, here, waitFor, point, tool, animaterControls, showTools, lookAt, spot, gesture, wheelAt, onPractice, api, trackDialog, dialogOpen, quietly, setting, resetPracticeTokens } from "./tour-kit.mjs";
+import { read, here, waitFor, point, tool, animaterControls, showTools, lookAt, spot, gesture, cancelAim, wheelAt, onPractice, api, trackDialog, dialogOpen, quietly, setting, resetPracticeTokens } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 
@@ -97,8 +97,7 @@ const armed = new WeakSet();
 async function disarm(ctx) {
   if (!armed.has(ctx)) return;
   armed.delete(ctx);
-  if (!onPractice(ctx)) return;
-  try { await gesture(null, [spot(1, 1)], { button: 2 }); } catch { /* no canvas */ }
+  await cancelAim(ctx);
 }
 // The ring fired at `at` once the hand is there, only on the practice scene while the run is current.
 async function fire(hand, ctx, at, mine, ms = 2500) {

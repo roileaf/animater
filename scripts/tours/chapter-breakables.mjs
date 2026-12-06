@@ -15,7 +15,7 @@
 // roll (a player's right-click; its chat message would outlive the tour). The door's right press always carries Shift.
 // Never pressed: Make all doors and windows breakable, Make none breakable (they write every wall of the scene).
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, tool, animaterControls, showTools, frame, spot, gesture, onPractice, live, api, dialogOpen, inSheet, shut, revealTab, practiceRoom, practiceProp, PRACTICE_ROOM } from "./tour-kit.mjs";
+import { here, waitFor, point, tool, animaterControls, showTools, frame, spot, gesture, cancelAim, onPractice, live, api, dialogOpen, inSheet, shut, revealTab, practiceRoom, practiceProp, PRACTICE_ROOM } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, onField } from "./tour-demo.mjs";
 import { DOOR_ATTACK_SYSTEMS } from "../engines/props/door-attack.mjs";
 import { LOCK_QUALITIES } from "../engines/props/pick-lock.mjs";
@@ -130,12 +130,10 @@ async function hudPress(hand, ctx, tile) {
 const armed = new WeakSet(), aimTracked = new WeakSet();
 // The engine keeps its aim to itself, so the play notes when it armed one and when its press ended it. A right press only
 // while this play's aim is armed and the practice scene is on screen (a scene change tears the aim down by itself).
-const cancelAim = () => gesture(null, [spot(1, 1)], { button: 2 });
 async function disarm(ctx) {
   if (!armed.has(ctx)) return;
   armed.delete(ctx);
-  if (!onPractice(ctx)) return;
-  try { await cancelAim(); } catch { /* no canvas */ }
+  await cancelAim(ctx);
 }
 // ---- what the Decorations chapter's brush laid on this field (its own decoration regions, not tour pieces): taken off
 // again, so the room does not stand among another chapter's strokes.

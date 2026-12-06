@@ -996,6 +996,14 @@ export async function gesture(hand, points, { button = 0, shiftKey = false, ctrl
   }
   return true;
 }
+// An aim on the map (main.mjs aimOnMap: a cave-in, a blast, Breach wall) called off the way a GM does, with a right press
+// on the map, which the aim takes before Foundry sees it. Only while this screen shows the practice scene: a scene change
+// tears the aim down by itself, and a press there would land on the GM's own map. Never Escape, which would reach
+// Foundry's dismiss (every window closed, or the main menu) once nothing is armed. True when the press went out.
+export async function cancelAim(ctx) {
+  if (!onPractice(ctx)) return false;
+  try { return await gesture(null, [spot(1, 1)], { button: 2 }); } catch { return false; }
+}
 // A key pressed on the page (the brush's keys: Enter lays a path, 1 to 6 change its tools), or on `target` (a field's own
 // keys, such as Enter in the brush bar's search, which listens on the field). Never Escape: the tour engine takes that as
 // Stop.

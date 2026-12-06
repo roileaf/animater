@@ -15,7 +15,7 @@
 // setting's own).
 import { ID } from "../core/model.mjs";
 import { caveKindFlags, caveMenu } from "../engines/motion/region-steps.mjs";
-import { read, quietly, here, waitFor, point, piece, room, dark, walk, ends, lookAt, toScreen, practiceToken, resetPracticeTokens, inSheet, panelOn, showMarking, showField, freshField, openSection, panelSeg, panelChoose, showTool, animaterControls, tool, trackDialog, appOf, clickOnMap, PANEL, CLEAR } from "./tour-kit.mjs";
+import { read, quietly, here, waitFor, point, piece, room, dark, walk, ends, lookAt, toScreen, practiceToken, resetPracticeTokens, inSheet, panelOn, showMarking, showField, freshField, openSection, panelSeg, panelChoose, showTool, animaterControls, tool, trackDialog, appOf, clickOnMap, cancelAim, PANEL, CLEAR } from "./tour-kit.mjs";
 import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -126,19 +126,13 @@ const CAVE_AT = Object.freeze({ x: 1000, y: 700 });
 async function clearRubble(ctx) {
   if (rubbleOf(ctx) !== undefined) await safe("the old rubble", () => ctx.scene.update(unset("rubble")));
 }
-// Escape on window lets an armed cave-in go (aimOnMap's own key listener, which takes the key before Foundry sees it).
-function letGoAim() {
-  try {
-    const Key = globalThis.KeyboardEvent;
-    const e = Key ? new Key("keydown", { key: "Escape", bubbles: true, cancelable: true }) : Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), { key: "Escape" });
-    globalThis.window?.dispatchEvent?.(e);
-  } catch { /* nothing armed */ }
-}
 // The ceiling brought down at CAVE_AT as a GM does: the rubble a run before left cleared first (Replay never piles it
 // up), the button shown if the GM hid it (the layer gives their choice back), pressed in the Animater controls, then a
-// click on the map. An aim left armed by Next, Back or Stop is let go. True when it came down.
+// click on the map. An aim left armed by Next, Back or Stop is let go with a right press (tour-kit cancelAim, only on
+// the practice scene and while the run is current: a late one would cancel the next run's aim). True when it came down.
 async function caveIn(hand, ctx) {
   if (!onPractice(ctx)) return false;
+  const mine = kit.mine(ctx);
   await clearRubble(ctx);
   await showTool(ctx, "toolCaveIn");
   // The spot on screen (the show may have left the camera across the chamber).
@@ -152,7 +146,7 @@ async function caveIn(hand, ctx) {
     await clickOnMap(hand, CAVE_AT);
     armed = !lands;
     return lands;
-  } finally { if (armed) letGoAim(); }
+  } finally { if (armed && mine()) await cancelAim(ctx); }
 }
 
 // ---- the chapter

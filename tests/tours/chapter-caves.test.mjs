@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { chapterById } from '../../scripts/tours/chapters.mjs';
 import { CAVES_STEPS } from '../../scripts/tours/chapter-caves.mjs';
 import { fakeWorld, runTwice } from '../helpers/tour-world.mjs';
+import { Interrupted } from '../../scripts/ui/tour-engine.mjs';
 import { fakeHand, expectedOptions, assertCaptions, assertNoForbidden } from '../helpers/tour-chapter-checks.mjs';
 
 const OPTIONS = () => CAVES_STEPS.filter((s) => s.kind === 'option');
@@ -269,6 +270,26 @@ test('the cave-in click lands on canvas.app.view', async () => {
     await SETUPS()[2].show(w.hand, w.ctx);
     assert.ok(!w.log.slice(before).some(([n]) => n === 'pointerdown'));
   } finally { w.restore(); }
+});
+
+test('a cave-in aim cut short is called off with a right press on the practice map, never a synthetic Escape', async () => {
+  const keys = [], presses = [];
+  const savedWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { value: { dispatchEvent: (e) => { keys.push(e.type); return true; } }, configurable: true, writable: true });
+  try {
+    for (const onPractice of [true, false]) {
+      const w = cavesWorld();
+      try {
+        const view = globalThis.canvas.app.view, dispatch = view.dispatchEvent.bind(view);
+        view.dispatchEvent = (e) => { if (e.type === 'pointerdown') presses.push([onPractice, e.button]); return dispatch(e); };
+        // Next, Back or Stop while the hand travels to the spot: the aim is armed and nothing has landed.
+        w.hand.moveTo = async () => { if (w.armed.on) { if (!onPractice) globalThis.canvas.scene = { id: 'the-gms-own' }; throw new Interrupted(); } };
+        await assert.rejects(SETUPS()[2].show(w.hand, w.ctx), Interrupted);
+      } finally { w.restore(); }
+    }
+    assert.deepEqual(keys.filter((t) => t === 'keydown'), [], 'no key sent');
+    assert.deepEqual(presses, [[true, 2]], 'one right press, and only on the practice scene');
+  } finally { if (savedWindow) Object.defineProperty(globalThis, 'window', savedWindow); else delete globalThis.window; }
 });
 
 test('the clear rubble step answers the palette and its confirm, with rubble there to clear', async () => {
