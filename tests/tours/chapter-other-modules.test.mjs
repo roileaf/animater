@@ -7,9 +7,7 @@ import { fakeWorld } from '../helpers/tour-world.mjs';
 import { fakeHand, expectedOptions, HINTS, assertCaptions, assertNoForbidden } from '../helpers/tour-chapter-checks.mjs';
 
 const ROWS = ['effectLightsReveal', 'splatterSync', 'aaTakeover', 'aaFillGaps', 'taTakeover', 'taFillGaps'];
-const MODULE_OF = { effectLightsReveal: 'pf2e-visioner', splatterSync: 'splatter', aaTakeover: 'autoanimations', aaFillGaps: 'autoanimations', taTakeover: 'trigger-animations', taFillGaps: 'trigger-animations' };
-const NAME_OF = { 'pf2e-visioner': 'PF2e Visioner', splatter: 'Splatter', autoanimations: 'Automated Animations', 'trigger-animations': 'Trigger Animations' };
-const ALL = ['sequencer', 'JB2A_DnD5e', 'dice-so-nice', 'calendaria', 'pf2e-combater', 'fxmaster', ...new Set(Object.values(MODULE_OF))];
+const ALL = ['sequencer', 'JB2A_DnD5e', 'dice-so-nice', 'calendaria', 'pf2e-combater', 'fxmaster', 'pf2e-visioner', 'splatter', 'autoanimations', 'trigger-animations'];
 const EXPECTED = expectedOptions(ROWS);
 
 // The registry the engine reads captions from: every row with a name and a hint of its own.
@@ -38,7 +36,7 @@ function world() {
   const restore = () => { w.restore(); delete globalThis.Sequence; delete globalThis.Sequencer; };
   return { ...w, hand, did, direct, opened, sequences, restore };
 }
-const shown = (active, w) => chapterSteps(chapterById('other-modules'), registry, w.ctx, null, { active, env: { isGM: true, systemId: 'pf2e', modules: new Set(ALL), jb2a: true, sequencer: true } });
+const shown = (active, w, modules = ALL) => chapterSteps(chapterById('other-modules'), registry, w.ctx, null, { active, env: { isGM: true, systemId: 'pf2e', modules: new Set(modules), jb2a: true, sequencer: true } });
 const options = () => OTHER_MODULES_STEPS.filter((s) => s.kind === 'option');
 
 test('the other modules chapter claims and covers the six Integrations rows, in order', () => {
@@ -49,20 +47,21 @@ test('the other modules chapter claims and covers the six Integrations rows, in 
   assert.deepEqual(options().map((s) => [s.row, s.field]), EXPECTED);
   assert.deepEqual(OTHER_MODULES_STEPS.map((s) => s.kind), ['show', 'setup', 'setup', 'setup', 'setup', ...ROWS.map(() => 'option')]);
   assert.ok(Object.isFrozen(OTHER_MODULES_STEPS) && OTHER_MODULES_STEPS.every(Object.isFrozen));
-  for (const s of OTHER_MODULES_STEPS) assert.equal(typeof s.needs, 'function');
+  for (const s of OTHER_MODULES_STEPS.slice(0, 5)) assert.equal(typeof s.needs, 'function');
+  for (const s of options()) assert.equal(s.needs, undefined, 'a row step appears only where its module is active');
 });
 
 test('with none of the modules active, every gated step says what turns it on and plays nothing', async () => {
   const w = world();
   try {
-    const steps = shown(() => false, w);
-    assert.equal(steps.length, 11);
+    const steps = shown(() => false, w, []);
+    assert.equal(steps.length, 5, 'the six row steps are not there, as the rows are not in the settings window');
     for (const [i, s] of steps.entries()) {
       assert.match(s.say, /<em>[^<]+<\/em>$/, `step ${i} ends with its without line`);
       await s.show(w.hand, w.ctx);
       await s.show(w.hand, w.ctx);
     }
-    for (const row of ROWS) assert.ok(steps[5 + ROWS.indexOf(row)].say.includes(NAME_OF[MODULE_OF[row]]), `${row} names its module`);
+    assert.ok(!steps.some((s) => ROWS.some((r) => s.say.includes(r))), 'no row caption');
     assert.match(steps[0].say, /Sequencer/);
     assert.match(steps[1].say, /Dice So Nice/);
     assert.match(steps[2].say, /Calendaria/);
@@ -97,6 +96,7 @@ test('with every module active, each row is toggled through ctx.set and restored
   try {
     const start = { ...w.values };
     const steps = shown(() => true, w);
+    assert.equal(steps.length, 11);
     for (const s of steps) { assert.doesNotMatch(s.say, /<em>/); await s.show(w.hand, w.ctx); }
     // The JB2A demo: one Sequence, one effect, the first file the database knows, local, played.
     assert.equal(w.sequences.length, 1);
@@ -136,7 +136,7 @@ test('no JB2A animation the database knows plays nothing', async () => {
 
 test('the option steps are all explain only', () => {
   assert.equal(options().length, 6);
-  for (const s of options()) { assert.equal(s.explainOnly, true, s.row); assert.equal(s.say, undefined); assert.equal(s.without, `Shown when ${NAME_OF[MODULE_OF[s.row]]} is active.`); }
+  for (const s of options()) { assert.equal(s.explainOnly, true, s.row); assert.equal(s.say, undefined); }
 });
 
 test('no step\'s say or without line repeats a hint, and each is at most two sentences', () => {

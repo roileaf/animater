@@ -2,10 +2,9 @@
 // are active: Sequencer with JB2A (the catalogs play through them), Dice So Nice (attacks wait for the dice), a
 // calendar (the sun and seasons follow it), PF2e Combater (players pick their finishers), FXMaster (catalog scene
 // effects), and the Integrations tab's six rows (PF2e Visioner, Splatter, Automated Animations, Trigger Animations).
-// Every step needs its module: where it is not active the caption adds a line saying what turns it on and the step only
-// pauses (chapterSteps). The settings are always registered, so their captions read fine either way. (An option step
-// whose module is off is left out altogether by chapterSteps, as its settings row's own `when` is false; its `needs`
-// only counts where a world shows the row.)
+// Steps 1-5 need their module: where it is not active the caption adds a line saying what turns it on and the step only
+// pauses (chapterSteps). The six option steps appear only where their module is active, as the rows do in the settings
+// window: chapterSteps leaves out an option step whose settings row's `when` is false.
 //
 // The option steps are all explain only, each for its own reason:
 //  - effectLightsReveal needs Visioner's auto-visibility, a dark scene and an observer token; the practice scene has
@@ -52,7 +51,7 @@ const known = () => {
 };
 
 // One of the Integrations rows, explain only: shown on the open tab, switched the other way and back through ctx.set.
-const row = (key, module, name) => ({
+const row = (key) => ({
   ...optionStep("integrations", key, null, async (hand, ctx) => {
     const el = await point(hand, `${SETTINGS} [data-row="${key}"]`);
     if (!el) return;
@@ -62,8 +61,6 @@ const row = (key, module, name) => ({
       await kit.each(hand, ctx, key, [!before, before], () => hand.pause(1200));
     });
   }, { stage: (hand, ctx) => stage(ctx), explainOnly: true }),
-  needs: (active) => active(module),
-  without: `Shown when ${name} is active.`,
 });
 
 // ---- the chapter
@@ -90,10 +87,12 @@ const STEPS = [
     }),
   step("setup", "A calendar module moves the sun across the day.", CALENDAR, "With Calendaria or Simple Calendar Reborn on, Animater's sun and seasons follow its calendar.",
     async (hand, ctx) => {
-      ctx.clock({ hour: 19 });
-      await hand.pause(1800);
-      ctx.clock({ hour: 13 });
-      await hand.pause(1200);
+      await onField(async () => {
+        ctx.clock({ hour: 19 });
+        await hand.pause(1800);
+        ctx.clock({ hour: 13 });
+        await hand.pause(1200);
+      });
       await settingsAside(ctx, "light");
       await point(hand, '[data-menu="sunMenu"]');
       await hand.pause(900);
@@ -110,12 +109,7 @@ const STEPS = [
       await point(hand, '[data-row="catalogSceneFx"]');
       await hand.pause(900);
     }),
-  row("effectLightsReveal", "pf2e-visioner", "PF2e Visioner"),
-  row("splatterSync", "splatter", "Splatter"),
-  row("aaTakeover", "autoanimations", "Automated Animations"),
-  row("aaFillGaps", "autoanimations", "Automated Animations"),
-  row("taTakeover", "trigger-animations", "Trigger Animations"),
-  row("taFillGaps", "trigger-animations", "Trigger Animations"),
+  row("effectLightsReveal"), row("splatterSync"), row("aaTakeover"), row("aaFillGaps"), row("taTakeover"), row("taFillGaps"),
 ];
 
 export const OTHER_MODULES_STEPS = Object.freeze(STEPS.map((s) => Object.freeze(s)));
