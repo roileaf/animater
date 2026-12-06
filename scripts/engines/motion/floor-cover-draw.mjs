@@ -2,10 +2,12 @@
 // painted once a kind, look and variant and shared; a rooted plant a small mesh whose tips bend, a loose or floating piece a
 // sprite that slides and turns. Only the pieces near a moving creature, or still moving, are stepped each frame, and only
 // those on screen are drawn, so a meadow of thousands costs little while nobody walks through it.
-// `root()` the container on the map; `grid()` pixels a square; `paint(kind, seed, px, look)` decor-paint.mjs paintDecor.
+// `root()` the container on the map; `grid()` pixels a square; `paint(kind, seed, px, look)` the decor kit's paintKitPiece (in its
+// rich finish with fine blades), falling back to decor-paint.mjs paintDecor for a kind it has no picture of. Each field is
+// tinted toward its floor's colour (the map's own where it was read, else the usual one for that floor) and kept quiet.
 
 import { DECOR_KINDS, paintSeedOf } from './decor-paint.mjs';
-import { FLOOR_COVER, restingCover, stepCover, coverSway } from './floor-cover.mjs';
+import { FLOOR_COVER, FLOOR_TONES, COVER_QUIET, restingCover, stepCover, coverSway, coverTint } from './floor-cover.mjs';
 
 // How often the wind's sway is drawn again, a second (the sway is slow: this is smooth enough, and a meadow costs a third as much).
 const SWAY_RATE = 20;
@@ -55,11 +57,12 @@ export function createFloorCover({ PIXI, root, grid = () => 100, paint }) {
       const box = new PIXI.Container(), shades = new PIXI.Container(), cover = new PIXI.Container();
       box.eventMode = 'none'; box.addChild(shades, cover); host.addChild(box);
       // Flat things first, then by height and from the top, so a reed stands over the pad beside it.
+      const tint = coverTint(field.colour ?? FLOOR_TONES[field.floor]);
       const pieces = field.pieces.map(restingCover).sort((a, b) => (DECOR_KINDS[a.kind]?.height ?? 0) - (DECOR_KINDS[b.kind]?.height ?? 0) || a.y - b.y);
       for (const p of pieces) {
         const pic = pictureFor(p, g); if (!pic) continue;
         p.scale = (p.size * g) / pic.px; p.lift = Math.max(2, (DECOR_KINDS[p.kind]?.height ?? 0) * g * 0.15);
-        if (pic.shadow) { const s = new PIXI.Sprite(pic.shadow); s.anchor.set(0.5); s.tint = 0x000000; s.alpha = 0.22; s.scale.set(p.scale); s.rotation = p.turn; s.position.set(p.x + p.lift, p.y + p.lift * 1.5); shades.addChild(s); p.shade = s; }
+        if (pic.shadow) { const s = new PIXI.Sprite(pic.shadow); s.anchor.set(0.5); s.tint = 0x000000; s.alpha = COVER_QUIET.shadow; s.scale.set(p.scale); s.rotation = p.turn; s.position.set(p.x + p.lift, p.y + p.lift * 1.5); shades.addChild(s); p.shade = s; }
         if (p.way === 'part') {
           const view = new PIXI.SimplePlane(pic.art, PLANE, PLANE), half = pic.art.width / 2;
           view.pivot.set(half, pic.art.height / 2);
@@ -67,9 +70,10 @@ export function createFloorCover({ PIXI, root, grid = () => 100, paint }) {
           p.tips = Float32Array.from({ length: p.rest.length / 2 }, (_, v) => Math.min(1, Math.hypot(p.rest[v * 2] - half, p.rest[v * 2 + 1] - half) / half) ** 1.6);
           view.position.set(p.x, p.y); p.view = view;
         } else { const view = new PIXI.Sprite(pic.art); view.anchor.set(0.5); view.position.set(p.x, p.y); p.view = view; }
-        p.view.scale.set(p.scale); p.view.rotation = p.turn; p.width = pic.art.width; p.wx = 0; p.wy = 0; if (p.way === 'part' && !field.still) plants.push(p); p.slide = FLOOR_COVER[field.floor]?.slide ?? 1;
+        p.view.scale.set(p.scale); p.view.rotation = p.turn; p.view.tint = tint; p.view.alpha = COVER_QUIET.alpha; p.width = pic.art.width; p.wx = 0; p.wy = 0; if (p.way === 'part' && !field.still) plants.push(p); p.slide = FLOOR_COVER[field.floor]?.slide ?? 1;
         cover.addChild(p.view);
-        const at = cellKey(p.x, p.y); if (!cells.has(at)) cells.set(at, []); cells.get(at).push(p);
+        // (Moss and the like never move: never looked up, never woken.)
+        if (p.way !== 'still') { const at = cellKey(p.x, p.y); if (!cells.has(at)) cells.set(at, []); cells.get(at).push(p); }
         all.push(p);
       }
       fields.push({ id: field.id, box });
@@ -80,7 +84,7 @@ export function createFloorCover({ PIXI, root, grid = () => 100, paint }) {
     /** The key the fields shown were last built for. */
     get key() { return key; },
     get busy() { return all.length > 0; },
-    /** The fields to show: [{ id, floor, pieces, still (indoors: no wind sways it) }] (floor-cover.mjs coverPieces). `listKey` says when they changed. */
+    /** The fields to show: [{ id, floor, pieces, still (indoors: no wind sways it), colour (the floor's [r, g, b] as read off the map, or none) }] (floor-cover.mjs coverPieces). `listKey` says when they changed. */
     sync(list = [], listKey = '') {
       if (listKey === key && list.length === fields.length) return;
       key = listKey; build(list);

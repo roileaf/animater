@@ -26,7 +26,12 @@
 import * as PIXI from '/preview-pixi.mjs';
 import { createFloorTextures } from '/modules/animater/scripts/engines/motion/floor-looks.mjs';
 import { paintDecor, paintSeedOf, DECOR_KINDS } from '/modules/animater/scripts/engines/motion/decor-paint.mjs';
-import { FLOOR_COVER, coverPieces, restingCover, stepCover, floorColourOf } from '/modules/animater/scripts/engines/motion/floor-cover.mjs';
+import { paintKitPiece } from '/modules/animater/scripts/engines/motion/decor-kit.mjs';
+// ?style=kit: every piece painted in the house kit's look (thin line in its own colour, fine grain) instead of the old painters'.
+const KIT_STYLE = new URLSearchParams(location.search).get('style') === 'kit';
+// ?tint=0.45: pulled toward the floor's colour (the map's, read; a painted floor's usual one). ?quiet=1: softer shadows, a little see-through.
+const TINT = Number(new URLSearchParams(location.search).get('tint')) || 0, QUIET = new URLSearchParams(location.search).get('quiet') === '1', BLADES = new URLSearchParams(location.search).get('blades') === '1';
+import { FLOOR_COVER, coverPieces, restingCover, stepCover, floorColourOf, coverTint, FLOOR_TONES } from '/modules/animater/scripts/engines/motion/floor-cover.mjs';
 const $ = (id) => document.getElementById(id), fail = (e) => { $('err').textContent = String(e?.message ?? e); console.error(e); };
 window.addEventListener('error', (e) => fail(e.error ?? e.message)); window.addEventListener('unhandledrejection', (e) => fail(e.reason));
 
@@ -47,7 +52,7 @@ const pictures = new Map();
 const pictureFor = (p) => {
   const key = `${p.kind}|${JSON.stringify(p.look)}|${p.seed % 6}`;
   if (!pictures.has(key)) {
-    const px = (DECOR_KINDS[p.kind]?.size ?? 0.6) * GRID * 2, made = paintDecor(p.kind, paintSeedOf({ kind: p.kind, seed: p.seed }), px, p.look);
+    const px = (DECOR_KINDS[p.kind]?.size ?? 0.6) * GRID * 2, made = KIT_STYLE ? (paintKitPiece(p.kind, paintSeedOf({ kind: p.kind, seed: p.seed }), px, { finish: 'rich', ...p.look, blades: BLADES }) ?? paintDecor(p.kind, paintSeedOf({ kind: p.kind, seed: p.seed }), px, p.look)) : paintDecor(p.kind, paintSeedOf({ kind: p.kind, seed: p.seed }), px, p.look);
     pictures.set(key, made ? { art: PIXI.Texture.from(made.canvas), shadow: made.shadow ? PIXI.Texture.from(made.shadow) : null, px } : null);
   }
   return pictures.get(key);
@@ -77,7 +82,7 @@ function fillPanel(panel) {
   for (const p of pieces) {
     const pic = pictureFor(p); if (!pic) continue;
     const scale = (p.size * GRID) / pic.px;
-    if (pic.shadow) { const s = new PIXI.Sprite(pic.shadow); s.anchor.set(0.5); s.tint = 0x000000; s.alpha = 0.22; s.scale.set(scale); s.rotation = p.turn; s.position.set(p.x + 4, p.y + 6); panel.shadows.addChild(s); panel.views.push(s); p.shadowView = s; }
+    if (pic.shadow) { const s = new PIXI.Sprite(pic.shadow); s.anchor.set(0.5); s.tint = 0x000000; s.alpha = QUIET ? 0.12 : 0.22; s.scale.set(scale); s.rotation = p.turn; s.position.set(p.x + 4, p.y + 6); panel.shadows.addChild(s); panel.views.push(s); p.shadowView = s; }
     let view;
     if (p.way === 'part') {
       view = new PIXI.SimplePlane(pic.art, 5, 5);
@@ -87,6 +92,8 @@ function fillPanel(panel) {
       const half = pic.art.width / 2; p.tips = Float32Array.from({ length: p.rest.length / 2 }, (_, v) => Math.min(1, Math.hypot(p.rest[v * 2] - half, p.rest[v * 2 + 1] - half) / half) ** 1.6);
     } else { view = new PIXI.Sprite(pic.art); view.anchor.set(0.5); }
     view.scale.set(scale); view.rotation = p.turn; view.position.set(p.x, p.y);
+    if (TINT) view.tint = coverTint(panel.colour ?? FLOOR_TONES[panel.floor], TINT);
+    if (QUIET) view.alpha = 0.88;
     panel.cover.addChild(view); panel.views.push(view); p.view = view; p.baseScale = scale; p.width = pic.art.width;
   }
   panel.pieces = pieces;

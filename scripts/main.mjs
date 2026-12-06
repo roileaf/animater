@@ -397,6 +397,7 @@ import { grownShape, lightPasses, reachableParts } from "./engines/regions/light
 import { drawCliffRun, drawSlope, footShade, topGlow, castOffset, depthHaze as heightDepthHaze, cliffColours, weatherColours, drawCliffRings, ringsReach, layOut as cliffLayOut, faceFeet as cliffFaceFeet, cliffStops, onCliffFace } from "./engines/regions/height-look.mjs";
 import { drawLadder, drawRope, drawBridge, drawPost } from "./engines/regions/height-crossings.mjs";
 import { DECOR_KINDS, stampDecor, paintDecor } from "./engines/motion/decor-paint.mjs";
+import { paintKitPiece } from "./engines/motion/decor-kit.mjs";
 import { createFloorCover } from "./engines/motion/floor-cover-draw.mjs";
 import { coverPieces, floorColourOf, coverWeather, coverAmountOf } from "./engines/motion/floor-cover.mjs";
 import { inAreas as inCoverAreas } from "./engines/motion/decor-regions.mjs";
@@ -3298,7 +3299,10 @@ const decorations = createDecorations({ PIXI: globalThis.PIXI, ownArt: ownDecorA
 // Floor cover (engines/motion/floor-cover.mjs, floor-cover-draw.mjs): each floor filled with the decor kit's small pieces, grass
 // tufts, flowers, reeds, leaves and pebbles, laid where the map's own colour says that floor is, and moving out of the way of
 // the creatures walking through. Only on scenes that ask for it (Scene configuration → Animater → Floor cover), off by default.
-const floorCover = createFloorCover({ PIXI: globalThis.PIXI, root: floorLayer("floorCover"), grid: () => canvas.grid?.size ?? 100, paint: paintDecor });
+// The cover in the house kit's look, grass as fine blades and moss as grain (Roi: the old inked tufts were "too cartoony"); a
+// kind the kit has no picture of is painted the first way.
+const coverPaint = (kind, seed, px, look) => paintKitPiece(kind, seed, px, { finish: "rich", ...look, blades: true }) ?? paintDecor(kind, seed, px, look);
+const floorCover = createFloorCover({ PIXI: globalThis.PIXI, root: floorLayer("floorCover"), grid: () => canvas.grid?.size ?? 100, paint: coverPaint });
 const floorCoverAmount = () => coverAmountOf(canvas?.scene?.flags?.[ID]?.floorCover ?? "", 0);
 // On where the scene asks for it, or where any region does (its panel's Look → Floor cover), with the table's and this screen's switch.
 const floorCoverAsked = () => floorCoverAmount() > 0 || regionsHere().some((r) => coverAmountOf(r.flags?.[ID]?.floorCover ?? "", 0) > 0);
@@ -3348,7 +3352,7 @@ const syncFloorCover = () => {
   if (amount > 0 && sample && base && base !== "none") {
     const bounds = { x: rect.x, y: rect.y, w: rect.width, h: rect.height }, inside = (x, y) => !inRegion(x, y);
     const colour = floorColourOf({ bounds, inside, sample, step: grid / 2 });
-    if (colour) list.push({ id: "scene", floor: base, pieces: coverWeather(coverPieces({ floor: base, bounds, grid, inside, sample, colour, amount, seed: seedOf(canvas.scene.id), most: 6000 }), base, weather) });
+    if (colour) list.push({ id: "scene", floor: base, colour, pieces: coverWeather(coverPieces({ floor: base, bounds, grid, inside, sample, colour, amount, seed: seedOf(canvas.scene.id), most: 6000 }), base, weather) });
   }
   for (const f of floors) {
     if (!(f.amount > 0)) continue;
@@ -3356,7 +3360,7 @@ const syncFloorCover = () => {
     const bounds = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }, inside = (x, y) => inCoverAreas(x, y, f.areas);
     // A floor Animater paints is that floor everywhere in it; on the map's own, only where the map shows it.
     const reads = !f.painted && sample, colour = reads ? floorColourOf({ bounds, inside, sample, step: grid / 2 }) : null;
-    list.push({ id: f.id, floor: f.floor, still: f.still, pieces: coverWeather(coverPieces({ floor: f.floor, bounds, grid, inside, sample: colour ? sample : null, colour, amount: f.amount, seed: seedOf(f.id), most: 3000 }), f.floor, weather) });
+    list.push({ id: f.id, floor: f.floor, still: f.still, colour, pieces: coverWeather(coverPieces({ floor: f.floor, bounds, grid, inside, sample: colour ? sample : null, colour, amount: f.amount, seed: seedOf(f.id), most: 3000 }), f.floor, weather) });
   }
   floorCover.sync(list, key);
 };
