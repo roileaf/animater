@@ -116,14 +116,14 @@ test('its steps run on a fake hand and ctx, twice, without throwing and never wr
       if (asked.where === 'tokens') assert.deepEqual([...asked.ids].sort(), [aria.id, brute.id].sort(), `${asked.kind} on both practice tokens`);
       if (asked.where === 'point') assert.deepEqual([asked.x, asked.y, asked.radius], [1300, 850, 250], `${asked.kind} at the midpoint`);
     }
-    // The show is The roof comes down; every option's moment is called, holding ones for 2.6 s, the rest twice.
+    // The show is The roof comes down; every option's moment is called, holding ones for 4 s (long enough to be seen), the rest twice.
     const show = w.calls.slice(0, 3).map(([a]) => [a.kind, a.where, a.ms]);
     assert.deepEqual(show, [['rumble', 'screen', 3500], ['dust', 'point', 3500], ['grain', 'point', 3500]]);
     for (const kind of KINDS) {
       const mine = w.calls.filter(([a]) => a.kind === kind && a.ms !== 3500).map(([a]) => a);
       const expected = MOMENTS[kind].holds ? 2 : 4; // each step run twice
       assert.equal(mine.length, expected, `${kind} called ${expected} times`);
-      for (const a of mine) assert.equal(a.ms, MOMENTS[kind].holds ? 2600 : undefined);
+      for (const a of mine) assert.equal(a.ms, MOMENTS[kind].holds ? 4000 : undefined);
       const where = ['screen', 'point', 'tokens'].find((x) => MOMENTS[kind].wheres.includes(x));
       assert.ok(mine.every((a) => a.where === where), `${kind} on ${where}`);
     }
@@ -232,4 +232,27 @@ test('no step\'s say repeats a hint', () => {
     const plain = step.say.replace(/<[^>]+>/g, '').toLowerCase();
     for (const hint of hints) assert.ok(!plain.includes(hint), `"${plain}" repeats "${hint}"`);
   }
+});
+
+// Seen live: Sway, Bob and Tether ran with "no token picked" and nothing to see at the field's zoom.
+test('a moment on the tokens has both picked while it runs, framed close, and lets them go after', async () => {
+  const w = momentsWorld();
+  const pans = [];
+  w.canvas.animatePan = async (t) => { pans.push(t); };
+  let pickedDuring = null;
+  const api = w.game.modules.get('animater').api, moment = api.moment;
+  api.moment = (asked) => { if (asked.kind === 'bob') pickedDuring = w.canvas.tokens.controlled.length; return moment(asked); };
+  try {
+    const bob = MOMENTS_STEPS.find((s) => s.moment === 'bob');
+    await bob.show(w.hand, w.ctx);
+    assert.equal(pickedDuring, 2, 'Aria and Brute picked while Bob runs');
+    assert.equal(w.canvas.tokens.controlled.length, 0, 'let go after');
+    assert.ok(pans.some((t) => t.scale === 0.85), 'framed close on the tokens');
+    // A whole-screen moment keeps the field's frame and picks nothing.
+    pickedDuring = null;
+    const shake = MOMENTS_STEPS.find((s) => s.moment === 'shake');
+    pans.length = 0;
+    await shake.show(w.hand, w.ctx);
+    assert.ok(!pans.some((t) => t.scale === 0.85));
+  } finally { w.restore(); }
 });

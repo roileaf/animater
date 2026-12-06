@@ -122,6 +122,14 @@ async function disarm(ctx) {
 // it; never pressed over one the GM has open themselves.
 const KEEP = "Keep these moments";
 const titled = (title) => [...(globalThis.foundry?.applications?.instances?.values?.() ?? [])].filter((a) => a?.options?.window?.title === title && a.rendered);
+// The prompt moved up beside the moments panel: it opens in the middle of the screen, over Aria (seen live).
+function keepAside() {
+  const w = globalThis.innerWidth ?? 1600, panel = here(MOMENTS_PANEL)?.getBoundingClientRect?.();
+  const right = panel && panel.width > 0 ? panel.left - 12 : w - 20;
+  for (const app of titled(KEEP)) {
+    try { app.setPosition?.({ left: Math.max(0, right - (app.position?.width || 400)), top: 130 }); } catch { /* where it is */ }
+  }
+}
 async function shutKeep() { for (const app of titled(KEEP)) { try { await app.close?.(); } catch { /* closed */ } } }
 const keepAsked = new WeakSet();
 // What runs now, kept under a name: true once its Keep was pressed.
@@ -131,6 +139,7 @@ async function keep(hand, ctx, mine) {
   try {
     if (!(await press(hand, ctx, inPanel("[data-an-save]"), 200))) return false;
     const root = await dialogOpen(hand, ctx, KEEP);
+    keepAside();
     const name = root && `${root} input[name="name"]`;
     if (!name || !(await waitFor(hand, name, 10))) return false;
     await hand.type(name, "Practice set");
@@ -198,9 +207,13 @@ const step = (kind, say, show, more = {}) => ({ kind, say,
   } });
 
 // One step per moment: its tile pointed at, then the moment called through the api where it works best (the whole
-// screen, else the midpoint, else both practice tokens), holding ones for 2.6 s, the rest twice; then stopped however
-// the step ends, while the run is current.
+// screen, else the midpoint, else both practice tokens), holding ones for HOLD ms, the rest twice; then stopped however
+// the step ends, while the run is current. A moment at a place or on the tokens is framed close on the two tokens (at
+// the field's 0.6 a glow between them, or a bob, was a few pixels: seen live, "Nothing running" and no bobbing in the
+// frames), and one on the tokens has them picked on this screen while it runs, as a GM picks them, so the panel reads
+// "on what was picked" rather than "no token picked"; they are let go however the step ends.
 const WHERE_ORDER = Object.freeze(["screen", "point", "tokens"]);
+const HOLD = 4000;
 const option = (kind) => ({ kind: "option", moment: kind, caption: () => MOMENTS[kind],
   show: async (hand, ctx) => {
     if (!(await stage(hand, ctx))) return hand.pause(2500);
@@ -212,16 +225,23 @@ const option = (kind) => ({ kind: "option", moment: kind, caption: () => MOMENTS
       ...(where === "point" ? { x: mid.x, y: mid.y, radius: RADIUS } : {}),
       ...(where === "tokens" ? { ids: [aria?.id, brute?.id].filter(Boolean) } : {}),
       ...(STYLE[kind] ? { style: STYLE[kind] } : {}),
-      ms: how.holds ? 2600 : undefined };
+      ms: how.holds ? HOLD : undefined };
     try {
+      if (where !== "screen") await frame(ctx, 9.5, 6, 0.85);
+      if (where === "tokens") selectOnly(aria, brute);
       await onField(async () => {
         call(ctx, asked);
-        if (how.holds) return hand.pause(2600);
-        await hand.pause(1200);
+        if (how.holds) return hand.pause(HOLD);
+        await hand.pause(1400);
         call(ctx, asked);
-        await hand.pause(Math.max(1200, how.ms ?? 0));
+        await hand.pause(Math.max(1600, how.ms ?? 0));
       });
-    } finally { if (mine()) stopAll(ctx); }
+    } finally {
+      if (mine()) {
+        stopAll(ctx);
+        if (where === "tokens" && onPractice(ctx)) releaseAll();
+      }
+    }
   } });
 
 // ---- the chapter
