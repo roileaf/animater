@@ -379,7 +379,7 @@ import { createFireSmoke, fireSize, SMOKE_FIRES, chimneyOf, chimneyPlume, SMOKE_
 import { createHeldTorches, torchPose, torchSide } from "./engines/motion/held-torch.mjs";
 import { createLightOrbs, orbPose, heldLightKind, isOrbEffect, orbCount, drawnLightIcons } from "./engines/motion/light-orb.mjs";
 import { createHeldLanterns, lanternPose } from "./engines/motion/held-lantern.mjs";
-import { sunColorByHeight, sceneSun, sunGlow, skyAir, moonLit, phaseLit, skyClear, clockSource, DEFAULT_SUN, DEFAULT_SUN_SETTING, sunElevation, darknessBySun, moonLift, fullMoon } from "./engines/motion/sun.mjs";
+import { sunColorByHeight, sceneSun, sunGlow, skyAir, moonLit, phaseLit, skyClear, clockSource, DEFAULT_SUN, DEFAULT_SUN_SETTING, sunElevation, darknessBySun, moonLift, fullMoon, publicSun, sunMoved } from "./engines/motion/sun.mjs";
 import { sunSettingsMenu, SUN_SETTING, CLOCK_SETTING } from "./ui/sun-settings.mjs";
 import { sunConfigElement } from "./ui/scene-sun-config.mjs";
 import { createSustainThreads, sustainLinks, concentrationLinks } from "./engines/motion/sustain-threads.mjs";
@@ -1660,6 +1660,30 @@ let sunNow = DEFAULT_SUN, skySunNow = DEFAULT_SUN;
 const shadowsOffHere = () => canvas?.scene?.flags?.[ID]?.noShadows === true;
 // The world's default sun (Animater settings → Sun), for scenes left on "World default".
 const sunDefaults = () => { try { return { ...DEFAULT_SUN_SETTING, ...(hotSetting(SUN_SETTING) ?? {}) }; } catch { return DEFAULT_SUN_SETTING; } };
+// The sun for other modules (api.sun, sun.mjs publicSun): the shadows' own resolution of a scene's sun (its flags, the
+// world default, the same clock and clouds), in compass degrees, or null where nothing shines (mode none, a moonless
+// night, a covered sky, underground). The clock's clouds are the viewed scene's weather. Never throws.
+const apiSun = (scene = canvas?.scene) => {
+  try {
+    if (!scene) return null;
+    const flags = scene.flags?.[ID]?.sun ?? {}, defaults = sunDefaults(), mode = flags.mode || defaults.mode || "fixed";
+    if (mode === "none") return null;
+    const level = scene.id === canvas?.scene?.id ? canvas?.level?.flags?.[ID] : null;
+    if (undergroundOf(scene.flags?.[ID], level)) return null;
+    return publicSun(sceneSun(flags, { defaults, clock: clockNow() }), mode);
+  } catch { return null; }
+};
+// animater.sunChanged(scene, sun) when the viewed scene's sun has really moved (sun.mjs sunMoved), or the scene changed;
+// worked out with the sun itself (refreshSun: the scene's or world's sun edited, the clock, the weather), never a frame.
+let toldSun = { scene: undefined, sun: null };
+const tellSunChanged = () => {
+  try {
+    const scene = canvas?.scene ?? null, sun = apiSun(scene);
+    if (toldSun.scene === (scene?.id ?? null) && !sunMoved(toldSun.sun, sun)) return;
+    toldSun = { scene: scene?.id ?? null, sun };
+    if (scene) Hooks.callAll(`${ID}.sunChanged`, scene, sun);
+  } catch { /* another module's handler failed */ }
+};
 const refreshSun = () => {
   try {
     const flags = canvas?.scene?.flags?.[ID]?.sun ?? {}, defaults = sunDefaults(), mode = flags.mode || defaults.mode;
@@ -1669,6 +1693,7 @@ const refreshSun = () => {
     // open to the sky (the caverns' skylights).
     sunNow = undergroundScene() ? null : skySunNow;
   } catch { sunNow = DEFAULT_SUN; skySunNow = DEFAULT_SUN; }
+  tellSunChanged();
   // The painted walls and roofs are lit by this, and they are pictures: they have to be painted again when it has
   // really moved. The sun is also worked out after the canvas is ready, so the first paint of a scene happens with
   // no sun at all and this is what comes back for it.
@@ -18230,6 +18255,10 @@ Hooks.once("ready", () => {
   initCutsceneJournal();
   initCutsceneEditor({ ...cutsceneDeps, listRecipes: () => recipes().map((r) => ({ id: r.id, name: r.name, group: r.group })), mediaLoader: mediaLibraryLoader });
   game.modules.get(ID).api = {
+    // Where the sun (or moon) is over a scene now, as Animater's shadows have it, read-only: null when nothing shines,
+    // else frozen { from, toward (compass degrees clockwise from map-north: where it sits, the way its light travels),
+    // height (degrees up), strength 0–1 after clouds, moon, mode 'time' | 'fixed' }. Hook animater.sunChanged(scene, sun).
+    sun: (scene) => apiSun(scene ?? canvas?.scene),
     // Cutscenes on this scene: open(id?) the editor, list() them, present(nameOrId) to every screen, stop().
     cutscene: cutsceneApi(),
     // Moments, for a macro or another module: moment({ kind, strength, where, x, y, radius, ids, ms, fade, colour,

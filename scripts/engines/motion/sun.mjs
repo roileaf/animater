@@ -245,3 +245,31 @@ export function clockSource(choice = 'auto', active = () => false) {
 
 // How far a shadow reaches from something `up` pixels above the floor, the sun `height` degrees up.
 export const sunReach = (up, height) => Math.max(0, up) / Math.tan((Math.max(3, Math.min(89, Number(height) || 0)) * Math.PI) / 180);
+
+// For other modules (api.sun): where the sun is, in compass terms. Inside, angles are screen degrees toward the sun (0
+// right / east, 90 down / south, COMPASS); outside they are compass degrees clockwise from map-north (up the map), so
+// north -90 → 0, east 0 → 90, south 90 → 180, west 180 → 270: compass = screen + 90, wrapped into 0–360. null if not a number.
+const round2 = (v) => Math.round(v * 100) / 100;
+export function compassFromScreen(screenDegrees) {
+  const d = Number(screenDegrees);
+  if (!Number.isFinite(d)) return null;
+  return round2((((d + 90) % 360) + 360) % 360) % 360;
+}
+// A resolved sun (sceneSun's) as the plain frozen object other modules get: { from, toward, height, strength, moon, mode },
+// `from` where it sits and `toward` the way its light travels (compass degrees), `height` degrees up, `strength` 0–1
+// after clouds, `moon` when the light is the moon's, `mode` 'time' or 'fixed'. null when nothing shines.
+export function publicSun(sun, mode = 'fixed') {
+  if (!sun || mode === 'none') return null;
+  const from = compassFromScreen(sun.angle), height = Number(sun.height), strength = clamp01(Number(sun.strength) || 0);
+  if (from === null || !Number.isFinite(height) || !(strength > 0)) return null;
+  return Object.freeze({ from, toward: round2((from + 180) % 360), height: round2(height), strength: round2(strength) || 0.01, moon: sun.moon === true, mode: mode === 'time' ? 'time' : 'fixed' });
+}
+// Whether the public sun has moved enough to tell other modules (never per frame): a degree round, a degree up or down,
+// 0.02 of strength, or gaining, losing or swapping its light (sun ↔ moon).
+export function sunMoved(before, after) {
+  if (!before || !after) return !before !== !after;
+  if (before.moon !== after.moon || before.mode !== after.mode) return true;
+  const turn = Math.abs(((after.from - before.from + 540) % 360) - 180);
+  const e = 1e-9; // (rounded values: 0.82 - 0.8 is a hair under 0.02)
+  return turn >= 1 - e || Math.abs(after.height - before.height) >= 1 - e || Math.abs(after.strength - before.strength) >= 0.02 - e;
+}

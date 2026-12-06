@@ -81,6 +81,23 @@ Macro to clear the floor at once: `game.modules.get("animater").api.clearGroundM
 
 Hooks: `animater.preDispatch(event, recipe)` runs before automatic playback (return `false` to claim the event); `animater.played(event, recipe)` runs afterwards.
 
+### The sun
+
+`animater.sun(scene = canvas.scene)` says where the sun (or moon) is over a scene right now, read-only, exactly as Animater's shadows resolve it (the scene's Sun settings, else the world default; the same calendar clock and clouds). It returns `null` when nothing shines (the scene's sun is set to none, a night with no moon, a fully covered sky, an underground scene), else a frozen object:
+
+```js
+{ from: 315, toward: 135, height: 55, strength: 1, moon: false, mode: "fixed" }
+```
+
+- `from`: compass degrees clockwise from map-north (up the map) where the sun sits: 0 north, 90 east, 180 south, 270 west.
+- `toward`: `(from + 180) % 360`, the way its light travels.
+- `height`: degrees above the horizon. `strength`: 0–1, after cloud cover. `moon`: `true` when the light is the moon's.
+- `mode`: `"time"` (follows the time of day) or `"fixed"` (stays where the scene sets it; by night it is the moon there).
+
+Inside Animater sun angles are screen degrees toward the sun (0 right, 90 down); `from` is that plus 90, wrapped into 0–360. The clouds are the viewed scene's weather.
+
+`Hooks.on("animater.sunChanged", (scene, sun) => …)` fires for the viewed scene when its sun really moves: `from` by a degree or more, `height` by a degree, `strength` by 0.02, or the light appears, goes or switches between sun and moon (and on a scene change). Never per frame; `sun` is what `animater.sun(scene)` returns.
+
 ## Known limits
 
 - Foundry 14 only. Multiplayer replication and live D&D 5e / SF2e play have had less testing than PF2e.
