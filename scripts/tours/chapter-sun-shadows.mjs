@@ -152,6 +152,8 @@ const MARKS = Object.freeze({
   canopyLight: { doc: (ctx) => first(oak, ctx), tab: "overhead", control: `select${FIELD("sunlight")}` },
   roofLight: { doc: (ctx) => first(roof, ctx), tab: "overhead", control: `select${FIELD("sunlight")}` },
   sunMenu: { doc: (ctx) => ctx.scene, tab: "animater", control: 'fieldset.animater-sun[data-scene-group="sun"]' },
+  // "A scene can say otherwise in its configuration": Scene configuration → Animater → Sunrise and sunset colour.
+  sunColor: { doc: (ctx) => ctx.scene, tab: "animater", control: [`select${FIELD("skyColour")}`, '[data-scene-row="skyColour"]'] },
 });
 const marked = async (hand, ctx, { doc, ...where }) => showField(hand, ctx, await doc(ctx), { ...where, mine: kit.mine(ctx) });
 const opt = (row, field, demo, { clock = null, needs = null, without = null, ...more } = {}) => ({

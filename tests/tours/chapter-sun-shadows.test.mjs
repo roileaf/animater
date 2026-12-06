@@ -230,6 +230,7 @@ test('Light through trees, Roof shadows and the Sun menu first show the configur
     ['canopyLight', (w) => w.tile('oak').sheet, 'overhead', /sunlight/],
     ['roofLight', (w) => w.tile('roof').sheet, 'overhead', /sunlight/],
     ['sunMenu', (w) => w.scene.sheet, 'animater', /animater-sun|data-mode/],
+    ['sunColor', (w) => w.scene.sheet, 'animater', /skyColour/],
   ]) {
     const w = sunWorld();
     try {

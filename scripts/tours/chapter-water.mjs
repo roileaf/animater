@@ -147,6 +147,7 @@ export const MARKS = Object.freeze({
   coast: { panel: sea, at: { x: 2700, y: 900 }, section: "water", control: kindOf("sea") },
   waterfalls: { panel: falls, at: { x: 1000, y: 300 }, section: "water", control: kindOf("falls") },
   riverSounds: { panel: river, at: { x: 1000, y: 900 }, section: "water", control: '.an-rp-compass[aria-label="Flows toward"]' },
+  frozenWater: { panel: pond, at: { x: 500, y: 1300 }, section: "water", control: 'button[role="switch"][aria-label="Freezes in the cold"]' },
   shipRocking: { sheet: ship, tab: "appearance", control: `input${FIELD("rocksWithSea")}` },
 });
 async function marked(hand, ctx, { panel, sheet, at, ...where }) {

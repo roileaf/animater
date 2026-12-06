@@ -339,14 +339,18 @@ const DOOR = async (hand, ctx, mine) => {
   keepSheet(ctx, door);
   await showField(hand, ctx, door, { tab: null, control: `select[name="flags.${ID}.doorBurst"]`, mine });
 };
-// Animals panel → Town: its first row.
-const TOWN = async (hand, ctx, mine) => {
+// The Animals panel opened, the hand on the row for `kind`, then closed however the step ends (while the run is current).
+const animalRow = (kind) => async (hand, ctx, mine) => {
   try {
     if (!(await openAnimals(hand, ctx))) return;
-    const town = `${ANIMALS} .animater-an-row[data-kind="pigeons"]`;
-    if ((await waitFor(hand, town, 10)) && (await point(hand, town))) await hand.pause(900);
+    const row = `${ANIMALS} .animater-an-row[data-kind="${kind}"]`;
+    if ((await waitFor(hand, row, 10)) && (await point(hand, row))) await hand.pause(900);
   } finally { if (mine()) await shutAnimals(); }
 };
+// Animals panel → Town: its first row.
+const TOWN = animalRow("pigeons");
+// "Each scene sets how many in its Animals panel": a wild kind's row.
+const WILD = animalRow("foxes");
 // The tavern: a room marked as one (Air → Tavern murmur), made for its step only (it would murmur through every other
 // step), inside the practice room's walls. Every stage takes it away again.
 const TAVERN = Object.freeze({ left: PRACTICE_ROOM.left, top: PRACTICE_ROOM.top, w: PRACTICE_ROOM.right - PRACTICE_ROOM.left, h: PRACTICE_ROOM.bottom - PRACTICE_ROOM.top });
@@ -519,7 +523,7 @@ const OPTIONS = [
       await offOn(hand, ctx, "doorBurst", () => swing(hand, ctx, doorOf(ctx)));
     } finally { if (mine()) await doorBack(doorOf(ctx)); }
   }, { view: ROOM_VIEW }),
-  opt(above, "wildlifeLocal", (hand, ctx) => offAndOn(hand, ctx, "wildlifeLocal")),
+  opt(above, "wildlifeLocal", (hand, ctx) => offAndOn(hand, ctx, "wildlifeLocal"), { mark: WILD }),
   // Off, a hawk's cry is not heard; on, it is, and a duck on the pond. The camera on the pond and nothing selected, so the
   // GM hears from the middle of the view (a selected token would be the listener), and the duck where the pond is nearest
   // to it: within its reach (12 squares). The selection stays cleared after the step.

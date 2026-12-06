@@ -198,6 +198,7 @@ test('a step whose caption names the region panel or a tile configuration shows 
     ['coast', 'sea', `${PANEL} .an-rp-seg[aria-label="Kind of water"] button[data-value="sea"]`],
     ['waterfalls', 'falls', `${PANEL} .an-rp-seg[aria-label="Kind of water"] button[data-value="falls"]`],
     ['riverSounds', 'river', `${PANEL} .an-rp-compass[aria-label="Flows toward"]`],
+    ['frozenWater', 'pond', `${PANEL} button[role="switch"][aria-label="Freezes in the cold"]`],
   ];
   for (const [row, tag, control] of CASES) {
     const w = waterWorld();

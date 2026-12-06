@@ -220,8 +220,15 @@ const SETUP = [
 ];
 
 const OPTIONS = [
-  // Off: the api says no and nothing plays. On: the blast.
-  option(null, (hand, ctx) => kit.offOn(hand, ctx, "energyBlast", (on) => boom(hand, ctx, "fire", MID, on ? 3000 : 1500))),
+  // First the caption's Energy blast button in the Animater controls, pointed at (not pressed). Then off: the api says
+  // no and nothing plays. On: the blast.
+  option(null, async (hand, ctx) => {
+    if (onPractice(ctx)) {
+      await animaterControls(hand, "animaterEnergyBlast");
+      if (await point(hand, tool("animaterEnergyBlast"))) await hand.pause(900);
+    }
+    await kit.offOn(hand, ctx, "energyBlast", (on) => boom(hand, ctx, "fire", MID, on ? 3000 : 1500));
+  }),
   // Frost over Brute, then the same blast with nothing on him.
   option("blastReactions", (hand, ctx) => kit.each(hand, ctx, "blastReactions", [true, false], () => boom(hand, ctx, "cold", BRUTE, 3000))),
   // Burning for two seconds, then six.

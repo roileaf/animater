@@ -17,7 +17,7 @@
 // the layer. The Tidy up palette gets a closer with the runner before its press (its clear's message is muted on the
 // practice scene, tour-local.mjs), and is pressed only on the practice scene, never over a palette the GM has open.
 import { ID } from "../core/model.mjs";
-import { here, waitFor, tool, animaterControls, showTools, frame, spot, onPractice, api, piece, dialogOpen, practiceToken, selectOnly, releaseAll, offAndOn, values, setting, showMarking, showField, RAIN } from "./tour-kit.mjs";
+import { here, waitFor, point, tool, animaterControls, showTools, frame, spot, onPractice, api, piece, dialogOpen, practiceToken, selectOnly, releaseAll, offAndOn, values, setting, showMarking, showField, RAIN } from "./tour-kit.mjs";
 import { demoKit, onField, ensure } from "./tour-demo.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
 import { optionFor } from "./tour-options.mjs";
@@ -304,7 +304,12 @@ const OPTIONS = [
       await round(hand, ctx, "grass");
     }, () => round(hand, ctx, "grass"));
   }),
-  opt("movementFeel", null, (hand, ctx) => onThenOff(hand, ctx, "movementFeel", () => round(hand, ctx, "dirt"), () => round(hand, ctx, "dirt"))),
+  // First where a scene's floor is set (the caption's "Set each scene's floor in its configuration"): Scene
+  // configuration → Animater → Floor, pointed at, closed unsaved.
+  opt("movementFeel", null, async (hand, ctx, mine) => {
+    await showField(hand, ctx, ctx.scene, { control: [`[data-scene-row="floor"] select`, `[data-scene-row="floor"]`], mine });
+    await onThenOff(hand, ctx, "movementFeel", () => round(hand, ctx, "dirt"), () => round(hand, ctx, "dirt"));
+  }),
   opt("movementFeel", "stepKickAmount", (hand, ctx) => each(hand, ctx, "stepKickAmount", [0, 1.5], () => round(hand, ctx, "dirt"))),
   opt("movementFeel", "trackedPrints", (hand, ctx) => offOn(hand, ctx, "trackedPrints", () => across(hand, ctx, "mud", "stone"))),
   // Rain on the practice scene itself (what the setting reads) and in the sky; dry again however it ends.
@@ -342,7 +347,14 @@ const OPTIONS = [
   // 0 hides every path under the floor; at the usual -10 a burrow 5 down still shows.
   opt("movementFeel", "burrowTrailDepth", (hand, ctx) => each(hand, ctx, "burrowTrailDepth", [0, -10], () => burrow(hand, ctx))),
   opt("movementFeel", "burrowHoles", (hand, ctx) => offOn(hand, ctx, "burrowHoles", () => burrow(hand, ctx))),
-  opt("movementFeel", "burrowHolesStay", (hand, ctx) => offOn(hand, ctx, "burrowHolesStay", () => burrow(hand, ctx))),
+  // The caption's Clear rubble button in the Animater controls: shown (through the layer), its Tidy up group pointed at,
+  // nothing pressed.
+  opt("movementFeel", "burrowHolesStay", async (hand, ctx) => {
+    await showTools(ctx, ["toolClearRubble"]);
+    await animaterControls(hand, "animaterTidy");
+    if (await point(hand, tool("animaterTidy"))) await hand.pause(900);
+    await offOn(hand, ctx, "burrowHolesStay", () => burrow(hand, ctx));
+  }),
   opt("movementFeel", "burrowSink", (hand, ctx) => offOn(hand, ctx, "burrowSink", () => burrow(hand, ctx))),
   // Brute selected and Aria hidden: as Brute, her walk gives nothing away; perceiving everything, it shows.
   opt("movementGmPerception", null, async (hand, ctx, mine) => {

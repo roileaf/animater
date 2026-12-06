@@ -189,7 +189,10 @@ const opt = (row, field, demo, more = {}) => optionStep(TAB, row, field, demo, {
 
 const OPTIONS = [
   // A scene that says nothing for itself takes the world's arrival: two of them, each played, then the GM's back.
+  // First where a scene says it for itself (the caption's "on its own Animater tab"): Scene configuration → Animater →
+  // Arrival, pointed at, closed unsaved.
   opt("sceneArrival", null, async (hand, ctx) => {
+    await showField(hand, ctx, ctx.scene, { control: [`select${FIELD("arrival")}`, `[data-scene-row="arrival"]`], mine: kit.mine(ctx) });
     await arrivalHere(ctx, "");
     await each(hand, ctx, "sceneArrival", ["settle", "storm"], () => arrive(hand, ctx, 3000));
   }),

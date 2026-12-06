@@ -262,6 +262,44 @@ test("oldTracks shows the scene's Old tracks on its Scene configuration, once se
   } finally { w.restore(); }
 });
 
+test("movementFeel first points at the scene's Floor on its Scene configuration (the caption's place), unchanged, then closes it", async () => {
+  const w = groundWorld();
+  try {
+    const sheet = { id: 'SceneConfig-practice', rendered: false, async render() { sheet.rendered = true; }, async close() { sheet.rendered = false; } };
+    w.scene.sheet = sheet;
+    const page = globalThis.document.querySelector;
+    const asked = [];
+    globalThis.document.querySelector = (sel) => {
+      if (sheet.rendered && sel.startsWith('[id="SceneConfig-practice"]')) { asked.push(sel); return { dataset: {}, scrollIntoView() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }), closest: () => null, click() {} }; }
+      return page(sel);
+    };
+    let pressedOpen = false;
+    const press = w.hand.press;
+    w.hand.press = async (...a) => { if (sheet.rendered) pressedOpen = true; return press(...a); };
+    await OPTIONS().find((s) => s.row === 'movementFeel' && !s.field).show(w.hand, w.ctx);
+    assert.ok(w.did.some(([n, s]) => n === 'click' && s === '[id="SceneConfig-practice"] nav [data-tab="animater"]'), 'on its Animater tab');
+    assert.ok(asked.some((s) => s.includes('[data-scene-row="floor"]')), 'the Floor row looked for');
+    assert.ok(pressedOpen, 'pointed while it was open');
+    assert.ok(!w.did.some(([n, s]) => n === 'choose' && /flags\.animater\.floor"/.test(s ?? '')), 'never chosen');
+    assert.equal(sheet.rendered, false, 'closed');
+  } finally { w.restore(); }
+});
+
+test("burrowHolesStay points at the Tidy up button (the caption's Clear rubble), its button shown through the layer, not opened", async () => {
+  const w = groundWorld({ palette: true });
+  w.values.toolClearRubble = false;
+  try {
+    const moved = [];
+    const moveTo = w.hand.moveTo;
+    w.hand.moveTo = async (...a) => { moved.push(a); return moveTo(...a); };
+    await OPTIONS().find((s) => s.field === 'burrowHolesStay').show(w.hand, w.ctx);
+    assert.ok(w.sets.some(([k, v]) => k === 'toolClearRubble' && v === true), 'the Clear rubble button shown through the layer');
+    assert.ok(moved.length > 0, 'the hand went to it');
+    assert.ok(!w.did.some(([n, s]) => n === 'click' && s === '[data-tool="animaterTidy"]'), 'Tidy up is pointed at, not opened');
+    assert.ok(w.sets.some(([k]) => k === 'burrowHolesStay'), 'then the switch is shown');
+  } finally { w.restore(); }
+});
+
 test('optionFor makes optionStep steps on its tab, turning the chapter\'s screen switch on first', async () => {
   const w = fakeWorld({ values: { someLocal: false } });
   try {

@@ -378,6 +378,11 @@ test('a step whose caption names a window or the region panel opens it on the pr
     assert.ok(!w.state.panelPresses.some((s) => /pigeons/.test(s)), 'townLife: nothing pressed in it');
     assert.equal(w.panel.rendered, false, 'townLife: the panel closed');
   });
+  await run('wildlifeLocal', (w, seen) => {
+    assert.ok(seen.some((open) => open.includes('animals')), 'wildlifeLocal: pointed while the Animals panel was open');
+    assert.ok(!w.state.panelPresses.some((s) => /foxes/.test(s)), 'wildlifeLocal: nothing pressed in it');
+    assert.equal(w.panel.rendered, false, 'wildlifeLocal: the panel closed');
+  });
   await run('tavernMurmur', (w, seen) => {
     const [tavern] = w.tagged('animal-tavern');
     assert.ok(tavern, 'tavernMurmur: a practice tavern is made');

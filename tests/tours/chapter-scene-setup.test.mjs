@@ -226,3 +226,16 @@ test("Handouts first shows the scene's own Handouts on its Scene configuration, 
     assert.equal(w.scene.sheet.rendered, false, 'closed');
   } finally { w.restore(); }
 });
+
+test("Arrival first shows the scene's own Arrival on its Scene configuration, unchanged, then closes it", async () => {
+  const w = sceneWorld();
+  try {
+    const { hand, did } = fakeHand();
+    const seen = pressesWhile(hand, () => w.scene.sheet.rendered);
+    await OPTIONS().find((s) => s.row === 'sceneArrival').show(hand, w.ctx);
+    assert.ok(did.some(([n, s]) => n === 'click' && s === '[id="SceneConfig-practice"] nav [data-tab="animater"]'), 'on its Animater tab');
+    assert.ok(seen.includes(true), 'pointed while it was open');
+    assert.ok(!did.some(([n, s]) => n === 'choose' && /flags\.animater\.arrival"/.test(s)), 'never chosen');
+    assert.equal(w.scene.sheet.rendered, false, 'closed');
+  } finally { w.restore(); }
+});

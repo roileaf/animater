@@ -198,6 +198,24 @@ test('its steps run twice on a fake hand and ctx and only write through ctx', as
   } finally { w.restore(); }
 });
 
+test("the energyBlast option first points at its caption's Energy blast button, without pressing it", async () => {
+  const w = blastWorld();
+  try {
+    // In order: the hand's moves and the switch's first write, so the move is the button's, not the settings row's.
+    const order = [];
+    const moveTo = w.hand.moveTo;
+    w.hand.moveTo = async (...a) => { order.push('move'); return moveTo(...a); };
+    const step = OPTIONS().find((s) => !s.field);
+    const set = w.ctx.set;
+    // (The stage writes nothing to energyBlast: it is on already.)
+    w.ctx.set = async (key, ...a) => { if (key === 'energyBlast') order.push('switch'); return set(key, ...a); };
+    await step.show(w.hand, w.ctx);
+    assert.ok(order.indexOf('move') !== -1 && order.indexOf('move') < order.indexOf('switch'), `the hand went to the button before the switch: ${order}`);
+    assert.ok(!w.did.some(([n, s]) => n === 'click' && s === TOOL), 'the button is never pressed');
+    assert.equal(w.pick.rendered, false, 'no picker opened');
+  } finally { w.restore(); }
+});
+
 test('the push step really moves Brute, and every step starts with him back in place', async () => {
   const w = blastWorld();
   try {
