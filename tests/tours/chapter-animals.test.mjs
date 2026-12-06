@@ -66,6 +66,13 @@ function lifeWorld({ hudComes = true, missOpensPanel = false } = {}) {
     for (const d of docs) { d.sheet = sheetOf(`${type}Config-${d.id}`); d.object = { document: d }; }
     return docs;
   };
+  const deleted = [];
+  w.scene.deleteEmbeddedDocuments = async (type, ids) => {
+    deleted.push([type, [...ids]]);
+    if (type === 'Region') w.scene.regions = w.scene.regions.filter((d) => !ids.includes(d.id));
+    if (type === 'Wall') w.scene.walls = w.scene.walls.filter((d) => !ids.includes(d.id));
+    return ids;
+  };
   // The Animals panel: opened by its button, an app by its id; its close ends the aim, as the real one's does.
   const panel = { id: 'animater-animals', rendered: false, async close() { panel.rendered = false; state.aim = false; apps.delete(panel.id); } };
   const element = (sel) => ({
@@ -105,7 +112,7 @@ function lifeWorld({ hudComes = true, missOpensPanel = false } = {}) {
     }
   };
   const tagged = (tag) => [...w.scene.regions, ...w.scene.walls].filter((d) => d.flags?.animater?.tourPiece === tag);
-  return { ...w, canvas, calls, flagWrites, sceneUpdates, undos, contextMenus, state, panel, sheets, hand, did, tagged };
+  return { ...w, canvas, calls, flagWrites, sceneUpdates, undos, contextMenus, state, panel, sheets, hand, did, tagged, deleted };
 }
 // A region's rectangle in squares: [col0, row0, col1, row1], its far edges exclusive.
 const squares = (region) => { const s = region.shapes[0]; return [(s.x - 300) / 100, (s.y - 200) / 100, (s.x - 300 + s.width) / 100, (s.y - 200 + s.height) / 100]; };
@@ -216,6 +223,59 @@ test('the door sends bats only through the practice wall, opened off and on', as
     assert.deepEqual(opens.filter(([ds]) => ds === 1).map(([, on, kind]) => [on, kind]), [[false, 'bats'], [true, 'bats']]);
     const [door] = w.tagged('door');
     assert.ok(!door.flags.animater.doorBurst, 'nothing left to burst');
+  } finally { w.restore(); }
+});
+
+test('the room is a closed painted building with its roof, made for its steps and taken off the field by the others', async () => {
+  const w = lifeWorld();
+  try {
+    const door = ANIMALS_STEPS.find((s) => s.row === 'doorBurst'), wild = ANIMALS_STEPS.find((s) => s.row === 'wildlifeLocal');
+    const roofs = () => (w.scene.flags.animater?.roofs ?? []).filter((r) => r.id === 'tour-room');
+    const roomRegions = () => w.scene.regions.filter((r) => ['room-floor', 'room-roof'].includes(r.flags?.animater?.tourPiece));
+    await door.show(w.hand, w.ctx);
+    assert.ok(w.scene.walls.length >= 6 && w.scene.walls.every((d) => d.flags.animater.material === 'timber'), 'painted timber walls');
+    assert.equal(roofs().length, 1, 'its painted roof');
+    assert.ok(roomRegions().some((r) => r.behaviors?.some((b) => b.type === 'suppressWeather')), 'its roof region');
+    await wild.show(w.hand, w.ctx);
+    assert.deepEqual([w.scene.walls.length, roomRegions().length, roofs().length], [0, 0, 0], 'a field step plays on the open field');
+    assert.ok(w.tagged('animal-pond').length && w.tagged('animal-meadow').length, 'the chapter\'s own pieces stay');
+    await door.show(w.hand, w.ctx);
+    await door.show(w.hand, w.ctx);
+    assert.equal(roofs().length, 1, 'made again once, never stacked');
+    assert.equal(w.tagged('door').length, 1);
+  } finally { w.restore(); }
+});
+
+test('the rats and bats run with Aria stood inside the room and held, so its roof is out of the way', async () => {
+  for (const row of ['vermin', 'verminSounds']) {
+    const w = lifeWorld();
+    try {
+      const debug = w.game.modules.get('animater').api.debug, own = debug.verminHere, seen = [];
+      debug.verminHere = (n) => { seen.push([w.aria.object.controlled, w.aria.x, w.aria.y]); return own(n); };
+      await ANIMALS_STEPS.find((s) => s.row === row).show(w.hand, w.ctx);
+      assert.deepEqual(seen, [[true, 2300, 800]], `${row}: Aria held on the room's middle square`);
+      await ANIMALS_STEPS.find((s) => s.row === 'wildlifeLocal').show(w.hand, w.ctx);
+      assert.deepEqual([w.aria.object.controlled, w.aria.x, w.aria.y], [false, 1000, 800], `${row}: let go and back on her square`);
+    } finally { w.restore(); }
+  }
+});
+
+test('bodies draw flies on a body: Brute lies Defeated in the middle of the view while the demo plays, and is up again after', async () => {
+  const w = lifeWorld();
+  try {
+    const seen = [];
+    w.game.modules.get('animater').api.debug.immersionDemo = (id) => {
+      const actor = w.brute.actor;
+      seen.push({ id, dead: !!actor?.statuses?.has('dead'), pivot: { ...w.canvas.stage.pivot } });
+      return { undo: () => {} };
+    };
+    await ANIMALS_STEPS.find((s) => s.row === 'carrionLocal').show(w.hand, w.ctx);
+    assert.equal(seen.length, 1);
+    assert.ok(seen[0].dead, 'Brute marked Defeated');
+    const c = { x: w.brute.x + 50, y: w.brute.y + 50 };
+    assert.ok(Math.hypot(seen[0].pivot.x - c.x, seen[0].pivot.y - c.y) <= 100, 'the view\'s middle on him');
+    await ANIMALS_STEPS.find((s) => s.row === 'wildlifeLocal').show(w.hand, w.ctx);
+    assert.equal(w.brute.actor.statuses.has('dead'), false, 'the next stage puts him back on his feet');
   } finally { w.restore(); }
 });
 

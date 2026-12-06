@@ -15,15 +15,24 @@
 // opens it, and the immersion demos (Animater's debug immersionDemo, on this screen only) are undone however a step ends.
 //
 // Bodies drawing flies, town life and the tavern's murmur are shown through the immersion demos, which draw whatever the
-// switches say: so off, nothing is shown; on, the demo plays.
+// switches say: so off, nothing is shown; on, the demo plays. They draw near the middle of the view, so they play with the
+// settings window out of the way (onField) and the camera framed across the whole map; the flies and crows gather on
+// Brute, marked Defeated for that step and back on his feet at the next stage.
+//
+// The room (for the vermin, the door and the tavern) is the practice room as a closed painted building with its roof
+// (tour-kit practiceRoom), made only for the steps that ask for it and taken off the field again by every stage that
+// does not (its walls, its floor and roof regions and its painted roof), so the field steps play on the open field.
+// The vermin, which run along its walls inside, are shown with Aria stood in it and held (tour-kit insideView), so its
+// roof fades; the door and the tavern are seen from outside, roofed.
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, tool, animaterControls, appOpen, closeApp, showTools, frame, spot, gesture, onPractice, api, piece, inSheet, shut, revealTab, practiceRoom, PRACTICE_ROOM, practiceToken, walkTo, releaseAll, offAndOn, panelOn, showMarking, showField, freshField, openSection, panelSwitch, closePanel, PANEL, CLEAR, sky } from "./tour-kit.mjs";
+import { here, waitFor, point, tool, animaterControls, appOpen, closeApp, showTools, frame, spot, lookAt, gesture, onPractice, api, piece, inSheet, shut, revealTab, practiceRoom, practiceRoomBox, insideView, PRACTICE_ROOM, practiceToken, practiceCreature, restoreCreatures, cleanFloor, walkTo, releaseAll, offAndOn, panelOn, showMarking, showField, freshField, openSection, panelSwitch, closePanel, PANEL, CLEAR, sky } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, ensure, onField } from "./tour-demo.mjs";
 import { optionFor } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
 import { kindFlags } from "../ui/region-panel-model.mjs";
 import { waterKindFlags } from "../engines/motion/region-steps.mjs";
 import { animalPreset } from "../ui/animals-panel.mjs";
+import { defeatedStatusId } from "../engines/playback/defeated-look.mjs";
 
 // The chapter's turns, warnings and setting demos (tour-demo.mjs).
 const kit = demoKit("Animals");
@@ -95,6 +104,20 @@ async function doorBack(door) {
   if ((door.ds ?? 0) !== 0) change.ds = 0;
   if (Object.keys(change).length) await safe("the door put back", () => door.update(change));
 }
+// The practice room taken off the field (a stage that does not ask for it, after a step that made it): its walls (every
+// part practiceRoom tags, a breach's split-off piece too), its floor and roof regions, and its painted roof in the
+// scene's roofs. Seen live: its shadow lay across the field for the rest of the chapter. Only the practice scene's own.
+const ROOM_WALLS = new Set(["room", "room-n", "room-e", "room-s", "room-w", "door", "window"]);
+const ROOM_REGIONS = new Set(["room-floor", "room-roof"]);
+async function roomAway(ctx) {
+  const scene = ctx.scene;
+  const walls = [...(scene?.walls ?? [])].filter((d) => ROOM_WALLS.has(d?.flags?.[ID]?.tourPiece)).map((d) => d.id);
+  const regions = [...(scene?.regions ?? [])].filter((d) => ROOM_REGIONS.has(d?.flags?.[ID]?.tourPiece)).map((d) => d.id);
+  const roofs = scene?.flags?.[ID]?.roofs;
+  if (walls.length) await safe("the room's walls taken away", () => scene.deleteEmbeddedDocuments("Wall", walls));
+  if (regions.length) await safe("the room's regions taken away", () => scene.deleteEmbeddedDocuments("Region", regions));
+  if (Array.isArray(roofs) && roofs.some((r) => r?.id === "tour-room")) await safe("the room's roof taken away", () => scene.update({ [`flags.${ID}.roofs`]: roofs.filter((r) => r?.id !== "tour-room") }));
+}
 
 // ---- the practice scene's own life: its floor, Outdoor life, Underground and animals, written where they differ (an
 // unset amount or size reads as the usual, as the panel shows it)
@@ -150,7 +173,6 @@ async function immersion(hand, ctx, id, ms = 3500) {
 const PANEL_ID = "animater-animals", ANIMALS = `#${PANEL_ID}`;
 const panelTracked = new WeakSet();
 const shutAnimals = () => closeApp(PANEL_ID);
-const animalsApp = () => globalThis.foundry?.applications?.instances?.get?.(PANEL_ID) ?? null;
 async function openAnimals(hand, ctx) {
   if (!onPractice(ctx)) return null;
   if (!panelTracked.has(ctx)) { panelTracked.add(ctx); ctx.track?.({ close: shutAnimals }); }
@@ -282,8 +304,9 @@ async function wallConfig(hand, ctx, wall, field, look) {
 // finally runs late and no longer counts as current), then, on the practice scene: this screen at Balanced quality or
 // better with its animals on, the scene grass with Outdoor life on (underground for the vermin), its animals at the usual
 // and none put down by hand, the pond and meadow made or found and the meadow as made, the room when asked for, the door
-// shut and sending nothing, Aria and Brute on their squares, a clear summer morning, the Animals button there and the
-// camera on the field. The pieces, else null off the practice scene.
+// shut and sending nothing (and the room taken away when not asked for), nobody held, Aria and Brute on their squares and
+// on their feet, the floor clean of earlier walks, a clear summer morning, the Animals button there and the camera on
+// the field. The pieces, else null off the practice scene.
 async function stage(ctx, { underground = false, room = false } = {}) {
   await freshField(kit, ctx);
   demoOff(ctx);
@@ -298,9 +321,13 @@ async function stage(ctx, { underground = false, room = false } = {}) {
   await meadowBack(pieces.meadow);
   await tavernAway(ctx);
   const walls = room ? ((await safe("the room", () => practiceRoom(ctx))) ?? {}) : {};
-  await doorBack(walls.door ?? doorOf(ctx));
+  if (room) await doorBack(walls.door ?? doorOf(ctx));
+  else await roomAway(ctx);
+  releaseAll();
   await home(aria(ctx), ARIA);
   await home(brute(ctx), BRUTE);
+  await safe("Brute on his feet", () => restoreCreatures(ctx));
+  await cleanFloor(ctx);
   ctx.clock({ hour: 10, season: "summer", weather: CLEAR });
   await showTools(ctx, ["toolAnimals"]);
   await frame(ctx, ...FIELD_VIEW);
@@ -317,15 +344,21 @@ const step = (kind, say, look, more = {}) => ({ kind, say,
 // An option step on the Life tab: staged (above ground, or underground with the room for the rats, or with the room for
 // the door), the screen switch on, then the demo on the field (the GM's windows out of the way, the settings kept). Off
 // the practice scene the caption still gets its moment.
-const builder = (more) => optionFor({ tab: "life", locals: LOCAL, stage: (hand, ctx) => stage(ctx, more) });
+// The steps with the room frame it (their focus) beside the settings window.
+const builder = (more) => optionFor({ tab: "life", locals: LOCAL, stage: (hand, ctx) => stage(ctx, more), focus: more.room ? () => practiceRoomBox() : null });
 const above = builder({}), below = builder({ underground: true, room: true }), withRoom = builder({ room: true });
-// `mark(hand, ctx, mine)`: where a GM marks it, when the caption names a window or the region panel, shown first.
-const opt = (make, row, demo, { view, mark = null } = {}) => make(row, null, async (hand, ctx) => {
+// `mark(hand, ctx, mine)`: where a GM marks it, when the caption names a window or the region panel, shown first. The
+// demo then plays with every window out of the way (the settings window too, peeking for a press in it), the camera on
+// `view` (the field unless said) across the whole map.
+const opt = (make, row, demo, { view, mark = null, focus } = {}) => make(row, null, async (hand, ctx) => {
   if (!onPractice(ctx)) return hand.pause(2500);
   if (view) await frame(ctx, ...view);
   if (mark) await mark(hand, ctx, kit.mine(ctx));
-  await onField(() => demo(hand, ctx, kit.mine(ctx)));
-});
+  await onField(async () => {
+    await frame(ctx, ...(view ?? FIELD_VIEW));
+    await demo(hand, ctx, kit.mine(ctx));
+  });
+}, focus ? { focus } : {});
 // ---- where a GM marks what an option step's caption names: the window or the panel opened on the practice piece, the
 // hand pointing at the field (never clicking it), then closed unsaved.
 // Scene configuration → Animater: underground (the stage made the practice scene underground for the vermin).
@@ -364,6 +397,22 @@ const TAVERN_MARK = async (hand, ctx, mine) => {
   await showMarking(hand, ctx, tavern, { section: "air", control: 'button[role="switch"][aria-label="Tavern murmur"]', more: "air", at: middle(TAVERN), mine });
 };
 const ROOM_VIEW = Object.freeze([20, 6, 0.7]);
+// The camera on the room in the open map left of where a sheet opening aside at the right edge sits (the region panel's
+// dock is the same strip: lookAt `panel: true`), so the door the sheet is about stays in view.
+const besideSheet = (ctx) => lookAt(ctx, spot(ROOM_VIEW[0], ROOM_VIEW[1]), { scale: ROOM_VIEW[2], ms: 400, panel: true });
+// The rats and bats run along the room's walls inside it: Aria stood in it and held, so its roof fades (tour-kit
+// insideView). The next stage lets go of her and puts her back.
+const inRoom = (hand, ctx) => (onPractice(ctx) ? safe("Aria inside the room", () => insideView(ctx, practiceRoomBox(), { hand, ms: 600 })) : null);
+// Brute marked Defeated (a body, as the engine finds one: carrion gathers on it), the camera on him so the demo's flies
+// and crows, drawn near the middle of the view, gather on him. The next stage puts him back on his feet
+// (restoreCreatures).
+async function bodyOnField(hand, ctx) {
+  if (!onPractice(ctx)) return;
+  const actor = await safe("Brute's actor", () => practiceCreature(ctx, "Brute"));
+  if (actor && !actor.statuses?.has?.(defeatedStatusId())) await safe("Brute defeated", () => actor.toggleStatusEffect?.(defeatedStatusId(), { active: true, overlay: true }));
+  await frame(ctx, ...BRUTE, 0.8);
+  await hand.pause(900);
+}
 // The door opened and shut again, as a creature would, with a moment to see what comes through.
 async function swing(hand, ctx, door) {
   if (!door || !onPractice(ctx)) return hand.pause(1800);
@@ -409,12 +458,14 @@ const SETUP = [
       await press(hand, ctx, '[data-action="presetAnimals"][data-value="few"]', 1200);
       const placing = '[data-action="placeAnimal"][data-kind="deer"]';
       if (await press(hand, ctx, placing, 400)) {
+        // On a clear map: the panel steps aside while the deer go down (its aim stays armed), and comes back for the
+        // press that stops placing.
         await onField(async () => {
           for (const square of PLACE) {
             await gesture(hand, [spot(...square)], { onlyIf: () => onPractice(ctx) && mine() });
             await hand.pause(700);
           }
-        }, animalsApp());
+        });
         // Pressed again, it stops placing.
         await press(hand, ctx, placing, 400);
       }
@@ -484,7 +535,7 @@ const SETUP = [
     });
   }),
   step("setup", "A door can send bats or rats through when it opens, and animals can pass a wall others can't.", async (hand, ctx, { walls }) => {
-    await frame(ctx, ...ROOM_VIEW);
+    await besideSheet(ctx);
     // In the forms only (they are closed unsaved).
     await wallConfig(hand, ctx, walls.door, `select[name="flags.${ID}.doorBurst"]`, async (root) => {
       const sel = (key) => `${root} select[name="flags.${ID}.${key}"]`;
@@ -503,11 +554,13 @@ const SETUP = [
 const OPTIONS = [
   // Rats and bats now, whatever the scene says; off, they go; on, they come back along the room's walls.
   opt(below, "vermin", async (hand, ctx) => {
+    await inRoom(hand, ctx);
     debug(ctx, "rats and bats", (d) => d.verminHere?.(10));
     await hand.pause(1500);
     await offAndOn(hand, ctx, "vermin");
   }, { view: ROOM_VIEW, mark: UNDERGROUND }),
   opt(below, "verminSounds", async (hand, ctx) => {
+    await inRoom(hand, ctx);
     debug(ctx, "rats and bats", (d) => d.verminHere?.(10));
     await hand.pause(1500);
     await offAndOn(hand, ctx, "verminSounds");
@@ -548,9 +601,13 @@ const OPTIONS = [
     await hours(hand, ctx, 4.5, 7);
     await offAndOn(hand, ctx, "dawnChorusLocal");
   }),
-  // The debug api has no body without its flies (the demo lays both, and a real body is found only with the switch on):
-  // off shows the field with nothing on it, on shows the arrows, the flies and the crows.
-  opt(above, "carrionLocal", (hand, ctx) => onlyOn(hand, ctx, "carrionLocal", "aftermath")),
+  // A body on the field (Brute, Defeated) and the camera on it: off, he lies there with nothing round him; on, the demo
+  // lays the arrows, the flies and the crows near the middle of the view, on him (the debug api has no flies without its
+  // own body spot, and a real body draws them only after half a minute).
+  opt(above, "carrionLocal", async (hand, ctx) => {
+    await bodyOnField(hand, ctx);
+    await onlyOn(hand, ctx, "carrionLocal", "aftermath");
+  }),
   // Brute grown huge walks past a deer: on, it runs (a noise near him makes sure it does); off, it stays.
   opt(above, "giantsScare", async (hand, ctx, mine) => {
     await putDown(ctx, "tour-shy-deer", "deer", SHY_DEER);
@@ -562,7 +619,7 @@ const OPTIONS = [
       await hand.pause(1500);
       await walkTo(hand, ctx, "Brute", spot(...BRUTE), 800);
     }));
-  }),
+  }, { focus: () => [spot(...SHY_DEER), spot(...PAST), spot(BRUTE[0] - 1, BRUTE[1] - 1), spot(BRUTE[0] + 1, BRUTE[1] + 1)] }),
   opt(above, "townLife", (hand, ctx) => onlyOn(hand, ctx, "townLife", "town"), { mark: TOWN }),
   // In the practice room, made a tavern for this step (TAVERN_MARK).
   opt(withRoom, "tavernMurmur", (hand, ctx) => onlyOn(hand, ctx, "tavernMurmur", "tavern"), { view: ROOM_VIEW, mark: TAVERN_MARK }),
