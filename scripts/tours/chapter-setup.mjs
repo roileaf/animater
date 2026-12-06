@@ -6,7 +6,7 @@
 // While the GM reviews a player's animations, Add missing starter recipes would save into that player's user flags,
 // so it is only pointed at.
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, read, quietly, workspaceAt, workspaceOf, WORKSPACE, onCanvas, emberShot, hasSequencer, SEQUENCER_WITHOUT } from "./tour-kit.mjs";
+import { here, waitFor, point, read, quietly, workspaceAt, workspaceOf, WORKSPACE, onCanvas, fieldBeside, emberShot, hasSequencer, SEQUENCER_WITHOUT } from "./tour-kit.mjs";
 
 const api = () => globalThis.game?.modules?.get?.(ID)?.api;
 const appById = (id) => globalThis.foundry?.applications?.instances?.get?.(id);
@@ -67,8 +67,9 @@ const SHOW = [
     await point(hand, DEPS);
     if (!hasSequencer()) { await hand.pause(1200); return; }
     aim(ctx);
-    // The workspace would hide the cast: minimized for it, then back.
+    // The workspace would hide the cast: hidden for it, then back, the camera on the two tokens across the whole map.
     await onCanvas(async () => {
+      await fieldBeside(ctx, globalThis.innerWidth ?? 1600);
       try { await api()?.preview?.(emberShot()); } catch { /* nothing to play it from */ }
       await hand.pause(2600);
     });

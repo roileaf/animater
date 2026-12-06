@@ -207,3 +207,18 @@ test('FXMaster is named and switched only where FXMaster is active', () => {
   assert.equal(withIt.filter((s) => /Tokenshade/.test(s.say)).length, 1, 'one switch step either way');
   assert.ok(withIt.some((s) => /FXMaster scene effects/.test(s.say)));
 });
+
+// Seen live: the first cast played wherever the GM's camera was.
+test('the show frames the two tokens before the cast', async () => {
+  const w = world();
+  const log = [];
+  w.ctx.scene.id = 'practice';
+  w.ctx.scene.tokens = w.ctx.scene.tokens.map((t, i) => ({ ...t, x: 1000 + 500 * i, y: 800, width: 1, height: 1 }));
+  w.over.canvas = { ...w.over.canvas, scene: { id: 'practice' }, animatePan: async (t) => { log.push(['pan', t]); } };
+  const preview = w.over.game.modules.get;
+  w.over.game.modules.get = (id) => { const m = preview(id); return { ...m, api: { preview: async () => { log.push(['cast']); } } }; };
+  const { hand } = fakeHand();
+  await withGlobals(w.over, async () => { await SETUP_STEPS[0].show(hand, w.ctx); });
+  const cast = log.findIndex(([k]) => k === 'cast');
+  assert.ok(cast > 0 && log.slice(0, cast).some(([k]) => k === 'pan'), 'framed, then cast');
+});
