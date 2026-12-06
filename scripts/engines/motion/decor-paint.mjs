@@ -697,6 +697,76 @@ const KINDS = {
     for (let i = 0; i < 26; i++) { const a = rng() * 6.28, len = s * (0.45 + rng() * 0.5); blade(g, (rng() - 0.5) * s * 0.15, (rng() - 0.5) * s * 0.15, a, len, o.unit * 0.022, (rng() - 0.5) * 0.4, base, tip, o.ink * 0.45); out.push([[0, 0], [Math.cos(a) * len, Math.sin(a) * len], [1, 1]]); }
     return out;
   } },
+  // The meadow's extras, for filling a grass floor (floor-cover.mjs): golden plumes, buttercups, forget-me-nots, poppies, small
+  // flowers scattered in the grass, and fallen twigs. Seen from above, inked like the rest of the kit.
+  plumes: { label: 'Golden grass', size: 0.6, height: 0.35, paint(g, s, rng, o) {
+    const [base, tip] = o.season === 'winter' ? ['#4a3e22', '#9a8a5e'] : o.season === 'spring' ? ['#4e5418', '#c8a440'] : ['#6a4a14', '#e0a040'], out = [];
+    for (let i = 0; i < 20; i++) {
+      const a = rng() * 6.28, len = s * (0.55 + rng() * 0.45), bend = (rng() - 0.5) * 0.5;
+      blade(g, (rng() - 0.5) * s * 0.12, (rng() - 0.5) * s * 0.12, a, len, o.unit * 0.018, bend, base, tip, o.ink * 0.45);
+      // A seed head near the tip: a little feathered spike of the tip's colour.
+      if (rng() < 0.65) { const tx = Math.cos(a) * len * 0.82, ty = Math.sin(a) * len * 0.82; for (let k = 0; k < 4; k++) leaf(g, tx + Math.cos(a) * k * o.unit * 0.022, ty + Math.sin(a) * k * o.unit * 0.022, o.unit * 0.035, a + (k % 2 ? 0.5 : -0.5), shade(tip, 0.08 - k * 0.04), o.ink * 0.35, 0.36); }
+      out.push([[0, 0], [Math.cos(a) * len, Math.sin(a) * len], [1, 1]]);
+    }
+    return out;
+  } },
+  buttercups: { label: 'Buttercups', size: 0.5, height: 0.2, paint(g, s, rng, o) {
+    if (o.season === 'winter') return null;
+    const green = (LEAVES[o.season] ?? LEAVES.summer).slice(0, 3), yellow = o.season === 'autumn' ? '#c89a34' : '#ecc23a', out = [];
+    for (let k = 0; k < 7; k++) leaf(g, 0, 0, s * (0.45 + rng() * 0.2), (k / 7) * 6.283 + rng() * 0.5, pick(rng, green), o.ink * 0.4, 0.5);
+    for (let f = 0; f < 4 + Math.floor(rng() * 4); f++) {
+      const a = rng() * 6.28, d = Math.sqrt(rng()) * s * 0.55, x = Math.cos(a) * d, y = Math.sin(a) * d, r = o.unit * (0.045 + rng() * 0.02);
+      for (let p = 0; p < 5; p++) leaf(g, x, y, r, (p / 5) * 6.283 + a, yellow, o.ink * 0.35, 0.75);
+      g.beginPath(); g.arc(x, y, r * 0.28, 0, 6.283); g.fillStyle = '#b07a1c'; g.fill();
+      out.push(blob(rng, x, y, r, r, 7, 0.1));
+    }
+    return out;
+  } },
+  forgetMeNots: { label: 'Forget-me-nots', size: 0.45, height: 0.15, paint(g, s, rng, o) {
+    if (o.season === 'winter') return null;
+    const green = (LEAVES[o.season] ?? LEAVES.summer).slice(0, 3), blues = ['#5e9ccc', '#4a86bc', '#78b2d8'], out = [];
+    for (let k = 0; k < 6; k++) leaf(g, 0, 0, s * (0.35 + rng() * 0.2), (k / 6) * 6.283 + rng() * 0.6, pick(rng, green), o.ink * 0.35, 0.45);
+    for (let f = 0; f < 9 + Math.floor(rng() * 6); f++) {
+      const a = rng() * 6.28, d = Math.sqrt(rng()) * s * 0.6, x = Math.cos(a) * d, y = Math.sin(a) * d, r = o.unit * (0.022 + rng() * 0.01);
+      for (let p = 0; p < 5; p++) leaf(g, x, y, r, (p / 5) * 6.283 + a, pick(rng, blues), o.ink * 0.25, 0.85);
+      g.beginPath(); g.arc(x, y, r * 0.3, 0, 6.283); g.fillStyle = '#f0d860'; g.fill();
+    }
+    out.push(blob(rng, 0, 0, s * 0.5, s * 0.5, 9, 0.25));
+    return out;
+  } },
+  poppies: { label: 'Poppies', size: 0.55, height: 0.3, paint(g, s, rng, o) {
+    if (o.season === 'winter') return null;
+    const green = (LEAVES[o.season] ?? LEAVES.summer).slice(0, 3), reds = o.season === 'autumn' ? ['#a8442a', '#8e3420'] : ['#d2402a', '#c0321e', '#e05a34'], out = [];
+    for (let k = 0; k < 6; k++) leaf(g, 0, 0, s * (0.4 + rng() * 0.25), (k / 6) * 6.283 + rng() * 0.6, pick(rng, green), o.ink * 0.4, 0.32);
+    for (let f = 0; f < 3 + Math.floor(rng() * 3); f++) {
+      const a = rng() * 6.28, d = Math.sqrt(rng()) * s * 0.55, x = Math.cos(a) * d, y = Math.sin(a) * d, r = o.unit * (0.06 + rng() * 0.025), red = pick(rng, reds);
+      for (let p = 0; p < 4; p++) leaf(g, x, y, r, (p / 4) * 6.283 + a, shade(red, (rng() - 0.5) * 0.12), o.ink * 0.45, 0.95);
+      g.beginPath(); g.arc(x, y, r * 0.3, 0, 6.283); g.fillStyle = '#22180e'; g.fill();
+      out.push(blob(rng, x, y, r, r, 8, 0.12));
+    }
+    return out;
+  } },
+  meadowSpecks: { label: 'Tiny flowers', size: 0.7, height: 0, flat: true, paint(g, s, rng, o) {
+    if (o.season === 'winter') return null;
+    const colors = ['#f2ecdc', '#ece4d0', '#e8b8c4', '#f0e6a8'];
+    for (let i = 0; i < 18 + Math.floor(rng() * 10); i++) {
+      const a = rng() * 6.28, d = Math.sqrt(rng()) * s * 0.85, x = Math.cos(a) * d, y = Math.sin(a) * d, r = o.unit * (0.014 + rng() * 0.008), c = pick(rng, colors);
+      for (let p = 0; p < 5; p++) leaf(g, x, y, r, (p / 5) * 6.283, c, o.ink * 0.2, 0.9);
+      g.beginPath(); g.arc(x, y, r * 0.3, 0, 6.283); g.fillStyle = '#d8b040'; g.fill();
+    }
+    return null;
+  } },
+  twigs: { label: 'Fallen twigs', size: 0.6, height: 0.03, paint(g, s, rng, o) {
+    const browns = ['#5a3e22', '#6e4c2a', '#4a321a'], out = [];
+    for (let i = 0; i < 2 + Math.floor(rng() * 2); i++) {
+      const a = rng() * 3.14 + i * 1.2, len = s * (0.6 + rng() * 0.35), c = Math.cos(a), n = Math.sin(a), pts = [[-c * len, -n * len], [(rng() - 0.5) * s * 0.1, (rng() - 0.5) * s * 0.1], [c * len, n * len]], col = pick(rng, browns);
+      line(g, pts, INK, o.unit * 0.034 + o.ink); line(g, pts, col, o.unit * 0.026);
+      // A side shoot or two.
+      if (rng() < 0.7) { const t = 0.3 + rng() * 0.4, bx = -c * len + c * len * 2 * t, by = -n * len + n * len * 2 * t, b = a + (rng() < 0.5 ? 0.7 : -0.7), bl = len * 0.35, tip = [[bx, by], [bx + Math.cos(b) * bl, by + Math.sin(b) * bl]]; line(g, tip, INK, o.unit * 0.02 + o.ink); line(g, tip, col, o.unit * 0.014); }
+      out.push(pts);
+    }
+    return out;
+  } },
   leaves: { label: 'Leaf litter', size: 1.0, height: 0, flat: true, paint(g, s, rng, o) {
     const sets = o.season === 'autumn' ? ['#9a4a1a', '#b8782a', '#7a2e12', '#a8862e'] : ['#4e3e20', '#665230', '#3e3018', '#5e5a2a'], count = o.season === 'autumn' ? 70 : 34;
     for (let i = 0; i < count; i++) { const a = rng() * 6.28, d = Math.sqrt(rng()) * s * 0.85; leaf(g, Math.cos(a) * d, Math.sin(a) * d, o.unit * (0.06 + rng() * 0.04), rng() * 6.28, pick(rng, sets), o.ink * 0.6); }

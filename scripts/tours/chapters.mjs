@@ -161,7 +161,7 @@ export const CHAPTERS = Object.freeze([
   }, BREAKABLES_STEPS),
   chapter("fire-smoke-ice", "map", "Fire spreading, smoke and ice", "fa-solid fa-fire", 4, { surfaces: ["light.smoke"] }, FIRE_SMOKE_ICE_STEPS),
   chapter("ground-marks", "map", "Ground marks and tracks", "fa-solid fa-shoe-prints", 6, {
-    rows: ["groundMarks", "elementReactions", "marksChangeFloor", "movementFeel", "movementGmPerception", "quietSneaking", "heardSteps", "oldTracks", "regionSteps"],
+    rows: ["groundMarks", "elementReactions", "marksChangeFloor", "movementFeel", "movementGmPerception", "quietSneaking", "heardSteps", "oldTracks", "floorCover", "regionSteps"],
     tools: ["toolClearGroundMarks"],
   }, GROUND_MARKS_STEPS),
   chapter("animals", "map", "Animals and town life", "fa-solid fa-paw", 5, {

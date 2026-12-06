@@ -2032,6 +2032,60 @@ const RICH = {
     for (let i = 0; i < 7; i++) { const t = (i / 7) * 6.283 + rng() * 0.5, d = s * (0.3 + rng() * 0.36), c = [Math.cos(t) * d, Math.sin(t) * d], stem = [[Math.cos(t) * s * 0.05, Math.sin(t) * s * 0.05], c]; line(g, stem, 'rgba(40,50,16,0.9)', Math.max(1.2, s * 0.03)); line(g, stem, '#8a9a5a', Math.max(0.7, s * 0.016)); const head = oval(c[0] + Math.cos(t) * s * 0.1, c[1] + Math.sin(t) * s * 0.1, s * 0.13, s * 0.045, t, 12); under(g, head, o, 0.3); pathOf(g, head, false); g.fillStyle = varied('#5a3a22', rng, 1.2); g.fill(); line(g, [[c[0] + Math.cos(t) * s * 0.02, c[1] + Math.sin(t) * s * 0.02], [c[0] + Math.cos(t) * s * 0.2, c[1] + Math.sin(t) * s * 0.2]], 'rgba(255,220,170,0.2)', Math.max(0.5, o.ink * 0.7)); thinLine(g, head, false, '#5a3a22', o, 0.9); relDome(o, head, c[0] + Math.cos(t) * s * 0.1, c[1] + Math.sin(t) * s * 0.1, s * 0.13, 0.8, 1, 0.1); line(g, [[c[0] + Math.cos(t) * s * 0.23, c[1] + Math.sin(t) * s * 0.23], [c[0] + Math.cos(t) * s * 0.3, c[1] + Math.sin(t) * s * 0.3]], '#8a9a5a', Math.max(0.6, s * 0.01)); }
     return out;
   },
+  // The meadow's extras (floor-cover.mjs fills a grass floor with them): golden plumes, buttercups, forget-me-nots, poppies,
+  // tiny flowers in the grass and fallen twigs.
+  plumes(g, s, rng, o, pal) {
+    // Golden grass: dry blades splaying out, a feathered seed head on most.
+    const out = [circle(0, 0, s * 0.24, 12)], gold = o.season === 'winter' ? '#9a8a62' : o.season === 'spring' ? '#b4a246' : '#d29a40';
+    for (let i = 0; i < 22; i++) {
+      const t = rng() * 6.283, len = s * (0.5 + rng() * 0.42), col = varied(gold, rng, 1.8), tip = bladeAt(g, o, [(rng() - 0.5) * s * 0.14, (rng() - 0.5) * s * 0.14], t, len, s * 0.035, col, (rng() - 0.5) * 0.9, 0.3 + rng() * 0.4);
+      if (rng() < 0.65) for (let k = 0; k < 4; k++) leaf(g, o, [tip[0] - Math.cos(t) * k * s * 0.035, tip[1] - Math.sin(t) * k * s * 0.035], t + (k % 2 ? 0.55 : -0.55), s * 0.07, s * 0.022, varied(hexOf(shade(gold, 0.1 - k * 0.05)), rng, 1));
+    }
+    return out;
+  },
+  buttercups(g, s, rng, o, pal) {
+    // Buttercups: a rosette of leaves, cups of bright yellow over it.
+    const out = [circle(0, 0, s * 0.4, 12)];
+    for (let k = 0; k < 7; k++) leaf(g, o, [0, 0], (k / 7) * 6.283 + rng() * 0.5, s * (0.4 + rng() * 0.2), s * 0.12, varied(o.green, rng, 1.8));
+    for (let i = 0; i < 4 + Math.floor(rng() * 4); i++) { const t = rng() * 6.283, d = Math.sqrt(rng()) * s * 0.55, c = [Math.cos(t) * d, Math.sin(t) * d], r = s * (0.08 + rng() * 0.03); flower(g, rng, o, c[0], c[1], r, varied(o.season === 'autumn' ? '#c89a34' : '#ecc23a', rng, 1)); out.push(circle(c[0], c[1], r, 8)); }
+    return out;
+  },
+  forgetMeNots(g, s, rng, o, pal) {
+    // Forget-me-nots: a low cushion of leaves dotted with small sky-blue flowers.
+    const out = [circle(0, 0, s * 0.45, 12)];
+    for (let k = 0; k < 6; k++) leaf(g, o, [0, 0], (k / 6) * 6.283 + rng() * 0.6, s * (0.32 + rng() * 0.2), s * 0.1, varied(o.green, rng, 1.8));
+    for (let i = 0; i < 9 + Math.floor(rng() * 6); i++) { const t = rng() * 6.283, d = Math.sqrt(rng()) * s * 0.6, c = [Math.cos(t) * d, Math.sin(t) * d]; flower(g, rng, o, c[0], c[1], s * (0.04 + rng() * 0.015), varied('#5e9ccc', rng, 1.4)); }
+    return out;
+  },
+  poppies(g, s, rng, o, pal) {
+    // Poppies: narrow leaves, and a few big red flowers with a dark eye.
+    const out = [circle(0, 0, s * 0.4, 12)];
+    for (let k = 0; k < 6; k++) leaf(g, o, [0, 0], (k / 6) * 6.283 + rng() * 0.6, s * (0.4 + rng() * 0.25), s * 0.08, varied(o.green, rng, 1.8));
+    for (let i = 0; i < 3 + Math.floor(rng() * 3); i++) {
+      if (o.season === 'winter') break;
+      const t = rng() * 6.283, d = Math.sqrt(rng()) * s * 0.55, c = [Math.cos(t) * d, Math.sin(t) * d], r = s * (0.11 + rng() * 0.04), red = varied(o.season === 'autumn' ? '#a8442a' : '#d2402a', rng, 1.2), t0 = rng() * 6.283;
+      for (let p = 0; p < 4; p++) { const a = t0 + p * 1.571, q = [c[0] + Math.cos(a) * r * 0.45, c[1] + Math.sin(a) * r * 0.45]; disc(g, q[0], q[1], r * 0.55, red); ring(g, q[0], q[1], r * 0.55, mix(red, '#0c0904', 0.7), Math.max(0.4, o.ink * 0.45)); }
+      disc(g, c[0], c[1], r * 0.28, '#22180e'); out.push(circle(c[0], c[1], r, 8));
+    }
+    return out;
+  },
+  meadowSpecks(g, s, rng, o, pal) {
+    // Tiny flowers: white, cream and pink, scattered loose through the grass.
+    const out = [], dyes = ['#f2ecdc', '#ece4d0', '#e8b8c4', '#f0e6a8'];
+    for (let i = 0; i < 20 + Math.floor(rng() * 10); i++) { const t = rng() * 6.283, d = Math.sqrt(rng()) * s * 0.85, c = [Math.cos(t) * d, Math.sin(t) * d], r = s * (0.025 + rng() * 0.012); flower(g, rng, o, c[0], c[1], r, varied(dyes[i % 4], rng, 1)); out.push(circle(c[0], c[1], r, 6)); }
+    return out;
+  },
+  twigs(g, s, rng, o, pal) {
+    // Fallen twigs: two or three thin sticks lying across each other, a side shoot on some.
+    const out = [];
+    for (let i = 0; i < 2 + Math.floor(rng() * 2); i++) {
+      const a = rng() * 3.14 + i * 1.2, len = s * (0.6 + rng() * 0.35), c = Math.cos(a), n = Math.sin(a), stick = [[-c * len, -n * len], [(rng() - 0.5) * s * 0.1, (rng() - 0.5) * s * 0.1], [c * len, n * len]], col = varied(pal.wood ?? '#6e4c2a', rng, 1.4);
+      line(g, stick, mix(col, '#0c0904', 0.6), Math.max(1.2, s * 0.05)); line(g, stick, col, Math.max(0.8, s * 0.032));
+      if (rng() < 0.7) { const u = 0.3 + rng() * 0.4, b = [-c * len + c * len * 2 * u, -n * len + n * len * 2 * u], d = a + (rng() < 0.5 ? 0.7 : -0.7), shoot = [b, [b[0] + Math.cos(d) * len * 0.35, b[1] + Math.sin(d) * len * 0.35]]; line(g, shoot, mix(col, '#0c0904', 0.6), Math.max(0.9, s * 0.03)); line(g, shoot, col, Math.max(0.6, s * 0.018)); }
+      out.push(stick);
+    }
+    return out;
+  },
   grass(g, s, rng, o, pal) {
     // A tuft of grass.
     const out = [circle(0, 0, s * 0.24, 12)];
@@ -2406,6 +2460,12 @@ const MORE = {
   reeds: { label: 'Reeds', set: 'water', size: 0.7, height: 0.8, uses: [] },
   cattails: { label: 'Cattails', set: 'water', size: 1, height: 0.8, uses: [] },
   grass: { label: 'Grass tuft', set: 'growing', size: 0.5, height: 0.2, uses: [] },
+  plumes: { label: 'Golden grass', set: 'growing', size: 0.6, height: 0.35, uses: [] },
+  buttercups: { label: 'Buttercups', set: 'growing', size: 0.5, height: 0.2, uses: [] },
+  forgetMeNots: { label: 'Forget-me-nots', set: 'growing', size: 0.45, height: 0.15, uses: [] },
+  poppies: { label: 'Poppies', set: 'growing', size: 0.55, height: 0.3, uses: [] },
+  meadowSpecks: { label: 'Tiny flowers', set: 'growing', size: 0.7, height: 0, flat: true, uses: [] },
+  twigs: { label: 'Fallen twigs', set: 'wood', size: 0.6, height: 0.03, uses: ['wood'] },
   flowers: { label: 'Wildflowers', set: 'growing', size: 0.8, height: 0, flat: true, uses: ['cloth'] },
   moss: { label: 'Moss', set: 'growing', size: 1.2, height: 0, flat: true, uses: [] },
   leaves: { label: 'Leaf litter', set: 'growing', size: 1, height: 0, flat: true, uses: [] },

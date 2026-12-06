@@ -66,11 +66,11 @@ const overlaps = ([a0, b0, a1, b1], [c0, d0, c1, d1]) => a0 < c1 && c0 < a1 && b
 test('ground marks claims its rows and covers each with its extras, in order', () => {
   const chapter = chapterById('ground-marks');
   assert.equal(chapter.steps, GROUND_MARKS_STEPS);
-  assert.deepEqual([...chapter.claims.rows], ['groundMarks', 'elementReactions', 'marksChangeFloor', 'movementFeel', 'movementGmPerception', 'quietSneaking', 'heardSteps', 'oldTracks', 'regionSteps']);
+  assert.deepEqual([...chapter.claims.rows], ['groundMarks', 'elementReactions', 'marksChangeFloor', 'movementFeel', 'movementGmPerception', 'quietSneaking', 'heardSteps', 'oldTracks', 'floorCover', 'regionSteps']);
   assert.deepEqual([...chapter.claims.tools], ['toolClearGroundMarks']);
   assert.deepEqual(OPTIONS().map((s) => [s.row, s.field]), expectedOptions(chapter.claims.rows));
-  assert.equal(OPTIONS().length, 37);
-  assert.deepEqual(GROUND_MARKS_STEPS.map((s) => s.kind), ['show', 'setup', ...Array(37).fill('option')]);
+  assert.equal(OPTIONS().length, 38);
+  assert.deepEqual(GROUND_MARKS_STEPS.map((s) => s.kind), ['show', 'setup', ...Array(38).fill('option')]);
   assert.ok(Object.isFrozen(GROUND_MARKS_STEPS) && GROUND_MARKS_STEPS.every(Object.isFrozen));
   const explained = OPTIONS().filter((s) => s.explainOnly).map((s) => s.field ?? s.row);
   assert.deepEqual(explained, ['groundMarkMinutes', 'movementStealth', 'quietSneaking']);
@@ -89,7 +89,7 @@ test('its steps run twice writing only through ctx and the practice scene', asyn
   const w = groundWorld();
   try {
     const steps = chapterSteps(chapterById('ground-marks'), new Map(), w.ctx);
-    assert.equal(steps.length, 39);
+    assert.equal(steps.length, 40);
     for (const step of steps) for (let i = 0; i < 2; i++) await step.show(w.hand);
     assert.deepEqual(w.world, [], 'no real document is written');
     assert.deepEqual(w.flagWrites, [], "the GM's user flags are never written");

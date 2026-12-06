@@ -397,6 +397,10 @@ import { grownShape, lightPasses, reachableParts } from "./engines/regions/light
 import { drawCliffRun, drawSlope, footShade, topGlow, castOffset, depthHaze as heightDepthHaze, cliffColours, weatherColours, drawCliffRings, ringsReach, layOut as cliffLayOut, faceFeet as cliffFaceFeet, cliffStops, onCliffFace } from "./engines/regions/height-look.mjs";
 import { drawLadder, drawRope, drawBridge, drawPost } from "./engines/regions/height-crossings.mjs";
 import { DECOR_KINDS, stampDecor, paintDecor } from "./engines/motion/decor-paint.mjs";
+import { createFloorCover } from "./engines/motion/floor-cover-draw.mjs";
+import { coverPieces, floorColourOf, coverWeather, coverAmountOf } from "./engines/motion/floor-cover.mjs";
+import { inAreas as inCoverAreas } from "./engines/motion/decor-regions.mjs";
+import { shapeKey as coverShapeKey } from "./engines/motion/floor-looks.mjs";
 import { seasonOf, mistOf, firefliesOf, leavesOf, createGroundWeather, fallingOf, settlingTemperature, seasonGround, groundInputs, groundStep, groundMoved, iceHours } from "./engines/motion/ambient-life.mjs";
 import { isFireLight, hazesLight, sparksLight, smokesLight, fireHazeTag, hazeAbove } from "./engines/distortion/fire-haze.mjs";
 import { createFireSmoke, fireSize, SMOKE_FIRES, chimneyOf, chimneyPlume, SMOKE_COLOURS } from "./engines/motion/fire-smoke.mjs";
@@ -3291,6 +3295,88 @@ const ownDecorArt = Object.assign((url, look) => {
 }, { state: (url) => decorCovers.state(url) });
 Hooks.on("canvasTearDown", () => { for (const t of decorArtTextures.values()) { try { t?.destroy(true); } catch { /* gone */ } } decorArtTextures.clear(); });
 const decorations = createDecorations({ PIXI: globalThis.PIXI, ownArt: ownDecorArt, flat: decorDrawRoot("decorFlat"), shadows: decorDrawRoot("decorShadows"), ground: decorDrawRoot("decorations"), above: decorDrawRoot("decorCrowns"), grid: () => canvas.grid?.size ?? 100, render: (object, renderTexture, transform = null) => canvas.app.renderer.render(object, { renderTexture, clear: true, ...(transform ? { transform } : {}) }) });
+// Floor cover (engines/motion/floor-cover.mjs, floor-cover-draw.mjs): each floor filled with the decor kit's small pieces, grass
+// tufts, flowers, reeds, leaves and pebbles, laid where the map's own colour says that floor is, and moving out of the way of
+// the creatures walking through. Only on scenes that ask for it (Scene configuration → Animater → Floor cover), off by default.
+const floorCover = createFloorCover({ PIXI: globalThis.PIXI, root: floorLayer("floorCover"), grid: () => canvas.grid?.size ?? 100, paint: paintDecor });
+const floorCoverAmount = () => coverAmountOf(canvas?.scene?.flags?.[ID]?.floorCover ?? "", 0);
+// On where the scene asks for it, or where any region does (its panel's Look → Floor cover), with the table's and this screen's switch.
+const floorCoverAsked = () => floorCoverAmount() > 0 || regionsHere().some((r) => coverAmountOf(r.flags?.[ID]?.floorCover ?? "", 0) > 0);
+const floorCoverOn = () => bothSettingsOn("floorCover") && floorCoverAsked();
+// The weather the cover shows (the decorations' own: the season, rain, lying snow, night), and how often it is looked at again.
+const floorCoverWeather = () => { try { return decorLook({ where: undergroundScene() ? "cave" : "" }); } catch { return { season: seasonNow() ?? "summer" }; } };
+let coverWeatherAt = 0, coverWeatherKey = "";
+// The map's own picture, read small once, for the colour under a point (null where it cannot be read: a video, another site's).
+let coverMapRead = null;
+const coverMapSampler = () => {
+  const primary = canvas?.primary, bg = primary?.background, src = (() => { try { return primary?.backgroundSource ?? null; } catch { return null; } })();
+  if (!bg || !src || src instanceof HTMLVideoElement) return null;
+  const key = `${canvas.level?.background?.src ?? ""}|${bg.x}|${bg.y}|${bg.width}|${bg.height}`;
+  if (coverMapRead?.key === key) return coverMapRead.sample;
+  let sample = null;
+  try {
+    const k = Math.min(1, 1600 / Math.max(bg.width, bg.height)), w = Math.max(1, Math.round(bg.width * k)), h = Math.max(1, Math.round(bg.height * k));
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(src, 0, 0, w, h);
+    const px = g.getImageData(0, 0, w, h).data;
+    sample = (x, y) => { const u = Math.floor(((x - bg.x) / bg.width) * w), v = Math.floor(((y - bg.y) / bg.height) * h); if (u < 0 || v < 0 || u >= w || v >= h) return null; const i = (v * w + u) * 4; return px[i + 3] < 128 ? null : [px[i], px[i + 1], px[i + 2]]; };
+  } catch { sample = null; }
+  coverMapRead = { key, sample };
+  return sample;
+};
+const syncFloorCover = () => {
+  if (!canvas?.ready || !floorCoverOn()) { floorCover.sync([], "off"); return; }
+  const grid = canvas.grid?.size ?? 100, rect = canvas.dimensions.sceneRect, amount = floorCoverAmount(), weather = floorCoverWeather(), sceneChoice = canvas.scene?.flags?.[ID]?.floorTextures;
+  coverWeatherKey = JSON.stringify(weather);
+  const floors = [];
+  for (const region of regionsHere()) {
+    try {
+      const own = region.flags?.[ID] ?? {}, floor = plainFloorOf(region); if (!floor) continue;
+      const areas = regionAreas(region); if (!areas.length) continue;
+      // (A region covered as the scene says, or with its own amount; one turned off keeps its floor bare, and the scene's off it.)
+      floors.push({ id: region.id, floor, areas, painted: showsTexture(own, sceneChoice), amount: coverAmountOf(own.floorCover ?? "", amount), still: own.indoors === true });
+    } catch { /* a broken region never breaks the rest */ }
+  }
+  const base = sceneFloorNow(), sample = coverMapSampler();
+  const key = JSON.stringify([canvas.scene.id, canvas.level?.id ?? "", amount, weather, grid, base, !!sample, coverMapRead?.key ?? "", floors.map((f) => [f.id, f.floor, f.painted, f.amount, f.still, coverShapeKey(f.areas)])]);
+  if (key === floorCover.key) return;
+  const inRegion = (x, y) => floors.some((f) => inCoverAreas(x, y, f.areas));
+  const seedOf = (id) => [...String(id)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
+  const list = [];
+  // The scene's own floor, where no region says otherwise and the map shows it (only with the map to read: else it would cover
+  // the paths and the rocks as well).
+  if (amount > 0 && sample && base && base !== "none") {
+    const bounds = { x: rect.x, y: rect.y, w: rect.width, h: rect.height }, inside = (x, y) => !inRegion(x, y);
+    const colour = floorColourOf({ bounds, inside, sample, step: grid / 2 });
+    if (colour) list.push({ id: "scene", floor: base, pieces: coverWeather(coverPieces({ floor: base, bounds, grid, inside, sample, colour, amount, seed: seedOf(canvas.scene.id), most: 6000 }), base, weather) });
+  }
+  for (const f of floors) {
+    if (!(f.amount > 0)) continue;
+    const xs = f.areas.flatMap((a) => Array.from(a).filter((_, i) => i % 2 === 0)), ys = f.areas.flatMap((a) => Array.from(a).filter((_, i) => i % 2 === 1));
+    const bounds = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }, inside = (x, y) => inCoverAreas(x, y, f.areas);
+    // A floor Animater paints is that floor everywhere in it; on the map's own, only where the map shows it.
+    const reads = !f.painted && sample, colour = reads ? floorColourOf({ bounds, inside, sample, step: grid / 2 }) : null;
+    list.push({ id: f.id, floor: f.floor, still: f.still, pieces: coverWeather(coverPieces({ floor: f.floor, bounds, grid, inside, sample: colour ? sample : null, colour, amount: f.amount, seed: seedOf(f.id), most: 3000 }), f.floor, weather) });
+  }
+  floorCover.sync(list, key);
+};
+// Who walks through it, and how fast: their middles as drawn, a frame apart.
+const coverLast = new Map();
+const tickFloorCover = (seconds) => {
+  const dt = Math.max(1 / 240, seconds), creatures = [], seen = new Set();
+  for (const t of tokensOnFloor()) {
+    const was = coverLast.get(t.id), r = (t.width ?? canvas.grid.size) / 2;
+    seen.add(t.id); coverLast.set(t.id, { x: t.x, y: t.y });
+    if (t.elevation > (canvas.level?.elevation?.base ?? 0) + 1) continue;
+    creatures.push({ x: t.x, y: t.y, r, vx: was ? (t.x - was.x) / dt : 0, vy: was ? (t.y - was.y) / dt : 0 });
+  }
+  for (const id of coverLast.keys()) if (!seen.has(id)) coverLast.delete(id);
+  floorCover.tick(seconds, creatures, viewNow(), undergroundScene() ? null : { strength: skyWindNow, angle: skyWindAngle });
+  // Once a second: has the weather it shows changed (rain soaking in, snow building up, the season or the night turning)? Then laid again.
+  coverWeatherAt += seconds;
+  if (coverWeatherAt >= 1) { coverWeatherAt = 0; if (JSON.stringify(floorCoverWeather()) !== coverWeatherKey) { try { syncFloorCover(); } catch (err) { runtime?.trace?.("floor cover", err?.message ?? err); } } }
+};
+Hooks.on("canvasTearDown", () => { floorCover.clear(); coverLast.clear(); coverMapRead = null; });
 // (Past the cap on lit decorations, those nearest the middle of the view are lit: chosen again a moment after the view moves, not
 // only when the decorations are drawn again, so panning away never leaves the wrong lamps lit. The audit's finding.)
 let decorPanTimer = null;
@@ -3997,6 +4083,7 @@ const syncFloorLooks = () => {
   syncFloorShadows(moving);
   iceDrawn.cut = iceCutNow;
   syncIceBreak();
+  try { syncFloorCover(); } catch (err) { runtime?.trace?.("floor cover", err?.message ?? err); }
 };
 // Moving water (engines/motion/water-engine.mjs): every water region's, on every scene, as far as each screen's quality level and the Moving water setting allow.
 const waterEngine = createWaterEngine({ PIXI: globalThis.PIXI, root: floorLayer("waterEngine", 395), grid: () => canvas.grid?.size ?? 100, ready: (program) => drawableNow(canvas?.app?.renderer, program) });
@@ -9630,6 +9717,7 @@ function skyTick() {
   if (floorMotion.busy) floorMotion.tick(seconds, viewNow(), skyForFloors(sunNow).strength);
   if (floorShadows.busy) { floorShadows.tick(seconds, { shade: sunReachNow, sky: () => sunNow, view: viewNow, weather: () => floorWeather }); for (const p of floorShadows.ripples(seconds)) waterEngine.addRing({ x: p.x, y: p.y, size: 0.4, keep: false }); }
   if (floorTextures.busy) floorTextures.tick(seconds, { shade: sunReachNow, wind: skyWindNow, angle: skyWindAngle, sky: () => sunNow, tokens: tokensOnFloor, view: viewNow, lights: floorLightSources, weather: () => floorWeather, flash: () => flashSun, mostLights: floorLevel.lights });
+  if (floorCover.busy) tickFloorCover(seconds);
   skyMark("blasts, drips, rivers, night");
   if (energyBlasts.busy) energyBlasts.tick(seconds);
   if (blastReactions.busy) blastReactions.tick(seconds);
@@ -16152,6 +16240,7 @@ Hooks.once("init", () => {
   skyPair("lampEmbers", "lampEmbersLocal", "Sparks from fires", "Every fire light (a light animated as a torch, flame or fire; each light can turn its own Sparks on or off in its Animater options) throws sparks now and then, rising on the heat, flaring and dying out; brightest in the dark.");
   skyPair("lampMotes", "lampMotesLocal", "Dust in the light", "In dim and dark scenes, fine dust turns slowly in the air where the lights reach, a soft sparkle inside each light's glow that stops at the walls.");
   skyPair("canopyLight", "canopyLightLocal", "Light through trees", "Overhead tree tiles cast their shade on the ground away from the sun, broken by sun flecks that drift and wink as the leaves move: short at noon, long and golden at dawn and dusk, silver under a bright moon, faint under clouds. A tile counts as a tree when its file name says so (tree, oak, pine, canopy, foliage…); Tile configuration → Animater → Sunlight decides for one tile.");
+  skyPair("floorCover", "floorCoverLocal", "Floor cover", "On scenes and regions that ask for it (Scene configuration → Animater → Floor cover, or a region's panel → Look), every floor is filled with small painted pieces of its own, laid only where the map shows that floor: grass tufts, golden grass, buttercups and poppies in a meadow, reeds and lily pads in water, leaves, pebbles and scraps on stone and wood. Plants lean away from whoever walks through and swing back; loose pieces slide aside and stay moved. It takes the season, the rain, lying snow and the night as the decorations do, and sways in the wind.");
   skyPair("roofLight", "roofLightLocal", "Roof shadows", "Overhead roof tiles cast a building's shadow on the open ground away from the sun, and let the sun in through their holes onto the floor inside (a ruin, a broken roof). A tile counts as a roof when its file name says so (roof, house, tower, tent…) or its picture is solid; Tile configuration → Animater → Sunlight decides for one tile.");
   skyPair("cloudShadows", "cloudShadowsLocal", "Cloud shadows", "On a cloudy day, the clouds' shadows drift over the open ground with the wind: a few under scattered clouds, more as it clouds over. From Calendaria's weather, else the scene's.");
   skyPair("surfaceGlints", "surfaceGlintsLocal", "Sun on water, snow and ice", "Small glints of sun and a faint drifting sheen on water, more in a wind; snow and ice sparkle. Golden at dusk, silver under the moon. Water, snow and ice are the regions with that floor (or named as water), and the scene's own floor.");
@@ -17092,6 +17181,9 @@ Hooks.on("renderSceneConfig", (app, html) => {
   add(sceneRowHTML({ key: "floorTextures", label: "Regions paint their floors", control: sceneSelect("floorTextures", str("floorTextures"), [["", "No: the map is already painted"], ["on", "Yes: for a bare map"]]),
     hint: "Regions with a floor paint grass, stone, water and the rest over the map.",
     tip: "Whether regions with a floor paint it over the map: grass, stone, water and the rest (\"Region steps\"). For a bare or blank map. A region can choose for itself from its right-click menu or its steps." }));
+  add(sceneRowHTML({ key: "floorCover", label: "Floor cover", control: sceneSelect("floorCover", str("floorCover"), [["", "Off"], ["light", "Light"], ["on", "Full"], ["lush", "Lush"]]),
+    hint: "Fill each floor with plants, flowers, leaves and pebbles that part as tokens walk through.",
+    tip: "Fills every floor with small painted pieces of its own where the map shows that floor (read from the map's colours; the paths, rocks and water of a meadow map stay bare): grass, golden grass and flowers on grass, reeds and lily pads in water, leaves and pebbles on stone, scraps on wood. Plants lean away from tokens walking through and swing back; leaves and pebbles slide aside and stay. Regions with their own floor get that floor's pieces, and a region's panel (Look → Floor cover) can turn it off there or give it its own amount. It follows the season and the weather, and sways in the wind." }));
   add(sceneRowHTML({ key: "acoustics", label: "Acoustics", control: sceneSelect("acoustics", str("acoustics"), [["", "From the walls"], ["outdoors", "Open air: little echo"], ["hall", "Hall or temple: longer echo"], ["cave", "Cave or dungeon: long, dark echo"]]),
     hint: "How Animater's sounds echo here.",
     tip: "How Animater's sounds ring in this scene. From the walls: each sound gets reverb to fit the space where it happens (with Room acoustics from walls on; else as recorded). A choice here applies everywhere in the scene." }));

@@ -12,6 +12,8 @@ import { keepsOut } from '../engines/motion/wildlife.mjs';
 import { regionBurns } from '../engines/props/fire-spread.mjs';
 import { REGION_LOOK_FLAG } from '../engines/playback/region-looks.mjs';
 import { choice } from './region-steps-ui.mjs';
+// The region's Floor cover choices (floor-cover.mjs COVER_AMOUNTS).
+const COVER_CHOICES = [['', 'As the scene'], ['off', 'Off'], ['light', 'Light'], ['on', 'Full'], ['lush', 'Lush']];
 import { ROOM_DRESSING, kindFlags } from './region-panel-model.mjs';
 import { DECOR_DEFAULT_KINDS, freshDecor } from '../engines/motion/decor-regions.mjs';
 import { DECOR_KINDS } from '../engines/motion/decor-paint.mjs';
@@ -356,6 +358,8 @@ export const SECTIONS = {
     if (groundless && kind !== 'lava') parts.push(toggle('Floor texture', c.texture(own), (on) => act({ texture: on ? 'on' : 'off' }), 'Paint the floor here, over the map.'));
     if (groundless && c.texture(own)) parts.push(styleRow(c), opacityRow(c));
     if (groundless && scaleShown(c)) parts.push(scaleRow(c));
+    // Floor cover here: as the scene says (its configuration), off, or this region's own amount, even where the scene has none.
+    if (kind !== 'cave') parts.push(row('Floor cover', choice(COVER_CHOICES, own.floorCover ?? '', 'Floor cover here', (v) => act({ floorCover: v })), 'Small plants, flowers, leaves or pebbles of its floor that part as creatures walk through them, with the season and the weather. As the scene: what its configuration says.'));
     parts.push(row('Creatures inside', choice([['', 'None'], ...c.presets().map((n) => [n, n])], own[REGION_LOOK_FLAG] ?? '', 'Animater look', (v) => act({ [REGION_LOOK_FLAG]: v })), 'A Tokenshade look every creature inside shows, fading in as they step in: haunted ground, a forge’s warmth, deep water.'));
     if (kind !== 'lava') parts.push(...c.more('look', 'More: soft edge…', () => {
       const soft = own.stepEdgeOff !== true, out = [toggle('Soft edge', soft, (on) => act({ stepEdgeOff: !on }), "Off: the region's own hard line.")];
