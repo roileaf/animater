@@ -263,3 +263,30 @@ test("another user's practice combat plays nothing here; the tourer's own plays 
   try { own.fire("combatStart", c.combat); } finally { endTour(); }
   assert.deepEqual(own.played(), ["go"], "touring: the tourer's practice combat is its own, another GM being active");
 });
+
+test("while a tour runs, a real combat plays from the real flash settings and goes out past the mute; the practice one keeps the tour's", async () => {
+  const { beginTour, endTour } = await import("../../../scripts/shell/tour-session.mjs");
+  const { installTourSettings } = await import("../../../scripts/shell/tour-settings.mjs");
+  const { installTourLocal } = await import("../../../scripts/shell/tour-local.mjs");
+  const practiceFlags = { animater: { practice: true, practiceOwner: "gm" } };
+  const w = world({ defaults: { start: "go" } });
+  const practiceScene = { id: "prac", name: "Animater practice (temporary)", flags: practiceFlags };
+  const campaign = { id: "camp", name: "Campaign", flags: {} };
+  globalThis.game.scenes = { get: (id) => [practiceScene, campaign].find((s) => s.id === id) ?? null };
+  // The touring GM's screen shows the practice scene while the players fight on the campaign scene.
+  globalThis.canvas = { scene: practiceScene };
+  installTourSettings(globalThis.game, {});
+  installTourLocal(globalThis.game, { on() {} });
+  const real = encounter({ started: true }), drill = encounter({ started: true });
+  real.combat.scene = campaign;
+  Object.assign(drill.combat, { id: "c2", flags: practiceFlags, scene: practiceScene });
+  beginTour("gm");
+  try {
+    // The Flash screens chapter changed the defaults in the tour's layer.
+    await globalThis.game.settings.set(ID, "flashDefaults", { start: "boss", end: "none" });
+    assert.equal(w.api.defaults().start, "boss", "the tour reads its own");
+    w.fire("combatStart", real.combat);
+    w.fire("combatStart", drill.combat);
+  } finally { endTour(); }
+  assert.deepEqual(w.played(), ["go"], "the real combat's real opening went out; the practice one's was muted");
+});

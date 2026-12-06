@@ -14,6 +14,13 @@ export function tourValue(namespace, key) {
   return hit ? { has: true, value: hit.value } : { has: false };
 }
 
+// The saved value of ns.key, past the layer: what the world really holds. Work on the GM's real documents while a tour
+// runs (a real combat's flash screens) reads its settings here, never the tour's.
+export function realSetting(namespace, key) {
+  if (active) return active.read(namespace, key);
+  return globalThis.game?.settings?.get?.(namespace, key);
+}
+
 export const tourWrites = () => [...layer.values()].map(({ namespace, key, value }) => ({ namespace, key, value }));
 
 // Tell everyone listening that ns.key now reads `value`: its own onChange, then the updateSetting hook.

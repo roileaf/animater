@@ -7,9 +7,16 @@ import { isPractice } from "./cutscene-practice-scene.mjs";
 
 const WRAPPED = Symbol.for("animater.tourLocal");
 const CHANNEL = `module.${ID}`;
-let muted = 0;
+let muted = 0, loud = 0;
 
 export const mutedSends = () => muted;
+
+// A send about the GM's real world while a tour runs (a real combat's flash screen): `fn` emits past the mute. Only what
+// `fn` sends at once, synchronously.
+export function aloud(fn) {
+  loud++;
+  try { return fn(); } finally { loud--; }
+}
 
 // A message about a practice scene: the one it names, or (naming none) the one this screen is viewing.
 const aboutPractice = (game, data) => {
@@ -24,7 +31,7 @@ export function installTourLocal(game, Hooks) {
     // still called); only one the socket itself held before this is kept as it was.
     const own = Object.prototype.hasOwnProperty.call(socket, "emit") ? socket.emit : null;
     socket.emit = function (event, ...rest) {
-      if (event === CHANNEL && isTouring() && aboutPractice(game, rest[0])) { muted++; return undefined; }
+      if (event === CHANNEL && isTouring() && !loud && aboutPractice(game, rest[0])) { muted++; return undefined; }
       return (own ?? Object.getPrototypeOf(socket).emit).call(this, event, ...rest);
     };
     Object.defineProperty(socket, WRAPPED, { value: true });
