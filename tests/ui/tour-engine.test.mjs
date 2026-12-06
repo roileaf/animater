@@ -73,6 +73,44 @@ test("the caption moves to the top while the hand goes under it, and back when t
   } finally { t.dom.restore(); }
 });
 
+test("dock gives the caption its place across (inside the open map beside the settings window), else the middle", async () => {
+  let strip = { x: 520.4, width: 700 };
+  const seen = [];
+  const t = start([{ say: "One", show: async (hand) => {
+    const cap = t.dom.caption();
+    seen.push([cap.style.left, cap.style.maxWidth]);
+    strip = null;
+    await new Promise((r) => setTimeout(r, 450));
+    await hand.moveTo({ x: 10, y: 10 }, 0);
+    seen.push([cap.style.left, cap.style.maxWidth]);
+  } }], { dock: () => strip });
+  try {
+    await settle(900);
+    assert.deepEqual(seen, [["520px", "700px"], ["", ""]]);
+    t.button("stop").click(); await t.done;
+  } finally { t.dom.restore(); }
+});
+
+test("a caption at the top over a window's title bar goes back down when the bottom covers nothing", async () => {
+  const where = [];
+  const bar = { left: 1000, right: 1180, top: 40, bottom: 70, width: 180, height: 30 };
+  const t = start([{ say: "One", show: async (hand) => {
+    const cap = t.dom.caption();
+    cap.getBoundingClientRect = () => (cap.classList.contains("is-top") ? { left: 300, right: 1100, top: 28, bottom: 78, width: 800, height: 50 } : { left: 300, right: 1100, top: 722, bottom: 772, width: 800, height: 50 });
+    // The hand at the bottom middle sends it up.
+    await hand.moveTo({ x: 600, y: 740 }, 0); where.push(cap.classList.contains("is-top"));
+    // A window opens with its title bar under the top caption: away from the point, it goes back down.
+    globalThis.document.querySelectorAll = () => [{ closest: () => ({ style: {} }), getBoundingClientRect: () => bar }];
+    await new Promise((r) => setTimeout(r, 450));
+    await hand.moveTo({ x: 600, y: 400 }, 0); where.push(cap.classList.contains("is-top"));
+  } }]);
+  try {
+    await settle(1200);
+    assert.deepEqual(where, [true, false]);
+    t.button("stop").click(); await t.done;
+  } finally { t.dom.restore(); }
+});
+
 test("Stop ends the tour: cleanup once, cursor, caption and listeners gone", async () => {
   const t = start([{ say: "One", show: async () => { t.state.value = "changed"; } }]);
   try {

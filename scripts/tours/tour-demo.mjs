@@ -15,7 +15,9 @@
 // Imports only tour-kit and tour-engine: never tour-options or settings-window (settings-window imports the welcome
 // tour, which imports the chapters).
 import { Interrupted } from "../ui/tour-engine.mjs";
-import { read, here, waitFor, quietly, setting, SETTINGS, onCanvas, appOf } from "./tour-kit.mjs";
+import { read, here, waitFor, quietly, setting, SETTINGS, onCanvas, appOf, withPeek, windowsBack } from "./tour-kit.mjs";
+
+export { windowsBack };
 
 const ALWAYS = () => true;
 
@@ -36,25 +38,34 @@ export function turns() {
   };
 }
 
-// A click only on something on screen: a click on a missing element would end the step.
+// A click only on something on screen: a click on a missing element would end the step. In a window a demo holds
+// hidden (onField), the window peeks for the click (tour-kit peek).
 export async function clickIf(hand, sel, tries = 10) {
   if (!(await waitFor(hand, sel, tries))) return false;
-  await hand.click(sel);
+  await withPeek(sel, () => hand.click(sel));
   return true;
 }
-// A field chosen only when it is on screen (the hand's choose on a missing one would end the step).
+// A field chosen only when it is on screen (the hand's choose on a missing one would end the step), peeking as clickIf.
 export async function chooseIf(hand, sel, value) {
   if (!here(sel)) return false;
-  await hand.choose(sel, value);
+  await withPeek(sel, () => hand.choose(sel, value));
   return true;
 }
 // A setting a demo depends on, turned on (or to `value`) through the layer when it is not so already.
 export async function ensure(ctx, key, value = true) {
   if (read(key) !== value) await quietly(ctx, key, value);
 }
-// The settings window beside the field: the one window a canvas demo keeps on screen (and any other it points into).
+// The windows a canvas demo keeps on screen: the settings window beside the field, and any other it points into.
 export const keepers = (...more) => [appOf(here(SETTINGS)), ...more].filter(Boolean);
-export const onField = (fn, ...more) => onCanvas(fn, { keep: keepers(...more) });
+// A demo on the field (onCanvas): every window over the map hidden while it plays, the settings window too (decision 1:
+// the effect plays on a clear map; the hand's press on a row lets the window peek for it, tour-kit point and peek).
+// `more` are windows the demo points into, kept on screen. A last `{ keepSettings: true }` keeps the settings window too,
+// for a demo that shows the window itself changing.
+export function onField(fn, ...more) {
+  const last = more.at(-1);
+  const opts = last && typeof last === "object" && !Array.isArray(last) && "keepSettings" in last ? more.pop() : {};
+  return onCanvas(fn, { keep: opts.keepSettings ? keepers(...more) : more.filter(Boolean) });
+}
 // A practice token's sheet closed without saving (closing a token's sheet never submits it).
 export async function closeSheet(token) {
   const sheet = token?.sheet;
@@ -103,5 +114,8 @@ export function demoKit(chapter) {
     for (const [i, value] of list.entries()) { await setting(hand, ctx, key, value); await look(value, i); }
     if (was !== undefined && was !== list.at(-1)) await setting(hand, ctx, key, was);
   });
-  return { begin, mine, quiet, safe, keeping, offOn, each };
+  // The workspace a step before left open put away (tour-kit windowsBack), for a stage to call; `{ workspace: true }`
+  // keeps it for a step that uses it.
+  const back = (ctx, opts) => safe("putting the workspace away", () => windowsBack(ctx, opts));
+  return { begin, mine, quiet, safe, keeping, offOn, each, windowsBack: back };
 }

@@ -2623,6 +2623,11 @@ body.an-scrubbing, body.an-scrubbing * { cursor: ew-resize !important; user-sele
 .an-tour-caption { max-width: min(760px, 94vw); }
 /* Moved to the top while the tour hand works under its usual place (tour-engine.mjs dodge). */
 .an-tour-caption.is-top { bottom: auto; top: 28px; }
+/* A long caption (an option step reads the setting's whole hint) is capped and scrolls, so it never covers the demo or the
+   row it is about; the step badge and the buttons stay in view. Docked inside the open map beside the settings window,
+   tour-engine sets its left and max-width inline. */
+.an-tour-caption { max-height: 22vh; }
+.an-tour-caption .an-tour-text { align-self: stretch; max-height: calc(22vh - 20px); overflow-y: auto; overscroll-behavior: contain; }
 .an-tour-caption .an-tour-text { flex: 1; }
 .an-tour-caption .an-tour-nav { display: flex; gap: 4px; flex: none; }
 .an-tour-caption .an-tour-nav button { height: 28px; min-height: 28px; padding: 0 10px; font-size: 12px; border-radius: 7px; }
@@ -3293,6 +3298,8 @@ body.an-scrubbing, body.an-scrubbing * { cursor: ew-resize !important; user-sele
 .animater-settings .an-set-note { flex: 1; margin: 0; color: var(--an-muted); font-size: 12px; }
 .animater-settings .an-set-body { display: flex; flex: 1; min-height: 0; }
 .animater-settings .an-set-nav { display: flex; flex-direction: column; gap: 4px; flex: none; width: 200px; padding: 10px; border-right: 1px solid var(--an-line); background: var(--an-panel); overflow-y: auto; scrollbar-gutter: stable; }
+/* Held aside by the welcome tour, which picks the tab itself: no topics down the side, so the narrow window holds the rows. */
+.animater-settings.an-tour-aside .an-set-nav { display: none; }
 /* Each tab keeps its own height once the list is taller than the window: a column flex box would otherwise squeeze
    them, and a two-line label spilled out of its box onto the next one (reported on 4.16.0). */
 .animater-settings .an-set-nav > * { flex: none; }

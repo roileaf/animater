@@ -11,9 +11,28 @@ export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export const center = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
 export class Interrupted extends Error {}
 
+// How much a caption box covers of what the hand needs to be seen (pure), 0 when nothing; captionSide picks by it.
+// Which edge the caption sits at, "top" or "bottom" (pure): the one whose box (`rects.top`, `rects.bottom`, each
+// { left, right, top, bottom }) covers the least of what the hand needs to be seen. The point the hand goes to now
+// counts most (it would press the caption, not what lies beneath); then a window's title bar (`bars`: a caption flipped
+// to the top sat over them); then the hand's last few points (`recent`), as the points a step presses next mostly lie
+// round them. `room` px of margin round each box. A tie keeps `current`, so the caption never jumps for nothing.
+export function captionScore(r, { point = null, recent = [], bars = [], room = 24 } = {}) {
+  const covers = (p) => !!r && !!p && p.x >= r.left - room && p.x <= r.right + room && p.y >= r.top - room && p.y <= r.bottom + room;
+  const overlaps = (b) => !!r && !!b && b.left < r.right + room && b.right > r.left - room && b.top < r.bottom + room && b.bottom > r.top - room;
+  return (covers(point) ? 1000 : 0) + bars.filter(overlaps).length * 10 + recent.filter(covers).length;
+}
+export function captionSide(rects, current, opts = {}) {
+  const other = current === "top" ? "bottom" : "top";
+  if (!rects?.[other]) return current;
+  return captionScore(rects[other], opts) < captionScore(rects[current], opts) ? other : current;
+}
+
 // `stayOpen` (the welcome tour): only Stop ends it, so the GM can click around and try things beside it; Esc and
 // clicks outside the caption go to Foundry as usual.
-export async function runTour({ root, steps, snapshot, restore, cleanup = () => {}, surface = () => ({}), lead = 700, signal = null, stayOpen = false }) {
+// `dock()` (the welcome tour: tour-kit captionStrip) may give the caption a place across: { x, width }, its middle and
+// widest on screen (inside the open map beside a settings window), else null for the middle of the screen.
+export async function runTour({ root, steps, snapshot, restore, cleanup = () => {}, surface = () => ({}), lead = 700, signal = null, stayOpen = false, dock = null }) {
   const cursor = document.createElement("div"), caption = document.createElement("div");
   cursor.className = "an-tour-cursor";
   cursor.innerHTML = `<svg viewBox="0 0 24 24" width="26" height="26"><path d="M4 2l15 11-6.5 1.2 3.8 6.8-2.6 1.4-3.8-6.9L5 20z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
@@ -42,16 +61,49 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
   let pos = { x: innerWidth / 2, y: innerHeight / 2 };
   // The caption out of the hand's way: a point under it (or just round it) sends it to the other edge of the screen,
   // top or bottom, unless it would cover the point there too. Otherwise the hand would press the caption, not what lies
-  // beneath it (seen: a token or a spot on the map near the bottom middle).
+  // beneath it (seen: a token or a spot on the map near the bottom middle). Between two edges that both leave the point
+  // clear it takes the one over fewer window title bars and fewer of the hand's last points (captionSide); the other
+  // edge is measured only when the one it is at covers any of that.
   const ROOM = 24;
-  const under = (p) => {
-    const r = caption.getBoundingClientRect?.();
-    return !!r && (r.width > 0 || r.height > 0) && p.x >= r.left - ROOM && p.x <= r.right + ROOM && p.y >= r.top - ROOM && p.y <= r.bottom + ROOM;
+  const recent = [];
+  const boxOf = () => { const r = caption.getBoundingClientRect?.(); return r && (r.width > 0 || r.height > 0) ? r : null; };
+  const side = () => (caption.classList.contains("is-top") ? "top" : "bottom");
+  const setSide = (s) => { if (s === "top") caption.classList.add("is-top"); else caption.classList.remove("is-top"); };
+  // Title bars of the windows on screen (a window hidden for a demo has none to cover), measured at most every 400 ms.
+  let bars = [], barsAt = -Infinity;
+  const titleBars = () => {
+    const now = Date.now();
+    if (now - barsAt < 400) return bars;
+    barsAt = now;
+    const found = globalThis.document?.querySelectorAll?.(".application .window-header, .app .window-header") ?? [];
+    bars = [...found].filter((h) => h.closest?.(".application, .app")?.style?.visibility !== "hidden").map((h) => h.getBoundingClientRect?.()).filter((r) => r && r.width > 0 && r.height > 0);
+    return bars;
   };
-  const flip = () => { if (caption.classList.contains("is-top")) caption.classList.remove("is-top"); else caption.classList.add("is-top"); };
-  const dodge = (p) => { if (!under(p)) return; flip(); if (under(p)) flip(); };
+  // The caption's place across from `dock`, asked at most every 400 ms (it reads the screen).
+  let dockedAt = -Infinity;
+  const docked = (force = false) => {
+    if (!dock) return;
+    const now = Date.now();
+    if (!force && now - dockedAt < 400) return;
+    dockedAt = now;
+    let d = null;
+    try { d = dock() ?? null; } catch { d = null; }
+    const ok = d && Number.isFinite(d.x) && Number.isFinite(d.width);
+    caption.style.left = ok ? `${Math.round(d.x)}px` : "";
+    caption.style.maxWidth = ok ? `${Math.round(d.width)}px` : "";
+  };
+  const dodge = (p) => {
+    const here = boxOf();
+    if (!here) return;
+    const now = side(), opts = { point: p, recent, bars: titleBars(), room: ROOM };
+    // Nothing covered where it is: it stays.
+    if (captionScore(here, opts) === 0) return;
+    setSide(now === "top" ? "bottom" : "top");
+    const there = boxOf();
+    setSide(captionSide({ [now]: here, [side()]: there }, now, opts));
+  };
   const place = (p, ms) => {
-    dodge(p); cursor.style.transition = `transform ${ms}ms cubic-bezier(.4,.1,.2,1)`; cursor.style.transform = `translate(${p.x}px, ${p.y}px)`; pos = p; };
+    docked(); dodge(p); cursor.style.transition = `transform ${ms}ms cubic-bezier(.4,.1,.2,1)`; cursor.style.transform = `translate(${p.x}px, ${p.y}px)`; pos = p; };
   place(pos, 0);
   // A step may bring its own surface (the welcome tour plays the finisher, flash and cutscene editors' steps in one
   // tour): the hand's find then reveals through that one.
@@ -68,7 +120,11 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
       });
       check();
     };
-    const moveTo = async (p, ms = 1100) => { check(); place(p, ms); await pause(ms + 120); };
+    const moveTo = async (p, ms = 1100) => {
+      check(); place(p, ms);
+      recent.push(p); if (recent.length > 6) recent.shift();
+      await pause(ms + 120);
+    };
     const press = async () => { setDown(true); await pause(220); setDown(false); };
     const click = async (selector) => {
       const el = root.querySelector(selector); if (!el) throw new Interrupted();
@@ -153,6 +209,7 @@ export async function runTour({ root, steps, snapshot, restore, cleanup = () => 
     caption.querySelector('[data-tour="replay"]').onclick = () => void go(index, { replay: true });
     caption.querySelector('[data-tour="next"]').onclick = () => { if (index === steps.length - 1) return end("finished"); void go(index + 1); };
     caption.querySelector('[data-tour="stop"]').onclick = end;
+    docked(true);
     // Next waits until the step has been shown, so a step is never left half done.
     try { await wait(lead); if (id === run) await steps[i].show(make(id, steps[i])); } catch (error) { if (!(error instanceof Interrupted)) { console.warn(`Animater | tour: step ${i + 1} failed, the guide stops`, error); end(); } }
     if (id === run) { const next = caption.querySelector('[data-tour="next"]'); if (next) { next.disabled = false; next.removeAttribute("title"); } }

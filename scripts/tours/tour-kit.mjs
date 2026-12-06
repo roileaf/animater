@@ -48,42 +48,134 @@ export function reveal(target) {
 }
 // Whether an element takes up room on screen (not inside something hidden).
 const shown = (r) => !!r && (r.width > 0 || r.height > 0);
+const middle = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+// Where the hand rests when what a step points at is not there: the subject of the step (the middle of what the camera
+// last framed, or the settings row an option step's caption is about). Left where it was, a missing target kept the
+// hand in the corner of the screen on a fresh step, or on the last step's spot (seen live: "points at nothing").
+let parked = null;
+export function parkAt(p) { parked = p && Number.isFinite(p.x) && Number.isFinite(p.y) ? { x: p.x, y: p.y } : null; }
+export const parking = () => parked;
+async function park(hand) { if (parked) await hand.moveTo?.(parked, 500); }
+// Whether the hand at `p` (screen pixels) lands on `el`: what is on top there is the element, inside it, round it, or
+// beside it in the same row or label (a switch's painted knob sits over its checkbox). Not when another window, a
+// module's widget (a calendar over the scene controls) or nothing at all lies there. True where nothing can be asked.
+export function reaches(el, p) {
+  const d = doc();
+  if (!el || typeof d?.elementFromPoint !== "function") return true;
+  let hit = null;
+  try { hit = d.elementFromPoint(p.x, p.y); } catch { return true; }
+  if (!hit || hit === d.body || hit === d.documentElement) return false;
+  if (hit === el || el.contains?.(hit) || hit.contains?.(el)) return true;
+  const row = el.closest?.("label, [data-row], [data-setting], .form-group, li") ?? el.parentElement;
+  return !!row && (row === hit || !!row.contains?.(hit));
+}
 // The hand goes to an element and presses it, without clicking: the value is set through ctx.set, not the window. The
-// element is revealed first; one that still shows nowhere is not pointed at (the hand never presses empty space).
+// element is revealed first; one that still shows nowhere is not pointed at (the hand never presses empty space) and
+// the hand parks on the step's subject instead. A window held hidden for a demo (onCanvas) is let back on screen for
+// the press, a peek, and hidden again after it while the demo holds it. Measured again once the hand is there (the
+// scene controls redraw after showTools or a group's click and the button moves: seen, the hand on the Text tool beside
+// Blood), and nudged when it moved by more than 8 px. Then what is on top there is asked (reaches): something else over
+// it is scrolled past once, and when it still covers the element the press is skipped.
 export async function point(hand, selector) {
   const el = reveal(selector);
-  if (!el) return null;
-  await hand.pause?.(150);
-  const r = el.getBoundingClientRect?.();
-  if (r && !shown(r)) return null;
-  if (r) await hand.moveTo({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, 700);
-  await hand.press();
-  return el;
+  if (!el) { await park(hand); return null; }
+  const back = peek(el);
+  try {
+    await hand.pause?.(150);
+    const r = el.getBoundingClientRect?.();
+    if (r && !shown(r)) { await park(hand); return null; }
+    if (r) {
+      let at = middle(r);
+      await hand.moveTo(at, 700);
+      const moved = el.getBoundingClientRect?.();
+      if (shown(moved) && Math.hypot(middle(moved).x - at.x, middle(moved).y - at.y) > 8) { at = middle(moved); await hand.moveTo(at, 250); }
+      if (!reaches(el, at)) {
+        el.scrollIntoView?.({ block: "center", inline: "nearest" });
+        await hand.pause?.(150);
+        const again = el.getBoundingClientRect?.();
+        if (shown(again)) { at = middle(again); await hand.moveTo(at, 300); }
+        if (!reaches(el, at)) return null;
+      }
+    }
+    await hand.press();
+    return el;
+  } finally { back(); }
 }
 
-// A settings tab, moved to the right so the practice field shows beside it.
-export async function settingsAside(ctx, tabId) {
+// ---- the settings window beside the field
+// While a tour holds it aside, the settings window drops its topics down the side (the tour picks the tab itself), so
+// the 540 px it is given hold the rows, not a 200 px list of topics beside a sliver of them.
+export const ASIDE = "an-tour-aside";
+const asideNoted = new WeakMap();
+// The window's own look given back once the tour ends (a window the GM had open stays open, borrowed).
+function noteAside(ctx, el) {
+  if (!ctx) return;
+  let seen = asideNoted.get(ctx);
+  if (!seen) asideNoted.set(ctx, seen = new WeakSet());
+  if (seen.has(el)) return;
+  seen.add(el);
+  ctx.track?.({ close: () => el.classList?.remove?.(ASIDE) });
+}
+// The next frame drawn (a fresh window lays itself out then), or a moment in a tab that draws nothing; at once without
+// a window to wait for (node tests).
+const nextFrame = () => new Promise((resolve) => {
+  const raf = globalThis.requestAnimationFrame;
+  if (typeof raf !== "function") { resolve(); return; }
+  let done = false;
+  const go = () => { if (!done) { done = true; resolve(); } };
+  raf(go);
+  setTimeout(go, 60);
+});
+// The left edge of the settings window where it sits beside the field, else the screen's width: none open, or held
+// hidden for a demo (onCanvas: the whole width is the map's then).
+export function settingsEdge() {
+  const w = globalThis.innerWidth ?? 1600, el = here(SETTINGS);
+  if (!el || el.style?.visibility === "hidden") return w;
+  const left = el.getBoundingClientRect?.()?.left;
+  return Number.isFinite(left) && left > 0 ? left : w;
+}
+// A settings tab, moved to the right so the practice field shows beside it: narrow, without its topics down the side
+// (`nav: true` keeps them, for a step about the window itself). A fresh window first draws at its own 820 px, so it is
+// placed again once drawn, and the edge is measured after that. The camera then frames the practice tokens and the
+// step's `focus` (fieldBeside) in the open map left of it.
+export async function settingsAside(ctx, tabId, { nav = false, focus = null } = {}) {
   const app = await ctx.openSettings?.(tabId);
   const w = globalThis.innerWidth ?? 1600, h = globalThis.innerHeight ?? 900;
   const left = Math.max(0, w - 560);
-  try { app?.setPosition?.({ left, top: 60, width: Math.min(540, w), height: Math.max(360, Math.min(680, h - 120)) }); } catch { /* where it is */ }
+  const el = elementOf(app);
+  if (el?.classList?.toggle) { el.classList.toggle(ASIDE, !nav); noteAside(ctx, el); }
+  const put = () => { try { app?.setPosition?.({ left, top: 60, width: Math.min(540, w), height: Math.max(360, Math.min(680, h - 120)) }); } catch { /* where it is */ } };
+  put();
+  if (app) { await nextFrame(); put(); }
   // Where the window really is: it may keep a wider width of its own than asked.
-  const edge = app?.element?.getBoundingClientRect?.()?.left;
-  await fieldBeside(ctx, Number.isFinite(edge) && edge > 0 ? edge : left);
+  const edge = el?.getBoundingClientRect?.()?.left;
+  await fieldBeside(ctx, Number.isFinite(edge) && edge > 0 ? edge : left, { focus });
   return app;
+}
+// Where the caption sits while the settings window is aside (decision 3: inside the open map, not over the demo or the
+// window): the middle of the open map left of the window, as wide as that leaves less 16 px each side. Held hidden for
+// a demo the window still counts, so the caption does not jump across the screen and back at each peek. Null when no
+// settings window sits on the right of the screen.
+export function captionStrip() {
+  const w = globalThis.innerWidth ?? 1600, r = here(SETTINGS)?.getBoundingClientRect?.();
+  if (!r || !(r.width > 0) || !(r.left > w * 0.4)) return null;
+  const { start, end } = mapSpan(r.left);
+  return { x: start + (end - start) / 2, width: Math.max(240, end - start - 32) };
 }
 // The open stretch of map left of `right`, on a few rows through the middle of the screen: on each row the widest run
 // where the map itself (#board) shows, between what covers it (the sidebar or a floated panel on the right, Foundry's
 // controls or what another module floats on the left, such as a calendar). A row whose widest run is under a quarter
 // of the way to `right` is skipped (a window still fading out over the map, such as the welcome tour's own as a
-// chapter starts).
+// chapter starts). Only the rows through the middle are read: a widget in a corner (Calendaria's at the bottom left)
+// would otherwise take the whole left of the map from a row low down (seen: the open map from x 415 on a 900 px tall
+// screen, tokens framed at 35 px).
 // At least 200 px wide; { start: 0, end: right } where nothing can be measured.
 export function mapSpan(right) {
   const at = globalThis.document?.elementFromPoint?.bind(globalThis.document);
   if (!at) return { start: 0, end: right };
   const h = globalThis.innerHeight ?? 900;
   let start = 0, end = right, seen = false;
-  for (const y of [0.35, 0.5, 0.65].map((f) => Math.round(h * f))) {
+  for (const y of [0.35, 0.5].map((f) => Math.round(h * f))) {
     let best = null, runEnd = null;
     for (let x = right - 16; x >= -16; x -= 16) {
       const board = x >= 0 && at(x, y)?.id === "board";
@@ -103,34 +195,69 @@ export function mapSpan(right) {
 }
 // Where the open map starts, left of `right`.
 export const mapLeftEdge = (right) => mapSpan(right).start;
-// The camera on the practice tokens, centred in the open map left of `left` (the settings window's edge), zoomed so
-// they fit there. Only while this screen shows the practice scene.
-export async function fieldBeside(ctx, left, { ms = 600 } = {}) {
+// The zoom the field is never framed below while the practice tokens are in the box: at the 0.38 a narrow strip gave,
+// tokens were 35 px and a demo's piece a smudge. Past it the tokens are left out and only the step's focus is framed.
+export const FIELD_FLOOR = 0.55;
+// A focus as a box { x0, y0, x1, y1 } in scene pixels (pure): a point { x, y }, a rect { x, y, w, h } (or width and
+// height), a box itself, or a list of any of these, joined. Null when nothing in it is a place.
+export function focusBox(focus) {
+  const list = Array.isArray(focus) ? focus.flat(Infinity) : [focus];
+  let box = null;
+  for (const f of list) {
+    if (!f || typeof f !== "object") continue;
+    const b = Number.isFinite(f.x0) && Number.isFinite(f.y0) ? { x0: f.x0, y0: f.y0, x1: f.x1 ?? f.x0, y1: f.y1 ?? f.y0 }
+      : Number.isFinite(f.x) && Number.isFinite(f.y) ? { x0: f.x, y0: f.y, x1: f.x + (Number(f.w ?? f.width) || 0), y1: f.y + (Number(f.h ?? f.height) || 0) } : null;
+    if (!b) continue;
+    box = box ? { x0: Math.min(box.x0, b.x0), y0: Math.min(box.y0, b.y0), x1: Math.max(box.x1, b.x1), y1: Math.max(box.y1, b.y1) } : b;
+  }
+  return box;
+}
+// What the camera frames and how close (pure): the box round the practice tokens and the focus together, with a margin
+// of two squares round it, close enough to fit `free` px wide and `h` tall and never past full size. With a focus that
+// would come out under `floor`, the tokens are dropped and the focus framed alone (the demo's subject over the tokens).
+// { box, scale }, else null when there is nothing to frame.
+export function fieldFrame({ tokens = null, focus = null, grid = 100, free, h, floor = FIELD_FLOOR }) {
+  const fit = (b) => Math.min(1, (free * 0.9) / (b.x1 - b.x0 + 4 * grid), (h * 0.8) / (b.y1 - b.y0 + 4 * grid));
+  const f = focusBox(focus);
+  if (!f) return tokens ? { box: tokens, scale: fit(tokens) } : null;
+  if (tokens) {
+    const both = focusBox([tokens, f]), scale = fit(both);
+    if (scale >= floor) return { box: both, scale };
+  }
+  return { box: f, scale: fit(f) };
+}
+// The camera on the practice tokens and the step's `focus` (focusBox: points or rects in scene pixels, such as the
+// practice room or the house a demo plays on), centred in the open map left of `left` (the settings window's edge, or
+// the screen's width while it is hidden), zoomed so they fit there (fieldFrame). The hand's parking spot is the middle
+// of what is framed. Only while this screen shows the practice scene.
+export async function fieldBeside(ctx, left, { ms = 600, focus = null } = {}) {
   const canvas = globalThis.canvas;
   if (!canvas?.animatePan || !ctx?.scene || canvas.scene?.id !== ctx.scene.id) return null;
   const tokens = [...(ctx.scene.tokens ?? [])].filter((t) => !t.hidden);
-  if (!tokens.length) return null;
   const grid = ctx.scene.grid?.size ?? 100;
   const xs = tokens.flatMap((t) => [t.x, t.x + (t.width ?? 1) * grid]), ys = tokens.flatMap((t) => [t.y, t.y + (t.height ?? 1) * grid]);
-  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const round = tokens.length ? { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) } : null;
   const w = globalThis.innerWidth ?? 1600, h = globalThis.innerHeight ?? 900;
   const { start, end } = mapSpan(left);
   const free = Math.max(200, end - start);
-  // Close enough to see them, with a margin of two squares round them, never past full size.
-  const scale = Math.min(1, (free * 0.9) / (x1 - x0 + 4 * grid), (h * 0.8) / (y1 - y0 + 4 * grid));
-  // The tokens' centre lands in the middle of the open stretch (start + free / 2 on screen), so the view's centre sits
+  const framed = fieldFrame({ tokens: round, focus, grid, free, h });
+  if (!framed) return null;
+  const { box: { x0, x1, y0, y1 }, scale } = framed;
+  // The box's centre lands in the middle of the open stretch (start + free / 2 on screen), so the view's centre sits
   // that far from the screen's middle.
   const target = { x: (x0 + x1) / 2 + (w / 2 - (start + free / 2)) / scale, y: (y0 + y1) / 2, scale, duration: ms };
+  parkAt({ x: start + free / 2, y: h / 2 });
   try { await canvas.animatePan(target); } catch (err) { if (err instanceof Interrupted) throw err; }
   return target;
 }
 // The camera on a point of the practice scene (a piece the practice tokens are far from), in the middle of the open map
-// left of the settings window, at the zoom it has (or `scale`). Only while this screen shows the practice scene.
+// left of the settings window (the whole width while it is hidden for a demo), at the zoom it has (or `scale`). Only
+// while this screen shows the practice scene.
 export async function lookAt(ctx, p, { ms = 600, scale: zoom = null } = {}) {
   const canvas = globalThis.canvas;
   if (!p || !canvas?.animatePan || !ctx?.scene || canvas.scene?.id !== ctx.scene.id) return null;
-  const w = globalThis.innerWidth ?? 1600, edge = here(SETTINGS)?.getBoundingClientRect?.()?.left;
-  const { start, end } = mapSpan(Number.isFinite(edge) && edge > 0 ? edge : w), scale = zoom || canvas.stage?.scale?.x || 1;
+  const w = globalThis.innerWidth ?? 1600;
+  const { start, end } = mapSpan(settingsEdge()), scale = zoom || canvas.stage?.scale?.x || 1;
   const target = { x: p.x + (w / 2 - (start + (end - start) / 2)) / scale, y: p.y, ...(zoom ? { scale: zoom } : {}), duration: ms };
   try { await canvas.animatePan(target); } catch (err) { if (err instanceof Interrupted) throw err; }
   return target;
@@ -306,17 +433,51 @@ export async function workspaceAt(hand, ctx, page) {
   const was = appById("animater-workspace");
   if (was?.rendered) {
     keepGmWorkspace(ctx, was.workspace);
+    showGmWorkspace(elementOf(was));
   } else {
     await animaterControls(hand, "animater");
     if (here(tool("animater"))) await hand.click(tool("animater"));
     else { try { globalThis.game?.keybindings?.actions?.get?.("animater.open")?.onDown?.({}); } catch { /* not there */ } }
     const came = await waitFor(hand, `${WORKSPACE} .an-root`);
     // Tracked even when it came late, so it still closes with the tour.
-    ctx.track?.(appById("animater-workspace"));
+    const app = appById("animater-workspace");
+    ctx.track?.(app);
+    if (app && ctx) tourOpened.set(ctx, app);
     if (!came) return null;
   }
   await hand.click(`${WORKSPACE} [data-action="page"][data-page="${page}"]`);
   return WORKSPACE;
+}
+// The workspace (or a showcase on one of its pages) a step left open, put away before the next step shows, unless that
+// step wants it (`workspace: true`): seen live, the Damage showcase opened in one step sat over the map for the thirty
+// steps after it, and a catalog window and a region sheet under the settings window. One this play opened is closed
+// (workspaceAt opens it again for a step that asks for it; it is still tracked, so the tour's end closes it either way).
+// The GM's own, once this play has used it (keepGmWorkspace), is hidden instead, never closed (their drafts): it comes
+// back when a step asks for the workspace again, and when the tour ends. A workspace the play never touched is left
+// as the GM has it (onCanvas still hides it while a demo plays).
+const tourOpened = new WeakMap();
+const gmHidden = new Map();
+function showGmWorkspace(el) {
+  if (!el || !gmHidden.has(el)) return;
+  const own = gmHidden.get(el);
+  gmHidden.delete(el);
+  // A demo holding it now (onCanvas) shows it as it was when that demo lets go.
+  if (held.has(el)) was.set(el, own); else el.style.visibility = own;
+}
+export async function windowsBack(ctx, { workspace = false } = {}) {
+  if (workspace || !ctx) return;
+  const app = appById("animater-workspace");
+  if (!app?.rendered) return;
+  if (tourOpened.get(ctx) === app) {
+    // Forced, as the tour's end closes it: it holds only the tour's practice work, and a "discard?" confirm would stall.
+    try { await app.close?.({ force: true }); } catch { /* closed */ }
+    return;
+  }
+  const el = elementOf(app);
+  if (!el || gmHidden.has(el) || !studioSaved.get(ctx)?.has?.(app.workspace)) return;
+  gmHidden.set(el, held.has(el) ? (was.get(el) ?? "") : el.style.visibility);
+  if (held.has(el)) was.set(el, "hidden"); else el.style.visibility = "hidden";
+  ctx.borrow?.(() => showGmWorkspace(el));
 }
 // The workspace object of the open Animater window, else null.
 export const workspaceOf = () => appById("animater-workspace")?.workspace ?? null;
@@ -425,6 +586,24 @@ export async function onCanvas(fn, { keep = [] } = {}) {
       was.delete(el);
     }
   }
+}
+// A window held hidden by a demo (onCanvas) let back on screen while the hand presses in it (decision 1: the settings
+// window stays away while the effect plays and pops back only for the hand's press), as it was before the hold. Returns
+// what hides it again, which does so only while a demo still holds it (a demo that ended meanwhile has shown it for good).
+// Nothing to do, and a closer that does nothing, for an element in no held window.
+export function peek(target) {
+  const el = typeof target === "string" ? here(target) : target;
+  if (!el) return () => {};
+  const frame = [...held.keys()].find((w) => (held.get(w) ?? 0) > 0 && (w === el || !!w.contains?.(el)));
+  if (!frame || frame.style.visibility !== "hidden") return () => {};
+  const own = was.get(frame);
+  frame.style.visibility = own && own !== "hidden" ? own : "";
+  return () => { if ((held.get(frame) ?? 0) > 0) frame.style.visibility = "hidden"; };
+}
+// `fn` run with `target`'s window peeking (peek), however it ends.
+export async function withPeek(target, fn) {
+  const back = peek(target);
+  try { return await fn(); } finally { back(); }
 }
 export const hover = (token, on) => { if (token?.object) globalThis.Hooks?.callAll?.("hoverToken", token.object, on); };
 export const toScreen = (p) => globalThis.canvas?.clientCoordinatesFromCanvas?.(p) ?? null;
@@ -543,6 +722,21 @@ export async function restoreCreatures(ctx) {
     }
   }
 }
+// The practice floor clean for a creature chapter's stage, as the blood chapter's stage cleans it: the floor blood drawn on
+// this screen wiped, the ground marks (footprints, scorches) cleared on this screen only (`everyone: false`: nothing is
+// sent, other screens are never told), and the blood Splat dressed the practice scene with, and any kept blood, emptied
+// from the practice scene's own flags. Seen live: the speckles from a combat chapter's first hit round Brute in every
+// later step, and footprints from earlier walks in a sound demo. Never throws but for Interrupted.
+export async function cleanFloor(ctx) {
+  try { api()?.debug?.floorBlood?.clear?.(); } catch { /* nothing drawn */ }
+  try { api()?.clearGroundMarks?.({ everyone: false }); } catch { /* no marks */ }
+  const own = ctx?.scene?.flags?.[ID] ?? {};
+  if (!own.bloodDressed?.length && !own.bloodKept?.length) return;
+  try { await ctx.scene.update({ [`flags.${ID}.bloodDressed`]: [], [`flags.${ID}.bloodKept`]: [] }); } catch (err) {
+    if (err instanceof Interrupted) throw err;
+    console.warn("Animater | tour: the practice floor's blood was not cleared", err);
+  }
+}
 // A token moved by whole squares (the grid is 100). The pause after it is the caller's.
 export const walk = (doc, dx, dy) => doc.update({ x: doc.x + dx * 100, y: doc.y + dy * 100 });
 // Only these tokens selected, on this screen.
@@ -561,10 +755,12 @@ export function releaseAll() {
 export async function tokenSheet(hand, ctx, doc, tab) {
   const sheet = doc?.sheet;
   if (!sheet?.render) return null;
-  await sheet.render({ force: true });
+  // Aside, as openSheet opens one: the token it is about stays in view.
+  await sheet.render({ force: true, position: asidePosition(sheet) });
   ctx.track?.(sheet);
   const root = `[id="${sheet.id}"]`;
   if (!(await waitFor(hand, `${root} [data-tab="${tab}"]`))) return null;
+  keepAside(sheet);
   await hand.click(`${root} nav [data-tab="${tab}"]`);
   return root;
 }
@@ -860,10 +1056,12 @@ export async function regionPanel(hand, ctx, region) {
 }
 // How the stage of a chapter with region panels starts: a new turn of the chapter's play (`kit` is its demoKit, passed in
 // since tour-demo imports this file), no panel a cut step left open (its finally runs late and no longer counts as
-// current), then its practice pieces made or found again: [what, make(ctx)] pairs, one that fails noted and passed by.
-export async function freshField(kit, ctx, pieces = []) {
+// current), no workspace a step before left open (windowsBack; `workspace: true` keeps it for a step that uses it),
+// then its practice pieces made or found again: [what, make(ctx)] pairs, one that fails noted and passed by.
+export async function freshField(kit, ctx, pieces = [], { workspace = false } = {}) {
   kit.begin(ctx);
   closePanel();
+  await kit.safe("putting the workspace away", () => windowsBack(ctx, { workspace }));
   for (const [what, make] of pieces) await kit.safe(what, () => make(ctx));
 }
 // A region's panel opened as regionPanel opens it, with the camera first on `at` when given (the panel opens by the
@@ -929,7 +1127,8 @@ export async function showField(hand, ctx, document, { tab = "animater", control
     if (!sel) return;
     // (Animater's token fields land in whichever tab is active when the sheet draws: the tab holding it is opened.)
     await revealTab(hand, root, sel);
-    if (await point(hand, `${root} ${sel}`)) await hand.pause(900);
+    // A short rest: the sheet sits aside (openSheet), but the step is about the map, which shows for the rest of it.
+    if (await point(hand, `${root} ${sel}`)) await hand.pause(500);
   });
 }
 // One of a row of buttons, by its value ("" for the default).
@@ -960,19 +1159,36 @@ export const WARM = sky("clear", "Clear", { degrees: 8 });
 
 // A document's own sheet (a scene, wall, light, tile, region or journal sheet) opened with `options`, handed to the
 // runner at once (so one that comes late still closes with the tour), and on its `tab` when one is named: its root
-// selector, else null when it never came.
+// selector, else null when it never came. It opens aside (asidePosition), not over the middle of the map, unless
+// `options.position` says where.
 export async function openSheet(hand, ctx, document, { tab, options = {} } = {}) {
   const sheet = document?.sheet;
   if (!sheet?.render) return null;
-  await sheet.render({ force: true, ...options });
+  const own = !!options.position;
+  await sheet.render({ force: true, ...(own ? {} : { position: asidePosition(sheet) }), ...options });
   ctx.track?.(sheet);
   const root = `[id="${sheet.id}"]`;
   if (!(await waitFor(hand, root))) return null;
+  if (!own) keepAside(sheet);
   if (tab) {
     if (!(await waitFor(hand, `${root} [data-tab="${tab}"]`, 10))) return root;
     await hand.click(`${root} nav [data-tab="${tab}"]`);
   }
   return root;
+}
+// Where a sheet a step opens to show a field sits (pure but for the screen size): at the right edge, over where the
+// settings window sits, 60 px down, so the map the step is about stays in view (centred, the sheet covered the demo for
+// the 2 to 4 s it was open, and its close animation left an empty dark shell in the middle). Its own width when it has
+// one, else 560.
+export function asidePosition(sheet, w = globalThis.innerWidth ?? 1600) {
+  const width = Number(sheet?.position?.width) > 0 ? Number(sheet.position.width) : 560;
+  return { left: Math.max(0, Math.round(w - width - 20)), top: 60 };
+}
+// A sheet that drew wider than its width said, moved back in so its right edge stays on screen.
+function keepAside(sheet) {
+  const r = elementOf(sheet)?.getBoundingClientRect?.(), w = globalThis.innerWidth ?? 1600;
+  if (!r || !(r.width > 0) || r.right <= w) return;
+  try { sheet.setPosition?.({ left: Math.max(0, Math.round(w - r.width - 20)), top: 60 }); } catch { /* where it is */ }
 }
 // A sheet closed without saving (closing one never submits it).
 export async function shut(sheet) {

@@ -820,12 +820,13 @@ test('openSheet tracks the sheet and clicks the named tab', async () => {
   const rendered = [], tracked = [];
   const sheet = { id: 'SceneConfig-p', async render(options) { rendered.push(options); } };
   const document = { querySelector: (sel) => (sel.startsWith('[id="SceneConfig-p"]') ? { closest: () => null } : null), querySelectorAll: () => [] };
-  await withGlobals({ document }, async () => {
+  await withGlobals({ document, innerWidth: 1600 }, async () => {
     const { hand, did } = fakeHand();
     const ctx = { track: (a) => { tracked.push(a); return a; } };
     const root = await openSheet(hand, ctx, { sheet }, { tab: 'animater', options: { pageId: 'pg1' } });
     assert.equal(root, '[id="SceneConfig-p"]');
-    assert.deepEqual(rendered, [{ force: true, pageId: 'pg1' }]);
+    // Aside at the right edge (no width of its own: 560), not over the middle of the map.
+    assert.deepEqual(rendered, [{ force: true, position: { left: 1020, top: 60 }, pageId: 'pg1' }]);
     assert.deepEqual(tracked, [sheet]);
     assert.ok(did.some(([n, sel]) => n === 'click' && sel === '[id="SceneConfig-p"] nav [data-tab="animater"]'));
     // A document with no sheet: null, nothing thrown.
@@ -1540,14 +1541,24 @@ test('point reveals a hidden control before the hand goes there, and never press
   const moves = did.filter(([n]) => n === 'moveTo');
   assert.equal(moves.length, 1);
   assert.deepEqual(moves[0][1], { x: 910, y: 410 }, 'the hand went to the control itself, not the corner of the screen');
-  // Something that shows nowhere even revealed (zero size): no move, no press.
+  // Something that shows nowhere even revealed (zero size): no press, and the hand parks on the step's subject instead
+  // (nowhere with no subject).
+  const { parkAt } = await import('../../scripts/tours/tour-kit.mjs');
   const gone = settingsTree();
   gone.input.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0 });
   const h2 = fakeHand();
+  parkAt(null);
   await withGlobals({ document: { querySelector: () => gone.input } }, async () => {
     assert.equal(await point(h2.hand, '#x'), null);
   });
   assert.deepEqual(h2.did.filter(([n]) => n === 'moveTo' || n === 'press'), []);
+  const h3 = fakeHand();
+  parkAt({ x: 420, y: 450 });
+  await withGlobals({ document: { querySelector: () => gone.input } }, async () => {
+    assert.equal(await point(h3.hand, '#x'), null);
+  });
+  assert.deepEqual(h3.did.filter(([n]) => n === 'moveTo' || n === 'press').map(([n, p]) => [n, p]), [['moveTo', { x: 420, y: 450 }]], 'parked on the subject, never pressed');
+  parkAt(null);
 });
 
 test('an option step brings its row into view before the demo', async () => {

@@ -11,7 +11,7 @@ import { setTourClock, replaceTourClock, tourClock } from "./tour-clock.mjs";
 import { runTour, Interrupted } from "../ui/tour-engine.mjs";
 import { chapterById } from "../tours/chapters.mjs";
 import { markWatched } from "../ui/welcome-tour.mjs";
-import { hasJb2a, hasSequencer } from "../tours/tour-kit.mjs";
+import { hasJb2a, hasSequencer, captionStrip } from "../tours/tour-kit.mjs";
 import { rowOf } from "../tours/tour-options.mjs";
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -185,6 +185,8 @@ export async function playChapter(id, ops = PRACTICE_OPS, { find = chapterById, 
     result = await run({
       root: document.body,
       stayOpen: true, // only Stop ends a chapter: the GM may try things beside it
+      // The caption inside the open map while the settings window sits aside (decision 3), not over the demo.
+      dock: captionStrip,
 
       steps: chapterSteps(chapter, game.settings.settings, ctx, game.settings.menus, { env }),
       snapshot: () => ({

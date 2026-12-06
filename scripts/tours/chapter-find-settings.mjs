@@ -33,11 +33,14 @@ async function pick(hand, tab, ms) {
   return true;
 }
 
+// The window beside the field with its topics down the side kept (settingsAside drops them while the tour drives the
+// tabs): this chapter is about the window itself, and points at and picks those topics.
+const aside = (ctx, tab) => settingsAside(ctx, tab, { nav: true });
 const step = (kind, say, show) => ({ kind, say, show });
 
 const SHOW = [
   step("show", "Type a word and every matching setting comes up, from every topic at once.", async (hand, ctx) => {
-    await settingsAside(ctx, "look");
+    await aside(ctx, "look");
     try {
       if (!(await search(hand, "rain"))) return;
       await hand.pause(2200);
@@ -47,11 +50,11 @@ const SHOW = [
 
 const SETUP = [
   step("setup", "Settings sit under topics down the side, grouped like this tour's chapters.", async (hand, ctx) => {
-    await settingsAside(ctx, "look");
+    await aside(ctx, "look");
     for (const tab of ["combat", "weather", "interface"]) if (!(await pick(hand, tab, 1000))) return;
   }),
   step("setup", "Picking a topic while searching narrows the matches to that topic.", async (hand, ctx) => {
-    await settingsAside(ctx, "look");
+    await aside(ctx, "look");
     try {
       if (!(await search(hand, "blood"))) return;
       await hand.pause(1500);
@@ -59,13 +62,13 @@ const SETUP = [
     } finally { clearSearch(); }
   }),
   step("setup", "Everyone is your switch for the whole table; My screen changes only this device.", async (hand, ctx) => {
-    await settingsAside(ctx, "ground");
+    await aside(ctx, "ground");
     if (!(await waitFor(hand, control("groundMarks")))) return;
     await point(hand, control("groundMarks"));
     await point(hand, control("groundMarksLocal"));
   }),
   step("setup", "A feature's extra choices sit under it, and fold away while it's off.", async (hand, ctx) => {
-    await settingsAside(ctx, "ground");
+    await aside(ctx, "ground");
     if (!(await waitFor(hand, control("groundMarks")))) return;
     // On first, so its extras show before they fold.
     if (read("groundMarks") !== true) await quietly(ctx, "groundMarks", true);
@@ -83,14 +86,14 @@ const SETUP = [
     }
   }),
   step("setup", "A Preview button plays the feature here, as it's set now.", async (hand, ctx) => {
-    await settingsAside(ctx, "combat");
+    await aside(ctx, "combat");
     const preview = `${SETTINGS} [data-preview="killCam"]`;
     if (!(await waitFor(hand, preview, 10))) return;
     await hand.click(preview);
     await hand.pause(2500);
   }),
   step("setup", "Reset puts one topic, or all of them, back to defaults after saving a backup; Tours brings this guide back.", async (hand, ctx) => {
-    await settingsAside(ctx, "combat");
+    await aside(ctx, "combat");
     // Pointed at only: a click would ask, download a backup, and reset for real after a Stop.
     if (!(await waitFor(hand, `${SETTINGS} [data-reset-all]`))) return;
     await point(hand, `${SETTINGS} [data-reset-tab="combat"]`);
