@@ -351,7 +351,7 @@ test('creature makes the actor and token once', async () => {
     assert.equal(again, first, 'Back or Replay finds the one already made');
     assert.deepEqual(docs, [['Actor', { name: 'Goblin', type: 'npc', img: 'icons/svg/mystery-man.svg' }]]);
     assert.equal(tokens.length, 1);
-    assert.deepEqual({ ...first, documentName: undefined }, { name: 'Goblin', actorId: 'actor1', actorLink: true, x: 300, y: 400, texture: { src: 'icons/svg/mystery-man.svg' }, documentName: undefined });
+    assert.deepEqual({ ...first, documentName: undefined }, { name: 'Goblin', actorId: 'actor1', actorLink: true, x: 300, y: 400, displayName: 50, texture: { src: 'icons/svg/mystery-man.svg' }, documentName: undefined });
     await creature(ctx, { name: 'Ooze', x: 0, y: 0, type: 'hazard' });
     assert.equal(docs[1][1].type, 'hazard');
   });

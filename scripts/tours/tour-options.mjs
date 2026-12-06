@@ -4,7 +4,7 @@
 // imported SETTINGS_TABS would make every chapter module run before tour-kit's own constants exist (seen: "Cannot
 // access 'WORKSPACE' before initialization"). tour-kit comes first here, and a chapter only calls optionStep, a function
 // declaration, while its module is read; the rows are looked up when a step is shown or filtered.
-import { read, settingsAside, settingsEdge, fieldBeside, quietly, setting, reveal, control, SETTINGS, windowsBack, parkAt, parking } from "./tour-kit.mjs";
+import { read, optionShow, quietly, setting, reveal, control, SETTINGS, parkAt, parking } from "./tour-kit.mjs";
 import { SETTINGS_TABS } from "../ui/settings-window.mjs";
 
 // A SETTINGS_TABS row is claimed by its world key, else its local key, else its menu or id (menu, checklist and mirror
@@ -26,6 +26,7 @@ export function rowOf(key) {
 // such as the practice room or a house): the camera frames it with the practice tokens beside the settings window, and
 // again after the stage, which may have made the pieces it names (a scout, a giant); the hand then waits over it, and
 // parks there whenever what it points at is missing. Without a focus the hand parks on the row the caption is about.
+// All of that up to the demo's switches is tour-kit optionShow, which a chapter's own option builder calls too.
 export function optionStep(tab, row, field, demo, { stage, explainOnly = false, when, focus = null, workspace = false } = {}) {
   // A focus that throws (a piece not made yet) frames the tokens alone.
   const focusOf = (ctx) => { if (!focus) return null; try { return focus(ctx) ?? null; } catch { return null; } };
@@ -33,10 +34,8 @@ export function optionStep(tab, row, field, demo, { stage, explainOnly = false, 
     kind: "option", row, ...(field ? { field } : {}), ...(explainOnly ? { explainOnly: true } : {}),
     when: when ?? ((env) => rowOf(row)?.when?.(env) ?? true),
     show: async (hand, ctx) => {
-      await windowsBack(ctx, { workspace });
-      await settingsAside(ctx, tab, { focus: focusOf(ctx) });
-      await stage?.(hand, ctx);
-      if (focus) await fieldBeside(ctx, settingsEdge(), { focus: focusOf(ctx) });
+      // The hand waits over the focus only once the caption's row is revealed (below).
+      await optionShow(ctx, tab, { hand, focus: focus ? focusOf : null, stage, workspace, hover: false });
       const { local, world } = explainOnly ? {} : rowOf(row) ?? {};
       if (local && read(local) === false) await quietly(ctx, local, true);
       if (field && world && read(world) === false) await setting(hand, ctx, world, true);

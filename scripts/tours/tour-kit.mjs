@@ -250,14 +250,40 @@ export async function fieldBeside(ctx, left, { ms = 600, focus = null } = {}) {
   try { await canvas.animatePan(target); } catch (err) { if (err instanceof Interrupted) throw err; }
   return target;
 }
+// How an option step shows itself before its demo (tour-options optionStep does this, and a chapter's own option
+// builder calls it in place of a bare settingsAside): the workspace a step before left open put away (windowsBack,
+// unless `workspace: true`), the settings tab aside with the camera on the practice tokens and the step's `focus`, the
+// chapter's `stage(hand, ctx)`, and, with a focus, the camera framed again after it (the stage may have made the pieces
+// the focus names: a scout, a giant), then the hand waits over it (unless `hover: false`) and parks there whenever what
+// it points at is missing. `focus` is a box as focusBox takes it, or a function of ctx giving one; one that throws (a
+// piece not made yet) frames the tokens alone. `nav: true` keeps the window's topics (settingsAside). Returns the
+// settings window, as settingsAside does (for a demo's onCanvas keep list).
+export async function optionShow(ctx, tab, { hand = null, focus = null, stage = null, workspace = false, nav = false, hover = true } = {}) {
+  const focusOf = () => {
+    if (typeof focus !== "function") return focus ?? null;
+    try { return focus(ctx) ?? null; } catch { return null; }
+  };
+  await windowsBack(ctx, { workspace });
+  const app = await settingsAside(ctx, tab, { nav, focus: focusOf() });
+  await stage?.(hand, ctx);
+  if (focus) {
+    await fieldBeside(ctx, settingsEdge(), { focus: focusOf() });
+    const p = hover ? parking() : null;
+    if (p) await hand?.moveTo?.(p, 400);
+  }
+  return app;
+}
 // The camera on a point of the practice scene (a piece the practice tokens are far from), in the middle of the open map
-// left of the settings window (the whole width while it is hidden for a demo), at the zoom it has (or `scale`). Only
-// while this screen shows the practice scene.
-export async function lookAt(ctx, p, { ms = 600, scale: zoom = null } = {}) {
+// left of the settings window (the whole width while it is hidden for a demo), at the zoom it has (or `scale`). With
+// `panel: true` the open map ends where the region panel will dock (panelDock: left of the settings window, or at the
+// screen's right edge), so a region framed for its panel is not under it. Only while this screen shows the practice
+// scene.
+export async function lookAt(ctx, p, { ms = 600, scale: zoom = null, panel = false } = {}) {
   const canvas = globalThis.canvas;
   if (!p || !canvas?.animatePan || !ctx?.scene || canvas.scene?.id !== ctx.scene.id) return null;
   const w = globalThis.innerWidth ?? 1600;
-  const { start, end } = mapSpan(settingsEdge()), scale = zoom || canvas.stage?.scale?.x || 1;
+  const right = panel ? panelDock(settingsEdge(), panelWidth()) : settingsEdge();
+  const { start, end } = mapSpan(right), scale = zoom || canvas.stage?.scale?.x || 1;
   const target = { x: p.x + (w / 2 - (start + (end - start) / 2)) / scale, y: p.y, ...(zoom ? { scale: zoom } : {}), duration: ms };
   try { await canvas.animatePan(target); } catch (err) { if (err instanceof Interrupted) throw err; }
   return target;
@@ -535,6 +561,24 @@ export const SEQUENCER_WITHOUT = "Animater plays its animations through Sequence
 export function emberShot() {
   return (hasJb2a() ? starterRecipes().find((r) => r.name === "Ember shot") : null) ?? EMBER_STAND_IN;
 }
+// Whether an asset is JB2A's art: a Sequencer database key (jb2a.impact.003.white) or a file in one of JB2A's modules.
+export const isJb2aArt = (asset) => typeof asset === "string" && (/^jb2a\./i.test(asset) || /(^|\/)modules\/jb2a/i.test(asset));
+// The core art a stage's JB2A art is swapped for, by the stage's kind: the cast and the bolt fire, anything else the
+// burst (as the Ember shot's stand-in).
+const CORE_ART = Object.freeze({ cast: "icons/svg/fire.svg", projectile: "icons/svg/fire.svg" });
+export const coreArtFor = (kind) => CORE_ART[kind] ?? "icons/svg/explosion.svg";
+// A recipe with its JB2A art swapped for core art (pure): every stage's JB2A asset (isJb2aArt) becomes its kind's core
+// picture (coreArtFor), or `art` when given; everything else about it is kept (its id, name, finisher, motion, timing,
+// and art that is not JB2A's). Seen live without JB2A: the finishers chapter's practice finisher showed the workspace's
+// grey "Missing asset" box where its Brute should have been hit, in every preview. The same recipe when nothing changed.
+export function withoutJb2a(recipe, { art = null } = {}) {
+  if (!recipe?.stages?.some?.((s) => (s.assets ?? []).some(isJb2aArt))) return recipe;
+  return { ...recipe, stages: recipe.stages.map((s) => ((s.assets ?? []).some(isJb2aArt) ? { ...s, assets: s.assets.map((a) => (isJb2aArt(a) ? art ?? coreArtFor(s.kind) : a)) } : s)) };
+}
+// A practice recipe (a finisher entered in the studio, a preview a catalog step plays) as this world can show it: as it
+// is with JB2A on, else with core art in its place (withoutJb2a), so the field and the studio are never a "Missing
+// asset" box, as emberShot and standIn do for the first spell.
+export const standInFor = (recipe, opts) => (hasJb2a() ? recipe : withoutJb2a(recipe, opts));
 // Local preview of a recipe on the controlled token and its targets (this screen only). Never throws: without the api,
 // Sequencer or the art the demo simply goes on.
 export async function previewRecipe(recipe) {
@@ -621,7 +665,9 @@ export function aim(ctx, from = "Aria", to = "Brute") {
   return { from: a, to: b };
 }
 // A practice creature on the practice scene at grid square (x, y) (the grid is 100): a practice actor (ctx.doc) and its
-// linked token. Made once by name, so Back and Replay find the same one. Null if it could not be made.
+// linked token, its name shown as Aria's and Brute's are (displayName 50, "always", as the practice scene makes them:
+// seen live, the tokenshade chapter's unnamed "Practice scout" was taken for a stray token). Made once by name, so Back
+// and Replay find the same one. Null if it could not be made.
 export async function creature(ctx, { name, x, y, type } = {}) {
   const there = tokenNamed(ctx, name);
   if (there) return there;
@@ -632,7 +678,7 @@ export async function creature(ctx, { name, x, y, type } = {}) {
   try {
     const actor = made ?? await ctx.doc("Actor", { name, type: type ?? (["npc", "character"].find((t) => t in types) ?? Object.keys(types)[0]), img: "icons/svg/mystery-man.svg" });
     if (!actor) return null;
-    const [token] = await ctx.scene.createEmbeddedDocuments("Token", [{ name, actorId: actor.id, actorLink: true, x: x * 100, y: y * 100, texture: { src: "icons/svg/mystery-man.svg" } }]);
+    const [token] = await ctx.scene.createEmbeddedDocuments("Token", [{ name, actorId: actor.id, actorLink: true, x: x * 100, y: y * 100, displayName: 50, texture: { src: "icons/svg/mystery-man.svg" } }]);
     return token ?? null;
   } catch (err) {
     if (err instanceof Interrupted) throw err;
@@ -1051,8 +1097,50 @@ export async function regionPanel(hand, ctx, region) {
     const root = await openSheet(hand, ctx, region, { tab: "animater" });
     if (!root || !(await inPanel(hand, `${root} [data-animater-open-panel]`))) return null;
     if (ctx && !panelTracked.has(ctx)) { ctx.track?.({ close: closePanel }); panelTracked.add(ctx); }
-    return await waitFor(hand, PANEL);
+    const el = await waitFor(hand, PANEL);
+    if (el) dockPanel(el);
+    return el;
   } finally { await shut(sheet); }
+}
+// Where the region panel sits while a step looks inside it. Opened from a region's sheet it puts its top left corner on
+// the region's centre (main.mjs, "Open its panel"), so it always covered the right half of the region it is about (seen
+// live: region panel steps 2 to 7, and the animals, weather, tokenshade and fire chapters' panels). The tour docks it
+// instead at the right of the open map, against the settings window's left edge (or the screen's right edge while there
+// is none, or it is held hidden), and frames the region in the map left of it (lookAt `panel: true`).
+// Its width as styles/animater.css draws it (.an-region-panel, 312 px), until one has been measured on this screen.
+export const PANEL_WIDTH = 312;
+let panelSeen = PANEL_WIDTH;
+// The panel's width: the open one's, else the last one measured, else PANEL_WIDTH.
+export function panelWidth() {
+  const w = here(PANEL)?.getBoundingClientRect?.()?.width;
+  if (Number.isFinite(w) && w > 0) panelSeen = w;
+  return panelSeen;
+}
+// The panel's left edge when docked (pure): `width` wide, `gap` px left of `right` (the settings window's left edge, or
+// the screen's width), never off the screen's left.
+export const panelDock = (right, width = PANEL_WIDTH, gap = 12) => Math.max(6, Math.round(right - width - gap));
+// The open panel moved to its dock (panelDock), as a GM moves it: dragged by its heading, so the panel keeps that place
+// through its redraws after each save (ui/region-panel.mjs follow: a drag is what sets where it sits). The drag's events
+// are untrusted, so the tour's click-outside guard lets them by, and they start inside the panel, so its own
+// click-outside close does not fire. Placed by its style when the drag did not move it (no heading drawn yet). The left
+// edge it docked at, else null (no panel, or nothing measured: node tests).
+export function dockPanel(el = here(PANEL)) {
+  const r = el?.getBoundingClientRect?.();
+  if (!r || !(r.width > 0)) return null;
+  panelSeen = r.width;
+  const left = panelDock(settingsEdge(), r.width);
+  if (Math.abs(r.left - left) < 4) return left;
+  const head = el.querySelector?.(".an-rp-head");
+  const from = { clientX: Math.round(r.left + 24), clientY: Math.round(r.top + 12), button: 0, pointerId: 1 };
+  const to = { ...from, clientX: from.clientX + (left - Math.round(r.left)) };
+  try {
+    head?.dispatchEvent?.(mapEvent("pointerdown", from));
+    doc()?.dispatchEvent?.(mapEvent("pointermove", to));
+    doc()?.dispatchEvent?.(mapEvent("pointerup", to));
+  } catch { /* placed below */ }
+  const now = el.getBoundingClientRect?.()?.left;
+  if (el.style && (!Number.isFinite(now) || Math.abs(now - left) >= 4)) el.style.left = `${left}px`;
+  return left;
 }
 // How the stage of a chapter with region panels starts: a new turn of the chapter's play (`kit` is its demoKit, passed in
 // since tour-demo imports this file), no panel a cut step left open (its finally runs late and no longer counts as
@@ -1064,14 +1152,15 @@ export async function freshField(kit, ctx, pieces = [], { workspace = false } = 
   await kit.safe("putting the workspace away", () => windowsBack(ctx, { workspace }));
   for (const [what, make] of pieces) await kit.safe(what, () => make(ctx));
 }
-// A region's panel opened as regionPanel opens it, with the camera first on `at` when given (the panel opens by the
-// region on screen), a look inside (`look()`), then closed by its Close button however the step ends, while the run is
-// current: `mine` is the chapter's turn check (demoKit's mine(ctx), taken at the step's start), since a later step may
-// have opened a panel again.
+// A region's panel opened as regionPanel opens it (docked at the right of the open map, dockPanel), with the camera
+// first on `at` when given, in the open map left of where the panel docks (lookAt `panel: true`: the region beside its
+// panel, not under it; the region's sheet button only shows for a region on the scene on screen), a look inside
+// (`look()`), then closed by its Close button however the step ends, while the run is current: `mine` is the chapter's
+// turn check (demoKit's mine(ctx), taken at the step's start), since a later step may have opened a panel again.
 export async function panelOn(hand, ctx, region, { mine = () => true, at = null } = {}, look) {
   try {
     if (!region) return;
-    if (at) await lookAt(ctx, at);
+    if (at) await lookAt(ctx, at, { panel: true });
     if (await regionPanel(hand, ctx, region)) await look();
   } finally { if (mine()) closePanel(); }
 }
