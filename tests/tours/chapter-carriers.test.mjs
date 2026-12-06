@@ -294,6 +294,25 @@ test('with Carriers off, the sound demos turn it on before loading', async () =>
   }
 });
 
+test('with Carriers switched off, the hand presses nothing where the people button was', async () => {
+  const w = fakeWorld({ values: { carriers: true } });
+  try {
+    withWagon(w);
+    // The HUD draws the people button only while the switch is on; with it off, the next button takes its place.
+    const was = globalThis.document.querySelector;
+    globalThis.document.querySelector = (sel) => (sel === CARRY && w.values.carriers === false ? null : was(sel));
+    const { hand, did } = fakeHand();
+    const set = w.ctx.set;
+    w.ctx.set = async (key, value) => { did.push(['set', key, value]); return set(key, value); };
+    await step('carriers', undefined).show(hand, w.ctx);
+    const off = did.findIndex(([n, k, v]) => n === 'set' && k === 'carriers' && v === false);
+    const on = did.findIndex(([n, k, v], i) => i > off && n === 'set' && k === 'carriers' && v === true);
+    assert.ok(off >= 0 && on > off, 'off, then on again');
+    assert.deepEqual(did.slice(off + 1, on).filter(([n]) => n === 'press' || n === 'moveTo'), [], 'no move and no press while the button is gone');
+    assert.ok(did.slice(on).some(([n]) => n === 'press'), 'pointed at once it is back');
+  } finally { w.restore(); }
+});
+
 test('no explain-only steps', () => {
   assert.deepEqual(OPTIONS().filter((s) => s.explainOnly), []);
 });

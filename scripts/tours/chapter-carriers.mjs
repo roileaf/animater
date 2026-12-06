@@ -240,18 +240,16 @@ const opt = (row, field, demo, more = {}) => optionStep(TAB, row, field, async (
 }, { stage, ...more });
 
 const OPTIONS = [
-  // The people button on the wagon's HUD goes with the switch: the hand points where it was, then at it again.
+  // The people button on the wagon's HUD goes with the switch: the HUD shown without it (the hand presses nothing: the
+  // buttons below move up into its place), then pointed at again once it is back.
   opt("carriers", null, (hand, ctx) => keeping(ctx, ["carriers"], async () => {
     const w = wagonHere(ctx);
     const was = read("carriers");
     if (was === false) await quietly(ctx, "carriers", true);
-    let spot = null;
-    if (await hudOn(hand, ctx, w)) {
-      const r = here(CARRY)?.getBoundingClientRect?.();
-      if (r) spot = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    }
+    if (await hudOn(hand, ctx, w)) await point(hand, CARRY);
     await setting(hand, ctx, "carriers", false);
-    if (await hudOn(hand, ctx, w) && spot) { await hand.moveTo(spot, 700); await hand.press(); }
+    // Only a button that is really there is pointed at (it may linger until the HUD draws again).
+    if (await hudOn(hand, ctx, w) && here(CARRY)) await point(hand, CARRY);
     await hand.pause(1800);
     await setting(hand, ctx, "carriers", true);
     if (await hudOn(hand, ctx, w)) await point(hand, CARRY);
