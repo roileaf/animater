@@ -175,7 +175,7 @@ test("the cover leans toward its floor's colour: the map's own where read, else 
 test('grass is drawn as fine blades with no line round them, moss as grain; decorations keep their own look', () => {
   const calls = [];
   const make = (w, h) => ({ width: w, height: h, getContext: () => new Proxy({}, { get: (t, p) => (p in t ? t[p] : p.startsWith('create') ? () => ({ addColorStop() {} }) : (...a) => { calls.push(p); }), set: (t, p, v) => { t[p] = v; return true; } }) });
-  for (const id of ['grass', 'plumes', 'duneGrass', 'moss', 'lichen', 'fern', 'agave']) {
+  for (const id of ['grass', 'plumes', 'duneGrass', 'moss', 'lichen', 'fern', 'agave', 'reeds', 'cattails']) {
     calls.length = 0; paintKitPiece(id, 3, 150, { finish: 'rich', blades: true }, make);
     assert.equal(calls.filter((c) => c === 'stroke').length, 0, id + ': no line drawn round it');
     calls.length = 0; paintKitPiece(id, 3, 150, { finish: 'rich' }, make);

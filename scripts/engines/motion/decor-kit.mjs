@@ -713,6 +713,24 @@ const grainPatch = (g, rng, cx, cy, rx, ry, colours, count, size) => {
 };
 const HAIR = {
   grass(g, s, rng, o) { return hairClump(g, s, rng, o.green); },
+  reeds(g, s, rng, o) {
+    // Reeds the fine way: long narrow blades splaying from the clump, a soft brown plume of grain near the tip of a few.
+    const reed = hexOf(mix(inSeason(o, '#7a8a4a'), '#6a6e52', 0.15)), out = hairClump(g, s, rng, reed, { count: 40, reach: 0.9, width: 0.024 });
+    for (let i = 0; i < 5; i++) { const t = rng() * 6.283, d = s * (0.55 + rng() * 0.3), c = [Math.cos(t) * d, Math.sin(t) * d]; for (let k = 0; k < 14; k++) { const u = k / 13; g.globalAlpha = 0.75; disc(g, c[0] - Math.cos(t) * u * s * 0.14 + (rng() - 0.5) * s * 0.03, c[1] - Math.sin(t) * u * s * 0.14 + (rng() - 0.5) * s * 0.03, Math.max(0.5, s * 0.016), varied('#a58a5a', rng, 1)); } }
+    g.globalAlpha = 1; return out;
+  },
+  cattails(g, s, rng, o) {
+    // Cattails the fine way: long blades, and stems ending in a fat brown head, darker along one side, no line round it.
+    const out = hairClump(g, s, rng, hexOf(mix(inSeason(o, '#6e8a4e'), '#6a6e52', 0.15)), { count: 36, reach: 0.85, width: 0.028 });
+    for (let i = 0; i < 6; i++) {
+      const t = (i / 6) * 6.283 + rng() * 0.5, d = s * (0.3 + rng() * 0.34), c = [Math.cos(t) * d, Math.sin(t) * d];
+      hairBlade(g, [Math.cos(t) * s * 0.05, Math.sin(t) * s * 0.05], t, d, s * 0.014, '#4a5a2a', '#9aa86a', 0);
+      const hx = c[0] + Math.cos(t) * s * 0.1, hy = c[1] + Math.sin(t) * s * 0.1, brown = varied('#6a4a2c', rng, 1.2);
+      pathOf(g, oval(hx, hy, s * 0.12, s * 0.042, t, 14), false); g.fillStyle = brown; g.fill();
+      pathOf(g, oval(hx + Math.sin(t) * s * 0.012, hy - Math.cos(t) * s * 0.012, s * 0.1, s * 0.022, t, 12), false); g.fillStyle = mix(brown, '#e0c8a0', 0.25); g.fill();
+    }
+    return out;
+  },
   fern(g, s, rng, o) {
     // A fern the fine way: fronds arching from one crown, each a hair-thin rib with tiny leaflets down both sides, smaller
     // toward the tip, dark at the crown and lighter out along it; no line round anything.
@@ -2089,12 +2107,14 @@ const RICH = {
     return out;
   },
   reeds(g, s, rng, o, pal) {
+    if (o.blades) return HAIR.reeds(g, s, rng, o);
     // A clump of reeds: thin blades splaying out every way from where they stand, a brown plume on some.
     const out = [circle(0, 0, s * 0.24, 12)], dr = seeded(924);
     for (let i = 0; i < 26; i++) { const t = rng() * 6.283, len = s * (0.5 + rng() * 0.42), green = varied(inSeason(o, '#7a8a4a'), rng, 1.8), tip = bladeAt(g, o, [(rng() - 0.5) * s * 0.2, (rng() - 0.5) * s * 0.2], t, len, s * 0.035, green, (rng() - 0.5) * 0.9, 0.5 + rng() * 0.4); if (o.detail && dr() < 0.3) { const pl = oval(tip[0], tip[1], s * 0.07, s * 0.025, t, 10); pathOf(g, pl, false); g.fillStyle = '#a58a5a'; g.fill(); thinLine(g, pl, false, '#a58a5a', o, 0.7); } }
     return out;
   },
   cattails(g, s, rng, o, pal) {
+    if (o.blades) return HAIR.cattails(g, s, rng, o);
     // Cattails: long blades, and among them the stems that end in a fat brown head.
     const out = [circle(0, 0, s * 0.24, 12)];
     for (let i = 0; i < 22; i++) bladeAt(g, o, [(rng() - 0.5) * s * 0.3, (rng() - 0.5) * s * 0.3], rng() * 6.283, s * (0.5 + rng() * 0.4), s * 0.045, varied(inSeason(o, '#6e8a4e'), rng, 1.8), (rng() - 0.5) * 0.8, 0.4 + rng() * 0.4);
@@ -2285,7 +2305,7 @@ const RICH = {
     // Lily pads: round leaves lying on the water, each cut with one notch to its middle, veins fanning from there.
     const out = [];
     [[-0.4, -0.3, 0.36], [0.3, -0.42, 0.28], [0.44, 0.2, 0.34], [-0.14, 0.34, 0.3], [-0.6, 0.3, 0.2], [0.02, -0.02, 0.2]].forEach(([u, v, r0], i) => {
-      const c = [u * s, v * s], R = r0 * s, t0 = rng() * 6.283, green = varied(inSeason(o, '#4e7a3a'), rng, 1.8), pad = [c, ...Array.from({ length: 21 }, (_, k) => { const t = t0 + 0.18 + (k / 20) * (6.283 - 0.36); return [c[0] + Math.cos(t) * R * (1 + Math.sin(k * 2.1) * 0.03), c[1] + Math.sin(t) * R * (1 + Math.cos(k * 1.7) * 0.03)]; })]; out.push(pad);
+      const c = [u * s, v * s], R = r0 * s, t0 = rng() * 6.283, green = varied(inSeason(o, o.blades ? '#3c4c36' : '#4e7a3a'), rng, o.blades ? 0.8 : 1.8), pad = [c, ...Array.from({ length: 21 }, (_, k) => { const t = t0 + 0.18 + (k / 20) * (6.283 - 0.36); return [c[0] + Math.cos(t) * R * (1 + Math.sin(k * 2.1) * 0.03), c[1] + Math.sin(t) * R * (1 + Math.cos(k * 1.7) * 0.03)]; })]; out.push(pad);
       under(g, pad, o, 0.25); pathOf(g, pad, true); g.fillStyle = green; g.fill();
       g.save(); pathOf(g, pad, true); g.clip(); for (let k = 1; k < 12; k++) { const t = t0 + 0.18 + (k / 12) * (6.283 - 0.36); line(g, [c, [c[0] + Math.cos(t) * R, c[1] + Math.sin(t) * R]], 'rgba(220,240,180,0.3)', Math.max(0.4, o.ink * 0.5)); } const gr = g.createRadialGradient(c[0], c[1], R * 0.2, c[0], c[1], R); gr.addColorStop(0, 'rgba(230,245,190,0.14)'); gr.addColorStop(1, 'rgba(10,26,6,0.34)'); g.fillStyle = gr; g.fillRect(c[0] - R, c[1] - R, R * 2, R * 2); g.restore();
       softLine(g, pad, true, green, o, 2); rel(o, pad, true, 0.03, 0.3);
@@ -2702,7 +2722,7 @@ export function paintKitPiece(id, seed, px, look = {}, make = (w, h) => (typeof 
   const outlines = (rich ? RICH[id] : k.paint)(g, size / 2, rng, o, pal);
   // Deeper darks (o.depth): beside a hand-painted piece at the same size, ours sat in a narrow band of middle tones.
   // The picture laid softly over itself pulls its darks down and its lights up.
-  if (rich && o.depth && !(o.blades && HAIR[id])) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'soft-light'; g.globalAlpha = 0.55; g.drawImage(canvas, 0, 0); g.restore(); }
+  if (rich && o.depth && !(o.blades && (HAIR[id] || id === 'lilyPads'))) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'soft-light'; g.globalAlpha = 0.55; g.drawImage(canvas, 0, 0); g.restore(); }
   if (rich) {
     // Rain: everything but water goes darker while wet, and dries back (as paintDecor does for the old painters).
     if (o.wet > 0 && !old?.water) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = `rgba(10,14,18,${0.3 * Math.min(1, o.wet)})`; g.fillRect(0, 0, w, w); g.restore(); }
