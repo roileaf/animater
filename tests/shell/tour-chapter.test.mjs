@@ -118,6 +118,23 @@ test('a window a step tracks is closed when the tour stops', async () => {
   } finally { w.restore(); }
 });
 
+test('a window the tour opened closes forced: an unsaved-changes confirm never stalls the tour with it left on', async () => {
+  // As the workspace does: unforced, it waits on a "discard unsaved changes?" dialog nobody answers.
+  const asked = [];
+  const ws = { close: (options) => { asked.push(options); return options?.force ? Promise.resolve() : new Promise(() => {}); } };
+  const chapter = chapterOf([{ kind: 'setup', say: 'Opens the workspace', show: async (hand, ctx) => { ctx.track(ws); } }]);
+  const w = world();
+  try {
+    const result = playChapter('ch1', w.ops, { find: find(chapter), run });
+    await settle();
+    w.button('stop').click();
+    assert.equal(await result, 'stopped');
+    assert.deepEqual(asked, [{ force: true }]);
+    const { isTouring } = await import('../../scripts/shell/tour-session.mjs');
+    assert.equal(isTouring(), false, 'the tour is over, so the next chapter can start');
+  } finally { w.restore(); }
+});
+
 test('an error thrown inside a step still ends the tour, drops docs and returns to the old scene', async () => {
   const chapter = chapterOf([{
     kind: 'setup', say: 'Breaks',

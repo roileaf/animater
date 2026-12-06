@@ -98,7 +98,9 @@ async function redrawBorrowed() {
 async function closeOpened() {
   for (const app of [...opened]) {
     opened.delete(app);
-    try { await app.close?.(); } catch (err) { console.warn("Animater | tour: a window did not close", err); }
+    // Forced: a window the tour opened holds only the tour's own work (a practice draft), so a "discard unsaved
+    // changes?" confirm would only stall the tour's end, with the tour left on (seen live: Finishers' practice draft).
+    try { await app.close?.({ force: true }); } catch (err) { console.warn("Animater | tour: a window did not close", err); }
   }
 }
 
