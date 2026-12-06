@@ -241,12 +241,14 @@ test("two thin-ice regions under one move are each written, and one that throws 
 });
 
 test("a client that is not the active GM writes nothing: every screen draws what the GM stored", async () => {
+  // Who acts is asked through actingGM (shell/tour-acting.mjs), which reads game.users.activeGM.
   game.user.isActiveGM = false;
+  game.users.activeGM.isSelf = false;
   try {
     const scene = await walk([region("reg1")], [[1, 1], [1, 2]], { size: "huge" });
     assert.deepEqual(scene.writes, []);
     assert.deepEqual(whispers, []);
-  } finally { game.user.isActiveGM = true; }
+  } finally { game.user.isActiveGM = true; game.users.activeGM.isSelf = true; }
 });
 
 test("a move on another scene than the one in view is left to that scene's own GM", async () => {

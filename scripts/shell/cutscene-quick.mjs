@@ -34,6 +34,8 @@ export function toggleCutsceneList(anchor) {
   }
   const el = doc.createElement("div");
   el.className = "anim-cut-quick";
+  // The welcome tour's Cutscenes chapter finds the list by this.
+  el.setAttribute("data-cutscene-list", "");
   doc.body.appendChild(el);
   pop = { el, offs: [], scene: canvas.scene };
   paint();

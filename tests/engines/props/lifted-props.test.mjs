@@ -54,7 +54,7 @@ test('the GM keeps the lifted things of a scene in step with its regions', () =>
   const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
   assert.match(main, /import \{ liftedPropUpdate \} from "\.\/engines\/props\/lifted-props\.mjs";/);
   assert.match(main, /const syncLiftedProps = async \(\) => \{/);
-  assert.match(main, /game\.users\?\.activeGM\?\.id !== game\.user\?\.id\) return;/);
+  assert.match(main, /actingGMId\(scene\) !== game\.user\?\.id\) return;/);
   assert.match(main, /liftedPropUpdate\(d, region\?\.flags\?\.\[ID\]\?\.decor \?\? null\)/);
   assert.match(main, /for \(const hook of \["createTile", "updateTile", "createRegion", "updateRegion", "deleteRegion"\]\) Hooks\.on\(hook, \(first, changes, options\) => \{ if \(first\?\.parent === canvas\?\.scene && !quietSave\(first, changes, options\)\) liftedSoon\(\); \}\);/);
   assert.match(main, /lifted: \(doc\) => liftedIn\(doc\)\.length/);

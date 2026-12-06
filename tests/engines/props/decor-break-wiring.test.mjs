@@ -170,7 +170,7 @@ test("a wreck spills what its decoration held", () => {
 });
 test("an edit that moved a toppled decoration takes its rubble at once (GM, quiet, not over a write in flight)", () => {
   const prune = body("pruneToppledDecor");
-  assert.match(prune, /game\.users\.activeGM\?\.isSelf/);
+  assert.match(prune, /actingGM\(scene\)/);
   assert.match(prune, /queuedDecorKeys\(doc\.id\)\.length/);
   assert.match(prune, /decorToppledPrune\(stored, decorIndex\(region, propGrid\(scene\)\)\.keys, sceneRegions\(scene\), doc\.id\)/);
   assert.match(prune, /\{ animater: \{ decorBreak: true \} \}\);\r?\n  await deletePropRegions\(scene, out\.deleteRegions\);/);

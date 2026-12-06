@@ -140,15 +140,15 @@ export function studioHTML(w, r) {
       <div class="an-tl-guide" data-tl-guide hidden><span></span></div>
     </div></div></section>`;
   const help = w.studioHelp ? `<div class="an-st-help" role="dialog" aria-label="Timeline help"><div class="an-st-settings-head"><b>Timeline help</b><button class="an-icon" data-action="studio-help" aria-label="Close help" data-tooltip="Close (Esc)">✕</button></div><ul>${STUDIO_HELP.map(([what, how]) => `<li><b>${esc(what)}</b><span>${esc(how)}</span></li>`).join("")}</ul></div>` : "";
-  const settings = w.studioSettings ? `<div class="an-st-settings" role="dialog" aria-label="Recipe settings"><div class="an-st-settings-head"><b>Recipe settings</b><small>Applies to the whole recipe</small><button class="an-icon" data-action="studio-settings" aria-label="Close recipe settings" data-tooltip="Close (Esc)">✕</button></div>${w.recipeSettingsHTML(r)}</div>` : "";
-  return `<div class="an-studio" tabindex="-1" style="--an-inspector-width:${w.inspectorWidth()}px;--an-timeline-height:${timelineHeight(w)}px">${bar}${monitor}<div class="an-splitter" data-splitter role="separator" aria-orientation="vertical" aria-label="Resize stage inspector" tabindex="0" data-tooltip="Drag to resize · double-click to reset"></div><aside class="an-inspector">${w.inspectorHTML(r)}</aside><div class="an-st-hsplit" data-st-hsplit role="separator" aria-orientation="horizontal" aria-label="Resize timeline" tabindex="0" data-tooltip="Drag to resize the timeline · double-click to reset"></div>${timeline}${settings}${help}</div>`;
+  const settings = w.studioSettings ? `<div class="an-st-settings" data-st-settings role="dialog" aria-label="Recipe settings"><div class="an-st-settings-head"><b>Recipe settings</b><small>Applies to the whole recipe</small><button class="an-icon" data-action="studio-settings" aria-label="Close recipe settings" data-tooltip="Close (Esc)">✕</button></div>${w.recipeSettingsHTML(r)}</div>` : "";
+  return `<div class="an-studio" tabindex="-1" style="--an-inspector-width:${w.inspectorWidth()}px;--an-timeline-height:${timelineHeight(w)}px">${bar}${monitor}<div class="an-splitter" data-splitter role="separator" aria-orientation="vertical" aria-label="Resize stage inspector" tabindex="0" data-tooltip="Drag to resize · double-click to reset"></div><aside class="an-inspector" data-inspector>${w.inspectorHTML(r)}</aside><div class="an-st-hsplit" data-st-hsplit role="separator" aria-orientation="horizontal" aria-label="Resize timeline" tabindex="0" data-tooltip="Drag to resize the timeline · double-click to reset"></div>${timeline}${settings}${help}</div>`;
 }
 function triggerChipHTML(w, r) {
   const bound = r.itemUuid ? w.host.itemSummary?.(r.itemUuid)?.name : "";
   const what = w.scopeLabel?.(r.matchScope) || wideScopeName(r.matchScope) || bound || r.match?.split(",")[0]?.trim() || "";
   const lasting = w.lastingLabel?.(r);
   const when = r.enabled === false ? "Disabled" : r.finisher ? finisherChipText(r) : lasting ? `${lasting} · while on token` : EVENTS[r.trigger] ?? r.trigger;
-  return `<button class="an-st-trigger${r.enabled === false ? " is-off" : ""}${w.studioSettings ? " is-open" : ""}" data-action="studio-settings" aria-expanded="${!!w.studioSettings}" data-tooltip="${r.finisher ? "Finisher settings: what it applies to, when it plays, how it ends" : "Recipe settings: trigger, item binding, description, category"}">⚙ <span>${esc(when)}</span>${what ? `<small>${esc(what)}</small>` : ""}</button>`;
+  return `<button class="an-st-trigger${r.enabled === false ? " is-off" : ""}${w.studioSettings ? " is-open" : ""}" data-st-settings-open data-action="studio-settings" aria-expanded="${!!w.studioSettings}" data-tooltip="${r.finisher ? "Finisher settings: what it applies to, when it plays, how it ends" : "Recipe settings: trigger, item binding, description, category"}">⚙ <span>${esc(when)}</span>${what ? `<small>${esc(what)}</small>` : ""}</button>`;
 }
 
 function timelineHeight(w) {
@@ -326,19 +326,20 @@ function recipeCardMenu(w, e, card) {
   e.preventDefault();
   const id = card.dataset.id, r = w.listedRecipes?.().find((x) => x.id === id) ?? w.host.recipes().find((x) => x.id === id);
   if (!r) return;
-  cardMenu(w, e, `<b>${esc(r.name)}</b><button role="menuitem" data-action="recipe-menu-open" data-id="${esc(id)}">Open in Studio</button><button role="menuitem" data-action="recipe-menu-duplicate" data-id="${esc(id)}">Duplicate</button><button role="menuitem" data-action="recipe-menu-share" data-id="${esc(id)}">Copy share code</button><button role="menuitem" data-action="recipe-menu-macro" data-id="${esc(id)}">Copy as macro</button><button role="menuitem" class="is-danger" data-action="recipe-menu-delete" data-id="${esc(id)}">Delete…</button>`);
+  cardMenu(w, e, "recipe", `<b>${esc(r.name)}</b><button role="menuitem" data-action="recipe-menu-open" data-id="${esc(id)}">Open in Studio</button><button role="menuitem" data-action="recipe-menu-duplicate" data-id="${esc(id)}">Duplicate</button><button role="menuitem" data-action="recipe-menu-share" data-id="${esc(id)}">Copy share code</button><button role="menuitem" data-action="recipe-menu-macro" data-id="${esc(id)}">Copy as macro</button><button role="menuitem" class="is-danger" data-action="recipe-menu-delete" data-id="${esc(id)}">Delete…</button>`);
 }
 // Right-click a flash screen tile: open or delete it.
 function flashTileMenu(w, e, tile) {
   e.preventDefault();
   const id = tile.dataset.flashTile, s = w.host.flashScreens?.().find((x) => x.id === id);
   if (!s) return;
-  cardMenu(w, e, `<b>${esc(s.name)}</b><button role="menuitem" data-action="flash-select" data-id="${esc(id)}">Edit</button><button role="menuitem" class="is-danger" data-action="flash-delete" data-id="${esc(id)}">Delete…</button>`);
+  cardMenu(w, e, "flash", `<b>${esc(s.name)}</b><button role="menuitem" data-action="flash-select" data-id="${esc(id)}">Edit</button><button role="menuitem" class="is-danger" data-action="flash-delete" data-id="${esc(id)}">Delete…</button>`);
 }
-function cardMenu(w, e, html) {
+function cardMenu(w, e, kind, html) {
   const menu = document.createElement("div");
   menu.className = "an-st-menu";
   menu.setAttribute("role", "menu");
+  menu.setAttribute("data-menu", kind);
   menu.innerHTML = html;
   w.root.append(menu);
   // Place it at the pointer, relative to whatever box it is positioned in.
@@ -361,6 +362,7 @@ export function studioContextMenu(w, e) {
   const menu = document.createElement("div");
   menu.className = "an-st-menu";
   menu.setAttribute("role", "menu");
+  menu.setAttribute("data-menu", "clip");
   menu.style.left = `${Math.min(e.clientX - box.left, box.width - 210)}px`;
   menu.style.top = `${Math.min(e.clientY - box.top, box.height - 170)}px`;
   menu.innerHTML = `<b>${esc(w.stageLabel(r.stages[i]))}</b><button role="menuitem" data-action="studio-at-playhead" data-index="${i}">Start at playhead <kbd>${seconds(w.studioTime ?? 0)}</kbd></button><button role="menuitem" data-action="studio-dup-stage" data-index="${i}">Duplicate after it <kbd>Ctrl+D</kbd></button><button role="menuitem" data-action="studio-copy-stage" data-index="${i}">Copy <kbd>Ctrl+C</kbd></button><button role="menuitem" data-action="studio-paste-stage" data-index="${i}" ${w.stageClipboard ? "" : "disabled"}>Paste after it <kbd>Ctrl+V</kbd></button><button role="menuitem" data-action="studio-del-stage" data-index="${i}" ${r.stages.length < 2 ? "disabled" : ""}>Delete <kbd>Del</kbd></button>`;

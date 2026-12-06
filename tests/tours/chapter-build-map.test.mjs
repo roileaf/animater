@@ -1,0 +1,180 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { chapterById } from '../../scripts/tours/chapters.mjs';
+import { BUILD_MAP_STEPS } from '../../scripts/tours/chapter-build-map.mjs';
+import { MAP_PRESET_IDS } from '../../scripts/engines/mapbuild/map-presets.mjs';
+import { fakeWorld, runTwice } from '../helpers/tour-world.mjs';
+import { fakeHand, fakeCanvas, assertCaptions, assertNoForbidden } from '../helpers/tour-chapter-checks.mjs';
+
+const TITLE = 'Build a map (Animater)';
+const TOOL = '[data-tool="animaterBuildMap"]';
+const ROOT = '[id="build-dialog"]';
+const BUILD = `${ROOT} button[data-action="build"]`;
+const CANCEL = `${ROOT} button[data-action="cancel"]`;
+const CLEAR = `${ROOT} button[data-action="clear"]`;
+
+// The fake world with what this chapter touches: a drawn canvas showing the practice scene (no level), the Animater
+// controls with the Build a map button, and the dialog it opens (a DialogV2 found by its title: every selector under its
+// root answers while it is open, and any of its buttons or close() puts it away). `dress` puts the dress fieldset on
+// the dialog (a GM with pictures of their own). The GM's user flags are spied on.
+function buildWorld({ values = {}, dress = false } = {}) {
+  const w = fakeWorld({ values: { mapMaking: false, toolDecorate: false, ...values } });
+  const canvas = Object.assign(globalThis.canvas, fakeCanvas(), { scene: w.scene, level: null });
+  const deleted = [], updates = [], flagWrites = [], renders = [], clicks = [], closes = [];
+  w.scene.lights = [];
+  w.scene.deleteEmbeddedDocuments = async (type, ids) => {
+    deleted.push([type, ids]);
+    const key = { Region: 'regions', Wall: 'walls', AmbientLight: 'lights' }[type];
+    if (key) w.scene[key] = w.scene[key].filter((d) => !ids.includes(d.id));
+    return ids;
+  };
+  const sceneUpdate = w.scene.update;
+  w.scene.update = async (change) => { updates.push(change); return sceneUpdate(change); };
+  // What the builder reads from a scene's collections (`.contents`) on top of the fake world's arrays.
+  for (const key of ['regions', 'walls', 'lights']) {
+    let list = w.scene[key];
+    const withContents = (l) => { if (!('contents' in l)) Object.defineProperty(l, 'contents', { get: () => [...l] }); return l; };
+    Object.defineProperty(w.scene, key, { configurable: true, get: () => withContents(list), set: (v) => { list = v; } });
+  }
+  const createEmbedded = w.scene.createEmbeddedDocuments;
+  w.scene.createEmbeddedDocuments = async (type, data) => {
+    const docs = await createEmbedded(type, data);
+    if (type === 'AmbientLight') w.scene.lights.push(...docs);
+    return docs;
+  };
+  w.game.user.flags = { animater: { ownArt: dress ? [{ what: 'wall', url: 'mine.webp', name: 'Mine' }] : [] } };
+  w.game.user.getFlag = (scope, key) => w.game.user.flags[scope]?.[key];
+  w.game.user.setFlag = async (...args) => { flagWrites.push(args); };
+  w.game.user.unsetFlag = async (...args) => { flagWrites.push(args); };
+  const apps = globalThis.foundry.applications.instances;
+  const dialog = { id: 'build-dialog', rendered: false, options: { window: { title: TITLE } }, async close() { closes.push('close'); dialog.rendered = false; apps.delete(dialog.id); } };
+  const open = () => { dialog.rendered = true; apps.set(dialog.id, dialog); };
+  const element = (sel) => ({
+    click() {
+      clicks.push(sel);
+      if (sel === TOOL) open();
+      if ([BUILD, CANCEL, CLEAR].includes(sel)) { dialog.rendered = false; apps.delete(dialog.id); }
+    },
+    scrollIntoView() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }), closest: () => null, dataset: {},
+  });
+  globalThis.document.querySelector = (sel) => {
+    if (sel.includes('[name="dress-much"]')) return dress && dialog.rendered ? element(sel) : null;
+    if (sel.startsWith(ROOT)) return dialog.rendered ? element(sel) : null;
+    return element(sel);
+  };
+  const { hand, did } = fakeHand();
+  hand.click = async (sel) => { did.push(['click', sel]); const el = globalThis.document.querySelector(sel); if (!el) throw new Error(`no ${sel}`); el.click(); };
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'ui');
+  Object.defineProperty(globalThis, 'ui', { value: { controls: { render: async (o) => { renders.push(o); } }, notifications: { info() {}, warn() {}, error() {} } }, configurable: true, writable: true });
+  const restore = () => { if (saved) Object.defineProperty(globalThis, 'ui', saved); else delete globalThis.ui; w.restore(); };
+  return { ...w, canvas, dialog, deleted, updates, flagWrites, renders, clicks, closes, hand, did, restore };
+}
+const pressed = (w, sel) => w.did.some(([n, s]) => n === 'click' && s === sel);
+
+test('build map claims panel.buildMap and is show then setup', () => {
+  const chapter = chapterById('build-map');
+  assert.equal(chapter.steps, BUILD_MAP_STEPS);
+  assert.deepEqual([...chapter.claims.surfaces], ['panel.buildMap']);
+  const kinds = BUILD_MAP_STEPS.map((s) => s.kind);
+  assert.equal(kinds[0], 'show');
+  assert.ok(kinds.slice(1).every((k) => k === 'setup'), 'no option step: the chapter claims no row');
+  assert.equal(BUILD_MAP_STEPS.length, 6);
+  for (const s of BUILD_MAP_STEPS) assert.equal(typeof s.show, 'function');
+  assert.ok(Object.isFrozen(BUILD_MAP_STEPS) && BUILD_MAP_STEPS.every(Object.isFrozen));
+  assertCaptions(BUILD_MAP_STEPS);
+});
+
+test('its steps run twice and every build lands on the practice scene', async () => {
+  const w = buildWorld();
+  try {
+    await runTwice(BUILD_MAP_STEPS, w.hand, w.ctx);
+    assert.deepEqual(w.world, [], 'no real document is written');
+    assert.deepEqual(w.flagWrites, [], "the GM's user flags are never written");
+    assert.ok(w.made.length > 0, 'maps were built');
+    assert.ok(w.made.every(([type]) => ['Region', 'Wall', 'AmbientLight'].includes(type)));
+    assert.ok(w.scene.regions.length > 0 && w.scene.regions.every((r) => r.flags?.animater?.built === true), 'every region went to the practice scene');
+    assert.ok(w.updates.some((u) => u['flags.animater.builtMap']), 'the practice scene remembers what was built');
+    // Every preset was built (each with seed 77).
+    const presets = new Set(w.updates.map((u) => u['flags.animater.builtMap']?.preset).filter(Boolean));
+    for (const id of MAP_PRESET_IDS) assert.ok(presets.has(id), id);
+    assert.ok(w.tracked.includes(w.dialog), 'ctx.track received the dialog');
+    assert.ok(w.sets.some(([k, v]) => k === 'mapMaking' && v === true), 'map making turned on through ctx.set');
+    assert.ok(w.sets.some(([k, v]) => k === 'toolDecorate' && v === true), 'the hidden button shown through ctx.set');
+    assert.ok(w.renders.length >= 1, 'the controls drawn again for it');
+    // The dialog's choices, its Build (no dress form), its Clear, and Close.
+    assert.ok(w.did.some(([n, s, v]) => n === 'choose' && s === `${ROOT} select[name="preset"]` && v === 'inn'));
+    assert.ok(w.did.some(([n, s, v]) => n === 'choose' && s === `${ROOT} select[name="trees"]` && v === 'thick'));
+    assert.ok(w.did.some(([n, s, v]) => n === 'type' && s === `${ROOT} input[name="seed"]` && v === '1234'));
+    assert.ok(pressed(w, BUILD), 'Build pressed with no dress form');
+    assert.ok(pressed(w, CLEAR), 'Clear pressed');
+    assert.ok(pressed(w, CANCEL), 'Close pressed on the dress step');
+    assert.equal(w.dialog.rendered, false, 'no dialog left open');
+    assertNoForbidden(w.did);
+  } finally { w.restore(); }
+});
+
+test('with a dress form on the dialog it never presses Build', async () => {
+  const w = buildWorld({ dress: true });
+  try {
+    await runTwice(BUILD_MAP_STEPS, w.hand, w.ctx);
+    assert.ok(!pressed(w, BUILD), 'Build is never pressed');
+    assert.ok(!w.clicks.includes(BUILD), 'nor through a closer');
+    assert.deepEqual(w.flagWrites, [], 'no buildDress (nor any user flag) written');
+    // The inn was built by the chapter's own builder, on the practice scene.
+    assert.ok(w.updates.some((u) => u['flags.animater.builtMap']?.preset === 'inn' && u['flags.animater.builtMap']?.seed === 1234 && u['flags.animater.builtMap']?.trees === 'thick'));
+    assert.ok(w.made.length > 0);
+    // The dress fieldset pointed at.
+    assert.ok(w.did.some(([n, s]) => n === 'press' || (n === 'moveTo' && s)), 'pointed at');
+  } finally { w.restore(); }
+});
+
+test('Stop with the dialog open leaves nothing that can act on the scene', async () => {
+  const w = buildWorld();
+  try {
+    // The closer is with the runner before the button is pressed.
+    const click = w.hand.click;
+    w.hand.click = async (sel) => { if (sel === TOOL) assert.ok(w.tracked.some((t) => typeof t?.close === 'function' && t !== w.dialog), 'a closer tracked first'); return click(sel); };
+    // Stop while the dialog is open: the setup step is cut while the hand types the seed into it.
+    w.hand.type = async () => { assert.equal(w.dialog.rendered, true); throw new Error('stopped'); };
+    await assert.rejects(BUILD_MAP_STEPS[1].show(w.hand, w.ctx), /stopped/);
+    assert.equal(w.dialog.rendered, false, "the step's finally closed it");
+    assert.ok(!pressed(w, BUILD), 'Build was not pressed');
+    // A dialog still open when the runner stops (the step's own close skipped as stale): every tracked closer shuts it.
+    w.dialog.rendered = true;
+    globalThis.foundry.applications.instances.set(w.dialog.id, w.dialog);
+    for (const t of w.tracked) await t.close?.();
+    assert.equal(w.dialog.rendered, false);
+    assert.equal(w.tracked.filter((t) => t !== w.dialog).length, 1, 'one closer per play');
+    assert.ok(!w.clicks.includes(BUILD) && !w.clicks.includes(CLEAR), 'closing never builds nor clears');
+  } finally { w.restore(); }
+});
+
+test('a GM with their own Build a map window open: never pressed over, never closed', async () => {
+  const w = buildWorld();
+  try {
+    w.dialog.rendered = true;
+    globalThis.foundry.applications.instances.set(w.dialog.id, w.dialog);
+    await BUILD_MAP_STEPS[1].show(w.hand, w.ctx);
+    assert.ok(!pressed(w, TOOL), 'the button is not pressed');
+    assert.ok(!pressed(w, BUILD));
+    assert.deepEqual(w.closes, [], 'their window stays');
+    assert.ok(w.updates.some((u) => u['flags.animater.builtMap']?.preset === 'inn'), 'the inn built by the chapter on the practice scene');
+  } finally { w.restore(); }
+});
+
+test('nothing is built when the canvas shows another scene', async () => {
+  const w = buildWorld();
+  try {
+    w.canvas.scene = { id: 'the-gms-own', update: async () => { throw new Error("the GM's scene is never written"); }, createEmbeddedDocuments: async () => { throw new Error("the GM's scene is never written"); } };
+    for (const s of BUILD_MAP_STEPS) {
+      const from = w.did.length;
+      await s.show(w.hand, w.ctx);
+      assert.ok(w.did.slice(from).some(([n, ms]) => n === 'pause' && ms >= 2000), 'the caption still gets its moment');
+    }
+    assert.deepEqual(w.made, []);
+    assert.deepEqual(w.deleted, []);
+    assert.deepEqual(w.updates, []);
+    assert.ok(!pressed(w, TOOL), 'the button is never pressed');
+    assert.equal(w.tracked.length, 0);
+  } finally { w.restore(); }
+});

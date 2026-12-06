@@ -17,6 +17,12 @@ test("only scenes with both switches on, and only for the active GM", () => {
   assert.deepEqual(fireScenesOf([on], { activeGM: false }), []);
 });
 
+test("activeGM may be a test per scene: a tour's practice scene is run by its tourer alone", () => {
+  const on = (id) => ({ id, flags: { animater: { breakableProps: true, fireSpreads: true } } });
+  assert.deepEqual(fireScenesOf([on("mine"), on("theirs")], { activeGM: (s) => s.id === "mine" }).map((s) => s.id), ["mine"]);
+  assert.deepEqual(fireScenesOf([on("s1")], { activeGM: () => "yes" }), [], "only a true answer counts");
+});
+
 test("a fire that never ticked is due, a combat not started goes by the clock", () => {
   assert.equal(fireRoundDue({ combat: null, now: 1000, last: null }), true);
   assert.equal(fireRoundDue({ combat: { started: true, round: 1 }, last: null }), true);

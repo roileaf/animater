@@ -46,6 +46,11 @@ const copyOnWater = (foot, way, width, tall, areas, rough) => {
 // The ways a copy can fall: down the map, up it, and to either side. Each water it reaches shows its own copy.
 export const MIRROR_WAYS = Object.freeze([{ x: 0, y: 1 }, { x: 0, y: -1 }, { x: 1, y: 0 }, { x: -1, y: 0 }].map((w) => Object.freeze(w)));
 
+// How much of a token is above the water, so how strongly its copy shows (pure, 0-1). `sunk` how far down the
+// submerged look has eased it (0-1), when that look is following it; else `below` (under the level's floor, so under
+// the water it swims in) hides the copy outright. A creature under the surface has no reflection on it.
+export const surfaceShare = ({ sunk = null, below = false } = {}) => (Number.isFinite(sunk) ? 1 - Math.min(1, Math.max(0, sunk)) : below ? 0 : 1);
+
 // How a token is turned as Foundry draws it (pure, radians): its rotation, or none when Lock Rotation is on.
 export const tokenTurn = (doc) => (doc?.lockRotation ? 0 : (Number(doc?.rotation) || 0) * Math.PI / 180);
 
@@ -436,7 +441,10 @@ export function createWaterMirror({ PIXI, root, glowRoot = null, grid: gridOf = 
       for (const [key, entry] of live) {
         const { s, c } = entry;
         entry.a += ((entry.want ? c.alpha * (sunny ? 1 : 0.75) : 0) - entry.a) * ease;
-        if (!entry.want && entry.a < 0.004) { s.visible = false; spare.push(s); live.delete(key); continue; }
+        // A copy whose picture went away under it (its token or tile deleted, the texture destroyed before the next
+        // dressing) is put away now: reading its size would throw every frame until then.
+        // (A destroyed PIXI texture is no longer valid; dressing skips those the same way.)
+        if (!c.texture?.valid || (!entry.want && entry.a < 0.004)) { s.visible = false; spare.push(s); live.delete(key); continue; }
         s.alpha = entry.a;
         const w = mirrorWobble(time, c.phase, wind), tall = c.h * w.stretch, flip = mirrorFlip(c.way), tw = Math.max(1, c.texture.width), th = Math.max(1, c.texture.height);
         // Turned over across the water's edge, and drawn out a little the way it falls: down its height where the

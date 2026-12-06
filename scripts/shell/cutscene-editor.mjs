@@ -25,6 +25,7 @@ import { inspectorPart } from "./cutscene-editor-inspector.mjs";
 import { presentCutscene, presenting, loadCutscenes, saveCutscene, deleteCutscene, initPresent, stopPresenting } from "./cutscene-present.mjs";
 import { CUT_TOURS, CUT_TOUR_ID, tourCast, runCutsceneTour } from "../ui/cutscene-tour.mjs";
 import { PRACTICE_OPS } from "./cutscene-practice-scene.mjs";
+import { isTouring, beginTour, endTour } from "./tour-session.mjs";
 import { playCutsceneRef, findAnyCutscene, cutsceneLink } from "./cutscene-journal.mjs";
 import { EDITOR_CSS, editorHtml, topBarHtml, libraryHtml, inspectorHtml, timelineHtml, esc } from "../ui/cutscene-editor-html.mjs";
 import {
@@ -915,9 +916,12 @@ export function startCutsceneTour(which, run = runCutsceneTour, ops = PRACTICE_O
   render("top");
   const back = { scene: was.scene, id: was.cs.id, t: was.t, sel: was.sel, view: was.view, follow: was.follow, lib: was.lib, history: was.history };
   return (async () => {
-    let scene = null;
+    let scene = null, session = false;
     try {
       try { scene = await ops.make(); } catch (error) { notify("warn", "Could not make the practice scene for the tour."); throw error; }
+      // A tour session (./tour-session.mjs) while the practice scene stands: this screen does its GM work itself
+      // (./tour-acting.mjs), and ends it once the scene is gone. A session already running (a welcome tour) is left be.
+      if (!isTouring()) { beginTour(globalThis.game?.user?.id ?? null); session = true; }
       closeCutsceneEditor();
       if (!(await ops.go(scene))) throw new Error("the practice scene did not show");
       const practice = newCutscene("Practice");
@@ -929,8 +933,7 @@ export function startCutsceneTour(which, run = runCutsceneTour, ops = PRACTICE_O
     } catch (error) {
       console.error("Animater | cutscene tour", error);
     } finally {
-      await goBack(back, scene, ops);
-      touringNow = false;
+      try { await goBack(back, scene, ops); } finally { if (session) endTour(); touringNow = false; }
     }
   })();
 }

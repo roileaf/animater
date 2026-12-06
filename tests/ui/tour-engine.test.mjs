@@ -55,12 +55,31 @@ test("Back restores the snapshot taken before the previous step; Replay restores
   } finally { t.dom.restore(); }
 });
 
+test("the caption moves to the top while the hand goes under it, and back when the hand goes under it there", async () => {
+  const where = [];
+  const t = start([{ say: "One", show: async (hand) => {
+    const cap = t.dom.caption();
+    // Bottom middle (the usual place), or top middle with is-top: 600 wide, 50 tall, on a 1200 x 800 screen.
+    cap.getBoundingClientRect = () => (cap.classList.contains("is-top") ? { left: 300, right: 900, top: 28, bottom: 78, width: 600, height: 50 } : { left: 300, right: 900, top: 722, bottom: 772, width: 600, height: 50 });
+    await hand.moveTo({ x: 100, y: 300 }, 0); where.push(cap.classList.contains("is-top"));
+    await hand.moveTo({ x: 600, y: 740 }, 0); where.push(cap.classList.contains("is-top"));
+    await hand.moveTo({ x: 600, y: 400 }, 0); where.push(cap.classList.contains("is-top"));
+    await hand.moveTo({ x: 650, y: 60 }, 0); where.push(cap.classList.contains("is-top"));
+  } }]);
+  try {
+    await settle(900);
+    assert.deepEqual(where, [false, true, true, false], "away from the hand only when it would cover the point");
+    t.button("stop").click(); await t.done;
+  } finally { t.dom.restore(); }
+});
+
 test("Stop ends the tour: cleanup once, cursor, caption and listeners gone", async () => {
   const t = start([{ say: "One", show: async () => { t.state.value = "changed"; } }]);
   try {
     await settle();
     assert.equal(t.dom.listeners.length, 2, "pointerdown and keydown");
-    t.button("stop").click(); await t.done;
+    t.button("stop").click();
+    assert.equal(await t.done, "stopped", "Stop on the last step is not a finish");
     assert.deepEqual(t.cleaned, ["changed"]);
     assert.equal(t.state.value, "original");
     assert.equal(t.dom.caption(), null);
@@ -87,6 +106,21 @@ test("Esc or a real click outside the caption ends it; other keys and synthetic 
     u.dom.fire("pointerdown", { isTrusted: true, target: {} }); await u.done;
     assert.equal(u.cleaned.length, 1);
   } finally { u.dom.restore(); }
+});
+
+test("stayOpen: Esc and real clicks outside the caption leave it running; only Stop ends it", async () => {
+  const t = start([{ say: "One", show: async () => {} }], { stayOpen: true });
+  try {
+    await settle();
+    assert.equal(t.dom.listeners.length, 0, "no outside-click or Esc listener");
+    t.dom.fire("keydown", { key: "Escape" });
+    t.dom.fire("pointerdown", { isTrusted: true, target: {} });
+    await settle();
+    assert.equal(t.cleaned.length, 0, "still running");
+    t.button("stop").click();
+    assert.equal(await t.done, "stopped");
+    assert.equal(t.cleaned.length, 1);
+  } finally { t.dom.restore(); }
 });
 
 // Foundry's KeyboardManager listens for keydown on window in the bubble phase; its core
@@ -116,7 +150,8 @@ test("the last step's Next says Finish and ends the tour", async () => {
     assert.match(t.dom.caption().innerHTML, /Next ›/);
     t.button("next").click(); await settle();
     assert.match(t.dom.caption().innerHTML, />Finish</);
-    t.button("next").click(); await t.done;
+    t.button("next").click();
+    assert.equal(await t.done, "finished", "Next past the last step finishes the tour");
     assert.equal(t.cleaned.length, 1);
   } finally { t.dom.restore(); }
 });
@@ -147,6 +182,21 @@ test("surface helpers reach the steps, and find falls back to the surface's find
   try {
     await settle();
     assert.deepEqual(got, ["function", { found: "#only-in-surface" }, true]);
+    t.button("stop").click(); await t.done;
+  } finally { t.dom.restore(); }
+});
+
+test("a step's own surface reaches the hand and its find reveals for choose", async () => {
+  const el = { value: "", scrollIntoView() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }), dispatchEvent: () => true };
+  const got = [];
+  const t = start([{ say: "One", surface: (hand) => ({ own: typeof hand.click, find: async (selector) => (selector === "#revealed" ? el : null) }), show: async (h) => {
+    got.push(h.own);
+    await h.choose("#revealed", "picked");
+  } }], { surface: () => ({ own: "the tour's", find: async () => null }) });
+  try {
+    await settle(2600);
+    assert.deepEqual(got, ["function"], "the step's surface, not the tour's");
+    assert.equal(el.value, "picked", "the step's find revealed the element for choose");
     t.button("stop").click(); await t.done;
   } finally { t.dom.restore(); }
 });
@@ -223,11 +273,44 @@ test("an aborted signal ends the tour and runs cleanup (the editor closing under
   const t = start([{ say: "One", show: async () => {} }, { say: "Two", show: async () => {} }], { signal: stop.signal });
   try {
     await settle();
-    stop.abort(); await t.done;
+    stop.abort();
+    assert.equal(await t.done, "stopped", "the abort event is not taken for a finish");
     assert.deepEqual(t.cleaned, ["original"]);
     assert.equal(t.dom.caption(), null, "caption gone");
     const late = start([{ say: "One", show: async () => {} }], { signal: stop.signal });
     await late.done;
     assert.equal(late.cleaned.length, 1, "already aborted: ends at once");
+  } finally { t.dom.restore(); }
+});
+
+test("Next and Stop wake a pause under way: the cut step's finally runs at once, not when its pause would end", async () => {
+  const order = [];
+  const t = start([
+    { say: "One", show: async (hand) => { try { await hand.pause(60000); } finally { order.push("one cut"); } } },
+    { say: "Two", show: async (hand) => { try { await hand.pause(60000); } finally { order.push("two cut"); } } },
+  ], { cleanup: () => { order.push("cleanup"); } });
+  try {
+    await settle();
+    t.button("next").disabled = false; t.button("next").click(); await settle();
+    assert.deepEqual(order, ["one cut"], "Next woke step one's pause");
+    const at = Date.now();
+    t.button("stop").click(); await t.done; await settle();
+    assert.ok(Date.now() - at < 1000, "Stop did not wait for the pause");
+    assert.deepEqual(order.slice().sort(), ["cleanup", "one cut", "two cut"]);
+  } finally { t.dom.restore(); }
+});
+
+test("a pause asked for after the step was cut throws at once", async () => {
+  let thrown = null;
+  const t = start([{ say: "One", show: async (hand) => {
+    try { await hand.pause(60000); } finally {
+      const at = Date.now();
+      try { await hand.pause(60000); } catch (e) { thrown = [e instanceof Interrupted, Date.now() - at < 1000]; }
+    }
+  } }]);
+  try {
+    await settle();
+    t.button("stop").click(); await t.done; await settle();
+    assert.deepEqual(thrown, [true, true]);
   } finally { t.dom.restore(); }
 });

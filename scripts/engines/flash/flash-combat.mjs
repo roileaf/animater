@@ -9,6 +9,10 @@ import { pickFlash } from "./flash-picker.mjs";
 import { diceLanded } from "./dice-wait.mjs";
 import { floated } from "../../ui/float-panel.mjs";
 import { hpState, isKillTransition } from "../../systems/hp-state.mjs";
+import { actingGM, tourSpares } from "../../shell/tour-acting.mjs";
+import { isForeignPractice } from "../../shell/tour-session.mjs";
+import { realSetting } from "../../shell/tour-settings.mjs";
+import { aloud } from "../../shell/tour-local.mjs";
 
 export const FLASH_SETTING = "flashScreens", FLASH_DEFAULTS = "flashDefaults", FLASH_TRACKER = "flashTrackerMenus", FLASH_TURN_STARTERS = "flashTurnStarters";
 const FRIENDLY = 1, HOSTILE = -1;
@@ -75,9 +79,14 @@ export function registerFlashSettings(ID) {
 // host: { ID, clientId, quietHere(), silent(), resolveMedia(src), trace(status, detail) }
 export function flashScreens(host) {
   const { ID } = host;
-  const screens = () => validateFlashes(game.settings.get(ID, FLASH_SETTING)?.screens);
-  const defaults = () => ({ start: "none", end: "none", ...Object.fromEntries(MOMENT_EVENTS.map((e) => [e, "none"])), ...game.settings.get(ID, FLASH_DEFAULTS) });
-  const vars = (combat = game.combat, extra = {}) => ({ scene: canvas.scene?.name ?? "", round: String(combat?.round ?? ""), party: partyName(), combatants: encounterPeople(combat), ...extra });
+  // A real combat while a tour runs on this screen (any combat that is not the tour's practice one) plays from the real
+  // settings, never the tour's layer, and its sends go out past the tour's mute: the table's combat is not the tour's.
+  const realCombat = (combat) => !!combat && tourSpares(combat) && tourSpares(combat.scene ?? null);
+  const setting = (key, combat) => (realCombat(combat) ? realSetting(ID, key) : game.settings.get(ID, key));
+  const out = (combat, fn) => (realCombat(combat) ? aloud(fn) : fn());
+  const screens = (combat) => validateFlashes(setting(FLASH_SETTING, combat)?.screens);
+  const defaults = (combat) => ({ start: "none", end: "none", ...Object.fromEntries(MOMENT_EVENTS.map((e) => [e, "none"])), ...setting(FLASH_DEFAULTS, combat) });
+  const vars = (combat = game.combat, extra = {}) => ({ scene: (realCombat(combat) ? combat.scene : canvas.scene)?.name ?? "", round: String(combat?.round ?? ""), party: partyName(), combatants: encounterPeople(combat), ...extra });
   // The GM types each {manual} name as the screen plays, once for everyone; this combat remembers the answers.
   async function askManual(screen, combat) {
     const labels = manualPrompts(screen);
@@ -161,17 +170,18 @@ export function flashScreens(host) {
     const v ={ ...vars(combat, extra), ...(manual ? { manual } : {}) };
     if (everyone) busyUntil = Math.max(busyUntil, Date.now() + validateFlash(screen).duration);
     // A player's private roll: only its audience (main.mjs drops the message elsewhere).
-    if (everyone) game.socket.emit(`module.${ID}`, { type: "flash", sender: host.clientId, screen, vars: v, ...(Array.isArray(audience) ? { audience } : {}) });
+    if (everyone) out(combat, () => game.socket.emit(`module.${ID}`, { type: "flash", sender: host.clientId, screen, vars: v, ...(Array.isArray(audience) ? { audience } : {}) }));
     if (here) void show(screen, v).catch((error) => host.trace("Blocked", `Flash screen: ${error.message}`));
   }
   // When the last screen sent to the table ends (turn screens wait for it rather than being dropped).
   let busyUntil = 0, opening = Promise.resolve(), turnQueue = Promise.resolve();
-  const activeGM = () => game.user.isGM && (game.users.activeGM ? game.users.activeGM.isSelf : true);
+  // A practice Combat (a tour's) is its tourer's whether or not it names its scene; then its scene decides.
+  const activeGM = (combat) => game.user.isGM && !isForeignPractice(combat) && actingGM(combat?.scene ?? combat, { noGM: true });
   const flagKey = (event) => (event === "start" ? "flashStart" : "flashEnd");
   // The screens a combat may open with: its own Combat Tracker pick, else the world default, which
   // may be several switched-on screens (the GM picks one at Begin Combat).
   function openingChoices(combat) {
-    const all = screens(), pick = combat?.getFlag?.(ID, "flashStart"), d = defaults().start;
+    const all = screens(combat), pick = combat?.getFlag?.(ID, "flashStart"), d = defaults(combat).start;
     if (pick === "none") return [];
     if (pick && (pick === "random" || all.some((s) => s.id === pick))) return [chooseFlash(all, "start", pick)].filter(Boolean);
     if (!Array.isArray(d)) return [chooseFlash(all, "start", undefined, d)].filter(Boolean);
@@ -180,7 +190,7 @@ export function flashScreens(host) {
   function forCombat(combat, event) {
     if (event === "start") return openingChoices(combat)[0] ?? null;
     const pick = ["start", "end"].includes(event) ? combat?.getFlag?.(ID, flagKey(event)) : undefined;
-    return chooseFlash(screens(), event, pick, defaults()[event]);
+    return chooseFlash(screens(combat), event, pick, defaults(combat)[event]);
   }
   // A moment during combat: the active GM plays it; anyone else asks the active GM to.
   // Moments never interrupt a screen that is already showing.
@@ -191,8 +201,8 @@ export function flashScreens(host) {
   const finales = new Set();
   function moment(event, extra = {}, combat = runningCombat()) {
     if (!combat?.started) return;
-    if (event === "finalEnemy" && activeGM()) { if (finales.has(combat.id)) return; finales.add(combat.id); }
-    if (!activeGM()) return void game.socket.emit(`module.${ID}`, { type: "flash-moment", sender: host.clientId, event, extra, combatId: combat.id });
+    if (event === "finalEnemy" && activeGM(combat)) { if (finales.has(combat.id)) return; finales.add(combat.id); }
+    if (!activeGM(combat)) return void out(combat, () => game.socket.emit(`module.${ID}`, { type: "flash-moment", sender: host.clientId, event, extra, combatId: combat.id }));
     if (showing) return;
     play(forCombat(combat, event), { everyone: true, combat, extra });
   }
@@ -206,12 +216,12 @@ export function flashScreens(host) {
   }
   function receive(data) {
     if (data?.type === "flash" && data.screen) void show(data.screen, data.vars ?? {}).catch(() => {});
-    if (data?.type === "flash-moment" && MOMENT_EVENTS.includes(data.event) && data.event !== "initiated" && !TURN_EVENTS.includes(data.event) && activeGM()) moment(data.event, { name: String(data.extra?.name ?? "").slice(0, 80) }, game.combats?.get(data.combatId) ?? runningCombat());
+    if (data?.type === "flash-moment" && MOMENT_EVENTS.includes(data.event) && data.event !== "initiated" && !TURN_EVENTS.includes(data.event) && activeGM(game.combats?.get(data.combatId))) moment(data.event, { name: String(data.extra?.name ?? "").slice(0, 80) }, game.combats?.get(data.combatId) ?? runningCombat());
   }
   // The opening plays when the GM begins combat. Once per combat.
   const opened = (combat) => combat?.getFlag?.(ID, "flashOpened");
   async function open(combat) {
-    if (!activeGM() || opened(combat)) return;
+    if (!activeGM(combat) || opened(combat)) return;
     const options = openingChoices(combat);
     if (!options.length) return;
     void combat.setFlag?.(ID, "flashOpened", true);
@@ -229,8 +239,8 @@ export function flashScreens(host) {
     return options.find((s) => s.id === id) ?? null;
   };
   async function initiate(combat) {
-    if (!activeGM() || initiated(combat)) return;
-    const all = screens(), options = flashesOn(defaults().initiated).map((id) => all.find((s) => s.id === id && s.event === "initiated")).filter(Boolean);
+    if (!activeGM(combat) || initiated(combat)) return;
+    const all = screens(combat), options = flashesOn(defaults(combat).initiated).map((id) => all.find((s) => s.id === id && s.event === "initiated")).filter(Boolean);
     if (!options.length) return;
     void combat.setFlag?.(ID, "flashInitiated", true);
     let screen = options[0];
@@ -245,16 +255,16 @@ export function flashScreens(host) {
   const adding = new Map();
   Hooks.on("createCombatant", (combatant) => {
     const combat = combatant.combat ?? combatant.parent;
-    if (!activeGM() || !combat || combat.started || !flashesOn(defaults().initiated).length || initiated(combat)) return;
+    if (!combat || !activeGM(combat) || combat.started || !flashesOn(defaults(combat).initiated).length || initiated(combat)) return;
     clearTimeout(adding.get(combat.id));
     adding.set(combat.id, setTimeout(() => {
       adding.delete(combat.id);
       if (!combat.started && encounterPeople(combat).length) void initiate(combat).catch((error) => host.trace("Blocked", `Flash screen: ${error.message}`));
     }, 300));
   });
-  Hooks.on("deleteCombat", (combat) => { if (activeGM() && combat.started) play(forCombat(combat, "end"), { everyone: true, combat }); });
+  Hooks.on("deleteCombat", (combat) => { if (activeGM(combat) && combat.started) play(forCombat(combat, "end"), { everyone: true, combat }); });
   // A new round (round 1 is the opening).
-  Hooks.on("updateCombat", (combat, changes) => { if (activeGM() && "round" in changes && combat.round > 1 && combat.started) moment("round", {}, combat); });
+  Hooks.on("updateCombat", (combat, changes) => { if (activeGM(combat) && "round" in changes && combat.round > 1 && combat.started) moment("round", {}, combat); });
   // Turn screens: "Turn start" as a combatant's turn begins, "Up next" for the one after it. The active GM sends
   // each to its audience (everyone, the combatant's owners and the GM, or only its players). They queue behind a
   // screen already playing (the opening, a new round) instead of being dropped, and a turn that moved on while
@@ -280,7 +290,7 @@ export function flashScreens(host) {
       }).catch((error) => host.trace("Blocked", `Flash screen: ${error.message}`));
     }
   }
-  Hooks.on("updateCombat", (combat, changes) => { if (activeGM() && combat.started && ("turn" in changes || "round" in changes)) turnMoments(combat); });
+  Hooks.on("updateCombat", (combat, changes) => { if (activeGM(combat) && combat.started && ("turn" in changes || "round" in changes)) turnMoments(combat); });
   // A creature dropping to 0 HP (marking its last hit point in Daggerheart): told by the client that
   // changed its HP. main.mjs's preUpdateActor leaves the hp-state before the change in options.
   Hooks.on("updateActor", (actor, changes, options, userId) => {
@@ -334,6 +344,7 @@ export function flashScreens(host) {
     };
     const bar = document.createElement("div");
     bar.className = "animater-flash-pick";
+    bar.setAttribute("data-animater-flash-bar", "");
     // The world defaults (used when a combat picks nothing), behind the ⚙.
     // Several switched-on openings show as one entry; picking another replaces them.
     const defaultMenu = (event) => {
@@ -409,7 +420,7 @@ export function flashScreens(host) {
   // Imports in 1.6.3 and earlier could add a second copy of a screen under a new id: the active GM drops the copies
   // once, and defaults that named a copy name the screen kept. Returns how many went.
   async function tidy() {
-    if (!game.users?.activeGM?.isSelf) return 0;
+    if (!actingGM()) return 0;
     await addTurnStarters();
     const { screens: kept, removed } = dedupeFlashes(screens());
     if (!removed.size) return 0;

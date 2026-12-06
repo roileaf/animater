@@ -498,6 +498,8 @@ test("the round still reaches a scene the fire round has stopped visiting", () =
   assert.deepEqual(smokeLeftovers([empty], { activeGM: true }), [], "nothing stored: nothing to clear");
   assert.deepEqual(smokeLeftovers([dead], { activeGM: false }), [], "only the active GM writes");
   assert.deepEqual(smokeLeftovers(null, { activeGM: true }), []);
+  assert.deepEqual(ids(smokeLeftovers([dead], { activeGM: (s) => s === dead })), [dead.id], "a test per scene: this screen acts here");
+  assert.deepEqual(smokeLeftovers([dead], { activeGM: () => false }), [], "a test per scene: another screen's (a tour's practice scene)");
   // Once its round has cleared it, it is not listed again: that is what stops this running for ever.
   const cleaned = { ...dead, flags: { animater: { smokeFills: true, breakableProps: true, fireSpreads: false } } };
   assert.deepEqual(smokeLeftovers([cleaned], { activeGM: true }), []);
@@ -526,7 +528,7 @@ test("main.mjs wires its four call sites to the pure decisions, and to nothing e
   assert.match(main, /smokeOpeningsOf\(\{ walls: scene\.walls\?\.contents \?\? \[\], cell, origin, cols, rows, indoors \}\)/);
   assert.match(main, /smokeRoundPlan\(\{ activeGM, on, scene, sources, indoors, walled, openings, sky,/);
   // The leftover pass, on the same tick, so a scene the fire round has dropped is still cleared.
-  assert.match(main, /for \(const scene of smokeLeftovers\(game\.scenes\?\.contents \?\? \[\], \{ activeGM: true \}\)\)/);
+  assert.match(main, /for \(const scene of smokeLeftovers\(game\.scenes\?\.contents \?\? \[\], \{ activeGM: actingGM \}\)\)/);
   // Repair, and the quench, each through the pure plan and each waiting out a round in flight on the ONE wait.
   assert.match(main, /await clearSmokeNow\(scene\);/);
   assert.match(main, /quenchSmokeUpdate\(scene, area\.testPoint, storedSmokeGrid/);
@@ -537,7 +539,7 @@ test("main.mjs wires its four call sites to the pure decisions, and to nothing e
   assert.doesNotMatch(quench, /fireRunning\.has/, "and keeps no poll of its own");
   // Only the active GM writes, every `-=` goes through withDeletes, and no smoke write keeps a clock or a coin.
   const clear = main.slice(main.indexOf("async function clearSmokeNow"), main.indexOf("// ---- What the room smoke looks like"));
-  assert.match(clear, /game\.users\?\.activeGM\?\.isSelf !== true\) return;/);
+  assert.match(clear, /!actingGM\(scene\)\) return;/);
   assert.match(clear, /withDeletes\(plan\.fields, propDel\(\)\)/);
   // It holds the scene while it writes, so no round can start under it, and lets it go however it ends.
   assert.match(clear, /fireRunning\.add\(scene\.id\);[\s\S]{0,40}try \{/);

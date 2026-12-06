@@ -18,8 +18,8 @@ export const FINISHER_TOURS = Object.freeze({
 // The studio's markup the tours use (studio.mjs, workspace.mjs, keyframe-ui.mjs, fragments-ui.mjs,
 // finisher-ui.mjs). Compound selectors only, each matching one element.
 export const SEL = Object.freeze({
-  settings: ".an-st-settings",
-  settingsOpen: "button.an-st-trigger",
+  settings: "[data-st-settings]",
+  settingsOpen: "button[data-st-settings-open]",
   settingsClose: 'button[aria-label="Close recipe settings"]',
   on: 'select[data-field="finisher.on"]',
   ending: 'select[data-field="finisher.ending"]',
@@ -218,15 +218,16 @@ export function restoreStudio(w, state) {
   const { drafts, dirty, ...fields } = state;
   Object.assign(w, fields, { drafts: copyDrafts(drafts), dirty: new Set(dirty) });
 }
-// Per step (Back, Replay): the practice draft and what the studio shows of it.
+// Per step (Back, Replay): the practice draft and what the studio shows of it, on `page` (the welcome tour's practice
+// draft lives on Recipes).
 export const stepSnapshot = (w) => ({ draft: JSON.stringify(w.drafts.get(TOUR_PRACTICE_ID)), stageIndex: w.stageIndex, keyframeIndex: w.keyframeIndex, keyframeFocus: w.keyframeFocus, studioTime: w.studioTime, studioSettings: w.studioSettings, fragmentsPreviewAt: w.fragmentsPreviewAt });
-export function restoreStep(w, snap) {
+export function restoreStep(w, snap, page = "finishers") {
   w.stopEditorPreview?.();
   w.studioPlaying = false;
   const { draft, ...view } = snap;
   w.drafts.set(TOUR_PRACTICE_ID, JSON.parse(draft));
   w.dirty.delete(TOUR_PRACTICE_ID);
-  Object.assign(w, view, { page: "finishers", studio: true, selected: TOUR_PRACTICE_ID });
+  Object.assign(w, view, { page, studio: true, selected: TOUR_PRACTICE_ID });
   w.render();
 }
 
@@ -234,6 +235,15 @@ export function restoreStep(w, snap) {
 export function finisherToursHTML(open) {
   const menu = open ? `<span class="an-flash-tour-menu" role="menu">${Object.entries(FINISHER_TOURS).map(([id, t]) => `<button role="menuitem" data-action="finisher-tour" data-finisher-tour="${id}"><b>${esc(t.label)}</b><small>${esc(t.detail)}</small></button>`).join("")}</span>` : "";
   return `<span class="an-flash-guides an-finisher-guides"><button class="an-flash-guide" data-action="finisher-tours" aria-expanded="${!!open}" data-tooltip="Guided walkthroughs: watch a finisher being built, step by step">🎓 Show me ▾</button>${menu}</span>`;
+}
+
+// A Show me tour's practice finisher opened in the studio on Finishers, from its start.
+export function enterFinisherPractice(w, which) {
+  w.stopEditorPreview?.();
+  w.drafts.set(TOUR_PRACTICE_ID, practiceFinisher(which));
+  w.dirty.delete(TOUR_PRACTICE_ID);
+  Object.assign(w, { page: "finishers", studio: true, selected: TOUR_PRACTICE_ID, studioTime: 0, stageIndex: 0, keyframeIndex: 0, keyframeFocus: false, studioSettings: false, previewMode: "recipe", studioPlaying: false, message: "" });
+  w.render();
 }
 
 // One tour at a time. Unsaved work in the studio is kept: it is snapshotted here and put back when
@@ -249,13 +259,7 @@ export async function runFinisherTour(w, tour = "flying", { lead } = {}) {
     back = true;
     try { restoreStudio(w, saved); } finally { w.touring = false; w.render(); }
   };
-  try {
-    w.stopEditorPreview?.();
-    w.drafts.set(TOUR_PRACTICE_ID, practiceFinisher(which));
-    w.dirty.delete(TOUR_PRACTICE_ID);
-    Object.assign(w, { page: "finishers", studio: true, selected: TOUR_PRACTICE_ID, studioTime: 0, stageIndex: 0, keyframeIndex: 0, keyframeFocus: false, studioSettings: false, previewMode: "recipe", studioPlaying: false, message: "" });
-    w.render();
-  } catch (error) { putBack(); throw error; }
+  try { enterFinisherPractice(w, which); } catch (error) { putBack(); throw error; }
   // A throw in the engine's own setup (or in its cleanup) still puts the studio back.
   try {
     await runTour({ root: w.root, steps: finisherSteps(which), lead, snapshot: () => stepSnapshot(w), restore: (snap) => restoreStep(w, snap), cleanup: putBack, surface: (hand) => studioSurface(w, hand) });

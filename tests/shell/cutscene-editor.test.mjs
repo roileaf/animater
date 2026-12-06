@@ -697,3 +697,54 @@ test('closing the editor mid-tour stops the tour and still takes the GM back', a
     assert.equal(editorOpen(), true, 'back in the editor on the GM\'s scene');
   } finally { r.done(); }
 });
+
+// The tour runs inside a tour session (shell/tour-session.mjs), so this screen does the practice scene's GM work itself
+// (shell/tour-acting.mjs) even when another GM is the active one; the session ends once the scene is dropped.
+import { isTouring, tourOwner, beginTour, endTour } from '../../scripts/shell/tour-session.mjs';
+const sessionLog = (r) => {
+  const seen = [];
+  for (const k of ['make', 'go', 'drop']) { const op = r.ops[k]; r.ops[k] = async (...a) => { seen.push(`${k}:${isTouring()}`); return op(...a); }; }
+  return seen;
+};
+
+test('a tour begins its session once the practice scene is made, before it shows, and ends it after the cleanup', async () => {
+  const r = tourRig();
+  try {
+    r.open();
+    const seen = sessionLog(r);
+    let during = null;
+    await startCutsceneTour('first', async () => { during = { touring: isTouring(), owner: tourOwner() }; }, r.ops);
+    assert.deepEqual(during, { touring: true, owner: 'gm' }, 'the tour shows inside the session, owned by this user');
+    assert.deepEqual(seen, ['make:false', 'go:true', 'go:true', 'drop:true'], 'begun after make; the scene is dropped before it ends');
+    assert.equal(isTouring(), false, 'ended after the cleanup');
+  } finally { endTour(); r.done(); }
+});
+
+test('a step that throws still ends the session; a scene never made never begins one', async () => {
+  const err = console.error; console.error = () => {};
+  const r = tourRig();
+  try {
+    r.open();
+    await startCutsceneTour('first', async () => { assert.equal(isTouring(), true); throw new Error('a step broke'); }, r.ops);
+    assert.deepEqual(r.log, ['make', 'go:p1', 'go:s1', 'drop:p1']);
+    assert.equal(isTouring(), false, 'ended on the error path too');
+  } finally { endTour(); r.done(); }
+  const f = tourRig({ failMake: true });
+  try {
+    f.open();
+    const seen = sessionLog(f);
+    await startCutsceneTour('first', async () => {}, f.ops);
+    assert.deepEqual(seen, ['make:false'], 'never begun');
+    assert.equal(isTouring(), false);
+  } finally { console.error = err; endTour(); f.done(); }
+});
+
+test('a tour session already running (a welcome tour) is left running after a cutscene tour', async () => {
+  const r = tourRig();
+  try {
+    r.open();
+    beginTour('welcome');
+    await startCutsceneTour('first', async () => { assert.equal(tourOwner(), 'welcome'); }, r.ops);
+    assert.equal(tourOwner(), 'welcome', 'not ended by the cutscene tour');
+  } finally { endTour(); r.done(); }
+});

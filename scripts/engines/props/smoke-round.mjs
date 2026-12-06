@@ -241,9 +241,10 @@ export const smokeHeldBy = (scene) => smokeKeysOf(scene).length > 0 || scene?.fl
 // a room with no smoke drawn in it, with nothing short of editing flags by hand to undo it.
 // `activeGM` is the same gate every writer in this file has, and the one caller is already behind it: it is here so
 // that this function cannot be the one that hands a list to a client that must not write, whatever is added later.
+// It is true for every scene, or a test per scene (shell/tour-acting.mjs actingGM: a tour's practice scene is its tourer's).
 export function smokeLeftovers(scenes, { activeGM = false } = {}) {
-  if (activeGM !== true) return [];
-  return (scenes ?? []).filter((s) => !smokeRunsOn(s) && smokeHeldBy(s));
+  const acts = typeof activeGM === "function" ? (s) => activeGM(s) === true : () => activeGM === true;
+  return (scenes ?? []).filter((s) => !smokeRunsOn(s) && smokeHeldBy(s) && acts(s));
 }
 
 // Everything the smoke left on a scene, taken off it: the cells deleted by name, the stored geometry removed by name,

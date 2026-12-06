@@ -244,3 +244,49 @@ test("on load the active GM drops copies a 1.6.3 import made and keeps defaults 
   assert.equal(await api.tidy(), 0, "nothing left to tidy");
   game.settings = settings;
 });
+
+test("another user's practice combat plays nothing here; the tourer's own plays on the tourer's screen", async () => {
+  const { beginTour, endTour } = await import("../../../scripts/shell/tour-session.mjs");
+  const practice = (owner) => ({ animater: { practice: true, practiceOwner: owner } });
+  const foreignCombat = world({ defaults: { start: "go" } }), a = encounter({ started: true });
+  a.combat.flags = practice("other");
+  foreignCombat.fire("combatStart", a.combat);
+  assert.deepEqual(foreignCombat.played(), [], "a practice Combat itself, even as the active GM");
+  const foreignScene = world({ defaults: { start: "go" } }), b = encounter({ started: true });
+  b.combat.scene = { flags: practice("other") };
+  foreignScene.fire("combatStart", b.combat);
+  assert.deepEqual(foreignScene.played(), [], "a combat on another user's practice scene");
+  const own = world({ defaults: { start: "go" } }), c = encounter({ started: true });
+  globalThis.game.users.activeGM = { isSelf: false };
+  c.combat.scene = { flags: practice("gm") };
+  beginTour("gm");
+  try { own.fire("combatStart", c.combat); } finally { endTour(); }
+  assert.deepEqual(own.played(), ["go"], "touring: the tourer's practice combat is its own, another GM being active");
+});
+
+test("while a tour runs, a real combat plays from the real flash settings and goes out past the mute; the practice one keeps the tour's", async () => {
+  const { beginTour, endTour } = await import("../../../scripts/shell/tour-session.mjs");
+  const { installTourSettings } = await import("../../../scripts/shell/tour-settings.mjs");
+  const { installTourLocal } = await import("../../../scripts/shell/tour-local.mjs");
+  const practiceFlags = { animater: { practice: true, practiceOwner: "gm" } };
+  const w = world({ defaults: { start: "go" } });
+  const practiceScene = { id: "prac", name: "Animater practice (temporary)", flags: practiceFlags };
+  const campaign = { id: "camp", name: "Campaign", flags: {} };
+  globalThis.game.scenes = { get: (id) => [practiceScene, campaign].find((s) => s.id === id) ?? null };
+  // The touring GM's screen shows the practice scene while the players fight on the campaign scene.
+  globalThis.canvas = { scene: practiceScene };
+  installTourSettings(globalThis.game, {});
+  installTourLocal(globalThis.game, { on() {} });
+  const real = encounter({ started: true }), drill = encounter({ started: true });
+  real.combat.scene = campaign;
+  Object.assign(drill.combat, { id: "c2", flags: practiceFlags, scene: practiceScene });
+  beginTour("gm");
+  try {
+    // The Flash screens chapter changed the defaults in the tour's layer.
+    await globalThis.game.settings.set(ID, "flashDefaults", { start: "boss", end: "none" });
+    assert.equal(w.api.defaults().start, "boss", "the tour reads its own");
+    w.fire("combatStart", real.combat);
+    w.fire("combatStart", drill.combat);
+  } finally { endTour(); }
+  assert.deepEqual(w.played(), ["go"], "the real combat's real opening went out; the practice one's was muted");
+});

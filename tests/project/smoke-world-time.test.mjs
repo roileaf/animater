@@ -56,7 +56,7 @@ test('main hangs the ageing on world time and lets the drawn cloud go with it', 
   assert.match(hook, /dropRoomAir\(\)/, 'every client lets its own cloud go — prime only ever raises');
   assert.match(hook, /smokeAgeBy\(Number\(delta\)\)/, 'and the GM ages what is stored');
   const body = main.slice(main.indexOf('const smokeAgeBy = '), at);
-  assert.match(body, /activeGM\?\.isSelf !== true/, 'only the active GM writes, as every smoke write does');
+  assert.match(body, /!actingGM\(\) && !isTouring\(\)/, 'only the active GM writes, as every smoke write does');
   assert.match(body, /afterFireRound\(scene\)/, 'a round in flight finishes first');
   assert.match(body, /clearSmokeNow\(scene\)/, 'nothing left takes the region and geometry with it');
 });

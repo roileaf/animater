@@ -50,6 +50,11 @@ test('water detection ships with the module', () => {
   assert.ok(files.has('scripts/ui/floor-regions-ui.mjs'));
 });
 
+test('the tour practice map ships', () => {
+  const files = new Set(releaseFiles());
+  assert.ok(files.has('assets/tour/practice-pond.webp'), 'the Floor regions chapter reads it from the practice scene');
+});
+
 test('release includes workers a module reaches through new URL(..., import.meta.url)', () => {
   const files = new Set(releaseFiles());
   assert.ok(files.has('scripts/engines/camera/lens-blood-paint-worker.mjs'), 'the lens blood paint worker ships');

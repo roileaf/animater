@@ -26,7 +26,7 @@ export function flaggedPageHTML(w, { now = Date.now() } = {}) {
     + `<span class="an-flagged-actions">${r.entry ? `<button type="button" data-action="flag-open" data-id="${esc(r.id)}">Open in catalog</button>` : ""}<button type="button" data-action="flag-clear" data-id="${esc(r.id)}">Clear flag</button></span></li>`;
   return `<div class="an-work an-flagged-work"><section class="an-library">
   <div class="an-catalog-intro"><div><span class="an-eyebrow">TOOLS</span><h2>${rows.length ? `${rows.length} flagged look${rows.length === 1 ? "" : "s"}` : "Nothing flagged"}</h2><p>Looks you marked for a new look during play. Open one in its catalog to customize it or leave it out, clear it when it is done, or copy the whole list to send Animater's author so the default can change for everyone.</p></div></div>
-  ${rows.length ? `<div class="an-section-title"><span>Newest first</span><button class="an-text-button" data-action="flags-copy">Copy flagged list</button><button class="an-text-button" data-action="flags-clear-all">Clear all</button></div><ul class="an-flagged-list">${rows.map(row).join("")}</ul>`
+  ${rows.length ? `<div class="an-section-title"><span>Newest first</span><button class="an-text-button" data-action="flags-copy">Copy flagged list</button><button class="an-text-button" data-action="flags-clear-all">Clear all</button></div><ul class="an-flagged-list" data-flagged-list>${rows.map(row).join("")}</ul>`
     : `<div class="an-empty">No flagged looks.<small>Hover a token and hold Shift to see its looks with their buttons, then use Flag on one. Or press Flag on an entry in the Conditions or Effects catalog.</small></div>`}
   </section></div>`;
 }

@@ -17,6 +17,16 @@ test('the arrival comes from the engine, not from the shell', () => {
   assert.match(play, /arrivalFlash\(beat, t\)/);
 });
 
+test('the welcome tour can replay the arrival, only through the tour-only hook', () => {
+  // canvasReady plays it only when the scene changes; the tour replays it on the practice scene through tourDemo, which
+  // calls nothing unless a tour is running (shell/tour-demos.mjs).
+  assert.match(main, /import \{ registerTourDemo \} from "\.\/shell\/tour-demos\.mjs";/);
+  const after = main.slice(main.indexOf('function playArrival('));
+  const end = after.indexOf('\r\n}\r\n') + 5;
+  assert.ok(after.slice(end).startsWith('registerTourDemo("arrival", playArrival);\r\n'), 'registered right after its definition');
+  assert.equal(main.match(/registerTourDemo\(/g).length, 1);
+});
+
 test('no scene does this unasked, and no screen has to take it', () => {
   assert.match(main, /const arrivalBeatOf = \(scene\) => arrivalHere\(scene\?\.flags\?\.\[ID\]\?\.arrival, hotSetting\("sceneArrival"\)\)/);
   const play = slice('function playArrival(', '\r\n}');

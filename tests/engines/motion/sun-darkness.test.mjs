@@ -72,5 +72,5 @@ test('main wires it: off by default, the lead GM alone writes the active scene, 
   assert.match(main, /darknessLock === true/);
   assert.match(main, /undergroundOf\(scene\.flags/);
   assert.match(main, /Hooks\.once\("calendaria\.ready"/, 'waits for Calendaria\'s own clock');
-  assert.match(main, /if \(!leadGM\(\) \|\| !clockSettled\(\)\) return;\s*const want = sunDarknessFor\(/, 'never writes on the other calendar\'s hours');
+  assert.match(main, /if \(!leadGM\(\) \|\| !clockSettled\(\) \|\| tourSpares\(scene\)\) return;\s*const want = sunDarknessFor\(/, 'never writes on the other calendar\'s hours');
 });

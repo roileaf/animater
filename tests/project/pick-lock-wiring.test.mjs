@@ -47,7 +47,7 @@ test('a window that used to only rattle now offers the picks', () => {
 
 test('the one who tries rolls; the GM judges against its own lock and is the only one that writes', () => {
   const judge = block('async function judgePickLock');
-  assert.ok(judge.includes('if (!game.users.activeGM?.isSelf) return;'), 'one screen judges');
+  assert.ok(judge.includes('if (!actingGM(scene)) return;'), 'one screen judges');
   assert.ok(judge.includes('const dc = lockDCOf(own, sys)'), 'and reads the DC from the wall');
   assert.ok(!judge.includes('flag.dc'), 'never the DC the message claims');
   assert.ok(judge.includes('await afterDice('), 'after the dice have finished rolling');

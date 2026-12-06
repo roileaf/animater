@@ -12,7 +12,7 @@ export const FLASH_TOURS = Object.freeze({
 });
 
 // Flash's own hand: points on its 16:9 stage, its time slider, and fields on the inspector's other tab.
-function flashSurface(editor, root) {
+export function flashSurface(editor, root) {
   return (hand) => {
     const frame = () => root.querySelector("[data-flash-stage]").getBoundingClientRect();
     const at = (x, y) => { const f = frame(); return { x: f.left + (x / 100) * f.width, y: f.top + (y / 100) * f.height }; };
@@ -39,10 +39,10 @@ function flashSurface(editor, root) {
   };
 }
 
-export async function runFlashTour(editor, tour = "slide") {
-  if (editor.touring) return;
-  const w = editor.w, root = w.root;
-  editor.touring = true;
+// A tour's practice screen (id tour-practice, never saved) put in the editor, from its start. `snapshot` and `restore`
+// are the per-step pair Back and Replay use; `leave` puts the editor's own fields back as they were before it.
+export function enterFlashPractice(editor, tour = "slide") {
+  const w = editor.w;
   const saved = { editing: editor.editing, selectedId: editor.selectedId, draft: editor.draft, dirty: editor.dirty, layerIndex: editor.layerIndex, time: editor.time, undo: editor.undoStack, redo: editor.redoStack };
   editor.selectedId = "tour-practice"; editor.editing = true;
   editor.draft = validateFlash(tour === "signature"
@@ -50,9 +50,23 @@ export async function runFlashTour(editor, tour = "slide") {
     : { id: "tour-practice", name: "Practice: a sliding title", duration: 3200, backdrop: { color: "#05040c", opacity: 0.7 }, layers: [] });
   editor.dirty = false; editor.layerIndex = 0; editor.time = 0; editor.undoStack = []; editor.redoStack = [];
   w.render();
+  const snapshot = () => ({ draft: JSON.stringify(editor.draft), time: editor.time, layerIndex: editor.layerIndex });
+  const restore = (s) => {
+    editor.preview?.stop(); editor.playing = false;
+    Object.assign(editor, { draft: JSON.parse(s.draft), time: s.time, layerIndex: s.layerIndex, dirty: false });
+    w.render();
+  };
+  const leave = () => {
+    editor.preview?.stop(); editor.playing = false;
+    Object.assign(editor, { editing: saved.editing, selectedId: saved.selectedId, draft: saved.draft, dirty: saved.dirty, layerIndex: saved.layerIndex, time: saved.time, undoStack: saved.undo, redoStack: saved.redo });
+    w.render();
+  };
+  return { snapshot, restore, leave };
+}
 
+// The two tours' steps (`slide` and `signature`, intro and outro included): what the caption says, and what the hand shows.
+export function flashTourSteps(editor, root, tour = "slide") {
   const text = () => root.querySelector('[data-flash-stage] [data-flash-layer="0"] .an-flash-text');
-  // ---- the steps: what the caption says, and what the hand shows
   const layerText = (index) => root.querySelector(`[data-flash-stage] [data-flash-layer="${index}"] .an-flash-text`);
   const slide = [
     { say: "Let's make a title slide across the screen. We'll practise on a scratch screen that is never saved. Press <b>Next</b> when you're ready.", show: async () => {} },
@@ -104,18 +118,14 @@ export async function runFlashTour(editor, tour = "slide") {
     } },
     { say: "Done! Press <b>Finish</b> and the practice screen goes away.", show: async () => {} },
   ];
-  const steps = tour === "signature" ? signature : slide;
-  const snapshot = () => ({ draft: JSON.stringify(editor.draft), time: editor.time, layerIndex: editor.layerIndex });
-  const restore = (s) => {
-    editor.preview?.stop(); editor.playing = false;
-    Object.assign(editor, { draft: JSON.parse(s.draft), time: s.time, layerIndex: s.layerIndex, dirty: false });
-    w.render();
-  };
-  const cleanup = () => {
-    editor.preview?.stop(); editor.playing = false;
-    Object.assign(editor, { editing: saved.editing, selectedId: saved.selectedId, draft: saved.draft, dirty: saved.dirty, layerIndex: saved.layerIndex, time: saved.time, undoStack: saved.undo, redoStack: saved.redo });
-    editor.touring = false;
-    w.render();
-  };
-  await runTour({ root, steps, snapshot, restore, cleanup, surface: flashSurface(editor, root) });
+  return tour === "signature" ? signature : slide;
+}
+
+export async function runFlashTour(editor, tour = "slide") {
+  if (editor.touring) return;
+  const root = editor.w.root;
+  editor.touring = true;
+  const { snapshot, restore, leave } = enterFlashPractice(editor, tour);
+  const cleanup = () => { editor.touring = false; leave(); };
+  await runTour({ root, steps: flashTourSteps(editor, root, tour), snapshot, restore, cleanup, surface: flashSurface(editor, root) });
 }

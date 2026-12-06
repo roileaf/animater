@@ -109,10 +109,11 @@ export function fireReseed(lasts, { combatOf = () => null, now = 0 } = {}) {
 }
 
 // The scenes a fire round runs on: only for the active GM (nobody else writes), and only scenes with both switches on
-// (Breakable props and Fire spreads).
+// (Breakable props and Fire spreads). `activeGM` is true for every scene, or a test per scene (shell/tour-acting.mjs
+// actingGM: a tour's practice scene is its tourer's to run, and no other screen's).
 export function fireScenesOf(scenes, { activeGM = false } = {}) {
-  if (activeGM !== true) return [];
-  return (scenes ?? []).filter((s) => s?.flags?.animater?.breakableProps === true && s?.flags?.animater?.fireSpreads === true);
+  const acts = typeof activeGM === "function" ? (s) => activeGM(s) === true : () => activeGM === true;
+  return (scenes ?? []).filter((s) => s?.flags?.animater?.breakableProps === true && s?.flags?.animater?.fireSpreads === true && acts(s));
 }
 
 const centreOf = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });

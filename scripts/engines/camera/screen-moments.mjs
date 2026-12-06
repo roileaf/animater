@@ -311,7 +311,10 @@ export function momentSound(call, { random = Math.random } = {}) {
   const own = soundPath(call.sound);
   const heard = own ? null : MOMENT_SOUNDS[call.heard ?? ""] ?? null;
   const files = heard?.files ?? [];
-  const file = own ?? (files.length ? files[Math.min(files.length - 1, Math.floor(clamp(random(), 1) * files.length))] : null);
+  // The library's files sit in this module's folder, which the audio engine is given from Foundry's root (a GM's own
+  // file is already a path from there).
+  const ours = files.length ? files[Math.min(files.length - 1, Math.floor(clamp(random(), 1) * files.length))] : null;
+  const file = own ?? (ours ? `modules/animater/${ours}` : null);
   if (!file) return null;
   return {
     file,

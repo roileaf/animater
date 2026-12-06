@@ -171,7 +171,7 @@ test('wired: its shadow stays off the floors of rooms, and is not drawn at all u
 });
 
 test('wired: a token of that actor already on the scene is brought there; else one is made from its prototype', () => {
-  assert.match(main, /const placeFlyoverToken = async \(call\) => \{[\s\S]{0,900}?const waiting = here\.find\(\(t\) => t\.hidden\) \?\? here\[0\] \?\? null;[\s\S]{0,700}?await waiting\.update\(\{ \.\.\.at, hidden: false, [\s\S]{0,200}?\{ animate: false[\s\S]{0,200}?createEmbeddedDocuments\("Token", \[\{ \.\.\.\(await actor\.getTokenDocument\(\{ \.\.\.at, hidden: false/);
+  assert.match(main, /const placeFlyoverToken = async \(call\) => \{[\s\S]{0,900}?const waiting = here\.find\(\(t\) => t\.hidden\) \?\? here\[0\] \?\? null;[\s\S]{0,700}?const change = \{ \.\.\.at, hidden: false, [\s\S]{0,120}?await waiting\.update\(change, \{ animate: false, movement: displaceMovement\([\s\S]{0,200}?createEmbeddedDocuments\("Token", \[\{ \.\.\.\(await actor\.getTokenDocument\(\{ \.\.\.at, hidden: false/);
 });
 
 // Roi, 2026-11-25: "we need more of a BOOM when the creature lands, not just thud, maybe use some of the cave-in

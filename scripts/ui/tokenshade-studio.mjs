@@ -112,7 +112,7 @@ export class TokenshadeStudio {
       <div class="an-studio-use-row"><button type="button" class="an-studio-ghost" data-action="studio-canvas" ${this.w.host.previewTokenFx ? "" : "disabled"}>Preview on the canvas</button>
       <button type="button" class="an-studio-primary" data-action="studio-apply" ${this.w.host.applyTokenFx ? "" : "disabled"} title="Puts this look on the selected tokens for everyone, until you remove it">Apply to selected tokens</button>
       <button type="button" class="an-studio-ghost" data-action="studio-unapply" ${this.w.host.removeTokenFx ? "" : "disabled"} title="Takes the looks applied from here off the selected tokens">Remove</button></div></div>` : "";
-    return `<div class="an-work an-studio-work"><section class="an-library an-studio-list">
+    return `<div class="an-work an-studio-work" data-studio-page><section class="an-library an-studio-list">
   <header class="an-studio-head"><span class="an-eyebrow">TOOLS</span><h2>Tokenshade</h2><p>Animater's own shader effects: try any, change any layer, save your own, add it to an animation.</p></header>
   <div class="an-segmented an-studio-libraries" role="group" aria-label="Preset library">${tabs}</div>
   <input type="search" class="an-studio-search" data-studio="search" placeholder="Search ${esc(all.length)} presets" value="${esc(this.search)}" aria-label="Search presets">
@@ -145,10 +145,10 @@ export class TokenshadeStudio {
     const token = this.w.host.previewTokens?.()?.source, img = this.w.host.mediaURL?.("icons/svg/mystery-man.svg") ?? "icons/svg/mystery-man.svg";
     const art = token?.img ? (this.w.host.mediaURL?.(token.img) ?? token.img) : img, px = Math.round(120 * this.zoom);
     this.described = "Playing · loops";
-    return `<div class="an-work an-studio-work"><section class="an-library an-studio-list">
+    return `<div class="an-work an-studio-work" data-studio-page><section class="an-library an-studio-list">
   <header class="an-studio-head"><span class="an-eyebrow">TOOLS</span><h2>Tokenshade</h2><p>Travel looks: what a travel or projectile stage can draw itself, from its caster to its target, where no clip fits.</p></header>
   <div class="an-segmented an-studio-libraries" role="group" aria-label="Preset library">${tabs}</div>
-  <ul class="an-studio-presets"><li class="an-studio-group"><details open><summary><span>Travel looks</span><small>${Object.keys(TETHER_LABELS).length}</small></summary><ul>${rows}</ul></details></li></ul>
+  <ul class="an-studio-presets"><li class="an-studio-group"><details data-studio-group="Travel looks" open><summary><span>Travel looks</span><small>${Object.keys(TETHER_LABELS).length}</small></summary><ul>${rows}</ul></details></li></ul>
 </section>
 <section class="an-studio-stage">
   <div class="an-studio-card an-studio-preview">
@@ -164,9 +164,9 @@ export class TokenshadeStudio {
 
   // Live preview: the draft plays on the sample token, looped, restarted after each edit.
   mount() {
-    // Sections the GM opens or closes stay that way across redraws.
+    // Sections the GM opens or closes stay that way across redraws (the Travel tab's one section is always open).
     for (const el of this.w.root.querySelectorAll?.("[data-studio-group]") ?? []) {
-      if (el.dataset.watched) continue;
+      if (el.dataset.watched || this.library === TRAVEL) continue;
       el.dataset.watched = "1";
       el.addEventListener("toggle", () => { if (this.search.trim()) return; this.groupsTouched = true; if (el.open) this.openGroups.add(el.dataset.studioGroup); else this.openGroups.delete(el.dataset.studioGroup); });
     }

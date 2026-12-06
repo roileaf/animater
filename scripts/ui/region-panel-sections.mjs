@@ -33,7 +33,7 @@ const row = (label, control, hint, wide = false) => { const r = element('div', w
 // A row of buttons, one of them chosen: [value, label] options.
 const seg = (options, current, pick, label) => {
   const box = element('div', 'an-rp-seg'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', label);
-  for (const [value, text] of options) { const on = value === current, b = button(text, on ? 'an-rp-on' : '', () => { if (!on) pick(value); }); b.setAttribute('aria-pressed', String(on)); box.append(b); }
+  for (const [value, text] of options) { const on = value === current, b = button(text, on ? 'an-rp-on' : '', () => { if (!on) pick(value); }); b.setAttribute('aria-pressed', String(on)); b.setAttribute('data-value', String(value)); box.append(b); }
   return box;
 };
 // A switch, with its words beside it.
@@ -151,7 +151,7 @@ const decorSection = (c) => {
   parts.push(row('Kinds', chips, 'Which kinds this region scatters. Click one to leave it out, or to bring it back.', true));
   // This region's own brush: drag lays the kind picked from its ticked ones, Shift-drag rubs out what stands there, the
   // scattered ones too, one spot at a time.
-  if (c.brush) { const brush = element('div', 'an-rp-buttons'); brush.append(tip(button('Paint or rub out here', '', () => c.brush(doc)), 'Opens the Decorations brush on this region only. Drag on the map to paint one of its ticked kinds; Shift-drag to rub out single decorations, scattered ones too. Ctrl+Z takes a stroke back. Esc or right-click to stop.')); parts.push(brush); }
+  if (c.brush) { const brush = element('div', 'an-rp-buttons'), paint = button('Paint or rub out here', '', () => c.brush(doc)); paint.setAttribute('data-decor-brush', ''); brush.append(tip(paint, 'Opens the Decorations brush on this region only. Drag on the map to paint one of its ticked kinds; Shift-drag to rub out single decorations, scattered ones too. Ctrl+Z takes a stroke back. Esc or right-click to stop.')); parts.push(brush); }
   }
   if (lifted) parts.push(element('div', 'an-rp-note', `${lifted} ${lifted === 1 ? 'thing lifted from the map stands' : 'things lifted from the map stand'} here: Decorations can break covers ${lifted === 1 ? 'it' : 'them'} too.`));
   parts.push(toggle('Decorations can break', decor?.canBreak === true, (now) => act({ decor: { canBreak: now } }), (lifted ? 'A thing lifted from the map breaks as wood unless Material says otherwise, a bush or a tree by burning; one given a material of its own (the brush\'s Breaks, or its Tile configuration) keeps it, and the scene\'s Repair mends it. ' : '') + 'Crates, barrels, crystals, bushes, ferns, spiky plants, reeds, cobwebs, stalagmites and rock columns here break like breakable props, and so do town and dungeon things: sacks, urns, carts, fences, benches, tables, market stalls, braziers, candles, street lamps, gravestones, coffins and more, and indoor and water things: bookshelves, beds, desks, chests, thrones, statues, altars, potted plants, rugs, bathtubs, rowboats, mooring posts and cattails. They break from area damage, missed swings beside the target, shoves and blasts. Needs the scene\'s Breakable props on.'));
@@ -163,7 +163,8 @@ const decorSection = (c) => {
   // (A lifted thing is a tile: the scene's own Repair mends it, so a region with nothing else has no button.)
   if (c.repairDecor && ((on && decor.canBreak === true) || own.decorBroken?.length > 0)) {
     const buttons = element('div', 'an-rp-buttons');
-    buttons.append(tip(button('Repair decorations', '', () => c.repairDecor(doc)), 'Put back every broken decoration in this region.'));
+    const mend = button('Repair decorations', '', () => c.repairDecor(doc)); mend.setAttribute('data-decor-repair', '');
+    buttons.append(tip(mend, 'Put back every broken decoration in this region.'));
     parts.push(buttons);
   }
   return parts;
@@ -305,7 +306,7 @@ export const SECTIONS = {
     // control here would be thrown away: the section says so instead of offering a step to pick or hide.
     if (thinIceOn(own)) return [element('div', 'an-rp-note', 'Thin ice sets this region\'s step: it is frozen over whatever the weather. Turn Thin ice off under Water to pick steps here.')];
     const menu = stepMenu(own, floor), chips = element('div', 'an-rp-steps');
-    menu.steps.forEach((name, i) => chips.append(button(name, i === menu.current ? 'an-rp-on' : '', () => act(changeStep(own, floor, i, c.at)))));
+    menu.steps.forEach((name, i) => { const chip = button(name, i === menu.current ? 'an-rp-on' : '', () => act(changeStep(own, floor, i, c.at))); chip.setAttribute('data-step', String(i)); chips.append(chip); });
     const parts = [tip(chips, menu.walks ? `This step walks as ${menu.walks}: its footsteps, sounds and prints.` : '')];
     // The water's current while this step shows (not how fast the steps change): the river's, or its own.
     if (menu.ownSpeed !== null) parts.push(row('Current here', seg(STEP_SPEEDS, menu.ownSpeed, (v) => act(setStepSpeed(own, floor, v)), 'Current here'), 'How fast the water runs while this step shows. As the river: the Current set under Water.', true));
@@ -326,7 +327,7 @@ export const SECTIONS = {
       const set = (to) => { if (c.saving?.()) return; const next = Math.max(0, Math.min(most, to)); if (next !== n) act({ regionAnimals: { ...now, [k]: String(next) } }); };
       const b = button('', n ? 'an-rp-animal an-rp-on' : 'an-rp-animal', () => set(n + 1));
       b.addEventListener('contextmenu', (e) => { e.preventDefault(); set(n - 1); });
-      b.setAttribute('aria-label', `${label}: ${n}`); tip(b, `${n === 0 ? 'None' : n}. Click for one more, right-click for one fewer.`);
+      b.setAttribute('aria-label', `${label}: ${n}`); b.setAttribute('data-animal', k); tip(b, `${n === 0 ? 'None' : n}. Click for one more, right-click for one fewer.`);
       b.append(icon(ANIMAL_ICONS[k] ?? 'fa-paw'), element('span', '', label), element('div', 'an-rp-count', String(n)));
       return b;
     };
@@ -344,7 +345,7 @@ export const SECTIONS = {
     const named = KEEP_OUT.filter(([k]) => keeps(k)).map(([, label]) => label.toLowerCase());
     parts.push(...c.more('keep', `Keep out: ${named.length ? named.join(', ') : 'none'}`, () => {
       const chips = element('div', 'an-rp-chips');
-      for (const [k, label] of KEEP_OUT) { const on = keeps(k), b = button(label, on ? 'an-rp-on' : '', () => act({ keepOut: { ...kept, [k]: !on } })); b.setAttribute('aria-pressed', String(on)); chips.append(b); }
+      for (const [k, label] of KEEP_OUT) { const on = keeps(k), b = button(label, on ? 'an-rp-on' : '', () => act({ keepOut: { ...kept, [k]: !on } })); b.setAttribute('aria-pressed', String(on)); b.setAttribute('data-keep-out', k); chips.append(b); }
       return [tip(chips, 'The creatures picked never come in here: a sealed room, a shrine, a garden. High fliers go round it.')];
     }));
     return parts;
