@@ -116,8 +116,8 @@ test('with every module active, each row is toggled through ctx.set and restored
     }
     assert.equal(w.direct.length, 0, '0 direct writes');
     assert.deepEqual(w.world, []);
-    // The sun demo: evening, then midday.
-    assert.deepEqual(w.clocks, [{ hour: 19 }, { hour: 13 }]);
+    // The sun demo: morning, midday, evening and dusk, then midday again.
+    assert.deepEqual(w.clocks, [{ hour: 8 }, { hour: 13 }, { hour: 18 }, { hour: 20 }, { hour: 13 }]);
     assert.deepEqual(w.opened, ['combat', 'light', 'automation', 'automation', ...ROWS.map(() => 'integrations')]);
     const points = w.did.filter(([n]) => n === 'moveTo');
     assert.ok(points.length >= 9, 'the hand points at every row');

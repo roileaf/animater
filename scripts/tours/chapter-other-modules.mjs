@@ -13,7 +13,7 @@
 //  - the Automated Animations and Trigger Animations rows decide which module animates an item use, which depends on
 //    each module's own configuration.
 // When active, each row is shown on the open tab and toggled and restored through ctx.set.
-import { point, SETTINGS, settingsAside, lookAt, onPractice } from "./tour-kit.mjs";
+import { point, SETTINGS, settingsAside, fieldBeside, settingsEdge, onPractice } from "./tour-kit.mjs";
 import { tourSequence } from "../shell/tour-local.mjs";
 import { demoKit, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
@@ -26,16 +26,20 @@ const ARIA = Object.freeze({ x: 1050, y: 850 });
 // The JB2A animations the show tries, in order: the first one the database knows plays.
 const KEYS = Object.freeze(["jb2a.explosion.01.orange", "jb2a.impact.004.orange", "jb2a.misty_step.01.blue"]);
 
+// The calendar step's day: [hour, how long it is held].
+const SUN_DAY = Object.freeze([[8, 1400], [13, 1400], [18, 1400], [20, 1600], [13, 900]]);
+
 // ---- what each step needs (active(id) comes from chapterSteps)
 const SEQUENCER_JB2A = (active) => active("sequencer") && (active("JB2A_DnD5e") || active("jb2a_patreon"));
 const CALENDAR = (active) => active("calendaria") || active("foundryvtt-simple-calendar-reborn");
 const PF2E_COMBATER = (active) => active("pf2e-combater") && globalThis.game?.system?.id === "pf2e";
 
-// Every step starts a new turn and puts the camera on Aria. False off the practice scene.
+// Every step starts a new turn and frames the two practice tokens in the open map (at the zoom that fits them: Aria
+// alone at the GM's zoom was a far-off speck, seen live). False off the practice scene.
 async function stage(ctx) {
   kit.begin(ctx);
   if (!onPractice(ctx)) return false;
-  await lookAt(ctx, ARIA, { ms: 400 });
+  await fieldBeside(ctx, settingsEdge(), { ms: 400 });
   return true;
 }
 // A show or setup step: staged, then `look(hand, ctx)`. Off the practice scene the caption still gets its moment.
@@ -66,7 +70,7 @@ const row = (key) => ({
 // ---- the chapter
 const STEPS = [
   step("show", "Where Sequencer and JB2A are on, Animater's catalogs play their animations through them.",
-    SEQUENCER_JB2A, "Animater's catalogs play through Sequencer with JB2A's animations; turn both on to see this.",
+    SEQUENCER_JB2A, "Turn both on in Manage Modules to see it.",
     async (hand) => {
       const file = known();
       if (!file) return hand.pause(2500);
@@ -87,11 +91,10 @@ const STEPS = [
     }),
   step("setup", "A calendar module moves the sun across the day.", CALENDAR, "With Calendaria or Simple Calendar Reborn on, Animater's sun and seasons follow its calendar.",
     async (hand, ctx) => {
+      // The day walked through on the open field (morning, midday, evening, dusk), each held long enough to see the
+      // light and the shadows move (seen live: one evening flash, then the settings window).
       await onField(async () => {
-        ctx.clock({ hour: 19 });
-        await hand.pause(1800);
-        ctx.clock({ hour: 13 });
-        await hand.pause(1200);
+        for (const [hour, ms] of SUN_DAY) { ctx.clock({ hour }); await hand.pause(ms); }
       });
       await settingsAside(ctx, "light");
       await point(hand, '[data-menu="sunMenu"]');
