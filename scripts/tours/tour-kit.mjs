@@ -12,6 +12,9 @@ import { PRACTICE_FLAG, PRACTICE_OWNER, PRACTICE_TOKENS } from "../shell/cutscen
 import { rememberedChoices, restoreChoices } from "../ui/decor-brush-bar.mjs";
 import { hpPath, hpState } from "../systems/hp-state.mjs";
 import { defeatedStatusId } from "../engines/playback/defeated-look.mjs";
+import { houseFrom, planDocuments } from "../engines/mapbuild/map-plan.mjs";
+import { windowSenses } from "../engines/motion/window-state.mjs";
+import { WALL_THICK } from "../engines/motion/wall-paint.mjs";
 
 export const doc = () => globalThis.document;
 export const read = (key) => { try { return globalThis.game?.settings?.get?.(ID, key); } catch { return undefined; } };
@@ -587,11 +590,13 @@ export async function practiceRegion(ctx, name, data) {
   const [made] = (await ctx.scene?.createEmbeddedDocuments?.("Region", [{ name, ...data }])) ?? [];
   return made ?? null;
 }
-// The tour's one wall on the practice scene (c is [x0, y0, x1, y1]), made once.
-export async function practiceWall(ctx, c) {
+// The tour's one wall on the practice scene (c is [x0, y0, x1, y1]), made once: a painted wall of `material` (dressed
+// stone unless said), since a wall with no material draws nothing on the token layer and the demo would show only
+// what it does to the sound or the light, not the wall doing it.
+export async function practiceWall(ctx, c, { material = "dressed" } = {}) {
   const found = [...(ctx.scene?.walls ?? [])].find((w) => w.flags?.[ID]?.tourWall === true);
   if (found) return found;
-  const [made] = (await ctx.scene?.createEmbeddedDocuments?.("Wall", [{ c, flags: { [ID]: { tourWall: true } } }])) ?? [];
+  const [made] = (await ctx.scene?.createEmbeddedDocuments?.("Wall", [{ c, flags: { [ID]: { tourWall: true, material, age: 0, thick: WALL_THICK } } }])) ?? [];
   return made ?? null;
 }
 // The practice scene's embedded documents of a type (a Wall, an AmbientLight, a Tile...), as a list.
@@ -611,30 +616,112 @@ export async function piece(ctx, type, tag, data) {
   const tagged = data.map((d) => ({ ...d, flags: { ...d.flags, [ID]: { ...d.flags?.[ID], tourPiece: tag } } }));
   return (await scene.createEmbeddedDocuments?.(type, tagged)) ?? [];
 }
-// A room of practice walls round the box { x, y, w, h }, made once by its tag: `door` puts a door in the middle of the
-// south wall, `window: "glass"` a glass pane (stops movement, lets light and sight through: a window to the sun's
-// shafts and the room's glow) in the middle of the east wall, and `roof` lays a region over it that keeps the weather
-// out (a roof, to the sun's window light and the night's window glow). Returns { walls, region } (region null without
-// a roof).
-export async function room(ctx, tag, { x, y, w, h }, { door = false, window = null, roof = false } = {}) {
-  const [x1, y1] = [x + w, y + h];
-  // A side from a to b along one axis, with an opening of `gap` in its middle made of `fill` (a door or a pane).
-  const side = (a, b, gap, fill) => {
-    if (!gap) return [{ c: [...a, ...b] }];
-    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], along = a[0] === b[0] ? [0, 1] : [1, 0], dir = Math.sign((b[0] - a[0]) + (b[1] - a[1]));
-    const p = mid.map((v, i) => v - along[i] * dir * gap / 2), q = mid.map((v, i) => v + along[i] * dir * gap / 2);
-    return [{ c: [...a, ...p] }, { c: [...p, ...q], ...fill }, { c: [...q, ...b] }];
-  };
-  const walls = await piece(ctx, "Wall", tag, [
-    ...side([x, y], [x1, y]),
-    ...side([x1, y], [x1, y1], window === "glass" ? Math.min(100, h / 3) : 0, { light: 0, sight: 0, move: 20, sound: 20 }),
-    ...side([x1, y1], [x, y1], door ? Math.min(100, w / 3) : 0, { door: 1 }),
-    ...side([x, y1], [x, y]),
-  ]);
-  const [region = null] = roof
-    ? await piece(ctx, "Region", `${tag}-roof`, [{ name: "Practice roof", shapes: [{ type: "rectangle", x, y, width: w, height: h }], behaviors: [{ name: "Roof", type: "suppressWeather" }] }])
-    : [];
-  return { walls, region };
+// ---- the tour's buildings: closed, painted, roofed, built as the Map painting bar's one-drag house builds one
+// (shell/map-painting.mjs houseLay: engines/mapbuild/map-plan.mjs houseFrom, then planDocuments with nothing marked as
+// built). Bare walls draw nothing on the token layer, so a room made of them was a door icon standing in grass and a
+// shadow with no wall; and with no roof region the smoke found no room to fill.
+const SIDE_ROLES = Object.freeze(["n", "e", "s", "w"]);
+const sideLength = (side, box) => (side === "n" || side === "s" ? box.w : box.h);
+// A door or a window asked for as { side, at, size, kind }, made into the opening planDocuments takes: `at` is pixels
+// from the side's west or north end to where the opening starts (the way the map reads), turned here into planDocuments'
+// own count, clockwise from the side's first corner (so the south and west sides are counted from their other end).
+// `size` a square wide unless said, never more than a third of the side; with no `at`, in the middle. Null: none.
+export function openingOn(box, spec, { grid = 100, side: usual = "s" } = {}) {
+  if (!spec) return null;
+  const want = spec === true ? {} : typeof spec === "string" ? { kind: spec } : spec;
+  const side = SIDE_ROLES.includes(want.side) ? want.side : usual, len = sideLength(side, box);
+  const size = Math.max(1, Math.min(Number(want.size) > 0 ? Number(want.size) : grid, len / 3));
+  const at = Math.max(0, Math.min(len - size, Number.isFinite(Number(want.at)) && want.at !== null ? Number(want.at) : (len - size) / 2));
+  const from = side === "n" || side === "e" ? at : len - at - size;
+  const kind = want.kind === "glass" ? "glassWindow" : typeof want.kind === "string" && want.kind ? want.kind : null;
+  return { side, from: Math.round(from), to: Math.round(from + size), ...(kind ? { kind } : {}) };
+}
+// The building planDocuments makes for a practice box (pure): houseFrom's house of `material`, with only the door and the
+// window asked for (houseFrom lets a window into every side long enough), its roof or none, and its id the tag's, so
+// the roof it lays is found again by that id. Null when the box is under a square either way.
+export function practiceHouse(box, tag, { grid = 100, material = "timber", age = 0, door = true, window = null, roof = true, name = "Practice building" } = {}) {
+  const house = houseFrom(box, { grid, material, age, id: `tour-${tag}` });
+  if (!house) return null;
+  const d = openingOn(box, door, { grid, side: "s" }), w = openingOn(box, window, { grid, side: "e" });
+  return { ...house, name, doors: d ? [d] : [], windows: w ? [w] : [], roof: roof ? (roof === true ? {} : roof) : false };
+}
+// Which part of a building a wall is (pure): "door" or "window" for its openings, else the side of the box it runs along
+// ("n", "e", "s", "w"). A breach's split-off piece lies on the same side, so it is the same part.
+export function wallRole(c, own, box) {
+  if (own?.door) return "door";
+  if (own?.window) return "window";
+  const [x0, y0, x1, y1] = c ?? [];
+  if (x0 === x1) return x0 <= box.x ? "w" : "e";
+  if (y0 === y1) return y0 <= box.y ? "n" : "s";
+  return null;
+}
+// The roofs list with a tour building's roof in it (pure): its own (same id) replaced where it differs, else added.
+// Null when it is there already as it is, so a stage run again (Back, Replay) writes nothing and never stacks a second.
+export function withRoof(roofs, roof) {
+  const list = Array.isArray(roofs) ? roofs : [];
+  const at = list.findIndex((r) => r?.id === roof.id);
+  if (at < 0) return [...list, roof];
+  if (JSON.stringify(list[at]) === JSON.stringify(roof)) return null;
+  return list.map((r, i) => (i === at ? roof : r));
+}
+// The square to stand on inside a box, its top left corner (pure): the one holding the box's middle, so a token there is
+// clear of the walls and under the roof.
+export const insideSpot = (box, grid = 100) => ({ x: box.x + Math.max(0, Math.floor(box.w / 2 / grid)) * grid, y: box.y + Math.max(0, Math.floor(box.h / 2 / grid)) * grid });
+const gridOf = (ctx) => ctx?.scene?.grid?.size ?? globalThis.canvas?.dimensions?.size ?? 100;
+
+// A closed painted building on the practice scene round the box { x, y, w, h } (scene pixels), made once by its tag:
+// walls of `material` (one of map painting's wall materials: timber, dressed, brick...), a painted door
+// (`door`: true for the middle of the south side, false for none, or { side, at, size, kind } as openingOn takes it), a
+// painted window (`window`: true, "glass", or { side, at, size, kind }; none unless asked), the floor that goes with
+// the material (`floor`, on with a roof), a painted roof in the scene's flags.animater.roofs, and over it the
+// "Practice roof" region with Suppress Weather, which is what makes it indoors to the smoke and the weather (a painted
+// roof alone is not: shell/smoke.mjs counts only that behaviour, engines/regions/image-plane.mjs indoorPolygonsOf).
+// `roof: false` leaves both out. `flags` merges more into a part's flags.animater: { door: { breakWall: {...} },
+// window: {...}, w: {...} } (a side by its letter). Each wall is a tour piece tagged `pieceOf(part)` (the tag itself
+// unless said), found again by it on a later stage: a part already there is never made twice, and the roof is
+// written only when it is not there as it is. All of it goes with the practice scene (the roof is the scene's own flag).
+// Returns { walls (in order round the box), parts: { part: [wall] }, region, floor, roof, box }; null without a scene
+// or with a box under a square.
+export async function practiceBuilding(ctx, tag, box, { material = "timber", age = 0, door = true, window = null, roof = true, floor = roof !== false, flags = {}, pieceOf = null } = {}) {
+  const scene = ctx?.scene;
+  if (!scene) return null;
+  const grid = gridOf(ctx), at = { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.w), h: Math.round(box.h) };
+  const house = practiceHouse(at, tag, { grid, material, age, door, window, roof });
+  if (!house) return null;
+  const plan = planDocuments({ buildings: [{ ...house, floor: floor ? house.floor : null }] }, { grid, mark: false });
+  const tagOf = (part) => (pieceOf ? pieceOf(part) : tag);
+  // Each wall as planned, with what its part adds: a window's own senses on the wall too (glass lets light and sight
+  // through while shut), and the caller's flags.
+  const planned = plan.walls.map((data) => {
+    const own = data.flags[ID], part = wallRole(data.c, own, at);
+    const senses = part === "window" ? { ...windowSenses(own.window, false), move: 20 } : {};
+    return { part, piece: tagOf(part), data: { ...data, ...senses, flags: { [ID]: { ...own, ...(flags[part] ?? {}), tourPiece: tagOf(part) } } } };
+  });
+  const tags = [...new Set(planned.map((p) => p.piece))];
+  const there = embedded(scene, "Wall").filter((d) => tags.includes(d?.flags?.[ID]?.tourPiece));
+  const missing = planned.filter((p) => !there.some((d) => d.flags[ID].tourPiece === p.piece));
+  const made = missing.length ? ((await scene.createEmbeddedDocuments?.("Wall", missing.map((p) => p.data))) ?? []) : [];
+  const walls = [...there, ...made].sort((a, b) => tags.indexOf(a.flags?.[ID]?.tourPiece) - tags.indexOf(b.flags?.[ID]?.tourPiece));
+  const parts = {};
+  for (const d of walls) (parts[wallRole(d.c, d.flags?.[ID], at) ?? "other"] ??= []).push(d);
+  const [floorDoc = null] = floor && plan.regions.length ? await piece(ctx, "Region", `${tag}-floor`, plan.regions) : [];
+  const [region = null] = roof !== false ? await piece(ctx, "Region", `${tag}-roof`, [{ name: "Practice roof", shapes: [{ type: "rectangle", x: at.x, y: at.y, width: at.w, height: at.h }], behaviors: [{ name: "Roof", type: "suppressWeather" }] }]) : [];
+  const painted = plan.roofs[0] ?? null;
+  if (painted) {
+    const list = withRoof(scene.flags?.[ID]?.roofs, painted);
+    if (list) await scene.update?.({ [`flags.${ID}.roofs`]: list });
+  }
+  return { walls, parts, region, floor: floorDoc, roof: painted, box: at };
+}
+// A room of practice walls round the box { x, y, w, h }, made once by its tag, as a practice building (practiceBuilding:
+// painted walls of `material`, timber unless said): `door` puts a door in the middle of the south wall, `window: "glass"`
+// a glass pane (stops movement, lets light and sight through: a window to the sun's shafts and the room's glow) in the
+// middle of the east wall, and `roof` lays a painted roof over it and a region that keeps the weather out (a roof, to
+// the sun's window light and the night's window glow). Every wall is tagged `tag`. Returns { walls, region } (region null
+// without a roof).
+export async function room(ctx, tag, box, { door = false, window = null, roof = false, material = "timber" } = {}) {
+  const built = await practiceBuilding(ctx, tag, box, { material, door, window: window === "glass" ? { kind: "glass" } : window, roof });
+  return { walls: built?.walls ?? [], region: built?.region ?? null };
 }
 // The breakables room (chapter 26, and the fire chapter after it), in squares counted from the scene rectangle: 8 across
 // and 6 down, two squares and more clear of Aria (square 7, 6) and Brute (square 12, 6). The door is the square of the
@@ -645,29 +732,53 @@ function corner(col, row) {
   const p = spot(col, row), half = (globalThis.canvas?.dimensions?.size ?? 100) / 2;
   return [p.x - half, p.y - half];
 }
-// The room's walls on the square edges, each made once by its key (Back and Replay find them again): `room-n`, `room-e`
-// and `room-s` plain (the east and south ones in two pieces round their opening), `window` a breakable glass pane (light
-// and sight pass), `door` a wooden door, `room-w` a breakable wooden wall. { key: wall } (the original, not the piece a
-// breach split off it).
-export async function practiceRoom(ctx) {
-  const { left, top, right, bottom, door, window: pane } = PRACTICE_ROOM;
+// The practice room's box in scene pixels, { x, y, w, h }.
+export function practiceRoomBox() {
+  const { left, top, right, bottom } = PRACTICE_ROOM;
   const [x0, y0] = corner(left, top), [x1, y1] = corner(right, bottom);
-  const [xd0] = corner(door, bottom), [xd1] = corner(door + 1, bottom), [, yw0] = corner(right, pane), [, yw1] = corner(right, pane + 1);
-  const breaks = (own) => ({ flags: { [ID]: { breakWall: own } } });
-  const parts = [
-    ["room-n", [{ c: [x0, y0, x1, y0] }]],
-    ["room-e", [{ c: [x1, y0, x1, yw0] }, { c: [x1, yw1, x1, y1] }]],
-    ["window", [{ c: [x1, yw0, x1, yw1], light: 0, sight: 0, move: 20, sound: 20, ...breaks({ window: "yes", windowMaterial: "glass" }) }]],
-    ["room-s", [{ c: [x1, y1, xd1, y1] }, { c: [xd0, y1, x0, y1] }]],
-    ["door", [{ c: [xd0, y1, xd1, y1], door: 1, ...breaks({ material: "wood" }) }]],
-    ["room-w", [{ c: [x0, y1, x0, y0], ...breaks({ wall: "yes", wallMaterial: "wood" }) }]],
-  ];
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+// The parts of the practice room each wall is tagged by: the keys the breakables and fire chapters know them by.
+const ROOM_PIECES = Object.freeze({ n: "room-n", e: "room-e", s: "room-s", w: "room-w", door: "door", window: "window" });
+// The practice room as a closed timber building with its roof (practiceBuilding), its walls on the square edges, each
+// part made once by its key (Back and Replay find them again): `room-n`, `room-e` and `room-s` plain (the east and
+// south ones in two pieces round their opening), `window` a breakable glass pane (light and sight pass), `door` a
+// wooden door, `room-w` a breakable wooden wall. Its roof hides what is inside from outside, as a building's does in
+// play: insideView stands a token in it for a step that shows the inside. `roof: false` builds it open to the sky.
+// { key: wall } (the original, not the piece a breach split off it).
+export async function practiceRoom(ctx, { roof = true } = {}) {
+  const { left, top, door, window: pane } = PRACTICE_ROOM, grid = globalThis.canvas?.dimensions?.size ?? 100;
+  const built = await practiceBuilding(ctx, "room", practiceRoomBox(), {
+    material: "timber", roof,
+    door: { side: "s", at: (door - left) * grid, size: grid },
+    window: { side: "e", at: (pane - top) * grid, size: grid, kind: "glass" },
+    flags: { door: { breakWall: { material: "wood" } }, window: { breakWall: { window: "yes", windowMaterial: "glass" } }, w: { breakWall: { wall: "yes", wallMaterial: "wood" } } },
+    pieceOf: (part) => ROOM_PIECES[part] ?? "room",
+  });
   const walls = {};
-  for (const [key, data] of parts) {
-    const docs = await piece(ctx, "Wall", key, data);
+  for (const [part, key] of Object.entries(ROOM_PIECES)) {
+    const docs = built?.parts?.[part] ?? [];
     walls[key] = docs.find((d) => !d?.flags?.[ID]?.breakWall?.breachOf) ?? docs[0] ?? null;
   }
   return walls;
+}
+// A step that shows a building's inside: a practice token (Aria unless `name` says) stood on the square in its middle
+// (insideSpot, or `at`, scene pixels of a square's top left) and taken hold of, so its painted roof fades as it does in
+// play when the creature you hold stands under it (shell/painted-buildings.mjs covering: the roof answers the token
+// you have selected). `place` is a building from practiceBuilding, or a box { x, y, w, h }. With `hand`, a pause after
+// the walk. Returns release(): lets go of the token, so the roof comes back for a step that shows the outside; with
+// { back: true } it also walks back where it stood. Null when there is no such token.
+export async function insideView(ctx, place, { name = "Aria", at = null, hand = null, ms = 800 } = {}) {
+  const doc = tokenNamed(ctx, name), box = place?.box ?? place;
+  if (!doc || !box) return null;
+  const was = { x: doc.x, y: doc.y }, to = at ?? insideSpot(box, gridOf(ctx));
+  if (doc.x !== to.x || doc.y !== to.y) await doc.update({ x: to.x, y: to.y });
+  if (hand) await hand.pause(ms);
+  selectOnly(doc);
+  return async ({ back = false } = {}) => {
+    try { doc.object?.release?.(); } catch { /* not on the canvas */ }
+    if (back && (doc.x !== was.x || doc.y !== was.y)) await doc.update(was);
+  };
 }
 // A prop tile on the practice scene, made once by its key: `square` [col, row] its top left, `size` [w, h] in squares,
 // `prop` its flags.animater.prop (the material always set: the picture's file name only guesses).

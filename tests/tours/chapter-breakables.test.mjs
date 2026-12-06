@@ -333,7 +333,8 @@ test("the stage takes the Decorations brush strokes off the field, keeping tour 
       { name: "The GM's weather", flags: { animater: { weather: 'rain' } } },
     ]);
     await BREAKABLES_STEPS[0].show(w.hand, w.ctx);
-    assert.deepEqual(w.scene.regions.map((r) => r.name).sort(), ['Animater practice meadow', "The GM's weather"]);
+    // (Besides them, the practice room's own floor and roof regions, made by the stage: tour pieces too.)
+    assert.deepEqual(w.scene.regions.map((r) => r.name).sort(), ['Animater practice meadow', 'Practice building floor', 'Practice roof', "The GM's weather"]);
     assert.equal(w.deleted.length, 1);
   } finally { w.restore(); }
 });

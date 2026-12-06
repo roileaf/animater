@@ -666,6 +666,7 @@ test('practiceWall and practiceRegion are made once', async () => {
     assert.equal(await practiceWall(w.ctx, c), wall);
     assert.deepEqual(wall.c, c);
     assert.equal(wall.flags.animater.tourWall, true);
+    assert.equal(wall.flags.animater.material, 'dressed', 'a painted wall: one with no material draws nothing on the token layer');
     const region = await practiceRegion(w.ctx, 'Animater practice pool', { shapes: [] });
     assert.equal(await practiceRegion(w.ctx, 'Animater practice pool', { shapes: [] }), region);
     assert.deepEqual(w.made.map(([t]) => t), ['Wall', 'Region']);
@@ -859,6 +860,13 @@ test('room makes four walls, a door, a glass window and a roof region once', asy
     assert.equal(glass.length, 1, 'one glass window');
     assert.ok(glass[0].c[0] === 2300 && glass[0].c[2] === 2300, 'on the east wall');
     assert.equal(first.region.behaviors[0].type, 'suppressWeather', 'the roof keeps the weather out');
+    // A painted building, as the Map painting bar's one-drag house: every wall of a material, a painted door and window,
+    // and its roof in the scene's roofs.
+    assert.ok(walls.every((d) => d.flags.animater.material === 'timber'), 'painted timber walls');
+    assert.ok(doors[0].flags.animater.door, 'a painted door');
+    assert.equal(glass[0].flags.animater.window, 'glassWindow', 'a painted glass window');
+    assert.deepEqual(w.scene.flags.animater.roofs.map((r) => r.id), ['tour-house']);
+    assert.deepEqual([w.scene.flags.animater.roofs[0].x, w.scene.flags.animater.roofs[0].w], [1700, 600]);
     assert.deepEqual(first.region.shapes[0], { type: 'rectangle', x: 1700, y: 400, width: 600, height: 400 });
     // Again, as Back or Replay: the same ones, nothing more made.
     const count = w.made.length;
@@ -866,11 +874,13 @@ test('room makes four walls, a door, a glass window and a roof region once', asy
     assert.deepEqual(again.walls, walls);
     assert.equal(again.region, first.region);
     assert.equal(w.made.length, count, 'made once');
+    assert.equal(w.scene.flags.animater.roofs.length, 1, 'the roof found again, not laid twice');
     // No door, window or roof: four plain walls and no region.
     const plain = await room(w.ctx, 'shed', { x: 0, y: 0, w: 100, h: 100 });
     assert.equal(plain.walls.length, 4);
     assert.ok(plain.walls.every((d) => d.door === undefined && d.light === undefined));
     assert.equal(plain.region, null);
+    assert.equal(w.scene.flags.animater.roofs.length, 1, 'no roof without one asked for');
   } finally { w.restore(); }
 });
 
@@ -1468,6 +1478,16 @@ test('practiceRoom makes its walls once per key, with the door, the glass window
     assert.equal(a.door.flags.animater.breakWall.material, 'wood');
     assert.deepEqual(a.window.flags.animater.breakWall, { window: 'yes', windowMaterial: 'glass' });
     assert.deepEqual(a['room-w'].flags.animater.breakWall, { wall: 'yes', wallMaterial: 'wood' });
+    // A closed painted building with its roof: painted timber walls, a painted wooden door and glass window, a roof in
+    // the scene's roofs (once, however often the stage runs) and the Suppress Weather region the smoke counts as indoors.
+    assert.ok(w.scene.walls.every((d) => d.flags.animater.material === 'timber'), 'every wall painted');
+    assert.equal(typeof a.door.flags.animater.door, 'string', 'a painted door');
+    assert.equal(a.window.flags.animater.window, 'glassWindow');
+    assert.deepEqual([a.window.light, a.window.sight], [0, 0], 'light and sight through the glass');
+    assert.deepEqual(w.scene.flags.animater.roofs.map((r) => r.id), ['tour-room'], 'one roof after two stages');
+    const roofRegion = w.scene.regions.find((r) => r.flags?.animater?.tourPiece === 'room-roof');
+    assert.equal(roofRegion?.behaviors?.[0]?.type, 'suppressWeather');
+    assert.equal(w.scene.regions.filter((r) => r.flags?.animater?.tourPiece === 'room-roof').length, 1);
     const { left, top, right } = PRACTICE_ROOM;
     assert.deepEqual(a['room-n'].c, [300 + left * 100, 200 + top * 100, 300 + right * 100, 200 + top * 100]);
     for (const d of w.scene.walls) for (const v of d.c) assert.equal(v % 100, 0, 'on the square edges');

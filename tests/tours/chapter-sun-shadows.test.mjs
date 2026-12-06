@@ -125,8 +125,8 @@ test('pieces are made once across two runs', async () => {
     assert.equal(w.tile('roof').flags.animater.sunlight, 'roof');
     assert.equal(w.tile('roof').texture.src, 'icons/svg/house.svg');
     const regions = w.scene.regions.map((r) => r.flags?.animater?.tourPiece).sort();
-    assert.deepEqual(regions, ['house-roof', 'pond', 'sand']);
-    assert.equal(count('Region'), 3);
+    assert.deepEqual(regions, ['house-floor', 'house-roof', 'pond', 'sand'], 'the house is a painted building: its floor and its roof region');
+    assert.equal(count('Region'), 4);
     const pond = w.scene.regions.find((r) => r.flags.animater.tourPiece === 'pond');
     assert.equal(pond.shapes[0].type, 'ellipse');
     assert.equal(pond.flags.animater.waterKind, 'still');
