@@ -13,6 +13,7 @@ test('the practice scene: hidden from players and the navigation, flagged as pra
   assert.equal(d.grid.size, 100);
   assert.ok(d.width >= 3000 && d.height >= 1800, 'room for the walk, the camera and the launch');
   assert.equal(d.background, undefined, 'no map picture: nothing of the GM\'s');
+  assert.equal(d.flags.animater.floorTextures, 'on', 'a bare map: its regions paint their floors');
 });
 
 test('the made-up tokens: Aria and Brute, no actor, A then B by name', () => {

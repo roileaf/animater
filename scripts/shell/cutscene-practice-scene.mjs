@@ -23,7 +23,10 @@ export function practiceSceneData(owner) {
     tokenVision: false,
     fog: { exploration: false },
     environment: { darknessLevel: 0, globalLight: { enabled: true } },
-    flags: { [ID]: { [PRACTICE_FLAG]: true, [PRACTICE_OWNER]: owner } },
+    // A bare field, so its regions paint their floors (Scene and sky's "Regions paint their floors: Yes, for a bare
+    // map"): without it every practice pond, sand patch and stage top shows as a plain fill and a chapter about ground
+    // or water shows nothing of either.
+    flags: { [ID]: { [PRACTICE_FLAG]: true, [PRACTICE_OWNER]: owner, floorTextures: "on" } },
   };
 }
 
