@@ -7,7 +7,7 @@
 // on. The window shares its id with the first-login prompt: a GM's own window already open when the tour began (hidden
 // by tour-hold.mjs) is never replaced by a second one, clicked into or closed, so those steps then only point.
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, SETTINGS, settingsAside, offAndOn, closeApp, appOpen, onCanvas } from "./tour-kit.mjs";
+import { here, waitFor, point, SETTINGS, settingsAside, offAndOn, closeApp, appOpen, onCanvas, fieldBeside, cleanFloor } from "./tour-kit.mjs";
 
 const IMM_ID = `${ID}-immersion`;
 const IMM = `#${IMM_ID}`;
@@ -75,14 +75,20 @@ async function demo(hand, ctx, id, ms = 2600) {
 // Several examples in a row, on a field the other windows (the workspace, the settings) no longer cover: only the
 // immersion window stays up.
 // The examples play in the middle of the view, so this play's own window moves to the right edge (the GM's own is
-// never moved).
+// never moved), and the camera frames the practice tokens in the open map left of it (seen live: the examples played
+// where the camera was, half under the window, the animals tiny specks).
 async function demos(hand, ctx, ids) {
   const ours = ourWindow(ctx);
+  const w = globalThis.innerWidth ?? 1600;
+  let left = w;
   try {
-    const w = ours?.element?.getBoundingClientRect?.().width ?? 0;
-    if (ours && w) ours.setPosition?.({ left: Math.max(0, (globalThis.innerWidth ?? 1600) - w - 70) });
+    const width = ours?.element?.getBoundingClientRect?.().width ?? 0;
+    if (ours && width) { left = Math.max(0, w - width - 70); ours.setPosition?.({ left }); }
   } catch { /* where it is */ }
-  await onCanvas(async () => { for (const id of ids) await demo(hand, ctx, id); }, { keep: [appById(IMM_ID)].filter(Boolean) });
+  await onCanvas(async () => {
+    await fieldBeside(ctx, left);
+    for (const id of ids) await demo(hand, ctx, id);
+  }, { keep: [appById(IMM_ID)].filter(Boolean) });
 }
 // A feature opened by its name and its switch for this scene set (window state until Save).
 async function sceneSwitch(hand, ctx, id, value, ms) {
@@ -97,7 +103,10 @@ async function sceneSwitch(hand, ctx, id, value, ms) {
   } finally { stopExample(ctx); }
 }
 
-const step = (kind, say, show) => ({ kind, say, show });
+// Every step starts on a clean floor: the blood and footprints an example left (the feet and blood examples mark the
+// floor) cleared from this screen (seen live: a splatter from the examples still on the field two steps later).
+const fresh = (show) => async (hand, ctx) => { await cleanFloor(ctx); return show(hand, ctx); };
+const step = (kind, say, show) => ({ kind, say, show: fresh(show) });
 
 // ---- the chapter
 const SHOW = [
@@ -140,15 +149,15 @@ const SETUP = [
 ];
 
 const OPTIONS = [
-  { kind: "option", row: "immersionMenu", show: async (hand, ctx) => {
+  { kind: "option", row: "immersionMenu", show: fresh(async (hand, ctx) => {
     if (!(await openImmersion(hand, ctx))) return;
     try { await hand.pause(2000); } finally { await closeOurs(ctx); }
-  } },
+  }) },
   // A player's screen can't be shown from the GM's.
-  { kind: "option", row: "immersionForPlayers", explainOnly: true, show: async (hand, ctx) => {
+  { kind: "option", row: "immersionForPlayers", explainOnly: true, show: fresh(async (hand, ctx) => {
     await settingsAside(ctx, "ground");
     await offAndOn(hand, ctx, "immersionForPlayers", { off: 900, on: 900 });
-  } },
+  }) },
 ];
 
 export const IMMERSION_STEPS = Object.freeze([...SHOW, ...SETUP, ...OPTIONS].map((s) => Object.freeze(s)));

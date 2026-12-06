@@ -152,3 +152,19 @@ test('captions', () => {
   assert.ok(HINTS.includes('each immersion feature explain'), "the menu's hint is among the hints");
   assertCaptions(IMMERSION_STEPS);
 });
+
+// Seen live: a splatter from the examples still on the field two steps later, and the examples played half under the
+// window with the camera wherever it was.
+test('every step starts on a clean floor, and the examples frame the field left of the window', async () => {
+  const w = world();
+  const cleared = [], pans = [];
+  w.over.game.modules.get = () => ({ api: { debug: { floorBlood: { clear: () => cleared.push('blood') } }, clearGroundMarks: (o) => cleared.push(['marks', o]) } });
+  w.ctx.scene = { id: 'practice', tokens: [{ name: 'Aria', x: 1000, y: 800, width: 1, height: 1 }], regions: [], flags: {} };
+  w.over.canvas = { ...w.over.canvas, scene: { id: 'practice' }, animatePan: async (t) => { pans.push(t); } };
+  await withGlobals(w.over, async () => {
+    for (const step of IMMERSION_STEPS) await step.show(w.hand, w.ctx);
+  });
+  assert.equal(cleared.filter((c) => c === 'blood').length, IMMERSION_STEPS.length, 'the floor blood wiped at each step');
+  assert.ok(cleared.some((c) => Array.isArray(c) && c[1].everyone === false), 'ground marks cleared on this screen only');
+  assert.ok(pans.length >= 1, 'the examples frame the field');
+});
