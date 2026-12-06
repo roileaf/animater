@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { heardStepMark, heardStepLook, createHeardSteps, MAX_MARKS, MARK_LIFE } from '../../../scripts/engines/motion/heard-steps.mjs';
+import { heardStepMark, heardStepLook, createHeardSteps, earsThatHear, MAX_MARKS, MARK_LIFE } from '../../../scripts/engines/motion/heard-steps.mjs';
 import { SETTINGS_TABS } from '../../../scripts/ui/settings-window.mjs';
 
 const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
@@ -104,8 +104,22 @@ test('wired to the footstep beat: only a creature heard and not seen, never the 
   assert.match(body, /if \(marked && walking\) markHeardStep\(at, \{ squares, weight, sneak: !!sneak, range, seed: `\$\{seed\}:\$\{step\}` \}\);/);
 });
 
+test('a wall that blocks sound between the step and an ear stops that ear hearing it; with no ear left, no mark', () => {
+  const at = { x: 0, y: 0, elevation: 0 }, a = { x: 100, y: 0, elevation: 0 }, b = { x: 0, y: 100, elevation: 0 };
+  const calls = [];
+  const wallTo = (target) => (from, to) => { calls.push([from, to]); return to === target; };
+  assert.deepEqual(earsThatHear(at, [a, b], wallTo(a)), [b], 'the ear behind the wall is dropped');
+  assert.deepEqual(calls[0], [at, a], 'tested from the step to the ear');
+  assert.deepEqual(earsThatHear(at, [a], wallTo(a)), []);
+  assert.deepEqual(earsThatHear(at, [a, b], () => false), [a, b], 'nothing in the way: every ear hears');
+  assert.deepEqual(earsThatHear(at, [a, b]), [a, b], 'no wall test (no canvas): every ear hears');
+  assert.deepEqual(earsThatHear(at, [a], () => { throw new Error('canvas mid-change'); }), [a], 'a failed test does not hide the step');
+});
+
 test('the mark is placed by this screen\'s ears, within the footstep range, and drawn above the fog', () => {
-  assert.match(main, /const markHeardStep = [\s\S]{0,400}?footstepReach\(range, weight\) \* \(canvas\.grid\?\.size \?\? 100\)[\s\S]{0,300}?heardFrom\(at, canvas\.sounds\?\.getListenerPositions\?\.\(\) \?\? \[\], reach\)[\s\S]{0,120}?if \(!\(near > 0\)\) return;/);
+  assert.match(main, /const markHeardStep = [\s\S]{0,400}?footstepReach\(range, weight\) \* \(canvas\.grid\?\.size \?\? 100\)[\s\S]{0,300}?heardFrom\(at, earsThatHear\(\{ x: at\.x, y: at\.y, elevation: at\.elevation \?\? canvas\.level\?\.elevation\?\.base \?\? 0 \}, canvas\.sounds\?\.getListenerPositions\?\.\(\) \?\? \[\], soundWallBetween\), reach\)[\s\S]{0,120}?if \(!\(near > 0\)\) return;/);
+  // Foundry's own wall test for sound (open doors let it through; a limited wall only blocks behind a second one).
+  assert.match(main, /const soundWallBetween = \(from, to\) => CONFIG\.Canvas\.polygonBackends\.sound\.testCollision\(from, to, \{ type: "sound", mode: "any" \}\) === true;/);
   assert.match(main, /const heardStepsOn = \(\) => bothSettingsOn\("heardSteps"\);/);
   assert.match(main, /\(canvas\.interface \?\? canvas\.stage\)\.addChild\(heardStepsRoot\)/);
   assert.match(main, /if \(heardSteps\.busy\) heardSteps\.tick\(seconds\);/);

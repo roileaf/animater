@@ -30,6 +30,13 @@ export function heardStepMark({ seed = '', size = 1, sneak = false, loud = 1, va
     smudge: vague ? null : { rx: radius * 0.2, ry: radius * 0.11, turn: Number(heading) || 0 } };
 }
 
+/** The ears that hear a step at `at` (pure): a wall that blocks sound between them (`blocked(at, ear)`) keeps it from that
+ *  ear, as it keeps the creature's sound. With no wall test, or one that fails mid-change, every ear hears. */
+export function earsThatHear(at, ears = [], blocked = null) {
+  if (typeof blocked !== 'function') return [...ears];
+  return ears.filter((ear) => { try { return !blocked(at, ear); } catch { return true; } });
+}
+
 /** How a mark looks `k` of the way through its life (pure): each stroke from its middle, the strokes' alpha, the smudge's. */
 export function heardStepLook(mark, k) {
   if (!(k < 1)) return { alpha: 0, smudge: 0, strokes: [] };
