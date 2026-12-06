@@ -102,7 +102,7 @@ test('its steps run twice, advancing fire only through fireRoundHere on the prac
     const lit = w.calls.filter(([n]) => n === 'breakProp');
     for (const [, id, cause] of lit) { assert.ok(w.ids().has(id), `a practice tile (${id})`); assert.equal(cause.damageType, 'fire'); }
     // The pieces, each once, and where the brief's squares moved them (clear of Aria at 7,6 and Brute at 12,6).
-    for (const tag of ['crate1', 'crate2', 'crate3', 'keg', 'crate4']) assert.equal(w.tagged(w.scene.tiles, tag).length, 1, `one ${tag}`);
+    for (const tag of ['crate1', 'crate2', 'crate3', 'keg', 'crate5', 'crate4']) assert.equal(w.tagged(w.scene.tiles, tag).length, 1, `one ${tag}`);
     for (const tag of ['pond', 'field']) assert.equal(w.tagged(w.scene.regions, tag).length, 1, `one ${tag}`);
     const [hearth] = w.tagged(w.scene.lights, 'hearth');
     assert.equal(w.tagged(w.scene.lights, 'hearth').length, 1);
@@ -110,7 +110,11 @@ test('its steps run twice, advancing fire only through fireRoundHere on the prac
     for (const tag of ['crate1', 'crate2', 'crate3']) { const [c, r] = square(w.tagged(w.scene.tiles, tag)[0]); assert.ok(c > 16 && c < 23 && r > 3 && r < 8, `${tag} inside the room (${c}, ${r})`); }
     const [keg] = w.tagged(w.scene.tiles, 'keg');
     assert.deepEqual(keg.flags.animater.prop, { material: 'wood', contents: 'powder', burst: 2 });
-    assert.deepEqual([square(keg), square(w.tagged(w.scene.tiles, 'crate4')[0])], [[15, 12], [16, 12]]);
+    // The keg with a crate beside it (what it breaks) on bare ground west of the field; the field's own crate (the grass
+    // step's fire) well away from the keg, so that fire never sets the keg off before its own step.
+    const [kc, kr] = square(keg), [fc, fr] = square(w.tagged(w.scene.tiles, 'crate4')[0]);
+    assert.deepEqual([[kc, kr], square(w.tagged(w.scene.tiles, 'crate5')[0]), [fc, fr]], [[10, 12], [11, 12], [16, 12]]);
+    assert.ok(Math.max(Math.abs(kc - fc), Math.abs(kr - fr)) >= 3 && kc < 14, 'the keg outside the field, three squares and more from its crate');
     const [pond] = w.tagged(w.scene.regions, 'pond'), [grass] = w.tagged(w.scene.regions, 'field');
     assert.equal(pond.flags.animater.waterKind, 'still');
     assert.equal(grass.flags.animater.floor, 'grass');
@@ -139,6 +143,74 @@ test('its steps run twice, advancing fire only through fireRoundHere on the prac
     assert.equal(w.state.panel, null, 'the panel closed');
     assertNoForbidden(w.did);
     for (const [name, sel] of w.did) if (['click', 'tick', 'choose'].includes(name) && typeof sel === 'string') assert.doesNotMatch(sel, NEVER, `${name} on ${sel}`);
+  } finally { w.restore(); }
+});
+
+// The practice room's box in the fake scene (squares 16 to 23 across, 3 to 8 down, past the 300, 200 corner), and the
+// square in its middle insideView stands a token on.
+const ROOM = { x0: 1900, y0: 500, x1: 2700, y1: 1100 }, MIDDLE = { x: 2300, y: 800 };
+// Each fire round as the hand saw the field: Aria's place and hold, and the door.
+function watchRounds(w) {
+  const seen = [], debug = w.game.modules.get('animater').api.debug, round = debug.fireRoundHere;
+  debug.fireRoundHere = () => {
+    const [door] = w.tagged(w.scene.walls, 'door');
+    seen.push({ held: w.aria.object.controlled, x: w.aria.x, y: w.aria.y, open: door?.ds === 1 });
+    return round();
+  };
+  return seen;
+}
+
+test('the room is a closed painted building with its roof, and indoors to the smoke', async () => {
+  const w = fireWorld();
+  try {
+    await FIRE_SMOKE_ICE_STEPS[0].show(w.hand, w.ctx);
+    assert.ok(w.scene.walls.every((d) => d.flags.animater.material === 'timber'), 'painted timber walls');
+    assert.deepEqual((w.scene.flags.animater.roofs ?? []).map((r) => r.id), ['tour-room'], 'its painted roof, once');
+    const roof = w.scene.regions.filter((r) => r.flags?.animater?.tourPiece === 'room-roof');
+    assert.equal(roof.length, 1);
+    assert.ok(roof[0].behaviors.some((b) => b.type === 'suppressWeather'), 'the region that makes it indoors to the smoke');
+  } finally { w.restore(); }
+});
+
+test('the inside steps stand Aria in the room and hold her (the roof fades) while the fire and the smoke play', async () => {
+  for (const i of [0, 1, 2, 3, 4]) {
+    const w = fireWorld();
+    try {
+      const seen = watchRounds(w);
+      await FIRE_SMOKE_ICE_STEPS[i].show(w.hand, w.ctx);
+      const inside = seen.filter((s) => !s.open);
+      assert.ok(inside.length >= 4, `step ${i}: rounds played inside (${inside.length})`);
+      for (const s of inside) {
+        assert.ok(s.held, `step ${i}: Aria held while the inside plays`);
+        assert.deepEqual([s.x, s.y], [MIDDLE.x, MIDDLE.y], `step ${i}: Aria on the room's middle square`);
+        assert.ok(s.x >= ROOM.x0 && s.x < ROOM.x1 && s.y >= ROOM.y0 && s.y < ROOM.y1);
+      }
+    } finally { w.restore(); }
+  }
+});
+
+test('the smoke step lets go of Aria before the door opens, so the roof is back while the smoke drains out', async () => {
+  const w = fireWorld();
+  try {
+    const seen = watchRounds(w);
+    await FIRE_SMOKE_ICE_STEPS[3].show(w.hand, w.ctx);
+    const shut = seen.filter((s) => !s.open), open = seen.filter((s) => s.open);
+    assert.ok(shut.length >= 5 && shut.every((s) => s.held), 'the shut room fills with Aria held inside');
+    assert.ok(open.length >= 3, 'rounds with the door open');
+    assert.ok(open.every((s) => !s.held), 'nobody held once the door opens: the roof is back');
+    assert.ok(seen.findIndex((s) => s.open) > seen.findLastIndex((s) => s.held), 'let go before the door opened');
+  } finally { w.restore(); }
+});
+
+test('the steps outside hold nobody, and every stage puts Aria back on her square', async () => {
+  const w = fireWorld();
+  try {
+    await FIRE_SMOKE_ICE_STEPS[0].show(w.hand, w.ctx);
+    assert.ok(w.aria.object.controlled && w.aria.x === MIDDLE.x, 'the show leaves Aria held inside');
+    const seen = watchRounds(w);
+    await FIRE_SMOKE_ICE_STEPS[5].show(w.hand, w.ctx);
+    assert.ok(seen.length && seen.every((s) => !s.held && s.x === 1000 && s.y === 800), 'the grass step: Aria on her square, not held');
+    assert.deepEqual([w.brute.x, w.brute.y], [1500, 800]);
   } finally { w.restore(); }
 });
 

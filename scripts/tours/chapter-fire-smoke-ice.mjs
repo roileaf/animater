@@ -13,13 +13,21 @@
 //
 // What the chapter writes stays on the practice scene: its Breakable props, Fire spreads, Fires fill rooms with smoke,
 // Fires burn for and Cold freezes water flags, the room (tour-kit practiceRoom) and its door, the practice pieces (three
-// crates and a hearth light in the room; a still pond, a grass field, a powder keg and a crate outside, made once by
-// their keys), and what burning, freezing and repairing them writes. No setting is changed. Every light, round, freeze,
-// panel and sheet runs only while this screen shows the practice scene. The hearth's configuration is closed unsaved
-// (its box ticked in the form only; the light's flag is written on the practice light itself); the region panel saves
-// Burns on the practice field, which every stage puts back.
+// crates and a hearth light in the room; a still pond, a grass field with a crate in it, and a powder keg with a crate
+// beside it outside, made once by their keys), and what burning, freezing and repairing them writes. No setting is
+// changed. Every light, round, freeze, panel and sheet runs only while this screen shows the practice scene. The hearth's
+// configuration is closed unsaved (its box ticked in the form only; the light's flag is written on the practice light
+// itself); the region panel saves Burns on the practice field, which every stage puts back.
+//
+// The room is a closed painted building with its roof (tour-kit practiceRoom), and from outside it stays roofed: its
+// "Practice roof" region is what makes it indoors to the smoke (shell/smoke.mjs counts only a region that keeps the
+// weather out), and the smoke's cloud is drawn on the floor, under the painted roof. So a step that shows the inside
+// (the crates burning, the smoke filling, the hearth smoking) first shows the roofed building, then stands Aria inside
+// and takes hold of her (tour-kit insideView), and the roof fades as it does in play for the creature you hold; the
+// smoke step lets go of her before the door opens, so the roof is back while the smoke drains out of the doorway. Every
+// stage lets go and puts Aria and Brute back on their squares.
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, frame, spot, onPractice, api, piece, inSheet, showField, shut, revealTab, practiceRoom, practiceProp, panelOn, freshField, openSection, panelSwitch, PRACTICE_ROOM } from "./tour-kit.mjs";
+import { here, waitFor, point, frame, spot, lookAt, toScreen, onPractice, api, piece, inSheet, showField, shut, revealTab, practiceRoom, practiceRoomBox, practiceProp, insideView, releaseAll, resetPracticeTokens, cleanFloor, panelOn, freshField, openSection, panelSwitch, PRACTICE_ROOM } from "./tour-kit.mjs";
 import { demoKit, onField } from "./tour-demo.mjs";
 import { kindFlags } from "../ui/region-panel-model.mjs";
 import { waterKindFlags } from "../engines/motion/region-steps.mjs";
@@ -30,14 +38,19 @@ const { safe } = kit;
 
 // ---- the practice pieces. The room is tour-kit's (squares 16 to 23 across, 3 to 8 down, its door on the south wall),
 // clear of Aria and Brute; the crates stand in a row inside it, touching, so the fire jumps from one to the next, and
-// the hearth by the far wall. Outside, south of the room: the grass field with the keg and a crate in it, and the pond
-// to the west, below the tokens.
+// the hearth by the far wall. Outside, south of the room: the grass field with a crate in it, the powder keg and the
+// crate beside it on bare ground west of the field, and the pond west of them, below the tokens. The keg stands apart
+// from the field's crate: beside it (where it stood before), the grass step's fire set it off before its own step.
 const { left: L, top: T } = PRACTICE_ROOM;
 const CRATES = Object.freeze([["crate1", [L + 2, T + 2]], ["crate2", [L + 3, T + 2]], ["crate3", [L + 4, T + 2]]]);
 const HEARTH_AT = Object.freeze([L + 6, T + 1]);
 const HEARTH = Object.freeze({ config: { bright: 2, dim: 4, color: "#ff9a3c", animation: { type: "torch" } } });
 const POND = Object.freeze([[2, 11], [8, 16]]), FIELD = Object.freeze([[14, 11], [22, 16]]);
 const KEG = Object.freeze({ material: "wood", contents: "powder", burst: 2 });
+const KEG_AT = Object.freeze([10, 12]), KEG_CRATE_AT = Object.freeze([11, 12]);
+// Where the camera stands: on the room, and a little south of it for the smoke draining out of the south door (the
+// plume runs some squares out of the doorway).
+const ROOM_VIEW = Object.freeze([L + 4, T + 3]), DOOR_VIEW = Object.freeze([L + 4, T + 4.5]);
 const box = ([[c0, r0], [c1, r1]]) => { const a = spot(c0, r0), b = spot(c1, r1); return { type: "rectangle", x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y }; };
 const middle = ([[c0, r0], [c1, r1]]) => spot((c0 + c1) / 2, (r0 + r1) / 2);
 // The field as it was made: grass whose Burns switch is off, so the panel step turns it on.
@@ -48,7 +61,8 @@ async function field(ctx) {
   const walls = (await safe("the room", () => practiceRoom(ctx))) ?? {};
   const props = {};
   for (const [key, square] of CRATES) props[key] = (await safe(`the ${key}`, () => practiceProp(ctx, key, square, { material: "wood" }, [1, 1], { src: "icons/svg/chest.svg" }))) ?? null;
-  props.keg = (await safe("the keg", () => practiceProp(ctx, "keg", [15, 12], KEG, [1, 1], { src: "icons/svg/barrel.svg" }))) ?? null;
+  props.keg = (await safe("the keg", () => practiceProp(ctx, "keg", KEG_AT, KEG, [1, 1], { src: "icons/svg/barrel.svg" }))) ?? null;
+  props.kegCrate = (await safe("the crate by the keg", () => practiceProp(ctx, "crate5", KEG_CRATE_AT, { material: "wood" }, [1, 1], { src: "icons/svg/chest.svg" }))) ?? null;
   props.crate4 = (await safe("the crate outside", () => practiceProp(ctx, "crate4", [16, 12], { material: "wood" }, [1, 1], { src: "icons/svg/chest.svg" }))) ?? null;
   const hearth = first(await safe("the hearth", () => piece(ctx, "AmbientLight", "hearth", [{ ...spot(...HEARTH_AT), ...structuredClone(HEARTH), flags: { [ID]: { smokeSource: false } } }])));
   const pond = first(await safe("the pond", () => piece(ctx, "Region", "pond", [{ name: "Practice pond", shapes: [box(POND)], flags: { [ID]: { ...kindFlags("water"), ...waterKindFlags({}, "still") } } }])));
@@ -74,8 +88,25 @@ async function ask(hand, ctx, what, call, ms) {
   }
   await hand.pause(ms);
 }
-// A prop set alight as a fire area over it would (with Fire spreads on it catches and burns; off, it only breaks).
-const light = (hand, ctx, tile, ms = 900) => ask(hand, ctx, `the ${tile?.flags?.[ID]?.tourPiece ?? "prop"} alight`, (d) => tile && d.breakProp?.(tile.id, { damageType: "fire" }), ms);
+// A prop set alight as a fire area over it would (with Fire spreads on it catches and burns; off, it only breaks), the
+// hand first over it, so what catches is the thing pointed at.
+async function light(hand, ctx, tile, ms = 900) {
+  const p = tile && onPractice(ctx) ? toScreen({ x: tile.x + (tile.width ?? 100) / 2, y: tile.y + (tile.height ?? 100) / 2 }) : null;
+  if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) await hand.moveTo?.(p, 400);
+  await ask(hand, ctx, `the ${tile?.flags?.[ID]?.tourPiece ?? "prop"} alight`, (d) => tile && d.breakProp?.(tile.id, { damageType: "fire" }), ms);
+}
+// ---- the room seen from inside (tour-kit insideView): the camera back on the room on a clear map (a sheet the step
+// showed first had it framed beside it), a moment on the roofed building as it stands, then Aria stood inside and held,
+// so the roof fades. What lets go of her (the roof back), else a no-op when there is no Aria. Only on the practice scene.
+async function goInside(hand, ctx) {
+  if (!onPractice(ctx)) return async () => {};
+  await frame(ctx, ...ROOM_VIEW, 0.8);
+  await hand.pause(700);
+  return (await safe("Aria inside the room", () => insideView(ctx, practiceRoomBox(), { hand, ms: 900 }))) ?? (async () => {});
+}
+// The camera on `p` (the room unless said) in the open map left of where a sheet opening aside at the right edge sits
+// (the region panel's dock is the same strip: lookAt `panel: true`), so the piece the sheet's row is about stays in view.
+const besideSheet = (ctx, p = spot(...ROOM_VIEW)) => lookAt(ctx, p, { scale: 0.8, ms: 400, panel: true });
 // `n` fire rounds, one at a time, each with a moment to watch it.
 async function rounds(hand, ctx, n, ms = 1500) {
   for (let i = 0; i < n; i++) {
@@ -107,21 +138,25 @@ function keepSheet(ctx, doc) {
 
 // Where a fire switch is set, as its caption names it: the practice scene's configuration, Animater tab, "Breaking, fire
 // and ice", the hand on the switch's row, then closed unsaved (the stage has the switches on, so the rows under Fire
-// spreads show).
-async function sceneRow(hand, ctx, key, mine) {
+// spreads show). The camera first on `at` (the room unless said) beside where the sheet opens (besideSheet).
+async function sceneRow(hand, ctx, key, mine, at) {
   if (!onPractice(ctx)) return;
+  await besideSheet(ctx, at);
   keepSheet(ctx, ctx.scene);
   await showField(hand, ctx, ctx.scene, { control: `[data-scene-row="${key}"]`, mine });
 }
 
 // Every step starts a new turn: no region panel or sheet a cut step left (its finally runs late and no longer counts as
 // current), then, on the practice scene, the fire switches on (`flags` over them), the room and pieces made or found,
-// the door shut, the hearth not smoking, the field's Burns off, nothing burning, broken, smoking or frozen, and the
-// camera on `view` (a square; the room by default). The pieces, else null off the practice scene.
-async function stage(ctx, flags = {}, view = [L + 4, T + 3]) {
+// the door shut, the hearth not smoking, the field's Burns off, nothing burning, broken, smoking or frozen, nobody held
+// and Aria and Brute on their squares (a step before stood Aria in the room), the floor clean of what earlier fires
+// left on it, and the camera on `view` (a square; the room by default). The pieces, else null off the practice scene.
+async function stage(ctx, flags = {}, view = ROOM_VIEW) {
   await freshField(kit, ctx);
   await shutSheets(ctx);
   if (!onPractice(ctx)) return null;
+  releaseAll();
+  await safe("Aria and Brute on their squares", () => resetPracticeTokens(ctx, { animate: false }));
   await sceneFlags(ctx, { breakableProps: true, fireSpreads: true, smokeFills: true, coldFreezes: true, fireBurnRounds: null, ...flags });
   const pieces = await field(ctx);
   const { walls, props, hearth, grass } = pieces;
@@ -129,6 +164,7 @@ async function stage(ctx, flags = {}, view = [L + 4, T + 3]) {
   if (hearth && hearth.flags?.[ID]?.smokeSource !== false) await safe("the hearth", () => hearth.update({ [`flags.${ID}.smokeSource`]: false }));
   if (grass && grass.flags?.[ID]?.burns !== FIELD_OWN.burns) await safe("the field", () => grass.update({ [`flags.${ID}.burns`]: FIELD_OWN.burns }));
   if (stirred.has(ctx) || Object.values(props).some(tileHurt)) await mend(ctx);
+  await cleanFloor(ctx);
   await frame(ctx, ...view, 0.8);
   return pieces;
 }
@@ -143,17 +179,20 @@ const step = (kind, say, look, view) => ({ kind, say,
 
 // ---- the chapter
 const SHOW = [
+  // The roofed building first, then the inside: the fire and the smoke it fills the room with are under the roof.
   step("show", "A crate catches, the fire jumps crate to crate, and smoke fills the room.", (hand, ctx, { props }) => onField(async () => {
+    await goInside(hand, ctx);
     await light(hand, ctx, props.crate1);
-    await rounds(hand, ctx, 4);
+    await rounds(hand, ctx, 5);
   })),
 ];
 
 const SETUP = [
-  // Each fire switch is first shown where it is set (sceneRow), then played.
+  // Each fire switch is first shown where it is set (sceneRow), then played inside the room (goInside).
   step("setup", "With <b>Fire spreads</b> off a fire stays where it started; on, it spreads round by round.", async (hand, ctx, { props }, mine) => {
     await sceneRow(hand, ctx, "fireSpreads", mine);
     await onField(async () => {
+      await goInside(hand, ctx);
       await sceneFlags(ctx, { fireSpreads: false });
       await light(hand, ctx, props.crate1);
       await rounds(hand, ctx, 2);
@@ -166,6 +205,7 @@ const SETUP = [
   step("setup", "<b>Fires burn for</b> sets how many rounds before what burns is charred.", async (hand, ctx, { props }, mine) => {
     await sceneRow(hand, ctx, "fireBurnRounds", mine);
     await onField(async () => {
+      await goInside(hand, ctx);
       // The engine only lengthens a burn (burnRoundsOf: below the 3-round default counts as the default), so the short
       // run is the default, charred by round 4, and the long one still burns at round 4.
       await sceneFlags(ctx, { fireBurnRounds: null });
@@ -177,19 +217,26 @@ const SETUP = [
       await rounds(hand, ctx, 4);
     });
   }),
+  // Inside while the smoke fills the shut room; then Aria let go, so the roof is back over it as it stands from outside,
+  // and the camera a little south while the door opens and the smoke pours out of the doorway.
   step("setup", "Smoke fills a closed room, then drains out of an open door.", async (hand, ctx, { walls, props }, mine) => {
     await sceneRow(hand, ctx, "smokeFills", mine);
     await onField(async () => {
+      const release = await goInside(hand, ctx);
       await light(hand, ctx, props.crate2);
-      await rounds(hand, ctx, 4);
+      await rounds(hand, ctx, 6);
+      await release();
+      await frame(ctx, ...DOOR_VIEW, 0.8);
+      await hand.pause(700);
       if (walls.door && onPractice(ctx)) await safe("the door open", () => walls.door.update({ ds: 1 }));
-      await rounds(hand, ctx, 3);
+      await rounds(hand, ctx, 4);
     });
   }),
   step("setup", "A fire light can fill its room too: tick <b>Fills the room with smoke</b> on a hearth that really smokes.", async (hand, ctx, { hearth }, mine) => {
     if (!hearth) return;
     const name = `input[name="flags.${ID}.smokeSource"]`;
     keepSheet(ctx, hearth);
+    if (onPractice(ctx)) await besideSheet(ctx);
     // Ticked in the form only: the configuration is closed unsaved.
     await inSheet(hand, ctx, hearth, { mine }, async (root) => {
       const sel = `${root} ${name}`;
@@ -202,9 +249,13 @@ const SETUP = [
     if (!onPractice(ctx)) return;
     await safe("the hearth smoking", () => hearth.update({ [`flags.${ID}.smokeSource`]: true }));
     stirred.add(ctx);
-    await onField(() => rounds(hand, ctx, 4));
+    await onField(async () => {
+      await goInside(hand, ctx);
+      await rounds(hand, ctx, 5);
+    });
     await safe("the hearth", () => hearth.update({ [`flags.${ID}.smokeSource`]: false }));
   }),
+  // Outside, south of the room: its own crate in the grass, the keg well away from it.
   step("setup", "A region's Ground can burn: grass catches from a fire beside it.", async (hand, ctx, { props, grass }, mine) => {
     if (!grass || !onPractice(ctx)) return;
     keepSheet(ctx, grass);
@@ -215,17 +266,23 @@ const SETUP = [
       await hand.pause(900);
     });
     await onField(async () => {
+      await frame(ctx, 18, 13, 0.8);
       await light(hand, ctx, props.crate4);
       await rounds(hand, ctx, 3);
     });
   }, [18, 13]),
-  // The stage has repaired whatever an earlier step set going.
-  step("setup", "A powder keg goes off from fire and breaks everything near it.", (hand, ctx, { props }) => onField(() => light(hand, ctx, props.keg, 2500)), [16, 12]),
+  // The stage has repaired whatever an earlier step set going. The keg and the crate beside it in view first, the hand
+  // over the keg, then the blast.
+  step("setup", "A powder keg goes off from fire and breaks everything near it.", (hand, ctx, { props }) => onField(async () => {
+    await hand.pause(600);
+    await light(hand, ctx, props.keg, 2500);
+  }), [KEG_AT[0] + 0.5, KEG_AT[1]]),
   step("setup", "<b>Cold freezes water</b>: a cold spell lays thin ice on a still pond, and fire melts it.", async (hand, ctx, { pond }, mine) => {
-    await sceneRow(hand, ctx, "coldFreezes", mine);
+    await sceneRow(hand, ctx, "coldFreezes", mine, spot(5, 13.5));
     if (!pond) return;
     const at = middle(POND);
     await onField(async () => {
+      await frame(ctx, 5, 13.5, 0.8);
       await ask(hand, ctx, "the ice", (d) => d.freezeIce?.(at, 200), 2000);
       await ask(hand, ctx, "the thaw", (d) => d.meltIce?.(at, 120), 2000);
     });
