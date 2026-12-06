@@ -212,7 +212,10 @@ function blank(host) {
 }
 
 // ---- the Show me tours, reused: their steps without the intro and outro (which say Press Next or Finish). The words
-// are the practice tokens'; each step runs the live tour's step at the same place, made from the editor's cast.
+// are the practice tokens'; each step runs the live tour's step at the same place, made from the editor's cast. A
+// tour's first step brings the hand onto the editor's map first: the practice editor opens fresh there and the hand
+// was left in the screen's corner (seen live: the finish tour's first step pointed at nothing at 0,0).
+const editorMiddle = () => ({ x: (globalThis.innerWidth ?? 1600) / 2, y: (globalThis.innerHeight ?? 900) * 0.4 });
 export function reuseCutscene(which) {
   return cutTourSteps(which, PRACTICE_CAST).slice(1, -1).map((s, i) => ({
     kind: "setup", say: s.say, reused: true, surface: cutscenesSurface,
@@ -223,7 +226,7 @@ export function reuseCutscene(which) {
       const host = await practice(ctx, which);
       const cur = stateOf(ctx).current;
       if (!host || !cur) return;
-      if (i === 0) blank(host);
+      if (i === 0) { blank(host); await hand.moveTo?.(editorMiddle(), 400); }
       else if (snap?.which === which) host.restore(snap.s);
       await cutTourSteps(which, cur.cast)[i + 1].show(withSurface(hand, ctx));
     }),

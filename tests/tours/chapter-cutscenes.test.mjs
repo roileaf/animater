@@ -448,3 +448,17 @@ test('the markup hook and the editor internals the chapter relies on', () => {
   assert.match(EDITOR, /\be\.tourStop\?\.abort\(\)/);
   assert.match(EDITOR, /\bif \(!was \|\| was\.touring \|\| was\.hidden \|\| touringNow\) return null;/);
 });
+
+// Seen live: the finish tour's first step had the hand in the screen's corner (0,0), pointing at nothing.
+test("a reused tour's first step brings the hand onto the editor's map before it runs", async () => {
+  const x = world();
+  try {
+    const did = await runSteps(x, [FINISH[0]], 1);
+    const firstMove = did.find(([n]) => n === 'moveTo');
+    assert.ok(firstMove, 'the hand moved');
+    assert.deepEqual(firstMove[1], { x: 800, y: 360 }, "onto the editor's map, not left in the corner");
+    // A later step goes on from where the hand is.
+    const later = await runSteps(x, [FINISH[1]], 1);
+    assert.ok(!later.some(([n, p]) => n === 'moveTo' && p?.x === 800 && p?.y === 360));
+  } finally { reset(); }
+});
