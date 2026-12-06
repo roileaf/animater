@@ -181,6 +181,7 @@ import { installTourSettings } from "./shell/tour-settings.mjs";
 import { installTourLocal, tourSequence } from "./shell/tour-local.mjs";
 import { actingGM, actingGMId, tourSpares } from "./shell/tour-acting.mjs";
 import { isTouring, onTourChange } from "./shell/tour-session.mjs";
+import { makePractice } from "./shell/practice-docs.mjs";
 import { registerTourDemo } from "./shell/tour-demos.mjs";
 import { withPracticePlayer, practicePlayer, seatedAsPlayer } from "./shell/tour-player.mjs";
 import { afterTour, holdNotice } from "./shell/tour-hold.mjs";
@@ -9186,7 +9187,8 @@ async function momentMacroMake() {
   if (!line) { ui.notifications?.warn("Animater: call a moment first, then make a macro of it."); return; }
   const name = `Moment: ${MOMENTS[momentLast.kind]?.name ?? momentLast.kind}${momentLast.where === "point" ? " (here)" : momentLast.where === "tokens" ? " (picked)" : ""}`;
   try {
-    const macro = await Macro.create({ name, type: "script", scope: "global", command: line, img: "icons/magic/perception/eye-ringed-glow-angry-red.webp" });
+    const data ={ name, type: "script", scope: "global", command: line, img: "icons/magic/perception/eye-ringed-glow-angry-red.webp" };
+    const macro = await (isTouring() ? makePractice("Macro", data) : Macro.create(data));
     ui.notifications?.info(`Animater: made the macro "${name}". Drag it to your bar.`);
     macro?.sheet?.render(true);
   } catch (err) { ui.notifications?.error(`Animater: could not make the macro (${err?.message ?? err}).`); }
