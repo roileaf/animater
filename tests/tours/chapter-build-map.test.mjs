@@ -178,3 +178,22 @@ test('nothing is built when the canvas shows another scene', async () => {
     assert.equal(w.tracked.length, 0);
   } finally { w.restore(); }
 });
+
+// Seen live: the dialog opened in the middle of the screen, over the village it builds.
+test("the dialog is moved aside to the screen's right as it opens, and the show starts on an empty field", async () => {
+  const w = buildWorld();
+  const placed = [];
+  w.dialog.setPosition = (p) => { placed.push(p); };
+  w.dialog.position = { width: 480 };
+  try {
+    await BUILD_MAP_STEPS[1].show(w.hand, w.ctx);
+    assert.ok(placed.length >= 1, "placed once it came");
+    assert.equal(placed[0].left, 1600 - 480 - 20);
+    assert.equal(placed[0].top, 60);
+    // A village built by a first show: the show again clears it first, so the village is seen coming.
+    await BUILD_MAP_STEPS[0].show(w.hand, w.ctx);
+    const before = w.deleted.length;
+    await BUILD_MAP_STEPS[0].show(w.hand, w.ctx);
+    assert.ok(w.deleted.length > before, "the earlier map cleared before the village is built");
+  } finally { w.restore(); }
+});

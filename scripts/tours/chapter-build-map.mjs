@@ -59,7 +59,17 @@ async function openBuilder(hand, ctx) {
   }
   if (!(await clickIf(hand, tool(BUTTON)))) return null;
   const root = await dialogOpen(hand, ctx, TITLE);
-  return root && (await waitFor(hand, PRESET(root), 20)) ? root : null;
+  if (!root || !(await waitFor(hand, PRESET(root), 20))) return null;
+  aside();
+  return root;
+}
+// The dialog moved to the right of the screen, under the top bar: it opens in the middle, over the map it builds (seen
+// live: the village hidden while the choices changed).
+function aside() {
+  const w = globalThis.innerWidth ?? 1600;
+  for (const app of builders()) {
+    try { app.setPosition?.({ left: Math.max(0, w - (app.position?.width || 480) - 20), top: 60 }); } catch { /* where it is */ }
+  }
 }
 
 // ---- the chapter's own builder, on the practice scene only
@@ -99,9 +109,12 @@ const onMap = (hand, ms) => onField(() => hand.pause(ms));
 const VILLAGE = Object.freeze({ preset: "village", seed: 4242, trees: "usual" });
 const INN = Object.freeze({ preset: "inn", seed: 1234, trees: "thick" });
 
+// The show starts on the empty field (what an earlier run built cleared first), so the village is seen coming.
 const SHOW = [
   step("show", "A whole village laid out on the empty field at once.", async (hand, ctx, mine) => {
     await frame(ctx, 15, 9, 0.45);
+    if (anyBuilt(ctx) && onPractice(ctx) && mine()) await safe("clearing the built map", () => builder.clear(ctx.scene));
+    await onMap(hand, 900);
     await builtHere(ctx, VILLAGE, mine);
     await onMap(hand, 2500);
   }),
@@ -113,6 +126,8 @@ const SETUP = [
     const root = await openBuilder(hand, ctx);
     let built = false;
     if (root) {
+      // The map framed again in the open stretch left of the dialog (aside), so the built map shows beside it.
+      await frame(ctx, 15, 9, 0.4);
       await chooseIf(hand, PRESET(root), INN.preset);
       await chooseIf(hand, TREES(root), INN.trees);
       if (here(SEED(root))) await hand.type(SEED(root), String(INN.seed));
