@@ -12,7 +12,7 @@ import { BY_DAMAGE_TYPE } from "../engines/finishers/finisher-presets.mjs";
 import { ID, FINISHER_ENDINGS } from "../core/model.mjs";
 import { TOUR_PRACTICE_ID, finisherSteps, practiceFinisher } from "../ui/finisher-tour.mjs";
 import { FINISHER_PRESET_GROUPS } from "../ui/finisher-ui.mjs";
-import { here, waitFor, point, workspaceAt, workspaceOf, WORKSPACE, enterStudio, previewRecipe, onCanvas, aim } from "./tour-kit.mjs";
+import { here, waitFor, point, workspaceAt, workspaceOf, WORKSPACE, enterStudio, previewRecipe, onCanvas, aim, hasJb2a, SEQUENCER_WITHOUT } from "./tour-kit.mjs";
 import { recipeSurface } from "./chapter-recipe-studio.mjs";
 
 const ws = (sel) => `${WORKSPACE} ${sel}`;
@@ -154,17 +154,20 @@ async function loadCatalogs(ctx) {
   try { await globalThis.game?.modules?.get?.(ID)?.api?.loadCatalogs?.(); } catch { /* the pages show what they have */ }
 }
 
+// The practice finishers' impacts are JB2A art: without JB2A the same finisher plays with core art (the token is still
+// moved). Without Sequencer the caption says what turns it on, and whatever plays without it still plays.
+const shown = (recipe) => (hasJb2a() ? recipe : { ...recipe, stages: recipe.stages.map((s) => ({ ...s, assets: s.assets.map(() => "icons/svg/explosion.svg") })) });
 const SHOW = [
   step("show", "A finisher moves the beaten token for real: flung, cut down, broken apart.", async (hand, ctx) => {
     aim(ctx);
     // Never awaited: a preview's promise ends with its effect.
     await onCanvas(async () => {
-      void previewRecipe(practiceFinisher("flying"));
+      void previewRecipe(shown(practiceFinisher("flying")));
       await hand.pause(3000);
-      void previewRecipe(practiceFinisher("shattering"));
+      void previewRecipe(shown(practiceFinisher("shattering")));
       await hand.pause(3000);
     });
-  }),
+  }, { needs: (active) => active("sequencer"), showWithout: true, without: SEQUENCER_WITHOUT }),
 ];
 
 const PAGE = [

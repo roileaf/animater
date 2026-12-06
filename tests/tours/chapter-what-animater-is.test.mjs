@@ -22,7 +22,7 @@ class FakeKey {
 }
 
 // A world for S1: what it set directly, what it previewed, what it dispatched, and a ctx that records its writes.
-function world({ itemTypes = { spell: {} }, preview, sequence } = {}) {
+function world({ itemTypes = { spell: {} }, preview, sequence, active = () => true } = {}) {
   const direct = [], previews = [], events = [], sets = [], docs = [], tracked = [], borrowed = [], opened = [];
   const values = new Map();
   const token = (name) => ({ name, object: { center: { x: 100, y: 100 }, control() {}, setTarget() {} } });
@@ -30,7 +30,7 @@ function world({ itemTypes = { spell: {} }, preview, sequence } = {}) {
     game: {
       user: { id: 'gm1', isGM: true },
       settings: { get: (ns, key) => values.get(key) ?? true, set: async (...args) => { direct.push(args); } },
-      modules: { get: () => ({ api: { preview: preview ?? (async (r) => { previews.push(r); }) } }) },
+      modules: { get: (id) => ({ active: active(id), api: { preview: preview ?? (async (r) => { previews.push(r); }) } }) },
       system: { documentTypes: { Item: itemTypes } },
       keybindings: { actions: new Map() },
     },
@@ -68,6 +68,16 @@ test('its steps run on a fake hand and ctx and only write through ctx', async ()
   assert.ok(w.opened.every((tab) => tab === 'interface'), 'the option step opens the Interface tab');
   assert.ok(did.some(([n, sel]) => n === 'click' && sel.endsWith('[data-action="activity-filter"][data-filter="blocked"]')), 'the hand clicks the Blocked filter');
   assert.ok(!did.some(([n, sel]) => n === 'click' && /activity-exclude/.test(sel)), 'Exclude is never clicked');
+});
+
+test("the first demo is never blank: a core-art stand-in without JB2A, and without Sequencer a line saying what turns it on", async () => {
+  const noJb2a = world({ active: (id) => id === 'sequencer' || id === 'animater' });
+  await withGlobals(noJb2a.over, () => WHAT_ANIMATER_IS_STEPS[0].show(fakeHand().hand, noJb2a.ctx));
+  assert.equal(noJb2a.previews.length, 1);
+  assert.ok(noJb2a.previews[0].stages.every((s) => s.assets.every((a) => !/^jb2a\./.test(a))), 'core art only');
+  const { chapterSteps } = await import('../../scripts/shell/tour-chapter.mjs');
+  const [first] = chapterSteps(chapterById('what-animater-is'), new Map(), {}, null, { active: (id) => id !== 'sequencer', env: { isGM: true, modules: new Set() } });
+  assert.match(first.say, /Sequencer; turn it on in Manage Modules/);
 });
 
 test('without Sequencer, JB2A or a spell type it still runs', async () => {

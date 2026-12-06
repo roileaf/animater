@@ -6,9 +6,8 @@
 // ctx.set, the practice item through ctx.doc. The GM's own workspace, if it was open before the tour, is borrowed and
 // never re-rendered: its item-sheet button (which re-renders the workspace window) is then only pointed at.
 import { ID } from "../core/model.mjs";
-import { starterRecipes } from "../core/presets.mjs";
 import { tourSequence } from "../shell/tour-local.mjs";
-import { doc, read, here, waitFor, point, settingsAside, quietly, offAndOn, tool, animaterControls, workspaceAt, WORKSPACE, hover, toScreen, onCanvas, pair, aim } from "./tour-kit.mjs";
+import { doc, read, here, waitFor, point, settingsAside, quietly, offAndOn, tool, animaterControls, workspaceAt, WORKSPACE, hover, toScreen, onCanvas, pair, aim, emberShot, SEQUENCER_WITHOUT } from "./tour-kit.mjs";
 
 const api = () => globalThis.game?.modules?.get?.(ID)?.api;
 const appById = (id) => globalThis.foundry?.applications?.instances?.get?.(id);
@@ -41,19 +40,20 @@ function gmWorkspace(ctx) {
   if (!hadWorkspace.has(ctx)) hadWorkspace.set(ctx, appById("animater-workspace")?.rendered === true);
   return hadWorkspace.get(ctx);
 }
-const step = (kind, say, run) => ({ kind, say, show: async (hand, ctx) => { gmWorkspace(ctx); await run(hand, ctx); } });
+const step = (kind, say, run, more = {}) => ({ kind, say, ...more, show: async (hand, ctx) => { gmWorkspace(ctx); await run(hand, ctx); } });
 
 // ---- the chapter
 const SHOW = [
+  // Ember shot with JB2A, a core-art stand-in without it (tour-kit emberShot); without Sequencer nothing can play, and
+  // the caption says what turns it on.
   step("show", "Aria casts at Brute and Animater plays it: spells, strikes and conditions animate by themselves.", async (hand, ctx) => {
     aim(ctx);
-    const ember = starterRecipes().find((r) => r.name === "Ember shot");
     // Windows the GM had open would hide the cast.
     await onCanvas(async () => {
-      try { if (ember) await api()?.preview?.(ember); } catch { /* no JB2A, or nothing to play it from */ }
+      try { await api()?.preview?.(emberShot()); } catch { /* nothing to play it from */ }
       await hand.pause(2600);
     });
-  }),
+  }, { needs: (active) => active("sequencer"), without: SEQUENCER_WITHOUT }),
 ];
 
 const SETUP = [

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chapterById } from '../../scripts/tours/chapters.mjs';
 import { SETUP_STEPS } from '../../scripts/tours/chapter-setup.mjs';
+import { chapterSteps } from '../../scripts/shell/tour-chapter.mjs';
 import { fakeHand, assertCaptions, withGlobals } from '../helpers/tour-chapter-checks.mjs';
 
 test('S2 claims only workspace.setup and is show then setup', () => {
@@ -17,7 +18,7 @@ test('S2 claims only workspace.setup and is show then setup', () => {
 
 // A world for S2: a page where every element is on screen (disabled where `disabled` says), the workspace instance
 // (if any), and a ctx that records its writes.
-function world({ disabled = () => false, missing = () => false, instance, preview } = {}) {
+function world({ disabled = () => false, missing = () => false, instance, preview, active = () => true } = {}) {
   const direct = [], previews = [], sets = [], tracked = [], borrowed = [], plain = [];
   const token = (name) => ({ name, object: { center: { x: 100, y: 100 }, control() {}, setTarget() {} } });
   const instances = new Map();
@@ -26,7 +27,7 @@ function world({ disabled = () => false, missing = () => false, instance, previe
     game: {
       user: { id: 'gm1', isGM: true },
       settings: { get: () => true, set: async (...args) => { direct.push(args); } },
-      modules: { get: () => ({ api: { preview: preview ?? (async (r) => { previews.push(r); }) } }) },
+      modules: { get: (id) => ({ active: active(id), api: { preview: preview ?? (async (r) => { previews.push(r); }) } }) },
       keybindings: { actions: new Map() },
     },
     document: {
@@ -99,6 +100,23 @@ test('without JB2A the show step still runs', async () => {
     for (const step of SETUP_STEPS) await step.show(hand, w.ctx);
   });
   assert.equal(w.direct.length, 0);
+});
+
+test('without JB2A the cast is a core-art stand-in, never a blank field', async () => {
+  const w = world({ active: (id) => id === 'sequencer' || id === 'animater' });
+  await withGlobals(w.over, () => SETUP_STEPS[0].show(fakeHand().hand, w.ctx));
+  assert.equal(w.previews.length, 1);
+  assert.ok(w.previews[0].stages.length > 0 && w.previews[0].stages.every((s) => s.assets.every((a) => !/^jb2a\./.test(a))), 'core art only');
+});
+
+test('without Sequencer the show says what turns it on, still points at the checks, and plays nothing', async () => {
+  const w = world({ active: (id) => id !== 'sequencer' });
+  const [show] = chapterSteps(chapterById('setup'), new Map(), w.ctx, null, { active: (id) => id !== 'sequencer', env: { isGM: true, modules: new Set() } });
+  assert.match(show.say, /Sequencer; turn it on in Manage Modules/);
+  const { hand, did } = fakeHand();
+  await withGlobals(w.over, () => show.show(hand));
+  assert.ok(did.some(([n]) => n === 'press'), 'the checks are pointed at');
+  assert.equal(w.previews.length, 0, 'no cast');
 });
 
 // The runner's interruption (Next, Back or Stop during a pause).

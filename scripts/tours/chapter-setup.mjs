@@ -6,8 +6,7 @@
 // While the GM reviews a player's animations, Add missing starter recipes would save into that player's user flags,
 // so it is only pointed at.
 import { ID } from "../core/model.mjs";
-import { starterRecipes } from "../core/presets.mjs";
-import { here, waitFor, point, read, quietly, workspaceAt, workspaceOf, WORKSPACE, onCanvas } from "./tour-kit.mjs";
+import { here, waitFor, point, read, quietly, workspaceAt, workspaceOf, WORKSPACE, onCanvas, emberShot, hasSequencer, SEQUENCER_WITHOUT } from "./tour-kit.mjs";
 
 const api = () => globalThis.game?.modules?.get?.(ID)?.api;
 const appById = (id) => globalThis.foundry?.applications?.instances?.get?.(id);
@@ -58,20 +57,22 @@ async function setupPage(hand, ctx) {
   return !!(await waitFor(hand, DEPS));
 }
 
-const step = (kind, say, show) => ({ kind, say, show });
+const step = (kind, say, show, more = {}) => ({ kind, say, ...more, show });
 
 const SHOW = [
+  // Ember shot with JB2A, a core-art stand-in without it (tour-kit emberShot). Without Sequencer the caption says what
+  // turns it on and the step still points at the checks, with no cast.
   step("show", "The Setup page gets Animater ready, and then spells animate the moment they are cast.", async (hand, ctx) => {
     if (!(await setupPage(hand, ctx))) return;
     await point(hand, DEPS);
+    if (!hasSequencer()) { await hand.pause(1200); return; }
     aim(ctx);
-    const ember = starterRecipes().find((r) => r.name === "Ember shot");
     // The workspace would hide the cast: minimized for it, then back.
     await onCanvas(async () => {
-      try { if (ember) await api()?.preview?.(ember); } catch { /* no JB2A, or nothing to play it from */ }
+      try { await api()?.preview?.(emberShot()); } catch { /* nothing to play it from */ }
       await hand.pause(2600);
     });
-  }),
+  }, { needs: (active) => active("sequencer"), showWithout: true, without: SEQUENCER_WITHOUT }),
 ];
 
 const SETUP = [

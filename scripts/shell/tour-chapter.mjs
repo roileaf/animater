@@ -49,7 +49,8 @@ const rowCaption = (step) => {
 // A row can be a menu (registerMenu), which game.settings.menus holds instead of the settings.
 // An item that is no setting (a button, a tool) gives its own name and hint through caption(); a mirror or checklist
 // row, its SETTINGS_TABS title and about. A step that needs a
-// module (needs(active)) plays only when that module is active; otherwise it says what turns it on and only pauses.
+// module (needs(active)) plays only when that module is active; otherwise it says what turns it on and only pauses (or,
+// with showWithout, says so and still shows what it can).
 // A step whose when(env) is false, or whose settings row's is, is left out. A step's own surface (an editor's hand
 // primitives) gets the hand and the chapter context.
 export function chapterSteps(chapter, settingsRegistry, ctx = {}, menus = null, { active = (id) => globalThis.game?.modules?.get?.(id)?.active === true, env = tourEnv() } = {}) {
@@ -62,7 +63,8 @@ export function chapterSteps(chapter, settingsRegistry, ctx = {}, menus = null, 
     let say = reg ? `<b>${esc(reg.name)}</b> — ${esc(reg.hint)}` : step.say ?? "";
     if (step.needs && !step.needs(active)) {
       if (step.without) say += ` <em>${esc(step.without)}</em>`;
-      return { say, show: (hand) => hand.pause(1200) };
+      // showWithout: the step still has something to show without the module (it leaves out its own demo itself).
+      if (!step.showWithout) return { say, show: (hand) => hand.pause(1200) };
     }
     return { say, show: (hand) => step.show?.(hand, ctx), surface: step.surface && ((hand) => step.surface(hand, ctx)) };
   });

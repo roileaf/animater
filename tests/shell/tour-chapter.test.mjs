@@ -242,6 +242,18 @@ test('Back puts a setting first written by a later step back to its real value',
   } finally { w.restore(); }
 });
 
+test('a step missing its module says what turns it on; with showWithout it still shows what it can', async () => {
+  const shown = [];
+  const steps = chapterSteps(chapterOf([
+    { kind: 'show', say: 'Gated.', needs: (a) => a('sequencer'), without: 'Turn Sequencer on.', show: () => shown.push('gated') },
+    { kind: 'show', say: 'Partly.', needs: (a) => a('sequencer'), without: 'Turn Sequencer on.', showWithout: true, show: () => shown.push('partly') },
+  ]), new Map(), {}, null, { active: () => false, env: { isGM: true, modules: new Set() } });
+  assert.deepEqual(steps.map((s) => s.say), ['Gated. <em>Turn Sequencer on.</em>', 'Partly. <em>Turn Sequencer on.</em>']);
+  await steps[0].show({ pause: async () => {} });
+  await steps[1].show({ pause: async () => {} });
+  assert.deepEqual(shown, ['partly']);
+});
+
 test('option steps take their caption from the setting registration', () => {
   const registry = new Map([
     ['animater.hoverExplain', { name: 'Explain animations on hover', hint: 'Hovering a token shows <what> plays.' }],

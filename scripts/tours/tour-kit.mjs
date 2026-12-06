@@ -4,6 +4,7 @@
 // Nothing here writes a real document or calls game.settings.set: settings go through ctx.set, windows a step opens are
 // handed to ctx.track and windows the GM already had open to ctx.borrow (tour-chapter.mjs).
 import { ID, validateRecipe } from "../core/model.mjs";
+import { starterRecipes } from "../core/presets.mjs";
 import { Interrupted } from "../ui/tour-engine.mjs";
 import { JB2A_MODULES } from "../engines/camera/lens-friend-hit.mjs";
 import { TOUR_PRACTICE_ID, studioState, restoreStudio, stepSnapshot, restoreStep } from "../ui/finisher-tour.mjs";
@@ -354,6 +355,21 @@ export const hasSequencer = () => globalThis.game?.modules?.get?.("sequencer")?.
 // targets.
 export function standIn(kind = "impact", art = "icons/svg/explosion.svg", extra = {}) {
   return validateRecipe({ id: "tour-practice-play", name: "Practice", trigger: "manual", stages: [{ stageId: "a", kind, subject: kind === "cast" ? "source" : "targets", assets: [art], duration: 1200, ...extra }] });
+}
+// The first spell a new GM sees (What Animater is, Ready for the table): the starter Ember shot, whose art is all JB2A,
+// else the same cast, bolt and burst in core art, so the field is never blank without JB2A. Either plays through
+// Sequencer: a step showing it says what turns Sequencer on (needs/without).
+const EMBER_STAND_IN = validateRecipe({
+  id: "tour-practice-play", name: "Practice: ember shot", trigger: "manual",
+  stages: [
+    { stageId: "cast", kind: "cast", subject: "source", assets: ["icons/svg/fire.svg"], duration: 600 },
+    { stageId: "bolt", kind: "projectile", assets: ["icons/svg/fire.svg"], duration: 700, startMode: "after", afterStage: "cast", startRef: "cast", timingAnchor: "end", startOffset: 0 },
+    { stageId: "burst", kind: "impact", subject: "targets", assets: ["icons/svg/explosion.svg"], duration: 900, startMode: "after", afterStage: "bolt", startRef: "bolt", timingAnchor: "end", startOffset: 0 },
+  ],
+});
+export const SEQUENCER_WITHOUT = "Animater plays its animations through Sequencer; turn it on in Manage Modules to see this.";
+export function emberShot() {
+  return (hasJb2a() ? starterRecipes().find((r) => r.name === "Ember shot") : null) ?? EMBER_STAND_IN;
 }
 // Local preview of a recipe on the controlled token and its targets (this screen only). Never throws: without the api,
 // Sequencer or the art the demo simply goes on.

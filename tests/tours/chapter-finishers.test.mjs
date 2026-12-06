@@ -131,6 +131,14 @@ test('reused steps carry the studio surface', async () => {
   assert.equal(dnd.length, FINISHERS_STEPS.length - 2, 'the catalog dropdown is PF2e only');
 });
 
+test('without JB2A the finishers on the map play with core art, never a blank field', async () => {
+  const x = world();
+  await withGlobals(x.over, () => FINISHERS_STEPS[0].show(fakeHand().hand, x.ctx));
+  const played = x.previews.filter((r) => /^Practice: /.test(r.name));
+  assert.equal(played.length, 2);
+  assert.ok(played.every((r) => r.stages.every((s) => s.assets.every((a) => !/^jb2a\./.test(a)))), 'core art only');
+});
+
 test('runs on fakes, writes only through ctx', async () => {
   const x = world();
   const did = await runSteps(x);
