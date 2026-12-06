@@ -6,7 +6,7 @@ import { isTouring, onTourChange } from "./tour-session.mjs";
 
 const WRAPPED = Symbol.for("animater.tourSettings");
 const layer = new Map(); // "ns.key" -> { namespace, key, value }
-let active = null; // { settings, get, set, invalidate, userId }
+let active = null; // { settings, read, invalidate, userId }
 let subscribed = false;
 
 export function tourValue(namespace, key) {
@@ -31,7 +31,7 @@ function announce(namespace, key, value) {
 function announceReal(entries) {
   for (const { namespace, key } of entries) {
     let real;
-    try { real = active.get.call(active.settings, namespace, key); }
+    try { real = active.read(namespace, key); }
     catch (err) { console.warn(`Animater | tour: reading ${namespace}.${key} failed`, err); continue; }
     announce(namespace, key, real);
   }
@@ -63,18 +63,24 @@ export function resetTourWrites(writes = []) {
 export function installTourSettings(game, { invalidate } = {}) {
   const settings = game?.settings;
   if (!settings || settings[WRAPPED]) return;
-  const get = settings.get;
-  const set = settings.set;
-  active = { settings, get, set, invalidate, userId: () => game.user?.id };
+  // The methods underneath, looked up at each call, not captured now: a module that wraps ClientSettings.prototype.get or
+  // set after Animater's init (libWrapper) is still called. Only a method the instance itself held before this (an own
+  // property) is kept as it was.
+  const underneath = (name) => {
+    const own = Object.prototype.hasOwnProperty.call(settings, name) ? settings[name] : null;
+    return () => own ?? Object.getPrototypeOf(settings)?.[name];
+  };
+  const realGet = underneath("get"), realSet = underneath("set");
+  active = { settings, read: (namespace, key) => realGet().call(settings, namespace, key), invalidate, userId: () => game.user?.id };
   settings.get = function (namespace, key, ...rest) {
     if (isTouring()) {
       const hit = layer.get(`${namespace}.${key}`);
       if (hit) return hit.value;
     }
-    return get.call(this, namespace, key, ...rest);
+    return realGet().call(this, namespace, key, ...rest);
   };
   settings.set = async function (namespace, key, value, ...rest) {
-    if (!isTouring() || namespace === "core") return set.call(this, namespace, key, value, ...rest);
+    if (!isTouring() || namespace === "core") return realSet().call(this, namespace, key, value, ...rest);
     layer.set(`${namespace}.${key}`, { namespace, key, value });
     announce(namespace, key, value);
     active.invalidate?.();

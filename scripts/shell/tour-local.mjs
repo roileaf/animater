@@ -20,10 +20,12 @@ const aboutPractice = (game, data) => {
 export function installTourLocal(game, Hooks) {
   const socket = game?.socket;
   if (socket && !socket[WRAPPED] && typeof socket.emit === "function") {
-    const emit = socket.emit;
+    // The emit underneath, looked up at each call (a wrapper another module puts on the socket's prototype later is
+    // still called); only one the socket itself held before this is kept as it was.
+    const own = Object.prototype.hasOwnProperty.call(socket, "emit") ? socket.emit : null;
     socket.emit = function (event, ...rest) {
       if (event === CHANNEL && isTouring() && aboutPractice(game, rest[0])) { muted++; return undefined; }
-      return emit.call(this, event, ...rest);
+      return (own ?? Object.getPrototypeOf(socket).emit).call(this, event, ...rest);
     };
     Object.defineProperty(socket, WRAPPED, { value: true });
   }

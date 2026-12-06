@@ -151,3 +151,35 @@ test('core settings (world time among them) are saved for real during a tour; th
   assert.equal(w.store.get('animater.quality'), 'high');
   endTour();
 });
+
+test('a wrapper put on ClientSettings.prototype after Animater installed the layer is still called outside a tour', async () => {
+  // Foundry's game.settings is a ClientSettings instance: get and set live on the prototype, where libWrapper wraps them.
+  const store = new Map([['bbmm.synced', 'real']]);
+  class ClientSettings {
+    constructor() { this.settings = new Map(); }
+    get(ns, key) { return store.get(`${ns}.${key}`); }
+    async set(ns, key, value) { store.set(`${ns}.${key}`, value); return value; }
+  }
+  const saved = { get: ClientSettings.prototype.get, set: ClientSettings.prototype.set };
+  const game = { settings: new ClientSettings(), user: { id: 'gm1' } };
+  const savedGame = globalThis.game;
+  globalThis.game = game;
+  try {
+    installTourSettings(game, { invalidate: () => {} });
+    // Another module's init, after Animater's.
+    const calls = [];
+    ClientSettings.prototype.get = function (ns, key) { calls.push(['get', key]); return key === 'forced' ? 'forced by the wrapper' : saved.get.call(this, ns, key); };
+    ClientSettings.prototype.set = async function (ns, key, value) { calls.push(['set', key]); return saved.set.call(this, ns, key, value); };
+    assert.equal(game.settings.get('bbmm', 'forced'), 'forced by the wrapper');
+    await game.settings.set('bbmm', 'synced', 'new');
+    assert.deepEqual(calls, [['get', 'forced'], ['set', 'synced']]);
+    assert.equal(store.get('bbmm.synced'), 'new');
+    // While touring the layer still answers first and saves nothing.
+    beginTour('gm1');
+    await game.settings.set('bbmm', 'synced', 'tour');
+    assert.equal(game.settings.get('bbmm', 'synced'), 'tour');
+    assert.equal(store.get('bbmm.synced'), 'new');
+    endTour();
+    assert.equal(game.settings.get('bbmm', 'synced'), 'new');
+  } finally { endTour(); globalThis.game = savedGame; }
+});

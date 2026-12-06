@@ -156,3 +156,23 @@ test("outside a tour forUsers works as Sequencer's", () => {
   const section = seq.sound().forUsers(['p1']);
   assert.deepEqual(section._users, ['p1']);
 });
+
+test("a wrapper put on the socket's prototype after the mute was installed is still called", () => {
+  const sent = [];
+  class Socket { emit(...a) { sent.push(['base', ...a]); } }
+  const base = Socket.prototype.emit;
+  const game = { user: { id: 'gm1' }, socket: new Socket(), scenes: { get: () => null } };
+  globalThis.game = game;
+  globalThis.canvas = { scene: REAL };
+  installTourLocal(game, { on() {} });
+  Socket.prototype.emit = function (...a) { sent.push(['wrapped', a[0]]); return base.apply(this, a); };
+  game.socket.emit('module.other', { x: 1 });
+  assert.deepEqual(sent.map(([who]) => who), ['wrapped', 'base']);
+  // A practice message is still muted while touring.
+  globalThis.canvas = { scene: PRACTICE };
+  beginTour('gm1');
+  sent.length = 0;
+  game.socket.emit('module.animater', { type: 'x' });
+  endTour();
+  assert.deepEqual(sent, []);
+});
