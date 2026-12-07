@@ -2849,9 +2849,10 @@ const dateEdits = () => { try { return game.settings.get(ID, "dateWeatherSet") ?
 const setDateWeather = (day, block, id) => game.settings.set(ID, "dateWeatherSet", forecastEdited(dateEdits(), { day, block, id: id || null, today: dateClock()?.day ?? -Infinity }));
 // The coming week, for the Weather panel: [{ name, day, parts: [label × the blocks of a day], rolled: [label], set: [bool] }],
 // which block is now, and the weathers to set one to (the climate's own first, then all).
+// The GM's alone: players are never shown the weather to come.
 const dateWeek = () => {
   const climate = dateClimate(), clock = dateClock();
-  if (climate === "off" || !clock) return null;
+  if (climate === "off" || !clock || game.user?.isGM !== true) return null;
   const at = { from: clock.day, days: 7, climate, season: seasonNow(), seed: dateSeed() }, edits = dateEdits();
   const rolled = forecastDays(at), days = forecastDays({ ...at, edits });
   const named = (ids) => ids.map((id) => [id, weatherLabel(id)]);

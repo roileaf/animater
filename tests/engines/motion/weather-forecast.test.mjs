@@ -36,12 +36,12 @@ test('the Weather panel offers the climate while the calendar has no weather, an
 });
 
 test('under the climate, the coming week: each day by night, morning, afternoon and evening, now marked', () => {
-  const week = { days: Array.from({ length: 7 }, (_, d) => ({ name: d ? `Day ${d}` : '9 Sarenith', parts: ['Clear', 'Cloudy', 'Rain', 'Fog'] })), now: 2 };
+  const week = { days: Array.from({ length: 7 }, (_, d) => ({ name: d ? `Day ${d}` : '9 Sarenith', day: 100 + d, parts: ['Clear', 'Cloudy', 'Rain', 'Fog'] })), now: 2, editable: true };
   const html = weatherPanelHtml({ state: { tune: cleanTune() }, active: { dateWeather: { climate: 'temperate', from: 'Simple Calendar Reborn', week } } });
-  assert.match(html, /class="animater-wx-week"/);
+  assert.match(html, /class="animater-wx-week[ "]/);
   for (const part of ['Night', 'Morning', 'Afternoon', 'Evening']) assert.match(html, new RegExp(`<th[^>]*>${part}</th>`));
   assert.equal((html.match(/<tr data-day/g) ?? []).length, 7);
-  assert.match(html, /<td class="is-now"[^>]*>Rain<\/td>/, 'today, the afternoon');
+  assert.match(html, /<td class="is-now"[^>]*><button[^>]*>Rain<\/button><\/td>/, 'today, the afternoon');
   assert.equal((html.match(/is-now/g) ?? []).length, 1);
   assert.doesNotMatch(weatherPanelHtml({ state: { tune: cleanTune() }, active: { dateWeather: { climate: 'off', from: 'Simple Calendar Reborn', week: null } } }), /animater-wx-week/, 'off: no week');
   const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
@@ -104,7 +104,7 @@ test('the GM\'s week: each part a button, parts set by hand marked, a menu to se
   const more = html({ day: 41, block: 2, more: true });
   assert.match(more, /data-weather="blizzard" class="is-active"/, 'all under More, the set one marked');
   const player = weatherPanelHtml({ state: { tune: cleanTune() }, active: { dateWeather: { climate: 'temperate', from: "Foundry's clock", week: { ...week, editable: false } } }, weekOpen: { day: 41, block: 2 } });
-  assert.doesNotMatch(player, /openWeekPart|animater-wx-weekmenu|clearWeek|is-set/, 'only the GM edits');
+  assert.doesNotMatch(player, /animater-wx-week|The coming week/, 'players never see the weather to come');
 });
 
 test('main reads the GM\'s parts into the sky and the week, from a world setting', () => {
@@ -113,4 +113,5 @@ test('main reads the GM\'s parts into the sky and the week, from a world setting
   const now = main.slice(main.indexOf('const dateWeatherNow = () => {'), main.indexOf('const dateEdits = '));
   assert.match(now, /forecastWeather\(\{[^}]*edits: dateEdits\(\)/);
   assert.match(main, /editable: game\.user\?\.isGM === true/);
+  assert.match(main, /if \(climate === "off" \|\| !clock \|\| game\.user\?\.isGM !== true\) return null;/, 'no week made for a player');
 });

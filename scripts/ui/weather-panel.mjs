@@ -125,9 +125,10 @@ function dateRow(date, open = null) {
 // For the GM (`week.editable`) each part is a button: it opens a menu of weathers to set it to, the climate's own first
 // (all of them under More), or back to what the date rolls. Parts set by hand are marked, the rolled one in their tooltip.
 const DAY_PARTS = ['Night', 'Morning', 'Afternoon', 'Evening'];
+// The week is the GM's alone: players are never shown the weather to come.
 function weekTable(week, open = null) {
-  if (!week?.days?.length) return '';
-  const edit = week.editable === true, anySet = edit && week.days.some((d) => d.set?.some(Boolean));
+  if (!week?.days?.length || week.editable !== true) return '';
+  const edit = true, anySet = week.days.some((d) => d.set?.some(Boolean));
   const head = `<tr><th></th>${DAY_PARTS.map((p) => `<th scope="col">${p}</th>`).join('')}</tr>`;
   const rows = week.days.map((d, i) => `<tr data-day="${i}"><th scope="row">${esc(d.name)}</th>${d.parts.map((w, b) => {
     const now = i === 0 && b === week.now, set = edit && d.set?.[b] === true, opened = edit && open && open.day === d.day && open.block === b;
