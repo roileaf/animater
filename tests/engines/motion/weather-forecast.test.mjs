@@ -62,3 +62,55 @@ test('it changes some through a day but holds for a while, never flicking every 
   assert.equal(24 % BLOCK_HOURS, 0);
   assert.equal(forecastAt({ day: 3, hour: 1, climate: 'temperate', season: 'spring', seed: 5 }), blocks[3 * (24 / BLOCK_HOURS)], 'by the block the hour falls in');
 });
+
+// Discord (Adramach): "Is there a way to manually set up weather table?" The GM sets any part of a day by hand.
+test('a block the GM set is that weather, whatever the date rolls; the rest still roll', async () => {
+  const { forecastKey, forecastEdited, climateWeathers } = await import('../../../scripts/engines/motion/weather-forecast.mjs');
+  const at = { climate: 'temperate', season: 'summer', seed: 7 };
+  const rolled = forecastDays({ from: 10, days: 2, ...at });
+  const edits = { [forecastKey(11, 2)]: 'blizzard' };
+  const edited = forecastDays({ from: 10, days: 2, ...at, edits });
+  assert.equal(edited[1][2], 'blizzard');
+  assert.deepEqual(edited[0], rolled[0]); assert.deepEqual(edited[1].filter((_, b) => b !== 2), rolled[1].filter((_, b) => b !== 2));
+  assert.equal(forecastWeather({ day: 11, hour: 2 * BLOCK_HOURS + 1, ...at, edits }).id, 'blizzard', 'the sky reads it, for the whole block');
+  assert.ok(forecastWeather({ day: 11, hour: 13, ...at, edits }).temperature <= -4, 'and as cold as it is');
+  assert.deepEqual(climateWeathers('temperate', 'summer'), CLIMATES.temperate.seasons.summer.map(([id]) => id));
+});
+
+test('setting, giving back and forgetting days gone by', async () => {
+  const { forecastEdited } = await import('../../../scripts/engines/motion/weather-forecast.mjs');
+  let e = forecastEdited({}, { day: 5, block: 1, id: 'rain' });
+  assert.deepEqual(e, { '5:1': 'rain' });
+  e = forecastEdited({ ...e, '2:0': 'fog', '6:3': 'snow' }, { day: 6, block: 3, id: 'clear', today: 4 });
+  assert.deepEqual(e, { '5:1': 'rain', '6:3': 'clear' }, 'replaced, and day 2 dropped');
+  e = forecastEdited(e, { day: 5, block: 1, today: 4 });
+  assert.deepEqual(e, { '6:3': 'clear' }, 'given back to the date');
+  assert.deepEqual(forecastEdited({ '7:0': '', '8:x': 'rain' }, { today: 0 }), { '8:x': 'rain' }, 'empty ones dropped');
+});
+
+test('the GM\'s week: each part a button, parts set by hand marked, a menu to set one or give it back', () => {
+  const week = { now: 1, editable: true, choices: [['clear', 'Clear'], ['rain', 'Rain']], all: [['clear', 'Clear'], ['rain', 'Rain'], ['blizzard', 'Blizzard']],
+    days: Array.from({ length: 7 }, (_, d) => ({ name: d ? `In ${d} days` : 'Today', day: 40 + d, ids: ['clear', 'clear', d === 1 ? 'blizzard' : 'rain', 'clear'], parts: ['Clear', 'Clear', d === 1 ? 'Blizzard' : 'Rain', 'Clear'], rolled: ['Clear', 'Clear', 'Rain', 'Clear'], set: [false, false, d === 1, false] })) };
+  const html = (weekOpen = null) => weatherPanelHtml({ state: { tune: cleanTune() }, active: { dateWeather: { climate: 'temperate', from: "Foundry's clock", week } }, weekOpen });
+  const shut = html();
+  assert.equal((shut.match(/data-action="openWeekPart"/g) ?? []).length, 28);
+  assert.match(shut, /<td class="is-set" data-tooltip="Set by you \(the date rolls Rain\)" data-tooltip-direction="UP"><button[^>]*data-day="41" data-block="2"/);
+  assert.match(shut, /data-action="clearWeek"/, 'Undo my changes, once something is set');
+  assert.doesNotMatch(shut, /animater-wx-weekmenu/);
+  const open = html({ day: 41, block: 2, more: false });
+  assert.match(open, /animater-wx-weekmenu-title">In 1 days, afternoon/);
+  assert.match(open, /data-action="setWeekPart" data-weather="">.*Rolled: Rain/s);
+  assert.doesNotMatch(open, /data-weather="blizzard"/, 'the climate\'s own first');
+  const more = html({ day: 41, block: 2, more: true });
+  assert.match(more, /data-weather="blizzard" class="is-active"/, 'all under More, the set one marked');
+  const player = weatherPanelHtml({ state: { tune: cleanTune() }, active: { dateWeather: { climate: 'temperate', from: "Foundry's clock", week: { ...week, editable: false } } }, weekOpen: { day: 41, block: 2 } });
+  assert.doesNotMatch(player, /openWeekPart|animater-wx-weekmenu|clearWeek|is-set/, 'only the GM edits');
+});
+
+test('main reads the GM\'s parts into the sky and the week, from a world setting', () => {
+  const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
+  assert.match(main, /registerSetting\("dateWeatherSet", \{ scope: "world", config: false, type: Object/);
+  const now = main.slice(main.indexOf('const dateWeatherNow = () => {'), main.indexOf('const dateEdits = '));
+  assert.match(now, /forecastWeather\(\{[^}]*edits: dateEdits\(\)/);
+  assert.match(main, /editable: game\.user\?\.isGM === true/);
+});

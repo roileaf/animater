@@ -1,7 +1,8 @@
 // Weather made from the date (pure), for a calendar with none of its own (Simple Calendar Reborn): the same date and
 // world give the same weather on every screen, so nothing is saved or sent. The day is cut into blocks of BLOCK_HOURS;
 // each block's weather comes from a slow wave over time read against the climate and season's weathers, laid from the
-// mildest to the wildest, so it drifts from clear to cloudy to rain and back rather than jumping about.
+// mildest to the wildest, so it drifts from clear to cloudy to rain and back rather than jumping about. The GM may set
+// any block by hand (the Weather panel's week): those few are saved with the world, and win over what the date rolls.
 
 export const BLOCK_HOURS = 6;
 
@@ -48,11 +49,27 @@ const wave = (block, seed) => {
   return Math.min(0.999, Math.max(0, 0.5 + (v - 0.5) * 1.6));
 };
 
+const climateTable = (climate, season) => (CLIMATES[climate] ?? CLIMATES.temperate).seasons[season ?? 'year'] ?? CLIMATES.temperate.seasons.year;
+// What a climate's season can roll, mildest first (the GM's first choices when setting a block by hand).
+export const climateWeathers = (climate, season = null) => climateTable(climate, season).map(([id]) => id);
+// A block's name among the GM's own weathers: the whole-day count and which block of that day.
+export const forecastKey = (day, block) => `${Math.floor(Number(day) || 0)}:${Math.floor(Number(block) || 0)}`;
+// The GM's own weathers with one block set (`id`) or given back to the date (no `id`), and the days gone by dropped.
+export function forecastEdited(edits, { day, block, id = null, today = -Infinity } = {}) {
+  const out = {};
+  for (const [key, value] of Object.entries(edits ?? {})) if (typeof value === 'string' && value && Number(key.split(':')[0]) >= today) out[key] = value;
+  if (day !== undefined) { const key = forecastKey(day, block); if (id) out[key] = id; else delete out[key]; }
+  return out;
+}
+
 // The weather for a block (pure): `day` a whole-day count (any epoch, the calendar's), `hour` 0–23, `climate` a CLIMATES
 // key, `season` spring/summer/autumn/winter or null, `seed` the world's own number.
-export function forecastAt({ day = 0, hour = 0, climate = 'temperate', season = null, seed = 0 } = {}) {
-  const table = (CLIMATES[climate] ?? CLIMATES.temperate).seasons[season ?? 'year'] ?? CLIMATES.temperate.seasons.year;
-  const block = Math.floor(day) * (24 / BLOCK_HOURS) + Math.floor((((Number(hour) || 0) % 24) + 24) % 24 / BLOCK_HOURS);
+// `edits` the GM's own weathers ({ "day:block": id }, forecastKey): a block the GM set is that, whatever the date rolls.
+export function forecastAt({ day = 0, hour = 0, climate = 'temperate', season = null, seed = 0, edits = null } = {}) {
+  const part = Math.floor((((Number(hour) || 0) % 24) + 24) % 24 / BLOCK_HOURS), own = edits?.[forecastKey(day, part)];
+  if (typeof own === 'string' && own) return own;
+  const table = climateTable(climate, season);
+  const block = Math.floor(day) * (24 / BLOCK_HOURS) + part;
   const total = table.reduce((s, [, w]) => s + w, 0);
   let pick = wave(block, seed) * total;
   for (const [id, w] of table) { if (pick < w) return id; pick -= w; }

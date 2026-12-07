@@ -308,7 +308,7 @@ import { floated } from "./ui/float-panel.mjs";
 import { fallWayHere, landedFlash, nearestLights, stormGloom, weatherOf, cloudCover, cloudLook, skyNeedsBuilding, heatOf, surfacesOf, riverCurrent, createSurfaceLight, createTileSnow, createHeatShimmer, createLightningFlash, WIND_FROM, rainbowOf, snowPatchAt, moonGlow, calendariaMoonLifts, weatherLight, skyBuildKey } from "./engines/motion/sky-light.mjs";
 import { weatherScene, WEATHERS, sceneWeatherId, weatherLabel, SCENE_WEATHER_PREFIX } from "./engines/motion/sky-weather.mjs";
 import { burstCall, burstAfter, burstOver, burstFeel, BURST_FADE_S } from "./engines/motion/weather-burst.mjs";
-import { forecastWeather, forecastDays, BLOCK_HOURS } from "./engines/motion/weather-forecast.mjs";
+import { forecastWeather, forecastDays, forecastEdited, forecastKey, climateWeathers, BLOCK_HOURS } from "./engines/motion/weather-forecast.mjs";
 import { stormDarkAsked, stormDarkStep, stormDarkTarget } from "./engines/motion/storm-darkness.mjs";
 import { createSoftShadows, highShadowLook } from "./engines/motion/soft-shadow.mjs";
 import { ANIMAL_KEYS, animalsPanel, birdBodyOf, birdHeightOf, placedChanges, withPlaced, placedList, withOrder, withoutId } from "./ui/animals-panel.mjs";
@@ -2840,15 +2840,26 @@ const dateWeatherNow = () => {
   if (simple) return simple;
   const climate = dateClimate(), clock = dateClock();
   if (climate === "off" || !clock) return null;
-  const made = forecastWeather({ day: clock.day, hour: clock.hour, climate, season: seasonNow(), seed: dateSeed() });
+  const made = forecastWeather({ day: clock.day, hour: clock.hour, climate, season: seasonNow(), seed: dateSeed(), edits: dateEdits() });
   return { ...made, label: weatherLabel(made.id) };
 };
-// The coming week, for the Weather panel: [{ name, parts: [label × the blocks of a day] }] and which block is now.
+// The GM's own weathers for parts of days (the Weather panel's week), over what the date rolls.
+const dateEdits = () => { try { return game.settings.get(ID, "dateWeatherSet") ?? {}; } catch { return {}; } };
+// One part of a day set by hand (`id`) or given back to the date (none); days gone by are dropped as it saves.
+const setDateWeather = (day, block, id) => game.settings.set(ID, "dateWeatherSet", forecastEdited(dateEdits(), { day, block, id: id || null, today: dateClock()?.day ?? -Infinity }));
+// The coming week, for the Weather panel: [{ name, day, parts: [label × the blocks of a day], rolled: [label], set: [bool] }],
+// which block is now, and the weathers to set one to (the climate's own first, then all).
 const dateWeek = () => {
   const climate = dateClimate(), clock = dateClock();
   if (climate === "off" || !clock) return null;
-  const days = forecastDays({ from: clock.day, days: 7, climate, season: seasonNow(), seed: dateSeed() });
-  return { days: days.map((parts, d) => ({ name: clock.name(d), parts: parts.map((id) => weatherLabel(id)) })), now: Math.floor(clock.hour / BLOCK_HOURS) };
+  const at = { from: clock.day, days: 7, climate, season: seasonNow(), seed: dateSeed() }, edits = dateEdits();
+  const rolled = forecastDays(at), days = forecastDays({ ...at, edits });
+  const named = (ids) => ids.map((id) => [id, weatherLabel(id)]);
+  return {
+    days: days.map((parts, d) => ({ name: clock.name(d), day: clock.day + d, ids: parts, parts: parts.map((id) => weatherLabel(id)), rolled: rolled[d].map((id) => weatherLabel(id)), set: parts.map((_, b) => !!edits[forecastKey(clock.day + d, b)]) })),
+    now: Math.floor(clock.hour / BLOCK_HOURS),
+    choices: named(climateWeathers(climate, seasonNow())), all: named(WEATHERS), editable: game.user?.isGM === true,
+  };
 };
 const calendarWeather = (zone = null) => mixCalendarWeather(tourClock(), () => calendarWeatherOf(zone));
 const calendarWeatherOf = (zone) => {
@@ -6577,6 +6588,7 @@ const openWeatherPanel = () => {
     looks: () => { try { return game.settings.get(ID, "weatherLooks") ?? {}; } catch { return {}; } },
     saveLooks: (all) => game.settings.set(ID, "weatherLooks", all),
     setClimate: (climate) => game.settings.set(ID, "dateWeather", climate),
+    setDateWeather, clearDateWeather: () => game.settings.set(ID, "dateWeatherSet", {}),
     active: () => {
       const scene = canvas?.scene; let weather = null;
       try { weather = calendarWeather(); } catch { /* not ready */ }
@@ -6602,6 +6614,7 @@ const openAllWeatherPanel = () => {
     looks: () => { try { return game.settings.get(ID, "weatherLooks") ?? {}; } catch { return {}; } },
     saveLooks: (all) => game.settings.set(ID, "weatherLooks", all),
     setClimate: (climate) => game.settings.set(ID, "dateWeather", climate),
+    setDateWeather, clearDateWeather: () => game.settings.set(ID, "dateWeatherSet", {}),
     note: () => "For every scene. A scene's or level's own weather, sliders, direction or No weather (the Weather button) come first.",
   }))();
   void allWeatherPanelApp.render({ force: true });
@@ -6611,7 +6624,7 @@ Hooks.on("canvasReady", () => { tuneDragged = null; if (weatherPanelApp?.rendere
 let weatherPanelSoon = null;
 const weatherPanelKeepUp = () => { if (!weatherPanelApp?.rendered || tuneDragged || weatherPanelSoon) return; weatherPanelSoon = setTimeout(() => { weatherPanelSoon = null; if (weatherPanelApp?.rendered && !tuneDragged) void weatherPanelApp.render(); }, 400); };
 Hooks.on("updateScene", (scene, change) => { if (scene?.id === canvas?.scene?.id && ("weather" in (change ?? {}) || change?.flags?.[ID])) weatherPanelKeepUp(); });
-Hooks.on("updateSetting", (setting) => { if (setting?.key === "calendaria.currentWeather") weatherPanelKeepUp(); });
+Hooks.on("updateSetting", (setting) => { if (setting?.key === "calendaria.currentWeather" || setting?.key === `${ID}.dateWeatherSet`) weatherPanelKeepUp(); });
 // The Animals panel: the scene's own creature settings, and animals put down by hand, kept with the scene so every screen adds them.
 // How many of each kind a set of layers has now, by the Animals panel's names: the scene's own, or one region's.
 const animalTally = ({ wild, pond, field, town, farm, rats }) => {
@@ -15971,6 +15984,8 @@ Hooks.once("init", () => {
   // Whether this world has been given its heroic starter recipes yet (worlds made before them have a saved list).
   // The climate Animater makes weather from the date in, while the calendar has none of its own ("off": none made).
   registerSetting("dateWeather", { scope: "world", config: false, type: String, default: "off" });
+  // The GM's own weathers in the week made from the date ({ "day:block": weather }, weather-forecast.mjs forecastKey).
+  registerSetting("dateWeatherSet", { scope: "world", config: false, type: Object, default: {} });
   // The GM's own Energy Blasts (blast-variants.mjs), each a kind with its own look, reaction, sound and shake.
   registerSetting("blastVariants", { scope: "world", config: false, type: Array, default: [] });
   registerSetting("heroicStartersAdded", { scope: "world", config: false, type: Boolean, default: false });

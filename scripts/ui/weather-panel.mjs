@@ -114,23 +114,48 @@ function fallButtons(slot, now, first) {
 
 // While the calendar has no weather of its own (Simple Calendar Reborn, Foundry's clock): Animater makes it from the
 // date, in a climate the GM picks for the world (weather-forecast.mjs). `date` { climate, from } or null.
-function dateRow(date) {
+// `open` the part of a day whose menu is open ({ day, block, more }), else null.
+function dateRow(date, open = null) {
   if (!date) return '';
   const options = [['off', 'Off'], ...Object.entries(CLIMATES).map(([k, c]) => [k, c.label])].map(([v, l]) => `<option value="${v}"${v === (date.climate || 'off') ? ' selected' : ''}>${esc(l)}</option>`).join('');
-  const row = `<div class="animater-wx-row" data-row="dateWeather"><label for="animater-date-weather" data-tooltip="${esc(`${date.from} has no weather of its own. Animater makes it from the date for the climate here: the same date gives the same weather on every screen, changing every few hours, and nothing is saved. For the whole world; a scene's own weather still comes first.`)}">Weather from the date</label><select id="animater-date-weather" data-climate>${options}</select></div>`;
-  return row + weekTable(date.climate && date.climate !== 'off' ? date.week : null);
+  const row = `<div class="animater-wx-row" data-row="dateWeather"><label for="animater-date-weather" data-tooltip="${esc(`${date.from} has no weather of its own. Animater makes it from the date for the climate here: the same date gives the same weather on every screen, changing every few hours. Set any part of a day by hand in the week below. For the whole world; a scene's own weather still comes first.`)}">Weather from the date</label><select id="animater-date-weather" data-climate>${options}</select></div>`;
+  return row + weekTable(date.climate && date.climate !== 'off' ? date.week : null, open);
 }
 // The coming week (pure): a row a day, its night, morning, afternoon and evening; the part of today it is now marked.
+// For the GM (`week.editable`) each part is a button: it opens a menu of weathers to set it to, the climate's own first
+// (all of them under More), or back to what the date rolls. Parts set by hand are marked, the rolled one in their tooltip.
 const DAY_PARTS = ['Night', 'Morning', 'Afternoon', 'Evening'];
-function weekTable(week) {
+function weekTable(week, open = null) {
   if (!week?.days?.length) return '';
+  const edit = week.editable === true, anySet = edit && week.days.some((d) => d.set?.some(Boolean));
   const head = `<tr><th></th>${DAY_PARTS.map((p) => `<th scope="col">${p}</th>`).join('')}</tr>`;
-  const rows = week.days.map((d, i) => `<tr data-day="${i}"><th scope="row">${esc(d.name)}</th>${d.parts.map((w, b) => `<td${i === 0 && b === week.now ? ' class="is-now" data-tooltip="Now"' : ''}>${esc(w)}</td>`).join('')}</tr>`).join('');
-  return `<h4>The coming week</h4><table class="animater-wx-week">${head}${rows}</table>`;
+  const rows = week.days.map((d, i) => `<tr data-day="${i}"><th scope="row">${esc(d.name)}</th>${d.parts.map((w, b) => {
+    const now = i === 0 && b === week.now, set = edit && d.set?.[b] === true, opened = edit && open && open.day === d.day && open.block === b;
+    const classes = [now ? 'is-now' : '', set ? 'is-set' : '', opened ? 'is-open' : ''].filter(Boolean).join(' ');
+    const tip = [now ? 'Now' : '', set ? `Set by you (the date rolls ${d.rolled?.[b] ?? ''})` : edit ? 'Rolled from the date. Click to set it.' : ''].filter(Boolean).join('. ');
+    const inner = edit ? `<button type="button" data-action="openWeekPart" data-day="${d.day}" data-block="${b}" aria-expanded="${opened ? 'true' : 'false'}">${esc(w)}</button>` : esc(w);
+    // (Its tooltip above it, clear of the menu that opens below.)
+    return `<td${classes ? ` class="${classes}"` : ''}${tip ? ` data-tooltip="${esc(tip)}"${edit ? ' data-tooltip-direction="UP"' : ''}` : ''}>${inner}</td>`;
+  }).join('')}</tr>`).join('');
+  const clear = anySet ? '<button type="button" class="animater-wx-weekclear" data-action="clearWeek">Undo my changes</button>' : '';
+  return `<h4 class="animater-wx-weekhead"><span>The coming week</span>${clear}</h4><table class="animater-wx-week${edit ? ' is-editable' : ''}">${head}${rows}</table>${edit && open ? weekMenu(week, open) : ''}`;
+}
+// The menu for one part of a day (pure): back to the date's roll, then the weathers to set it to.
+function weekMenu(week, open) {
+  const day = week.days.find((d) => d.day === open.day);
+  if (!day) return '';
+  const set = day.set?.[open.block] === true, now = day.ids?.[open.block], list = open.more ? week.all ?? [] : week.choices ?? [];
+  const pick = (id, label) => `<button type="button" data-action="setWeekPart" data-weather="${esc(id)}"${set && id === now ? ' class="is-active" aria-pressed="true"' : ''}>${esc(label)}</button>`;
+  return `<div class="animater-wx-weekmenu" role="menu" data-day="${open.day}" data-block="${open.block}">
+    <div class="animater-wx-weekmenu-title">${esc(day.name)}, ${DAY_PARTS[open.block]?.toLowerCase() ?? ''}</div>
+    <button type="button" class="animater-wx-weekmenu-auto${set ? '' : ' is-active'}" data-action="setWeekPart" data-weather=""><i class="fa-solid fa-dice" inert></i> Rolled: ${esc(day.rolled?.[open.block] ?? '')}</button>
+    <div class="animater-wx-weekmenu-grid">${list.map(([id, label]) => pick(id, label)).join('')}</div>
+    <button type="button" class="animater-wx-weekmenu-more" data-action="weekMore">${open.more ? 'Fewer' : 'More&hellip;'}</button>
+  </div>`;
 }
 
-// The panel's content (pure). `state` { weather, tune, way, windFrom }; `weathers` [[value, label]]; `looks` the saved names; `base` the weather as it stands, before any of this (weatherScene's); `family` the tab open, else the weather's own; `second` whether a second thing falling is being chosen; `note` why it would not show.
-export function weatherPanelHtml({ state, weathers = [], looks = [], base = null, family = null, second = false, note = '', active = {}, scope = null }) {
+// The panel's content (pure). `weekOpen` the part of a day in the week whose menu is open; `state` { weather, tune, way, windFrom }; `weathers` [[value, label]]; `looks` the saved names; `base` the weather as it stands, before any of this (weatherScene's); `family` the tab open, else the weather's own; `second` whether a second thing falling is being chosen; `note` why it would not show.
+export function weatherPanelHtml({ state, weathers = [], looks = [], base = null, family = null, second = false, note = '', active = {}, scope = null, weekOpen = null }) {
   const tune = cleanTune(state?.tune), now = state?.weather ?? '', known = weathers.some(([v]) => v === now);
   const list = known ? weathers : [...weathers, [now, now]], open = family ?? familyOf(now);
   const own = base?.falls ?? [], ownNames = own.filter((f) => f.kind).map((f) => KIND_NAMES[f.kind]).filter(Boolean);
@@ -152,7 +177,7 @@ export function weatherPanelHtml({ state, weathers = [], looks = [], base = null
     ${note ? `<p class="animater-wx-note"><i class="fa-solid fa-triangle-exclamation" inert></i> ${esc(note)}</p>` : ''}
     ${scopeBar(scope)}
     ${activeSection(activeWeather({ ...active, off: state?.off === true, weather: now, weatherName: list.find(([v]) => v === now)?.[1] ?? '', tune }))}
-    <section class="animater-wx-section"><h3>Start from</h3>${weatherButtons(list, now, open, state?.off === true)}${dateRow(active.dateWeather)}</section>
+    <section class="animater-wx-section"><h3>Start from</h3>${weatherButtons(list, now, open, state?.off === true)}${dateRow(active.dateWeather, weekOpen)}</section>
     <section class="animater-wx-section"><h3>Precipitation</h3>
       ${fallButtons('fall', tune.fall, [chip('setFall', 'data-slot="fall" data-kind=""', `Auto: ${ownNames.length ? ownNames.join(', ') : 'nothing'}`, { icon: 'fa-wand-magic-sparkles', active: !tune.fall, tip: 'What this weather has falling.' }), chip('setFall', 'data-slot="fall" data-kind="none"', 'Nothing', { icon: 'fa-ban', active: tune.fall === 'none' })])}
       ${controlRow('amount', tune, base, quiet)}${controlRow('size', tune, base, quiet)}${controlRow('speed', tune, base, quiet && !hasSecond)}${controlRow('color', tune, base, quiet)}
@@ -182,7 +207,7 @@ export function weatherPanelHtml({ state, weathers = [], looks = [], base = null
 
 // `read()` the scene's { weather, tune, way, windFrom }; `write(changes)` saves those to the scene, for everyone;
 // `preview(tune | null)` shows a tune on this screen alone; `looks()`/`saveLooks(all)` the world's presets ({ name: state }); `base()` the weather as it stands before any of this; `active()` what else activeWeather needs to know ({ calendar, stormDark }).
-export function weatherPanel(ApplicationV2, { id, read, write, preview, weathers, looks, saveLooks, base = () => null, note = () => '', active = () => ({}), title = 'Weather', scope = () => null, scopeTo = () => {}, clearLevel = async () => {}, setClimate = async () => {} }) {
+export function weatherPanel(ApplicationV2, { id, read, write, preview, weathers, looks, saveLooks, base = () => null, note = () => '', active = () => ({}), title = 'Weather', scope = () => null, scopeTo = () => {}, clearLevel = async () => {}, setClimate = async () => {}, setDateWeather = async () => {}, clearDateWeather = async () => {} }) {
   return class WeatherPanel extends ApplicationV2 {
     static DEFAULT_OPTIONS = {
       id: `${id}-weather`, classes: ['animater-weather-panel'],
@@ -198,6 +223,11 @@ export function weatherPanel(ApplicationV2, { id, read, write, preview, weathers
         setFall(_event, target) { preview(null); void write({ tune: { ...read().tune, [target.dataset.slot]: target.dataset.kind || null } }).then(() => this.render()); },
         toggleEffect(_event, target) { const key = target.dataset.key, tune = read().tune; preview(null); void write({ tune: { ...tune, [key]: effectToggled(tune, key, base()) } }).then(() => this.render()); },
         showSecond() { this.second = true; void this.render(); },
+        // The week made from the date: a part of a day's menu opened (again: closed), a weather set, or all given back.
+        openWeekPart(_event, target) { const day = Number(target.dataset.day), block = Number(target.dataset.block); this.weekOpen = this.weekOpen?.day === day && this.weekOpen?.block === block ? null : { day, block, more: false }; void this.render(); },
+        weekMore() { if (this.weekOpen) this.weekOpen = { ...this.weekOpen, more: !this.weekOpen.more }; void this.render(); },
+        setWeekPart(_event, target) { const open = this.weekOpen; this.weekOpen = null; if (!open) return; void Promise.resolve(setDateWeather(open.day, open.block, target.dataset.weather || null)).then(() => this.render()); },
+        clearWeek() { this.weekOpen = null; void Promise.resolve(clearDateWeather()).then(() => this.render()); },
         setScope(_event, target) { preview(null); scopeTo(target.dataset.value); this.family = null; void this.render(); },
         clearLevel() { preview(null); void clearLevel().then(() => this.render()); },
         applyLook(_event, target) { const look = looks()[target.dataset.name]; if (look) { const now = read().tune; preview(null); this.family = null; /* (A map keeps its own puddles and splashes.) */ void write({ ...look, tune: cleanTune({ ...look.tune, puddleSize: now?.puddleSize ?? null, splashSize: now?.splashSize ?? null }) }).then(() => this.render()); } },
@@ -205,12 +235,21 @@ export function weatherPanel(ApplicationV2, { id, read, write, preview, weathers
         saveLook() { const name = this.element.querySelector('[data-look-name]')?.value?.trim(); if (!name) return; const look = read(); /* (Puddle and splash sizes belong to this map, not to a weather used on others.) */ void saveLooks({ ...looks(), [name]: { ...look, tune: { ...look.tune, puddleSize: null, splashSize: null } } }).then(() => this.render()); },
       },
     };
-    async _renderHTML() { this.dragged = null; return weatherPanelHtml({ state: read(), weathers: weathers(), looks: Object.keys(looks()).sort(), base: base(), family: this.family ?? null, second: this.second === true, note: note(), active: active(), scope: scope() }); }
-    _replaceHTML(html, content) { const top = content.scrollTop; content.innerHTML = html; content.scrollTop = top; }
+    async _renderHTML() { this.dragged = null; return weatherPanelHtml({ state: read(), weathers: weathers(), looks: Object.keys(looks()).sort(), base: base(), family: this.family ?? null, second: this.second === true, note: note(), active: active(), scope: scope(), weekOpen: this.weekOpen ?? null }); }
+    _replaceHTML(html, content) { const top = content.scrollTop; content.innerHTML = html; content.scrollTop = top; this.placeWeekMenu(content); }
+    // The week's menu just under the part of the day it sets, kept inside the panel.
+    placeWeekMenu(content) {
+      const menu = content.querySelector('.animater-wx-weekmenu'), cell = content.querySelector('.animater-wx-week td.is-open'), box = menu?.offsetParent;
+      if (!menu || !cell || !box) return;
+      const c = cell.getBoundingClientRect(), b = box.getBoundingClientRect();
+      menu.style.top = `${c.bottom - b.top + box.scrollTop + 3}px`;
+      menu.style.left = `${Math.max(4, Math.min(c.left - b.left, b.width - menu.offsetWidth - 4))}px`;
+    }
     _onFirstRender(context, options) {
       super._onFirstRender?.(context, options);
       const tuneOf = (input) => cleanTune({ ...read().tune, ...this.dragged, [input.dataset.tune]: input.type === 'range' ? Number(input.value) : input.value });
       const save = (changes) => { preview(null); return write(changes).then(() => this.render()); };
+      this.element.addEventListener('keydown', (event) => { if (event.key === 'Escape' && this.weekOpen) { event.stopPropagation(); this.weekOpen = null; void this.render(); } });
       this.element.addEventListener('input', (event) => {
         const input = event.target; if (!input?.dataset?.tune) return;
         const tune = tuneOf(input), key = input.dataset.tune, text = this.element.querySelector(`[data-text="${key}"]`), row = this.element.querySelector(`[data-row="${key}"]`);

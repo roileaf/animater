@@ -4015,6 +4015,24 @@ body.an-scrubbing, body.an-scrubbing * { cursor: ew-resize !important; user-sele
 .animater-wx-week th { color: var(--wx-soft); font-weight: 600; }
 .animater-wx-week th[scope="row"] { width: 30%; }
 .animater-wx-week td.is-now { outline: 1px solid var(--color-warm-2, #c9a35b); outline-offset: -1px; border-radius: 3px; }
+/* The GM's week: each part of a day a button that opens a menu of weathers; parts set by hand in the accent colour. */
+.animater-wx { position: relative; }
+.animater-wx-weekhead { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.animater-wx .animater-wx-weekclear { color: var(--wx-soft); font-size: 11px; font-weight: 400; text-decoration: underline; }
+.animater-wx .animater-wx-weekclear:hover { color: inherit; }
+.animater-wx-week.is-editable td { padding: 0; }
+.animater-wx .animater-wx-week td > button { display: block; width: 100%; background: none; min-height: 100%; padding: 3px 4px; border-radius: 3px; text-align: left; line-height: 1.25; overflow-wrap: break-word; hyphens: auto; }
+.animater-wx .animater-wx-week td > button:hover { background: var(--wx-hover); }
+.animater-wx-week td.is-set { color: var(--wx-accent); font-weight: 600; box-shadow: inset 2px 0 0 var(--wx-accent); }
+.animater-wx-week td.is-open > button { background: color-mix(in srgb, var(--wx-accent) 18%, transparent); }
+.animater-wx-weekmenu { position: absolute; z-index: 5; width: 216px; padding: 6px; border: 1px solid var(--wx-line); border-radius: 6px; background: #26232b; color: #ece8e1; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6); }
+.animater-wx-weekmenu-title { margin: 0 2px 5px; color: var(--wx-soft); font-size: 11px; }
+.animater-wx-weekmenu-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px; }
+.animater-wx .animater-wx-weekmenu button { display: flex; justify-content: flex-start; align-items: center; padding: 5px 6px; background: var(--wx-hover); font-size: 11px; font-weight: 400; line-height: 1.2; text-align: left; }
+.animater-wx .animater-wx-weekmenu button:hover { background: color-mix(in srgb, currentColor 18%, transparent); }
+.animater-wx .animater-wx-weekmenu button.is-active { outline: 1px solid var(--wx-accent); outline-offset: -1px; }
+.animater-wx .animater-wx-weekmenu .animater-wx-weekmenu-auto { display: flex; width: 100%; gap: 5px; align-items: center; margin-bottom: 5px; }
+.animater-wx .animater-wx-weekmenu .animater-wx-weekmenu-more { width: 100%; margin-top: 5px; justify-content: center; background: none; color: var(--wx-soft); }
 .animater-wx-chips { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; margin-bottom: 6px; }
 .animater-wx-chips.is-tabs { grid-template-columns: repeat(4, 1fr); }
 .animater-wx-chips.is-words { grid-template-columns: repeat(3, 1fr); margin-top: 6px; }
