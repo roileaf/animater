@@ -2676,7 +2676,7 @@ const lookLampAir = (now) => {
     const lean = torchDraftOn() && !lightFlamesOn() ? 1 : 0;
     // Only the fires this screen sees throw sparks (drawn over the darkness, nothing else hides one behind a wall or in
     // the fog); looked at with the list, a few times a second.
-    const grid = canvas.grid.size, seen = (l) => { try { return canvas.visibility?.testVisibility?.({ x: l.x, y: l.y }, { tolerance: grid * 0.1 }) !== false && !flameCovered(`spark:${l.x},${l.y}`, l, Math.max(Number(canvas.level?.elevation?.base) || 0, Number(l.elevation) || 0)); } catch { return true; } };
+    const grid = canvas.grid.size, seen = (l) => { try { return canvas.visibility?.testVisibility?.({ x: l.x, y: l.y, elevation: Number(l.elevation) || 0 }, { tolerance: grid * 0.1 }) !== false && !flameCovered(`spark:${l.x},${l.y}`, l, Math.max(Number(canvas.level?.elevation?.base) || 0, Number(l.elevation) || 0)); } catch { return true; } };
     lampAir.look({ fires: embersOn() || lean ? fireSparksOf(lampLights, view, grid).filter(seen) : [], embers: embersOn() ? 0.6 + 0.4 * dark : 0, motes: motesOn() ? dark : 0, wind: { x: 0.02, y: -0.01 },
       air: airLive, since: (now - gustAt) / 1000, smoke: hazeSmokeOn() ? 0.85 : 0, lean });
     gutterFlames(torchDraftOn() ? 1 : 0);
@@ -10764,10 +10764,11 @@ const syncLightFlames = () => {
         const low = foulPolygons.length && foulAt(light.center.x, light.center.y) ? 0.6 : 1;
         // A torch one tongue; a brazier or a campfire a bed of them (by its animation, or Light configuration → Fire).
         const kind = fireKindOf(own.fireKind, src.data?.animation?.type ?? light.document.config?.animation?.type);
-        // Drawn over the lighting, so nothing hides it there: a fire this screen cannot see (behind a wall, in the fog) is not
+        // Drawn over the lighting, so nothing hides it there: a fire this screen cannot see (behind a wall, in the fog, above a
+        // Define Surface region seen from below: asked at its own height, as Foundry otherwise tests the floor's) is not
         // drawn. Its point nudged a little each way, so a sconce standing on its wall's line still shows from the room.
         let visible = true;
-        try { visible = canvas.visibility?.testVisibility?.(light.center, { tolerance: grid * 0.1, object: light }) !== false; } catch { /* shown */ }
+        try { visible = canvas.visibility?.testVisibility?.({ x: light.center.x, y: light.center.y, elevation: Number(light.document.elevation) || 0 }, { tolerance: grid * 0.1, object: light }) !== false; } catch { /* shown */ }
         if (visible && flameCovered(`light:${light.id}`, light.center, light.document.elevation)) visible = false;
         list.push({ key: light.id, visible, x: light.center.x, y: light.center.y, unit: Math.round(flameUnit(fireSize(src.data, grid), grid) * low * flameScaleOf(own.flameSize)), scale: flameScaleOf(own.flameSize), color: src.data?.color ?? null, kind, grid, view: flameView, speed: src.data?.animation?.speed ?? light.document.config?.animation?.speed });
       } catch { /* a light mid-change */ }
@@ -10788,7 +10789,7 @@ const fireAirAt = (key, x, y) => {
 // where this screen sees it (not in the fog, behind a wall, or under a roof or tree drawn now).
 const fireSeenHere = (key, at, elevation = 0) => {
   let visible = true;
-  try { visible = canvas.visibility?.testVisibility?.(at, { tolerance: (canvas.grid?.size ?? 100) * 0.2 }) !== false; } catch { /* shown */ }
+  try { visible = canvas.visibility?.testVisibility?.({ x: at.x, y: at.y, elevation: Number(elevation) || 0 }, { tolerance: (canvas.grid?.size ?? 100) * 0.2 }) !== false; } catch { /* shown */ }
   return visible && !flameCovered(key, at, elevation) && !inThickSmoke(at);
 };
 // Whether a point stands in smoke thick enough to hide a flame. Thick smoke already stops sight of everything
