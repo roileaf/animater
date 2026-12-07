@@ -1463,7 +1463,8 @@ const movementFeelFloor = (point, token) => {
   let regions = [];
   let ground = base;
   try {
-    regions = regionsForSurface(floorViews(), { elevation, action: token?.movementAction ?? "", present: !!token });
+    // A deck "Over water" carries those left below it only up to one square high (a jetty); higher is a bridge to wade under.
+    regions = regionsForSurface(floorViews(), { elevation, action: token?.movementAction ?? "", present: !!token, deckReach: Number(canvas.scene?.grid?.distance) || 5 });
     ground = surfaceAt(point, { elevation, regions, planes: planesHere(), contains: containsPlane }).floor ?? base;
   } catch { }
   // "Spells change the floor": frost, acid, fire and blasts left on the ground change what the creature walks on.

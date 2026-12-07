@@ -229,7 +229,11 @@ export function surfaceAt(point, { elevation = 0, regions = [], planes = [], con
     if (!legacyCovers(region, height)) continue;
     const name = floorName(region);
     if (!name) continue;
-    mapFloor = { floor: name, source: mapFor(planes, region) };
+    // Stacked floors (stone on a bridge over water): the one nearest under the feet, whatever order the regions come in.
+    // An open bottom is the lowest; a tie goes to the later one, so docks (sorted last) win over their water.
+    const bottom = region?.elevation?.bottom == null ? -Infinity : Number(region.elevation.bottom);
+    if (mapFloor && bottom < mapFloor.bottom) continue;
+    mapFloor = { floor: name, source: mapFor(planes, region), bottom };
   }
 
   const chosen = tileFloor ?? mapFloor;
@@ -248,16 +252,20 @@ function weatherSuppressed(region) {
   return false;
 }
 
-export function regionsForSurface(regions, { elevation = 0, action = "", present = false } = {}) {
+// A deck ticked "Over water" carries whoever is left at the water's height below it (not swimming), so long as it stands
+// no more than `deckReach` above them (one square's distance: 5 ft): a jetty, whose tokens nobody lifts. Higher is a
+// bridge, and whoever wades under it is in the water.
+export function regionsForSurface(regions, { elevation = 0, action = "", present = false, deckReach = 5 } = {}) {
   const height = Number(elevation);
   const at = Number.isFinite(height) ? height : 0;
+  const reach = Number.isFinite(Number(deckReach)) ? Number(deckReach) : 5;
   const list = [];
   for (const region of regions ?? []) {
     const own = region?.flags?.animater;
     const bottom = Number(region?.elevation?.bottom);
     const legacyDock = present === true && !own?.imageRegion && own?.overWater === true && Number.isFinite(bottom);
-    if (legacyDock && at < bottom && action !== "swim") {
-      list.push({ ...region, elevation: { bottom: null, top: region.elevation?.top ?? null } });
+    if (legacyDock && at < bottom && bottom - at <= reach && action !== "swim") {
+      list.push({ ...region, elevation: { bottom: at, top: region.elevation?.top ?? null } });
     } else {
       list.push(region);
     }

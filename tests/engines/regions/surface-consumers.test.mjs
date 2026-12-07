@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { planesFrom, bindingFromProposal, surfaceAt, regionsForSurface, weatherSheltered, indoorPolygonsOf } from "../../../scripts/engines/regions/image-plane.mjs";
 
 const sceneRect = { x: 1000, y: 1200, width: 3600, height: 4800 };
@@ -107,13 +108,13 @@ test("a non-swimmer below a legacy dock stands on it, and a bound hull does not"
   const deck = planes.find((plane) => plane.id.tileId === "deck");
   const woodBinding = bindingFromProposal(deck, { loops: [{ hole: false, points: [0, 0, 10, 0, 10, 10] }] }, { width: 10, height: 10 });
   const water = { id: "water", elevation: null, flags: { animater: { floor: "water" } } };
-  const dock = { id: "dock", elevation: { bottom: 10, top: 10 }, flags: { animater: { floor: "wood", overWater: true } } };
+  const dock = { id: "dock", elevation: { bottom: 5, top: 5 }, flags: { animater: { floor: "wood", overWater: true } } };
   const bound = { id: "wood", elevation: { bottom: 10, top: 10 }, flags: { animater: { floor: "wood", overWater: true, imageRegion: woodBinding } } };
   const anywhere = () => true;
   const floorOf = (regions, elevation) => surfaceAt({ x: 1, y: 1 }, { elevation, regions, planes, contains: anywhere }).floor;
   const standing = regionsForSurface([dock, water], { elevation: 0, action: "walk", present: true });
   assert.equal(floorOf(standing, 0), "wood");
-  assert.equal(dock.elevation.bottom, 10);
+  assert.equal(dock.elevation.bottom, 5);
   const swimming = regionsForSurface([dock, water], { elevation: 0, action: "swim", present: true });
   assert.equal(floorOf(swimming, 0), "water");
   const away = regionsForSurface([dock, water], { elevation: 0, action: "walk", present: false });
@@ -121,4 +122,32 @@ test("a non-swimmer below a legacy dock stands on it, and a bound hull does not"
   const lifted = regionsForSurface([bound, water], { elevation: 5, action: "walk", present: true });
   assert.equal(floorOf(lifted, 5), "water");
   assert.equal(lifted.find((region) => region.id === "wood").flags.animater.imageRegion, woodBinding);
+});
+
+// Discord (Sherp): stone on a bridge above, water below it, each with its own steps.
+test("stacked floors: the one nearest under the feet wins, and a high bridge is not a dock", () => {
+  const anywhere = () => true;
+  const floorOf = (regions, elevation, action = "walk") => surfaceAt({ x: 1, y: 1 }, { elevation, regions: regionsForSurface(regions, { elevation, action, present: true }), planes: [], contains: anywhere }).floor;
+  const water = { id: "water", elevation: null, flags: { animater: { floor: "water" } } };
+  const pond = { id: "pond", elevation: { bottom: 0, top: null }, flags: { animater: { floor: "water" } } };
+  const bridge = { id: "bridge", elevation: { bottom: 10, top: null }, flags: { animater: { floor: "stone" } } };
+  for (const order of [[water, bridge], [bridge, water], [pond, bridge], [bridge, pond]]) {
+    assert.equal(floorOf(order, 10), "stone", `on the bridge, ${order.map((r) => r.id)}`);
+    assert.equal(floorOf(order, 30), "stone", "flying over it");
+    assert.equal(floorOf(order, 0), "water", "under it");
+  }
+  // Ticked "Over water", a bridge 10 ft up is still a bridge: whoever wades below hears the water.
+  const high = { ...bridge, flags: { animater: { floor: "stone", overWater: true } } };
+  assert.equal(floorOf([high, pond], 0), "water");
+  assert.equal(floorOf([high, pond], 10), "stone");
+  // A jetty at the water's height (one square or lower): tokens left at 0 on it are on it, unless swimming.
+  const jetty = { id: "jetty", elevation: { bottom: 5, top: 5 }, flags: { animater: { floor: "wood", overWater: true } } };
+  assert.equal(floorOf([jetty, pond], 0), "wood", "with the pond's bottom set, too");
+  assert.equal(floorOf([jetty, pond], 0, "swim"), "water");
+  // A metric map: one square is 1.5 m, so a 3 m deck is a bridge.
+  const metric = (regions, elevation) => surfaceAt({ x: 1, y: 1 }, { elevation, regions: regionsForSurface(regions, { elevation, action: "walk", present: true, deckReach: 1.5 }), planes: [], contains: anywhere }).floor;
+  assert.equal(metric([{ ...jetty, elevation: { bottom: 3, top: 3 } }, pond], 0), "water");
+  assert.equal(metric([{ ...jetty, elevation: { bottom: 1.5, top: 1.5 } }, pond], 0), "wood");
+  const main = readFileSync(new URL("../../../scripts/main.mjs", import.meta.url), "utf8");
+  assert.match(main, /regionsForSurface\(floorViews\(\), \{[^}]*deckReach: Number\(canvas\.scene\?\.grid\?\.distance\) \|\| 5 \}\)/, "one square of this scene");
 });
