@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.22.0
+
+- **A fire up on a bridge no longer shows to those below it.** Flames on fire lights, their sparks, and fires a break started are now looked for at their own height, so a Define Surface region (a bridge, a balcony, an upper floor) hides them from creatures underneath, as it hides the light itself. Those standing on the bridge or flying over it still see them.
+- **Stacked floors: stone on the bridge, water below it.** Where floor regions overlap at different heights, footsteps and movement effects take the floor nearest under the creature's feet, whatever order the regions were made in. A deck ticked Over water still carries tokens left at the water's height below it, but only up to one square high (a jetty): under a higher bridge, whoever wades there is in the water.
+
 ## 4.21.0
 
 - **Set the weather by hand in the coming week.** While the weather is made from the date (Simple Calendar Reborn or Foundry's own clock, with a climate picked in the Weather panel), the GM can click any part of any day in The coming week and choose its weather: the climate's own weathers first, every weather under More, or Rolled to give it back to the date. Parts set by hand show in gold, with what the date would have rolled in their tooltip, and Undo my changes gives them all back. They are saved with the world by calendar day, win over the date's roll for the sky and the temperature on every screen, and are forgotten once the day has passed. A scene's own weather still comes first.
