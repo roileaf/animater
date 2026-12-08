@@ -27,10 +27,10 @@ export const WALL_AGE = Object.freeze({ min: 0, max: 1, usual: 0, step: 0.05 });
 /** How wide a doorway is cut, in squares: a cupboard door up to a pair of gates. */
 export const DOOR_WIDE = Object.freeze({ min: 0.5, max: 3, usual: 1, step: 0.25 });
 /** What a drag on the Structures tab does: lay stone, cut a doorway, set a window in, or rub out. */
-const WALL_MODES = Object.freeze([['draw', 'Wall'], ['rect', 'Rectangle room'], ['house', 'Whole building'], ['round', 'Round room'], ['door', 'Doorway'], ['window', 'Window'], ['roof', 'Roof'], ['furnish', 'Furnish'], ['region', 'Region'], ['move', 'Move building'], ['erase', 'Erase']]);
+const WALL_MODES = Object.freeze([['draw', 'Wall'], ['rect', 'Rectangle room'], ['house', 'Whole building'], ['round', 'Round room'], ['door', 'Doorway'], ['window', 'Window'], ['roof', 'Roof'], ['furnish', 'Furnish'], ['style', 'House styles'], ['region', 'Region'], ['move', 'Move building'], ['erase', 'Erase']]);
 // The same, as the bar shows them: grouped by what they are for, each under a short name.
-const WALL_MODE_GROUPS = Object.freeze([['Draw', ['house', 'rect', 'round', 'draw']], ['Add', ['door', 'window', 'roof', 'furnish']], ['Change', ['move', 'region', 'erase']]]);
-const WALL_MODE_SHORT = Object.freeze({ house: 'House', rect: 'Room', round: 'Round', draw: 'Wall', door: 'Door', window: 'Window', roof: 'Roof', furnish: 'Furnish', move: 'Move', region: 'Region', erase: 'Erase' });
+const WALL_MODE_GROUPS = Object.freeze([['Draw', ['house', 'rect', 'round', 'draw']], ['Add', ['door', 'window', 'roof', 'furnish']], ['Change', ['style', 'move', 'region', 'erase']]]);
+const WALL_MODE_SHORT = Object.freeze({ house: 'House', rect: 'Room', round: 'Round', draw: 'Wall', door: 'Door', window: 'Window', roof: 'Roof', furnish: 'Furnish', style: 'Style', move: 'Move', region: 'Region', erase: 'Erase' });
 // What the wheel moves on the Structures tab, where there is no brush to size: the number the mode is mostly about, and
 // the one behind it. A doorway is mostly how wide it is, a wall how thick, a roof how long it has stood.
 const WALL_WHEEL = Object.freeze({
@@ -88,8 +88,10 @@ const windowSwatch = (kind) => swatchOf(`window:${kind}`, (g, w, h) => {
   const pane = paintWindowPane(kind, SWATCH.unit * 0.9, { grid: SWATCH.unit, seed: kind.length + 5 }, plainCanvas);
   if (pane) fitted(g, pane.canvas, w, h);
 });
+/** A part's painted swatch, for the House styles window (ui/house-styles-panel.mjs): walls, roof, door or window. */
+export const partSwatch = (part, id) => (part === 'walls' ? wallSwatch(id) : part === 'roof' ? roofSwatch(id) : part === 'door' ? doorSwatch(id) : part === 'window' ? windowSwatch(id) : null);
 /** Puts a painted swatch on a tile, falling back to its colour if the picture could not be drawn. */
-const showSwatch = (sw, url, colour) => {
+export const showSwatch = (sw, url, colour) => {
   if (url) { sw.style.backgroundImage = `url(${url})`; sw.style.backgroundSize = 'cover'; sw.style.backgroundPosition = 'center'; }
   else sw.style.background = colour;
 };
@@ -117,7 +119,7 @@ const floorTileUrl = (floor) => {
   return url;
 };
 /** Fill a floor tile in once its shader is ready, trying a few frames before giving the colour the last word. */
-const floorSwatchSoon = (sw, floor, colour, tries = 24) => {
+export const floorSwatchSoon = (sw, floor, colour, tries = 24) => {
   const url = floorTileUrl(floor);
   if (url) { showSwatch(sw, url, colour); return; }
   if (tries <= 0) return;
@@ -461,6 +463,9 @@ export function openBrushBar({ onClose = () => {}, onChange = () => {}, onTab = 
       row.append(seg('Opens', [['in', 'Inside'], ['out', 'Outside']], remembered.swing, (v) => { remembered.swing = v; }, 'swing'));
       row.append(tick('Double doors', 'doorDouble', 'Two leaves meeting in the middle of the opening, each hung at its own end: a hall, a barn, a temple. Each half opens on its own, as a real pair does.'));
       row.append(tick('Hinge the far end', 'doorFlip', 'The door hangs on the other end of the opening. Which end it hangs on and which way it opens are two different things. A pair hangs at both ends, so this changes nothing for one.'));
+    } else if (walls && remembered.wallMode === 'style') {
+      // House styles: the choosing is done in its own window beside the map (ui/house-styles-panel.mjs); here, only the modes.
+      modes.append(...wallModeSegs());
     } else if (walls && remembered.wallMode === 'furnish') {
       // Furnish: what the room is. A click inside it sets out what such a room holds; another click sets it out afresh.
       modes.append(...wallModeSegs());
@@ -653,6 +658,8 @@ export function openBrushBar({ onClose = () => {}, onChange = () => {}, onTab = 
       ? 'Drag from inside a building: its walls, its doorways and windows, and the roof over it all go together · Drag a wall itself to move just that one · It lands on the grid · Ctrl+Z puts it back · 1 / 2 / 3 / 4: tabs'
       : remembered.wallMode === 'round'
       ? 'Drag from the middle of the room outwards: a ring of walls, as round as a tower · Drag further for a wider one · A room this round takes a conical roof · 1 / 2 / 3 / 4: tabs'
+      : remembered.wallMode === 'style'
+      ? 'Pick a style in the House styles window, then click inside a building: its walls, doors, windows, roof and floor take that look · Shift-click: one room’s floor only · Dress the whole map does every building and road at once · Ctrl+Z takes it back · 1 / 2 / 3 / 4: tabs'
       : remembered.wallMode === 'furnish'
       ? 'Click inside a room the walls close in: it is furnished as what you picked, clear of its doors · Click it again for another arrangement · Ctrl+Z takes it back · Then Select moves any piece · 1 / 2 / 3 / 4: tabs'
       : remembered.wallMode === 'house'
@@ -723,6 +730,8 @@ export function openBrushBar({ onClose = () => {}, onChange = () => {}, onTab = 
     },
     // Turns the brush a step either way (from upright when it was random).
     turnBy: (dir) => { remembered.turn = (((remembered.turn ?? 0) + dir * BRUSH_TURN_STEP) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2); draw(); },
+    // (The House styles window's cross puts the Structures tab back on drawing walls.)
+    setWallMode: (mode) => { if (!WALL_MODES.some(([k]) => k === mode) || remembered.wallMode === mode) return; remembered.wallMode = mode; draw(); onChange(); },
     setTab: (tab) => { const next = (tab === 'floors' || tab === 'heights' || tab === 'walls' || tab === 'paths' || tab === 'select') && !lock ? tab : 'decor'; if (next === remembered.tab) return; remembered.tab = next; draw(); onTab(next); onChange(); },
     // (From a raised part's panel, Add crossing: Heights, crossing mode, that kind.)
     setCrossing: (kind) => { if (lock) return; remembered.heightMode = 'ramp'; if (CROSSING_KINDS.some(([k]) => k === kind)) remembered.crossKind = kind; const tabbed = remembered.tab !== 'heights'; remembered.tab = 'heights'; draw(); if (tabbed) onTab('heights'); onChange(); },

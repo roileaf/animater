@@ -485,3 +485,17 @@ test('with no canvas to lay it on, nothing is lost', () => {
   assert.equal(layer.step(0, 2), 1, 'it waits');
   assert.equal(layer.state.laid, 0);
 });
+
+test('a fire under a roof that is drawn is hidden by it; not once the roof lifts, nor where it is opened', () => {
+  const { layer } = newCutter();
+  const roofs = ROOFS();
+  layer.populate({ roofs }); layer.settle();
+  assert.equal(layer.covers(300, 250), true, 'under the roof');
+  assert.equal(layer.covers(50, 50), false, 'out in the open');
+  layer.cover([roofs[0].key]); layer.step(FADE_TIME);
+  assert.equal(layer.covers(300, 250), false, 'somebody inside: the roof is lifted');
+  layer.cover([]); layer.step(FADE_TIME);
+  layer.open(new Map([[roofs[0].key, [SEEN]]]));
+  const cx = (SEEN[0] + SEEN[2] + SEEN[4]) / 3, cy = (SEEN[1] + SEEN[3] + SEEN[5]) / 3;
+  assert.equal(layer.covers(cx, cy), false, 'where it is opened the fire shows');
+});

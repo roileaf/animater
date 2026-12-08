@@ -15,6 +15,7 @@ import { windowFor } from '../motion/window-paint.mjs';
 import { WALL_THICK } from '../motion/wall-paint.mjs';
 import { floorColour } from '../regions/floor-detect.mjs';
 import { pathPieces } from './path-lay.mjs';
+import { decorFires, withBreakable } from './fire-lights.mjs';
 
 /** A built roof's id begins with this: roofs are one list in a scene flag, with no flags of their own to mark. */
 export const BUILT_ROOF = 'built-';
@@ -85,7 +86,7 @@ const sideWalls = (a, b, openings, wall) => {
  * A shape is { x, y, width, height }, { x, y, radiusX, radiusY } or { points }. An opening's from/to are pixels along
  * its side, clockwise from the side's first corner (n: west to east, e: north to south, s: east to west, w: south to north).
  */
-export function planDocuments(plan = {}, { grid = 100, mark = true } = {}) {
+export function planDocuments(plan = {}, { grid = 100, mark = true, distance = 5, breakable = null } = {}) {
   // (`mark` false: nothing is marked as built. For what a GM lays by hand out of the same parts — a whole building in
   // one drag — which is their own work, and not the builder's to clear away.)
   const regions = [], walls = [], lights = [], roofs = [], tag = mark ? { built: true } : {};
@@ -105,7 +106,7 @@ export function planDocuments(plan = {}, { grid = 100, mark = true } = {}) {
     const shapes = w.line ? [shapeOf({ points: ribbon(w.line, num(w.width, grid * 2)) })].filter(Boolean) : (w.shapes ?? [w.shape]).map(shapeOf).filter(Boolean);
     if (!shapes.length) continue;
     const kind = w.kind ?? 'still';
-    regions.push(region(w.name ?? (kind === 'still' ? 'Pond' : 'Stream'), 'water', shapes, { floor: 'water', waterKind: kind, flowTo: kind === 'still' ? '' : (w.flowTo ?? 's'), current: '', waterDepth: w.depth ?? 'shallow', texture: 'on', textureStyles: { water: w.style ?? 'shallow' }, ...(w.animals ? { regionAnimals: w.animals } : {}) }));
+    regions.push(region(w.name ?? (kind === 'still' ? 'Pond' : 'Stream'), 'water', shapes, { floor: 'water', waterKind: kind, flowTo: kind === 'still' ? '' : (w.flowTo ?? 's'), current: '', waterDepth: w.depth ?? 'shallow', texture: 'on', textureStyles: { water: w.style ?? 'shallow' }, ...(w.animals ? { regionAnimals: w.animals } : {}), ...(typeof w.image === 'string' && w.image ? { textureImage: w.image.slice(0, 400) } : {}) }));
   }
 
   for (const [i, b] of (plan.buildings ?? []).entries()) {
@@ -161,7 +162,10 @@ export function planDocuments(plan = {}, { grid = 100, mark = true } = {}) {
 
   // Decorations: the kinds the module knows, standing on the map, a region's worth at a time.
   const things = (plan.things ?? []).filter((t) => DECOR_KINDS[t.kind] && num(t.x, NaN) >= mapX && num(t.x, NaN) <= mapX + mapW && num(t.y, NaN) >= mapY && num(t.y, NaN) <= mapY + mapH)
-    .map((t, i) => ({ kind: t.kind, x: Math.round(t.x), y: Math.round(t.y), size: num(t.size, DECOR_KINDS[t.kind].size ?? 1), turn: num(t.turn), seed: ((i + 1) * 7919 + Math.round(t.x) * 31 + Math.round(t.y) * 17) >>> 0, flip: !!t.flip, ...(t.fixed ? { fixed: true } : {}) }));
+    .map((t, i) => ({ kind: t.kind, x: Math.round(t.x), y: Math.round(t.y), size: num(t.size, DECOR_KINDS[t.kind].size ?? 1), turn: num(t.turn), seed: ((i + 1) * 7919 + Math.round(t.x) * 31 + Math.round(t.y) * 17) >>> 0, flip: !!t.flip, ...(t.fixed ? { fixed: true } : {}), ...(typeof t.art === 'string' && t.art ? { art: t.art.slice(0, 400), high: num(t.high, 0.6) } : {}) }));
+  // (Its braziers, hearths, candles and lamp posts burn with real lights, a flame on each: fire-lights.mjs.)
+  const fires = decorFires(things, { distance, flags: { ...tag } });
+  things.splice(0, things.length, ...fires.things);
   // Runs: a fence or a hedge along a line, laid piece on piece as the Paths tab lays one (path-lay.mjs).
   for (const [i, r] of (plan.runs ?? []).entries()) things.push(...pathPieces(r.kind, r.line ?? [], { grid, seed: 1000 + i * 131, smooth: false }));
   for (let i = 0; i < things.length; i += THINGS_A_REGION) {
@@ -173,7 +177,9 @@ export function planDocuments(plan = {}, { grid = 100, mark = true } = {}) {
     if (!Number.isFinite(Number(l.x)) || !Number.isFinite(Number(l.y))) continue;
     lights.push({ x: Math.round(l.x), y: Math.round(l.y), config: { dim: num(l.dim, 30), bright: num(l.bright, 12), color: l.color ?? '#ff9a48', alpha: 0.45, animation: { type: 'torch', speed: 4, intensity: 4 } }, flags: { animater: { ...tag, fireKind: l.kind ?? 'bonfire', flame: true } } });
   }
-  return { regions, walls, lights, roofs };
+  lights.push(...fires.lights);
+  const marked = withBreakable({ walls, regions }, breakable);
+  return { regions: marked.regions, walls: marked.walls, lights, roofs };
 }
 
 /**

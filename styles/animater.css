@@ -5315,3 +5315,133 @@ body.animater-aiming #board {
 
 /* @Cutscene[...] journal links (scripts/shell/cutscene-journal.mjs): a gone cutscene is struck out. */
 a.content-link.animater-cutscene-link.is-missing { opacity: 0.6; text-decoration: line-through; cursor: default; }
+/* House styles: the window beside the map for the Structures tab's Style mode (scripts/ui/house-styles-panel.mjs). */
+.an-house-styles { position: fixed; right: 312px; top: 12px; z-index: 71; width: 300px; max-height: calc(100vh - 24px); overflow-y: auto; background: rgba(20, 17, 13, 0.96); border: 1px solid #5a4b3a; border-radius: 10px; color: #e8dfcc; font-size: 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); }
+.an-house-styles button { font: inherit; color: inherit; line-height: 1.25; height: auto; min-height: 0; margin: 0; }
+.an-house-styles .an-hs-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid #3a3024; }
+.an-house-styles .an-hs-title { flex: 1; font-weight: 600; font-size: 13px; color: #fff6e0; }
+.an-house-styles .an-hs-q { width: 18px; height: 18px; border-radius: 50%; border: 1px solid #5a4b3a; text-align: center; line-height: 16px; font-size: 11px; color: #a89a82; cursor: help; }
+.an-house-styles .an-hs-x { width: 24px; padding: 2px 0; background: none; border: none; color: #a89a82; cursor: pointer; }
+.an-house-styles .an-hs-help { padding: 6px 10px 0; color: #8f856f; }
+.an-house-styles .an-hs-tabs { display: flex; margin: 8px 10px 0; }
+.an-house-styles .an-hs-tabs button { flex: 1; padding: 4px 4px; background: #2e261c; border: 1px solid #5a4b3a; border-radius: 0; color: #cfc4aa; margin-left: -1px; cursor: pointer; }
+.an-house-styles .an-hs-tabs button:first-child { border-radius: 5px 0 0 5px; margin-left: 0; }
+.an-house-styles .an-hs-tabs button:last-child { border-radius: 0 5px 5px 0; }
+.an-house-styles .an-hs-tabs button.is-on { background: #3a3024; border-color: #c8a24a; color: #fff6e0; position: relative; z-index: 1; }
+.an-house-styles .an-hs-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px 10px 4px; max-height: 236px; overflow-y: auto; }
+.an-house-styles .an-hs-card { display: block; padding: 4px 4px 3px; background: #1c1814; border: 1px solid #3d342a; border-radius: 7px; cursor: pointer; text-align: center; }
+.an-house-styles .an-hs-card.is-on { border-color: #c8a24a; background: #3a3024; box-shadow: inset 0 0 0 1px #c8a24a; }
+.an-house-styles .an-hs-pic { position: relative; display: block; height: 52px; border-radius: 4px; overflow: hidden; background: #4d5a24; }
+.an-house-styles .an-hs-roof { position: absolute; left: 10%; right: 10%; top: 4px; bottom: 12px; border-radius: 2px; background-size: cover; background-position: center; box-shadow: 0 2px 3px rgba(0, 0, 0, 0.5); }
+.an-house-styles .an-hs-wall { position: absolute; left: 6%; right: 6%; bottom: 3px; height: 11px; background-size: auto 260%; background-position: center; }
+.an-house-styles .an-hs-door { position: absolute; left: 50%; bottom: 2px; width: 20px; height: 9px; transform: translateX(-50%); background-size: cover; background-position: center; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
+.an-house-styles .an-hs-used { position: absolute; top: 2px; left: 3px; padding: 0 5px; border-radius: 8px; background: rgba(27, 24, 20, 0.85); color: #ffd24a; font-size: 10px; }
+.an-house-styles .an-hs-name { display: block; margin-top: 3px; font-size: 11px; color: #cfc4aa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.an-house-styles .an-hs-card.is-on .an-hs-name { color: #fff6e0; }
+.an-house-styles .an-hs-head, .an-plan-view .an-pv-head { cursor: move; user-select: none; }
+.an-house-styles .an-hs-files { display: flex; gap: 6px; justify-content: flex-end; padding: 0 10px 8px; }
+.an-house-styles .an-hs-files .an-hs-btn:disabled { opacity: 0.45; cursor: default; }
+.an-house-styles .an-hs-empty { grid-column: 1 / -1; padding: 16px 4px; color: #8f856f; font-style: italic; text-align: center; }
+.an-house-styles .an-hs-parts { margin-top: 4px; padding: 6px 10px 2px; border-top: 1px solid #3a3024; }
+.an-house-styles .an-hs-ptitle { display: flex; justify-content: space-between; margin-bottom: 3px; font-weight: 600; color: #fff6e0; }
+.an-house-styles .an-hs-ptitle em { font-style: normal; font-weight: 400; font-size: 11px; color: #ffd24a; }
+.an-house-styles .an-hs-row { display: flex; align-items: center; gap: 8px; padding: 2px 4px; border-radius: 5px; cursor: pointer; }
+.an-house-styles .an-hs-row:hover, .an-house-styles .an-hs-row.is-open { background: #2e261c; }
+.an-house-styles .an-hs-sw { flex: none; width: 34px; height: 20px; border-radius: 3px; background-size: cover; background-position: center; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45); }
+.an-house-styles .an-hs-row[data-part="walls"] .an-hs-sw { background-size: auto 260%; }
+.an-house-styles .an-hs-k { flex: none; width: 50px; color: #8f856f; }
+.an-house-styles .an-hs-v { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.an-house-styles .an-hs-v.is-changed::after { content: " •"; color: #ffd24a; }
+.an-house-styles .an-hs-chev { color: #8f856f; font-size: 10px; }
+.an-house-styles .an-hs-pop { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0 5px; padding: 5px; background: #14110d; border: 1px solid #c8a24a; border-radius: 6px; max-height: 210px; overflow-y: auto; }
+.an-house-styles .an-hs-chip { display: grid; justify-items: center; gap: 2px; width: 62px; padding: 3px 2px 2px; background: #1c1814; border: 1px solid #3d342a; border-radius: 5px; font-size: 10px; color: #b3a88f; cursor: pointer; }
+.an-house-styles .an-hs-chip span:last-child { max-width: 58px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.an-house-styles .an-hs-chip .an-hs-sw { width: 50px; height: 22px; }
+.an-house-styles .an-hs-chip.is-on { border-color: #c8a24a; color: #fff6e0; }
+.an-house-styles .an-hs-add { border-style: dashed; }
+.an-house-styles .an-hs-add .an-hs-sw { display: grid; place-items: center; font-size: 14px; color: #8f856f; box-shadow: none; }
+.an-house-styles .an-hs-fahead { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; width: 100%; margin-top: 4px; padding-top: 5px; border-top: 1px solid #3d342a; }
+.an-house-styles .an-hs-fat { width: 100%; color: #8f856f; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; }
+.an-house-styles .an-hs-fahead button { padding: 1px 6px; background: #1c1814; border: 1px solid #3d342a; border-radius: 9px; font-size: 10px; color: #b3a88f; cursor: pointer; line-height: 16px; }
+.an-house-styles .an-hs-fahead button.is-on { border-color: #c8a24a; color: #fff6e0; }
+.an-house-styles .an-hs-fachip.is-busy { opacity: 0.6; cursor: wait; }
+.an-house-styles .an-hs-fanote { width: 100%; padding: 4px 2px 0; color: #8f856f; font-size: 10px; font-style: italic; }
+/* Build a map: taller than a laptop screen with the pictures rows open, so its middle scrolls and its buttons stay put. */
+.animater-map-builder-window { max-height: calc(100vh - 24px); }
+.animater-map-builder-window .window-content { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.animater-map-builder-window .dialog-form { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+.animater-map-builder-window .dialog-content { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; }
+.animater-map-builder-window .form-footer { flex: none; }
+.an-house-styles .an-hs-age { display: flex; align-items: center; gap: 8px; padding: 5px 4px 3px; color: #8f856f; }
+.an-house-styles .an-hs-age input { flex: 1; accent-color: #c8a24a; }
+.an-house-styles .an-hs-age b { width: 62px; text-align: right; font-weight: 400; color: #e8dfcc; }
+.an-house-styles .an-hs-foot { display: flex; gap: 6px; padding: 8px 10px 10px; border-top: 1px solid #3a3024; margin-top: 4px; }
+.an-house-styles .an-hs-btn { padding: 5px 9px; background: #33291d; border: 1px solid #5a4b3a; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+.an-house-styles .an-hs-main { flex: 1; background: #4a3a22; border-color: #c8a24a; color: #fff6e0; }
+.an-house-styles .an-hs-namein { flex: 1; min-width: 0; height: auto; padding: 4px 6px; background: #2a231a; border: 1px solid #5a4b3a; border-radius: 4px; color: #e8dfcc; }
+
+/* Plan view: its window beside the map (scripts/ui/plan-view-panel.mjs), and the House styles window opened from it. */
+.an-plan-view { position: fixed; right: 312px; top: 12px; z-index: 71; width: 310px; max-height: calc(100vh - 24px); overflow-y: auto; background: rgba(20, 17, 13, 0.96); border: 1px solid #5a4b3a; border-radius: 10px; color: #e8dfcc; font-size: 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); }
+.an-plan-view button, .an-plan-view select, .an-plan-view input { font: inherit; color: inherit; line-height: 1.25; height: auto; min-height: 0; margin: 0; }
+.an-plan-view .an-pv-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid #3a3024; }
+.an-plan-view .an-pv-title { flex: 1; font-weight: 600; font-size: 13px; color: #fff6e0; }
+.an-plan-view .an-pv-qm { width: 18px; height: 18px; border-radius: 50%; border: 1px solid #5a4b3a; text-align: center; line-height: 16px; font-size: 11px; color: #a89a82; cursor: help; }
+.an-plan-view .an-pv-x { width: 24px; padding: 2px 0; background: none; border: none; color: #a89a82; cursor: pointer; }
+.an-plan-view .an-pv-switch { display: flex; margin: 8px 10px 0; }
+.an-plan-view .an-pv-switch button { flex: 1; padding: 4px; background: #2e261c; border: 1px solid #5a4b3a; border-radius: 0; color: #cfc4aa; margin-left: -1px; cursor: pointer; }
+.an-plan-view .an-pv-switch button:first-child { border-radius: 5px 0 0 5px; margin-left: 0; }
+.an-plan-view .an-pv-switch button:last-child { border-radius: 0 5px 5px 0; }
+.an-plan-view .an-pv-switch button.is-on { background: #3a3024; border-color: #c8a24a; color: #fff6e0; position: relative; z-index: 1; }
+.an-plan-view .an-pv-help { padding: 6px 10px 0; color: #8f856f; }
+.an-plan-view .an-pv-seg { display: flex; flex: 1; }
+.an-plan-view .an-pv-seg button { flex: 1; padding: 3px 4px; background: #2e261c; border: 1px solid #5a4b3a; border-radius: 0; color: #cfc4aa; margin-left: -1px; cursor: pointer; font-size: 12px; }
+.an-plan-view .an-pv-seg button:first-child { border-radius: 5px 0 0 5px; margin-left: 0; }
+.an-plan-view .an-pv-seg button:last-child { border-radius: 0 5px 5px 0; }
+.an-plan-view .an-pv-seg button.is-on { background: #3a3024; border-color: #c8a24a; color: #fff6e0; position: relative; z-index: 1; }
+.an-plan-view .an-pv-seg button em { font-style: normal; color: #c8a24a; }
+.an-plan-view .an-pv-stairs .an-pv-btn.is-on { border-color: #c8a24a; color: #fff6e0; background: #3a3024; }
+.an-plan-view .an-pv-row { display: flex; align-items: center; gap: 6px; padding: 6px 10px 0; }
+.an-plan-view .an-pv-k { flex: none; width: 66px; color: #8f856f; }
+.an-plan-view select { flex: 1; min-width: 0; padding: 3px 4px; background: #2a231a; border: 1px solid #5a4b3a; border-radius: 4px; }
+.an-plan-view .an-pv-btn { padding: 4px 8px; background: #33291d; border: 1px solid #5a4b3a; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+.an-plan-view .an-pv-main { background: #4a3a22; border-color: #c8a24a; color: #fff6e0; }
+.an-plan-view .an-pv-style { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.an-plan-view .an-pv-warn { color: #e8a090; }
+.an-plan-view .an-pv-fa { display: flex; align-items: center; gap: 4px; white-space: nowrap; color: #cfc4aa; }
+.an-plan-view .an-pv-room { margin-top: 8px; padding-bottom: 8px; border-top: 1px solid #3a3024; }
+.an-plan-view .an-pv-things { padding: 6px 10px 0; }
+.an-plan-view .an-pv-thing { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 5px; cursor: pointer; }
+.an-plan-view .an-pv-thing:hover, .an-plan-view .an-pv-thing.is-on { background: #2e261c; }
+.an-plan-view .an-pv-thing.is-on { box-shadow: inset 0 0 0 1px #c8a24a; }
+.an-plan-view .an-pv-tname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.an-plan-view .an-pv-thing em { font-style: normal; font-size: 10px; color: #8f856f; white-space: nowrap; }
+.an-plan-view .an-pv-ico { width: 22px; padding: 1px 0; background: #33291d; border: 1px solid #5a4b3a; border-radius: 4px; cursor: pointer; }
+.an-plan-view .an-pv-pic { flex: none; width: 28px; height: 28px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45); }
+.an-plan-view .an-pv-looks, .an-plan-view .an-pv-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.an-plan-view .an-pv-looks { margin: 3px 0 5px; padding: 5px; background: #14110d; border: 1px solid #c8a24a; border-radius: 6px; max-height: 180px; overflow-y: auto; }
+.an-plan-view .an-pv-add { padding: 6px 10px 0; }
+.an-plan-view .an-pv-add .an-pv-row { padding: 6px 0; }
+.an-plan-view .an-pv-sub { margin-bottom: 4px; font-weight: 600; color: #fff6e0; }
+.an-plan-view .an-pv-chip { display: grid; justify-items: center; gap: 2px; width: 66px; padding: 3px 2px 2px; background: #1c1814; border: 1px solid #3d342a; border-radius: 5px; font-size: 10px; color: #b3a88f; cursor: pointer; }
+.an-plan-view .an-pv-chip .an-pv-pic { width: 46px; height: 40px; }
+.an-plan-view .an-pv-chip span:last-child { max-width: 62px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.an-plan-view .an-pv-chip.is-on { border-color: #c8a24a; color: #fff6e0; }
+.an-plan-view .an-pv-q { flex: 1; min-width: 0; padding: 4px 6px; background: #2a231a; border: 1px solid #5a4b3a; border-radius: 4px; }
+.an-plan-view .an-pv-results { max-height: 220px; overflow-y: auto; }
+.an-plan-view .an-pv-empty { padding: 6px 4px; color: #8f856f; font-style: italic; }
+.an-plan-view .an-pv-none { padding: 14px 10px; text-align: center; }
+.an-plan-view .an-pv-read { margin: 8px 0 2px; padding: 8px 10px; border: 1px solid #7a5a2a; border-radius: 6px; background: rgba(232, 163, 58, 0.08); display: flex; flex-direction: column; gap: 6px; color: #e8dcc0; }
+.an-plan-view .an-pv-read .an-pv-main { align-self: flex-start; }
+.an-plan-view .an-pv-back { margin-top: 6px; width: 100%; justify-content: center; }
+.an-plan-view .an-pv-hint { padding-top: 6px; color: #8f856f; }
+.an-house-styles.an-hs-beside-plan { right: 632px; }
+.an-house-styles .an-hs-fhead { margin-top: 8px; padding-top: 6px; border-top: 1px solid #3a3024; }
+.an-house-styles .an-hs-row[data-furnish] .an-hs-sw { background-size: contain; background-repeat: no-repeat; }
+.an-plan-view .an-pv-help.is-busy { color: #ffd24a; }
+
+/* Plan view: piles and groups (the pile buttons, a group's heading and its things, what a thing lies on). */
+.an-plan-view .an-pv-pile { flex-wrap: wrap; gap: 4px; }
+.an-plan-view .an-pv-pile .an-pv-btn:disabled { opacity: 0.4; cursor: default; }
+.an-plan-view .an-pv-bunch .an-pv-tname { font-weight: 700; }
+.an-plan-view .an-pv-member { margin-left: 14px; border-left: 2px solid #574c40; }
+.an-plan-view .an-pv-on { color: #9fd0ff; font-size: 11px; white-space: nowrap; }

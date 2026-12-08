@@ -2,7 +2,9 @@
 import { nameTokens } from "./prop-material.mjs";
 import { onLevel } from "./prop-pick.mjs";
 
-export const LIGHT_WORDS = ["brazier", "lantern", "lamp", "candle", "candelabra", "torch", "chandelier"];
+// (fireplace, hearth, campfire, bonfire, sconce: FA's burning pieces, which a built map gives a real flame — mapbuild/fire-lights.mjs faFire —
+// so they put it out when they break, as a brazier does.)
+export const LIGHT_WORDS = ["brazier", "lantern", "lamp", "candle", "candelabra", "torch", "chandelier", "fireplace", "hearth", "campfire", "bonfire", "sconce"];
 
 // Whether the file name says the prop carries a light.
 export const guessLight = (src) => nameTokens(src).some((t) => LIGHT_WORDS.includes(t));

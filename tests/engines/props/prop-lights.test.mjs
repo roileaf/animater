@@ -22,7 +22,8 @@ test("light props by name; the GM can say yes or no", () => {
   assert.equal(guessMaterial("Candle_Stand.webp"), "metal");
   assert.equal(guessMaterial("Chandelier.webp"), "metal");
   assert.equal(guessMaterial("Torch_Wall.webp"), "wood");
-  assert.equal(LIGHT_WORDS.length, 7);
+  assert.equal(LIGHT_WORDS.length, 12);
+  for (const s of ["Fireplace_Stone_Filled_A_2x1.webp", "Campfire_Lit_A_1x1.webp", "Bonfire_A.webp", "Sconce_Iron_Lit_A.webp", "Hearth_Stone.webp"]) assert.equal(guessLight(s), true, s);
   assert.equal(guessLight("props/Candelabra_Gold.webp"), true);
   const tile = (light) => ({ texture: { src: "Lantern.webp" }, width: 100, height: 100, flags: { animater: { prop: { light } } } });
   assert.equal(propTraits(tile(""), 100).light, true);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { chapterById } from '../../scripts/tours/chapters.mjs';
 import { BUILD_MAP_STEPS } from '../../scripts/tours/chapter-build-map.mjs';
 import { MAP_PRESET_IDS } from '../../scripts/engines/mapbuild/map-presets.mjs';
+import { setLivePlanView } from '../../scripts/shell/plan-view.mjs';
 import { fakeWorld, runTwice } from '../helpers/tour-world.mjs';
 import { fakeHand, fakeCanvas, assertCaptions, assertNoForbidden } from '../helpers/tour-chapter-checks.mjs';
 
@@ -30,16 +31,33 @@ function buildWorld({ values = {}, dress = false } = {}) {
   };
   const sceneUpdate = w.scene.update;
   w.scene.update = async (change) => { updates.push(change); return sceneUpdate(change); };
+  // A room-plan build (the storeys step) keeps its plan in scene flags.
+  w.scene.setFlag = (scope, key, value) => w.scene.update({ [`flags.${scope}.${key}`]: value });
+  w.scene.unsetFlag = (scope, key) => w.scene.update({ [`flags.${scope}.-=${key}`]: null });
   // What the builder reads from a scene's collections (`.contents`) on top of the fake world's arrays.
   for (const key of ['regions', 'walls', 'lights']) {
     let list = w.scene[key];
     const withContents = (l) => { if (!('contents' in l)) Object.defineProperty(l, 'contents', { get: () => [...l] }); return l; };
     Object.defineProperty(w.scene, key, { configurable: true, get: () => withContents(list), set: (v) => { list = v; } });
   }
+  // One ground Level (Foundry v14), the floors the builder makes added to it, and the floors viewed in `viewed`.
+  const levels = [{ id: 'ground', elevation: { bottom: 0, top: 10 }, flags: {} }];
+  levels.get = (id) => levels.find((l) => l.id === id);
+  Object.defineProperty(levels, 'contents', { get: () => [...levels] });
+  w.scene.levels = levels;
+  const viewed = [];
+  w.scene.view = async ({ level }) => { viewed.push(level); };
+  const updateEmbedded = w.scene.updateEmbeddedDocuments;
+  w.scene.updateEmbeddedDocuments = async (type, changes) => {
+    if (type !== 'Level') return updateEmbedded(type, changes);
+    for (const { _id, ...c } of changes) { const l = levels.get(_id); for (const [k, v] of Object.entries(c)) if (k.startsWith('flags.animater.')) (l.flags.animater ??= {})[k.slice(15)] = v; }
+    return changes;
+  };
   const createEmbedded = w.scene.createEmbeddedDocuments;
   w.scene.createEmbeddedDocuments = async (type, data) => {
     const docs = await createEmbedded(type, data);
     if (type === 'AmbientLight') w.scene.lights.push(...docs);
+    if (type === 'Level') levels.push(...docs);
     return docs;
   };
   w.game.user.flags = { animater: { ownArt: dress ? [{ what: 'wall', url: 'mine.webp', name: 'Mine' }] : [] } };
@@ -67,7 +85,7 @@ function buildWorld({ values = {}, dress = false } = {}) {
   const saved = Object.getOwnPropertyDescriptor(globalThis, 'ui');
   Object.defineProperty(globalThis, 'ui', { value: { controls: { render: async (o) => { renders.push(o); } }, notifications: { info() {}, warn() {}, error() {} } }, configurable: true, writable: true });
   const restore = () => { if (saved) Object.defineProperty(globalThis, 'ui', saved); else delete globalThis.ui; w.restore(); };
-  return { ...w, canvas, dialog, deleted, updates, flagWrites, renders, clicks, closes, hand, did, restore };
+  return { ...w, canvas, viewed, levels, dialog, deleted, updates, flagWrites, renders, clicks, closes, hand, did, restore };
 }
 const pressed = (w, sel) => w.did.some(([n, s]) => n === 'click' && s === sel);
 
@@ -78,7 +96,7 @@ test('build map claims panel.buildMap and is show then setup', () => {
   const kinds = BUILD_MAP_STEPS.map((s) => s.kind);
   assert.equal(kinds[0], 'show');
   assert.ok(kinds.slice(1).every((k) => k === 'setup'), 'no option step: the chapter claims no row');
-  assert.equal(BUILD_MAP_STEPS.length, 6);
+  assert.equal(BUILD_MAP_STEPS.length, 9);
   for (const s of BUILD_MAP_STEPS) assert.equal(typeof s.show, 'function');
   assert.ok(Object.isFrozen(BUILD_MAP_STEPS) && BUILD_MAP_STEPS.every(Object.isFrozen));
   assertCaptions(BUILD_MAP_STEPS);
@@ -91,7 +109,11 @@ test('its steps run twice and every build lands on the practice scene', async ()
     assert.deepEqual(w.world, [], 'no real document is written');
     assert.deepEqual(w.flagWrites, [], "the GM's user flags are never written");
     assert.ok(w.made.length > 0, 'maps were built');
-    assert.ok(w.made.every(([type]) => ['Region', 'Wall', 'AmbientLight'].includes(type)));
+    assert.ok(w.made.every(([type]) => ['Region', 'Wall', 'AmbientLight', 'Level', 'Tile'].includes(type)), 'only map pieces, floors and stairs');
+    assert.ok(w.made.some(([type]) => type === 'Level'), 'the storeys step made its floors on the practice scene');
+    const storeyOf = (id) => w.levels.get(id)?.flags?.animater?.storey;
+    assert.ok(w.viewed.some((id) => storeyOf(id) === 1) && w.viewed.some((id) => storeyOf(id) === -1), 'upstairs and the cellar were shown');
+    assert.equal(storeyOf(w.viewed.at(-1)), 0, 'the ground viewed again at the end');;
     assert.ok(w.scene.regions.length > 0 && w.scene.regions.every((r) => r.flags?.animater?.built === true), 'every region went to the practice scene');
     assert.ok(w.updates.some((u) => u['flags.animater.builtMap']), 'the practice scene remembers what was built');
     // Every preset was built (each with seed 77).
@@ -196,4 +218,75 @@ test("the dialog is moved aside to the screen's right as it opens, and the show 
     await BUILD_MAP_STEPS[0].show(w.hand, w.ctx);
     assert.ok(w.deleted.length > before, "the earlier map cleared before the village is built");
   } finally { w.restore(); }
+});
+
+// The Plan view steps (piles, then groups): a fake view put up by its button, its acts recorded.
+const PLAN_TOOL = '[data-tool="animaterPlanView"]';
+function fakePlanView(w, { gmsOwn = false } = {}) {
+  const calls = [];
+  const plan = { ox: 0, oy: 0, grid: 100, rooms: [{ id: 'r1', x: 2, y: 2, w: 5, h: 4, items: [] }, { id: 'r2', x: 9, y: 2, w: 2, h: 2, items: [] }] };
+  let open = gmsOwn, mode = 'plan', n = 0;
+  const room = (id) => plan.rooms.find((r) => r.id === id);
+  const view = {
+    act: {
+      select: (...a) => calls.push(['select', ...a]),
+      addItem: (it) => { calls.push(['addItem', it.what]); room('r1').items.push({ id: `i${++n}`, what: it.what, fx: 0.5, fy: 0.5 }); },
+      oneOnTop: () => { calls.push(['oneOnTop']); const top = room('r1').items.filter((x) => x.what === 'crate').at(-1); room('r1').items.push({ ...top, id: `i${++n}`, lift: (top.lift ?? 0) + 1 }); },
+      dropOn: (...a) => calls.push(['dropOn', ...a]),
+    },
+    plan: () => plan, sel: () => null, mode: () => mode, busy: () => false, open: () => open,
+    close: () => { calls.push(['close']); open = false; },
+    roomAt: () => ({ x: 400, y: 300 }), itemAt: () => ({ x: 420, y: 320 }),
+  };
+  setLivePlanView(view);
+  const query = globalThis.document.querySelector;
+  globalThis.document.querySelector = (sel) => {
+    if (sel === '#an-plan-view' || sel.startsWith('#an-plan-view ')) {
+      if (!open) return null;
+      const el = query(sel);
+      return { ...el, click() { calls.push(['press', sel]); if (sel.includes('ontop')) view.act.oneOnTop(); if (sel.includes('painted')) mode = 'painted'; } };
+    }
+    const el = query(sel);
+    return sel === PLAN_TOOL ? { ...el, click() { open = true; } } : el;
+  };
+  return { view, calls, plan };
+}
+const PILES = BUILD_MAP_STEPS.findIndex((s) => s.say.includes('+ One on top'));
+
+test('the piles step piles crates with + One on top and drops a barrel on them, then closes the Plan view', async () => {
+  const w = buildWorld();
+  const f = fakePlanView(w);
+  try {
+    await BUILD_MAP_STEPS[PILES].show(w.hand, w.ctx);
+    assert.ok(pressed(w, PLAN_TOOL), 'opened from its button');
+    assert.equal(f.calls.filter(([n]) => n === 'oneOnTop').length, 2, 'two on top');
+    assert.ok(f.calls.some(([n]) => n === 'press'), 'the panel button pressed by the hand');
+    const drop = f.calls.find(([n]) => n === 'dropOn');
+    assert.ok(drop && drop[1] === 'r1', 'a barrel dropped on the pile in the biggest room');
+    assert.deepEqual(f.calls.at(-1), ['close'], 'closed at the end');
+    assert.ok(w.tracked.some((t) => typeof t?.close === 'function'), 'a closer with the runner');
+  } finally { setLivePlanView(null); w.restore(); }
+});
+
+test('the groups step picks the pile and sacks, groups, turns and paints', async () => {
+  const w = buildWorld();
+  const f = fakePlanView(w);
+  try {
+    await BUILD_MAP_STEPS[PILES + 1].show(w.hand, w.ctx);
+    const more = f.calls.filter(([n, , , o]) => n === 'select' && o?.more);
+    assert.ok(more.length >= 2, 'several picked with Shift');
+    const presses = f.calls.filter(([n]) => n === 'press').map(([, s]) => s);
+    assert.ok(presses.some((s) => s.includes('"group"')) && presses.some((s) => s.includes('"turn"')) && presses.some((s) => s.includes('painted')));
+    assert.deepEqual(f.calls.at(-1), ['close']);
+  } finally { setLivePlanView(null); w.restore(); }
+});
+
+test("a GM with their own Plan view open: the button is not pressed and theirs stays", async () => {
+  const w = buildWorld();
+  const f = fakePlanView(w, { gmsOwn: true });
+  try {
+    await BUILD_MAP_STEPS[PILES].show(w.hand, w.ctx);
+    assert.ok(!pressed(w, PLAN_TOOL));
+    assert.ok(!f.calls.some(([n]) => n === 'close' || n === 'addItem'));
+  } finally { setLivePlanView(null); w.restore(); }
 });

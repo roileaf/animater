@@ -325,6 +325,8 @@ export function createPaintedBuildings(ctx) {
     // The sky's light on the roofs, kept up each frame: it is theirs to carry now that the lighting pass cannot
     // reach them. Cheap, and the clock moves it a little at dawn and dusk.
     if (roofRoot && !roofRoot.destroyed) lightRoofs();
+    // (Down in a cellar — the Level a plan with storeys painted for one — the roofs overhead are not seen at all.)
+    if (roofRoot && !roofRoot.destroyed) roofRoot.renderable = globalThis.canvas?.level?.flags?.animater?.storey !== -1;
     try { hoverNow(); } catch { /* no pointer yet */ }
     const now = on();
     if (now !== were) { were = now; dirty = true; }

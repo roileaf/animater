@@ -14,9 +14,14 @@
 import { PATH_KINDS } from './path-lay.mjs';
 import { roofFor } from '../motion/roof-paint.mjs';
 import { windowFor } from '../motion/window-paint.mjs';
+import { DECOR_KINDS } from '../motion/decor-paint.mjs';
+import { STANDS } from '../motion/tile-props.mjs';
 
 /** What can be dressed, and how the pictures can be dealt. */
-export const DRESS_SLOTS = Object.freeze(['wall', 'roof', 'door', 'window', 'ground']);
+export const DRESS_SLOTS = Object.freeze(['wall', 'roof', 'door', 'window', 'floor', 'ground', 'water', 'decor']);
+/** The kind of the GM's pictures a slot takes (own-art.mjs OWN_ART_KINDS): its own name, but a room's floor takes ground. */
+export const SLOT_ART = Object.freeze({ floor: 'ground' });
+export const slotArt = (slot) => SLOT_ART[slot] ?? slot;
 export const DRESS_DEALS = Object.freeze([['map', 'Whole map alike'], ['building', 'Each building its own'], ['piece', 'Every piece']]);
 
 const clamp01 = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0; };
@@ -33,7 +38,7 @@ export function dressChoices(raw = {}) {
   const pools = {}, ours = {};
   for (const slot of DRESS_SLOTS) {
     const seen = new Set();
-    pools[slot] = (Array.isArray(raw.pools?.[slot]) ? raw.pools[slot] : []).filter((p) => typeof p?.url === 'string' && p.url && !seen.has(p.url) && seen.add(p.url)).map((p) => ({ url: p.url.slice(0, 400), as: String(p.as ?? '') }));
+    pools[slot] = (Array.isArray(raw.pools?.[slot]) ? raw.pools[slot] : []).filter((p) => typeof p?.url === 'string' && p.url && !seen.has(p.url) && seen.add(p.url)).map((p) => ({ url: p.url.slice(0, 400), as: String(p.as ?? ''), ...(Number(p.size) > 0 ? { size: Math.min(12, Number(p.size)) } : {}) }));
     ours[slot] = raw.ours?.[slot] !== false;
   }
   return { much: clamp01(raw.much ?? 0), deal: DRESS_DEALS.some(([id]) => id === raw.deal) ? raw.deal : 'building', suit: raw.suit !== false, whole: raw.whole !== false, pools, ours };
@@ -63,7 +68,8 @@ export function dressPlan(plan = {}, raw = {}, seed = plan.seed ?? 1) {
     return from[Math.floor(rnd() * from.length)];
   };
   const whole = dress.deal === 'map', each = dress.deal === 'piece';
-  let dressed = 0;
+  let dressed = 0, held = 0;
+  const chosenIds = new Set();
   const built = buildings.map((b) => {
     // (Every building draws, dressed or not, so that turning "how much" up or down does not reshuffle the rest.)
     const chosen = rnd() < dress.much, material = b.material ?? 'timber', roofed = b.roof !== false && !b.round;
@@ -72,8 +78,10 @@ export function dressPlan(plan = {}, raw = {}, seed = plan.seed ?? 1) {
     const doors = (b.doors ?? []).map((d) => ({ d, pic: each ? deal('door', '', false) : door }));
     const windows = (b.windows ?? []).map((w) => ({ w, pic: each ? deal('window', w.kind ?? windowFor(material), false) : win }));
     if (!chosen) return b;
+    chosenIds.add(b);
     // All theirs or none: its walls and (where it has one to cover) its roof both, or it is left as it was.
-    if (dress.whole && (!wall || (roofed && !roof))) return b;
+    // (`held`: the ones left as ours for want of a wall or roofing picture, so the GM is told why.)
+    if (dress.whole && (!wall || (roofed && !roof))) { held++; return b; }
     if (!wall && !roof && !doors.some((x) => x.pic) && !windows.some((x) => x.pic)) return b;
     dressed++;
     return { ...b, ...(wall ? { cover: wall } : {}),
@@ -91,5 +99,57 @@ export function dressPlan(plan = {}, raw = {}, seed = plan.seed ?? 1) {
     const key = `ground|${floor}`; if (!alike.has(key)) alike.set(key, from[Math.floor(rnd() * from.length)]); return alike.get(key);
   };
   const laid = (p) => { const image = p?.floor ? groundFor(p.floor) : null; return image ? { ...p, image } : p; };
-  return { plan: { ...plan, buildings: built, ...(plan.ground ? { ground: laid(plan.ground) } : {}), ...(plan.patches ? { patches: plan.patches.map(laid) } : {}), ...(plan.paths ? { paths: plan.paths.map(laid) } : {}) }, dressed, buildings: buildings.length };
+  // (Each of these deals by a draw of its own, so adding one leaves what the others dealt by the same seed as it was.)
+  const own = (k) => rngOf((Number(seed) >>> 0) * 40503 + 977 + k * 7919);
+  // A room's floor: in a building that wears the GM's pictures, a ground picture laid as the same floor where one suits.
+  const floorRnd = own(1), floors = dress.pools.floor.map((p) => ({ url: p.url, floor: PATH_KINDS[p.as]?.floor ?? '' }));
+  const floorFor = (floor) => {
+    const fits = floors.filter((p) => !dress.suit || !p.floor || p.floor === floor); if (!fits.length) return null;
+    const from = [...fits.map((p) => p.url), ...(dress.ours.floor ? [null] : [])];
+    if (each) return from[Math.floor(floorRnd() * from.length)];
+    const key = `floor|${floor}`; if (!alike.has(key)) alike.set(key, from[Math.floor(floorRnd() * from.length)]); return alike.get(key);
+  };
+  const floored = built.map((b, i) => {
+    const was = buildings[i];
+    if (!floors.length || !b.floor?.floor) return b;
+    const chosen = chosenIds.has(was);
+    const image = chosen ? floorFor(b.floor.floor) : null;
+    if (!image) return b;
+    if (b === was) dressed++;
+    return { ...b, floor: { ...b.floor, image } };
+  });
+  // Water: a picture for its bed, one for all the map's water unless every piece is dealt on its own.
+  const waterRnd = own(2), waters = dress.pools.water.map((p) => p.url);
+  const waterFor = () => { const from = [...waters, ...(dress.ours.water ? [null] : [])]; if (each) return from[Math.floor(waterRnd() * from.length)]; if (!alike.has('water')) alike.set('water', from[Math.floor(waterRnd() * from.length)]); return alike.get('water'); };
+  const water = waters.length && plan.water ? plan.water.map((w) => { const image = waterRnd() < dress.much ? waterFor() : null; return image ? { ...w, image } : w; }) : plan.water;
+  // Decorations about the map (not those in a building, which are its rooms' things): some of them the GM's own
+  // pictures instead, one that stands as high where that is asked (a rug for a rug, a cart for a cart's height).
+  const decorRnd = own(3), mine = dress.pools.decor;
+  const standOf = (k) => { const d = DECOR_KINDS[k]; return d?.flat ? 'flat' : (d?.height ?? 0.6) < 0.3 ? 'low' : (d?.height ?? 0.6) < 1.2 ? 'waist' : 'tall'; };
+  const inside = (t) => buildings.some((b) => t.x >= b.x && t.x <= b.x + b.w && t.y >= b.y && t.y <= b.y + b.h);
+  // On the water (a rowboat, a mooring post, anything a map floats): never swapped, or a crate goes sailing.
+  const inPoly = (p, x, y) => { let c = false; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) { const yi = p[i + 1], yj = p[j + 1]; if ((yi > y) !== (yj > y) && x < ((p[j] - p[i]) * (y - yi)) / (yj - yi) + p[i]) c = !c; } return c; };
+  const nearLine = (line, half, x, y) => { for (let i = 0; i + 3 < line.length; i += 2) { const [ax, ay, bx, by] = [line[i], line[i + 1], line[i + 2], line[i + 3]], dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy || 1, k = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l)); if (Math.hypot(ax + k * dx - x, ay + k * dy - y) <= half) return true; } return false; };
+  const inShape = (sh, x, y) => !sh ? false : Array.isArray(sh.points) && sh.points.length >= 6 ? inPoly(sh.points, x, y)
+    : sh.radiusX > 0 && sh.radiusY > 0 ? ((x - sh.x) / sh.radiusX) ** 2 + ((y - sh.y) / sh.radiusY) ** 2 <= 1
+    : sh.width > 0 && sh.height > 0 ? x >= sh.x && y >= sh.y && x <= sh.x + sh.width && y <= sh.y + sh.height : false;
+  const flat = (line) => (Array.isArray(line?.[0]) ? line.flat() : line ?? []);
+  const onWater = (t) => (plan.water ?? []).some((w) => (w.line ? nearLine(flat(w.line), (Number(w.width) || 200) / 2, t.x, t.y) : (w.shapes ?? [w.shape]).some((sh) => inShape(sh, t.x, t.y))));
+  const AFLOAT = new Set(['rowboat', 'mooringPost', 'dock']);
+  const decorFor = (stand) => {
+    const fits = mine.filter((p) => !dress.suit || !p.as || p.as === stand); if (!fits.length) return null;
+    const from = [...fits, ...(dress.ours.decor ? [null] : [])];
+    if (dress.deal !== 'map') return from[Math.floor(decorRnd() * from.length)];
+    const key = `decor|${stand}`; if (!alike.has(key)) alike.set(key, from[Math.floor(decorRnd() * from.length)]); return alike.get(key);
+  };
+  let swapped = 0;
+  const things = mine.length && plan.things ? plan.things.map((t) => {
+    const k = DECOR_KINDS[t.kind];
+    if (!k || k.tree || k.light || k.water || k.set === 'own' || AFLOAT.has(t.kind) || inside(t) || onWater(t) || !(decorRnd() < dress.much)) return t;
+    const pic = decorFor(standOf(t.kind)); if (!pic) return t;
+    swapped++;
+    const flat = pic.as === 'flat';
+    return { kind: flat ? 'ownArtFlat' : 'ownArt', art: pic.url, x: t.x, y: t.y, size: pic.size ?? 1, turn: t.turn ?? 0, high: STANDS[pic.as] ?? STANDS.waist };
+  }) : plan.things;
+  return { plan: { ...plan, buildings: floored, ...(water ? { water } : {}), ...(things ? { things } : {}), ...(plan.ground ? { ground: laid(plan.ground) } : {}), ...(plan.patches ? { patches: plan.patches.map(laid) } : {}), ...(plan.paths ? { paths: plan.paths.map(laid) } : {}) }, dressed, held, things: swapped, buildings: buildings.length };
 }

@@ -15,7 +15,7 @@
 import { STANDS, standsAs } from '../motion/tile-props.mjs';
 
 /** What a picture can be picked for. */
-export const OWN_ART_KINDS = Object.freeze(['wall', 'door', 'roof', 'window', 'decor', 'ground']);
+export const OWN_ART_KINDS = Object.freeze(['wall', 'door', 'roof', 'window', 'decor', 'ground', 'water']);
 /** How many are kept of each: the row on the bar is a row, not a library. */
 export const OWN_ART_MOST = 16;
 
@@ -67,9 +67,10 @@ export function artSuits(what, art = {}) {
     if (!/door|gate/i.test(name)) return { ok: false, why: 'That does not look like a door. Pick a door leaf, seen from above.' };
     return { ok: true, why: '' };
   }
-  if (what === 'ground') {
-    if (sized && (w > h * 2.5 || h > w * 2.5)) return { ok: false, why: 'Ground wants a square of ground that repeats (a texture), not a strip or a single thing.' };
-    if (sized && Math.max(w, h) < 400) return { ok: false, why: 'Ground wants a texture that repeats across the floor. That picture is one small thing: lay it as a decoration.' };
+  if (what === 'ground' || what === 'water') {
+    const it = what === 'water' ? 'Water' : 'Ground';
+    if (sized && (w > h * 2.5 || h > w * 2.5)) return { ok: false, why: `${it} wants a square of ${what} that repeats (a texture), not a strip or a single thing.` };
+    if (sized && Math.max(w, h) < 400) return { ok: false, why: `${it} wants a texture that repeats across the ${what === 'water' ? 'water' : 'floor'}. That picture is one small thing: lay it as a decoration.` };
     return { ok: true, why: '' };
   }
   // (Anything can be a decoration: a barrel, a cart, a rug.)

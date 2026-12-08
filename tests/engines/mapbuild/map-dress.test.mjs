@@ -98,9 +98,10 @@ const ART = [{ what: 'wall', url: BRICK, name: 'Wall Brick Path', thumb: '', as:
 test('the window offers the GM\'s own pictures a tick each, and says so plainly when there are none', () => {
   const html = dressHtml(ART, { off: [STONE], deal: 'map', much: 0.4 });
   assert.match(html, /Dress it with your pictures/); assert.match(html, new RegExp(`name="dress-wall" value="${BRICK}" checked`)); assert.match(html, new RegExp(`name="dress-wall" value="${STONE}" >`), 'unticked last time, unticked now');
-  assert.match(html, /name="dress-much"[^>]*value="40"/); assert.match(html, /<option value="map" selected>/); assert.match(html, /Doors<\/label><div class="form-fields"><em[^>]*>None of yours yet/);
-  assert.equal(html.includes('Barrel'), false, 'a decoration is nothing a building wears');
-  assert.match(dressHtml([], {}), /Pick pictures of your own/); assert.match(dressHtml([ART[3]], {}), /Pick pictures of your own/);
+  assert.match(html, /name="dress-much"[^>]*value="40"/); assert.match(html, /<option value="map" selected>/); assert.match(html, /Doors<\/label><div class="form-fields"[^>]*><em[^>]*>None of yours yet/);
+  assert.match(html, /name="dress-decor" value="fa\/Barrel.webp" checked/, 'a decoration goes in the Decorations row');
+  for (const slot of ['floor', 'water', 'decor']) assert.match(dressHtml([], {}), new RegExp(`data-add="${slot}"`), `${slot}: a picture can be added from here`);
+  assert.match(dressHtml([ART[0]], {}), /Room floors<\/label><div class="form-fields"[^>]*><em[^>]*>None of yours yet/);
   assert.match(mapBuilderHtml({ art: ART }), /Dress it with your pictures/);
   assert.equal(dressHtml([{ ...ART[0], name: '<b>x</b>' }], {}).includes('<b>x</b>'), false, 'a name is never markup');
 });
@@ -111,6 +112,13 @@ test('what the GM ticked is what is dealt, and what they unticked is remembered'
   const { dress, kept } = dressFrom(form, ART);
   assert.equal(dress.much, 0.6); assert.equal(dress.deal, 'piece'); assert.equal(dress.suit, false); assert.equal(dress.whole, true);
   assert.deepEqual(dress.pools.wall, [{ url: BRICK, as: 'brick' }]); assert.deepEqual(dress.pools.roof, [{ url: TILE, as: 'tile' }]); assert.equal(dress.ours.wall, false); assert.equal(dress.ours.roof, true);
-  assert.deepEqual(kept.off, [STONE]); assert.equal(kept.deal, 'piece');
+  assert.deepEqual(kept.off, [`wall|${STONE}`, 'decor|fa/Barrel.webp'], 'unticked in that row only'); assert.equal(kept.deal, 'piece');
   assert.equal(dressFrom(formOf([]), ART), null, 'no such part in the window: nothing to deal');
+});
+
+test('with All yours or none and no wall picture, every building it would have dressed is counted as left ours, so the GM is told why', () => {
+  const plan = { seed: 2, buildings: [{ id: 'a', x: 0, y: 0, w: 400, h: 400, material: 'timber', doors: [{ x: 0, y: 200 }] }, { id: 'b', x: 600, y: 0, w: 400, h: 400, material: 'timber', doors: [{ x: 600, y: 200 }] }] };
+  const out = dressPlan(plan, { much: 1, whole: true, pools: { door: [{ url: 'd.webp', as: '' }] }, ours: { door: false } });
+  assert.equal(out.dressed, 0); assert.equal(out.held, 2);
+  assert.equal(dressPlan(plan, { much: 1, whole: false, pools: { door: [{ url: 'd.webp', as: '' }] }, ours: { door: false } }).held, 0);
 });

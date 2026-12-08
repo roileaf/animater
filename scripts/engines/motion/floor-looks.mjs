@@ -1263,6 +1263,9 @@ export function createFloorTextures({ PIXI, root, render, renderer, pixels, grid
     },
     // A floor's tile for another layer to draw, null while it is being made.
     tile: (floor, style) => tileOf(floor, style),
+    // (A picture the GM owns, as a repeating texture: null while it loads, false where it cannot be read. Asked for
+    // here, its arrival redraws what waits on it, as a tile of ours does.)
+    own: (url) => ownTile(url),
     // A floor's tile as a canvas, to look at.
     tileImage: (floor, style) => { const base = tileOf(floor, style)?.baseTexture, data = base?.resource?.data; if (!data) return null; const canvas = document.createElement('canvas'); canvas.width = base.width; canvas.height = base.height; canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(data), base.width, base.height), 0, 0); return canvas; },
     get busy() { if (waiting.length) return true; for (const entry of known.values()) if (entry.old || entry.shineOn || swaysInWind(entry.floor)) return true; return false; },

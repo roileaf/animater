@@ -153,7 +153,7 @@ export const CHAPTERS = Object.freeze([
     tools: ["toolCaveIn", "toolClearRubble"], regionSections: ["cavern"],
   }, CAVES_STEPS),
   chapter("map-painting", "map", "Map painting", "fa-solid fa-paintbrush", 6, { tools: ["toolDecorate"], surfaces: ["panel.mapPainting"] }, MAP_PAINTING_STEPS),
-  chapter("build-map", "map", "Build a whole map", "fa-solid fa-city", 4, { surfaces: ["panel.buildMap"] }, BUILD_MAP_STEPS),
+  chapter("build-map", "map", "Build a whole map", "fa-solid fa-city", 5, { surfaces: ["panel.buildMap"] }, BUILD_MAP_STEPS),
   chapter("decorations", "map", "Decorations", "fa-solid fa-tree", 4, { regionSections: ["decor"] }, DECORATIONS_STEPS),
   chapter("breakables", "map", "Breakable props, doors and walls", "fa-solid fa-hammer", 6, {
     tools: ["toolRepairProps", "toolBreachWall"],

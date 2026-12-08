@@ -6,6 +6,10 @@
 
 import { paintRoofPicture } from './roof-paint.mjs';
 import { openingKey } from './roof-sight.mjs';
+import { under } from './roof-looks.mjs';
+
+// A point inside a flat [x, y, x, y, …] polygon (even-odd).
+const inPoly = (p, x, y) => { let inside = false; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) { const xi = p[i], yi = p[i + 1], xj = p[j], yj = p[j + 1]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside; } return inside; };
 
 /**
  * How soft the edge of an opening is, in grid squares. A sight polygon is all straight lines and hard corners, and
@@ -33,7 +37,7 @@ export function createPaintedRoofs({ PIXI, root, grid = () => 100, make = undefi
     if (!held?.cut) return;
     try { held.sprite.texture = held.texture; held.sprite.width = held.box.w; held.sprite.height = held.box.h; } catch { /* gone with the canvas */ }
     try { held.cut.destroy(true); } catch { /* gone with the canvas */ }
-    held.cut = null; held.cutCanvas = null; held.said = ''; held.rubbed = undefined;
+    held.cut = null; held.cutCanvas = null; held.said = ''; held.openings = null; held.rubbed = undefined;
   };
 
   const dropOne = (key) => {
@@ -212,7 +216,7 @@ export function createPaintedRoofs({ PIXI, root, grid = () => 100, make = undefi
         if (held.cut || polys.length) held.want = 1;
         if (said === held.said) continue;
         if (!polys.length) { unmask(held); continue; }
-        if (cutOut(held, polys)) held.said = said;
+        if (cutOut(held, polys)) { held.said = said; held.openings = polys; }
         else { unmask(held); held.want = FADED; } // no renderer to cut with, so fall back to lifting the lid
       }
     },
@@ -229,6 +233,18 @@ export function createPaintedRoofs({ PIXI, root, grid = () => 100, make = undefi
       return queue.length;
     },
     settle(most = 120) { let n = 0; while (queue.length && n++ < most) this.step(0, 1); for (const held of art.values()) { held.at = held.want; held.sprite.alpha = held.at; } return queue.length; },
+    /**
+     * Whether a roof drawn now lies over this point: one at least a third there, and not where an opening is cut in it.
+     * A flame under it is not to be seen (main.mjs flameCovered); the roofs are drawn in canvas.interface, so the tiles' own test never sees them.
+     */
+    covers(x, y) {
+      for (const held of art.values()) {
+        if (!(held.sprite.alpha >= 0.3) || !under(held.roof?.room, x, y)) continue;
+        if (held.cut && (held.openings ?? []).some((p) => p.length >= 6 && inPoly(p, x, y))) continue;
+        return true;
+      }
+      return false;
+    },
     /** Where each roof's smoke rises from, for the scene's own chimney smoke. */
     get chimneys() { return [...art.values()].filter((h) => h.chimney).map((h) => ({ id: h.roof.id, at: h.chimney })); },
     drop,

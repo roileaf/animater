@@ -32,6 +32,10 @@ import { DECOR_KINDS, stampDecor, paintDecor } from "../engines/motion/decor-pai
 import { pathRegion, pathKind, areaRegion, pathUnder, pointAt, legAt } from "../engines/mapbuild/path-lay.mjs";
 import { planDocuments, houseFrom } from "../engines/mapbuild/map-plan.mjs";
 import { furnishRoom, ROOM_KINDS } from "../engines/mapbuild/furnish.mjs";
+import { dressWalls, dressRoofs, dressFloor, floorRegionData as houseFloorData, isBuildingFloor, isRoad, stylesInScene } from "../engines/mapbuild/house-styles.mjs";
+import { mineStore } from "./house-styles-store.mjs";
+import { openHouseStyles } from "../ui/house-styles-panel.mjs";
+import { faStyles, faNexusOn } from "./fa-bridge.mjs";
 import { pickable, pickAt, pickBox, movedBy, turnedBy, sizedBy, copiesOf, listAfter, growFor, reachOf, SELECT_TURN, SELECT_GROW, mirroredOver, snappedDrag, prefabOf, prefabRegion, prefabsOf, mapParts, selectionBox, turnTo, sizeTo, scaledAbout } from "../engines/mapbuild/decor-select.mjs";
 
 // The stand-in id a stroke on open ground paints under, until the region it is drawing is actually made.
@@ -67,7 +71,7 @@ export function createMapPainting(ctx) {
     const keep = (list) => { held = list; try { void game.user?.setFlag?.(ID, "ownArt", list); } catch { /* kept for this sitting */ } };
     const add = (item) => { keep(withOwnArt(now(), item)); return now().find((it) => it.what === item.what && it.url === item.url) ?? null; };
     const browserOn = () => game.modules?.get?.("fa-nexus")?.active === true && typeof globalThis.faNexus?.open === "function";
-    const TAB = { wall: "paths", roof: "textures", door: "assets", window: "assets", decor: "assets", ground: "textures" }, FIND = { wall: "Wall", roof: "Roof", door: "Door", window: "Window", decor: "", ground: "" }, NOUN = { wall: "a strip of wall", roof: "roofing", door: "a door leaf", window: "a window", decor: "an asset", ground: "a ground texture" };
+    const TAB = { wall: "paths", roof: "textures", door: "assets", window: "assets", decor: "assets", ground: "textures", water: "textures" }, FIND = { wall: "Wall", roof: "Roof", door: "Door", window: "Window", decor: "", ground: "", water: "Water" }, NOUN = { wall: "a strip of wall", roof: "roofing", door: "a door leaf", window: "a window", decor: "an asset", ground: "a ground texture", water: "a water texture" };
     const pause = (ms) => new Promise((r) => setTimeout(r, ms));
     const pick = (what) => new Promise((done) => {
       const TYPES = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "dragstart"], win = () => document.getElementById("fa-nexus-app");
@@ -133,14 +137,14 @@ export function createMapPainting(ctx) {
     // The parts of the map (engines/mapbuild/decor-select.mjs mapParts): every region the map-making tools laid on this
     // level, named so two fences can be told apart. Defined before the bar is opened: the bar draws itself as it opens.
     const partsList = () => { const rect = canvas.dimensions?.sceneRect; return mapParts(regionsHere().map((r) => ({ id: r.id, name: r.name, own: r.flags?.[ID], box: shapesBox(r.shapes ?? []) })), rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null); };
-    state.bar = openBrushBar({ onClose: () => stopDecorBrush(), onChange: () => { draw(); if ((floorsOn() || (heightsOn() && brushChoices().heightMode === "raise")) && modelOn()) void loadSam(); refreshHeights(); refreshStatus(); }, region, thumb,
+    state.bar = openBrushBar({ onClose: () => stopDecorBrush(), onChange: () => { draw(); state.houseWindow?.(); if ((floorsOn() || (heightsOn() && brushChoices().heightMode === "raise")) && modelOn()) void loadSam(); refreshHeights(); refreshStatus(); }, region, thumb,
       onSelectAct: (act) => (act === "fillMap" ? void pathFillMap() : selectAct(act)),
       parts: partsList, onPart: (act, id) => partAct(act, id), first: "select",
       // (The whole-map builder writes to the scene itself; the brush is put away while it does.)
       onBuildMap: openMapBuilder ? () => { stopDecorBrush(); void openMapBuilder(); } : null,
       // (Read straight from the GM's flags: the bar draws itself as it opens, before the rest of the brush is set up.)
       prefabs: () => prefabsOf(game.user?.getFlag?.(ID, "prefabs")).map((p) => `${p.name} (${p.items.length})`),
-      onTab: () => { pathClear(); selectGhost(false); Object.assign(sl, { picked: [], drag: null, box: null, hover: null, placing: null, part: null, partsKey: null, spin: null, grow: null, over: null }); if (state.float) state.float.hidden = true; if (selectOn()) selectRefresh(); if (floorsOn() || heightsOn()) void readMap(); if (!floorsOn()) hideHover(); refreshHeights(); draw(); refreshStatus(); },
+      onTab: () => { pathClear(); state.houseWindow?.(); selectGhost(false); Object.assign(sl, { picked: [], drag: null, box: null, hover: null, placing: null, part: null, partsKey: null, spin: null, grow: null, over: null }); if (state.float) state.float.hidden = true; if (selectOn()) selectRefresh(); if (floorsOn() || heightsOn()) void readMap(); if (!floorsOn()) hideHover(); refreshHeights(); draw(); refreshStatus(); },
       sceneTicks: { get: () => ({ walls: heightsSceneOn("walls"), shadows: heightsSceneOn("shadows"), topdown: cliffsTopDown() }), set: (key, on) => void canvas.scene?.update(key === "topdown" ? { [`flags.${ID}.cliffView`]: on ? "topdown" : "side" } : { [`flags.${ID}.${key === "walls" ? "cliffWalls" : "heightShadows"}`]: on }) },
       // The feast the GM has called on this scene, with no calendar behind it.
       // The GM's own pictures for walls, doors and roofs (engines/mapbuild/own-art.mjs): kept with the GM, shown as
@@ -1353,6 +1357,135 @@ export function createMapPainting(ctx) {
         }
       } catch (err) { console.warn("Animater | room region", err); ui.notifications?.warn?.("That region could not be made."); }
     };
+    // House styles (engines/mapbuild/house-styles.mjs): a click inside a building dresses it in the style picked in the
+    // House styles window — its painted walls, the leaf in each doorway, the window in each opening, the roof over it
+    // and its floor — changing what is there and moving nothing. Shift-click dresses one room's floor. Each dressing is
+    // one step to take back, the whole map's included.
+    const houseDel = () => { const Gone = foundry?.data?.operators?.ForcedDeletion; return Gone ? () => new Gone() : null; };
+    // The squares a click means: the whole building (through its partitions), or with `room` the one room.
+    const houseCells = (p, room = false) => {
+      const air = wallsOutsideAir();
+      if (!air) return null;
+      const cells = roomCells(p, (canvas.walls?.placeables ?? []).map((w) => ({ c: w.document.c })), { grid: grid(), bounds: air.bounds, outside: air.outside, through: !room });
+      return cells.size ? cells : null;
+    };
+    const cellsBox = (cells) => {
+      const g = grid(); let lx = Infinity, ly = Infinity, hx = -Infinity, hy = -Infinity;
+      for (const k of cells) { const [cx, cy] = k.split(",").map(Number); lx = Math.min(lx, cx); hx = Math.max(hx, cx); ly = Math.min(ly, cy); hy = Math.max(hy, cy); }
+      return { x: lx * g, y: ly * g, w: (hx - lx + 1) * g, h: (hy - ly + 1) * g };
+    };
+    // Is a point over these squares, or within half a square of one (a wall runs along their edge, not through them)?
+    const nearCells = (cells, x, y, reach = 0.5) => {
+      const g = grid();
+      for (const dx of [-reach, 0, reach]) for (const dy of [-reach, 0, reach]) if (cells.has(`${Math.floor((x + dx * g) / g)},${Math.floor((y + dy * g) / g)}`)) return true;
+      return false;
+    };
+    // The floor regions laid inside these squares: a painted floor whose box sits in them (the ground, a road and the
+    // water are never one), on the level on view.
+    const floorsIn = (cells) => regionsHere().filter((r) => {
+      if (!isBuildingFloor(r.flags?.[ID])) return false;
+      const b = shapesBox(r.shapes ?? []);
+      if (!b || !(b.w > 0)) return false;
+      const g = grid(), ins = [[b.x + g / 2, b.y + g / 2], [b.x + b.w - g / 2, b.y + g / 2], [b.x + g / 2, b.y + b.h - g / 2], [b.x + b.w - g / 2, b.y + b.h - g / 2], [b.x + b.w / 2, b.y + b.h / 2]];
+      return ins.every(([x, y]) => nearCells(cells, x, y, 0.25));
+    });
+    // A floor shaped to these squares, in by the thickness of the stone round them, as Region mode draws one.
+    const floorLoops = (cells) => {
+      const thick = WALL_THICK;
+      const loops = roomOutline(cells, { grid: grid(), inset: thick * grid() });
+      const span = (l) => { const xs = l.filter((_, i) => i % 2 === 0), ys = l.filter((_, i) => i % 2 === 1); return (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys)); };
+      return loops.slice().sort((a, b) => span(b) - span(a));
+    };
+    // What dressing one building changes: its walls, its roofs, its floors. Added to `step`, written by houseWrite.
+    const housePlan = (cells, style, styleId, step, roofs) => {
+      const box = cellsBox(cells), del = houseDel();
+      const walls = (canvas.walls?.placeables ?? []).map((w) => w.document).filter((d) => WALL_MATERIAL_IDS.includes(d.flags?.[ID]?.material) && nearCells(cells, (d.c[0] + d.c[2]) / 2, (d.c[1] + d.c[3]) / 2));
+      if (!walls.length) return roofs;
+      step.walls.push(...dressWalls(walls.map((d) => ({ _id: d.id, door: d.door, flags: d.flags })), style, { id: ID, styleId, del }));
+      const over = roofs.filter((r) => Number.isFinite(r?.x) && nearCells(cells, r.x + r.w / 2, r.y + r.h / 2, 0)).map((r) => r.id);
+      roofs = dressRoofs(roofs, { ids: over, box, newId: foundry.utils.randomID(10), grid: grid(), styleId }, style);
+      const floors = floorsIn(cells);
+      if (floors.length) floors.forEach((r, i) => step.regions.push(dressFloor({ _id: r.id, color: r.color, flags: r.flags }, style, { id: ID, styleId, whole: i === 0, del })));
+      else { const data = houseFloorData(floorLoops(cells), style, { id: ID, styleId, whole: true, name: "Building floor", elevation: canvas.level?.id ? Number(canvas.level?.elevation?.base) || 0 : null }); if (data) step.made.push({ data: { ...data, levels: canvas.level?.id ? [canvas.level.id] : [] } }); }
+      step.buildings += 1;
+      return roofs;
+    };
+    const houseWrite = async (step, roofsBefore, roofsAfter) => {
+      const here = canvas?.scene;
+      if (step.walls.length) await here.updateEmbeddedDocuments("Wall", step.walls.map((w) => ({ _id: w._id, ...w.after })));
+      if (step.regions.length) await here.updateEmbeddedDocuments("Region", step.regions.map((r) => ({ _id: r._id, ...r.after })));
+      if (step.made.length) { const made = await here.createEmbeddedDocuments("Region", step.made.map((m) => m.data)); made.forEach((d, i) => { step.made[i].id = d.id; }); }
+      if (JSON.stringify(roofsBefore) !== JSON.stringify(roofsAfter)) await here.update({ [`flags.${ID}.roofs`]: roofsAfter });
+      step.roofsBefore = roofsBefore; step.roofsAfter = roofsAfter;
+    };
+    const houseDress = async (p, room = false) => {
+      const here = canvas?.scene, hs = state.houseStyles;
+      if (!here || !hs) return;
+      const cells = houseCells(p, room);
+      if (!cells) { ui.notifications?.info("Animater: click inside a building — the walls there do not close anything in."); return; }
+      const { style, styleId } = hs.choice(), step = { kind: "dress", walls: [], regions: [], made: [], paths: [], buildings: 0 };
+      const roofsBefore = foundry.utils.deepClone(here.flags?.[ID]?.roofs ?? []);
+      let roofsAfter = roofsBefore;
+      if (room) {
+        // One room: its floor, and nothing else of the building.
+        const floors = floorsIn(cells), del = houseDel();
+        if (floors.length) floors.forEach((r) => step.regions.push(dressFloor({ _id: r.id, color: r.color, flags: r.flags }, style, { id: ID, del })));
+        else { const data = houseFloorData(floorLoops(cells), style, { id: ID, name: "Room floor", elevation: canvas.level?.id ? Number(canvas.level?.elevation?.base) || 0 : null }); if (data) step.made.push({ data: { ...data, levels: canvas.level?.id ? [canvas.level.id] : [] } }); }
+      } else {
+        roofsAfter = housePlan(cells, style, styleId, step, roofsBefore);
+        if (!step.buildings) { ui.notifications?.info("Animater: that building has no walls painted here to dress. Draw its walls on this tab first."); return; }
+      }
+      try { await houseWrite(step, roofsBefore, roofsAfter); rememberDecorStep(step); state.houseStyles?.refresh(); }
+      catch (err) { ui.notifications?.warn("Animater: that building could not be dressed."); console.warn("Animater | house style", err); }
+    };
+    // The whole map: every building on the level on view, and every road drawn with the Paths tab, as one step.
+    const houseDressAll = async (style, styleId) => {
+      const here = canvas?.scene, air = wallsOutsideAir();
+      if (!here || !air) return;
+      const g = grid(), step = { kind: "dress", walls: [], regions: [], made: [], paths: [], buildings: 0 };
+      const roofsBefore = foundry.utils.deepClone(here.flags?.[ID]?.roofs ?? []);
+      let roofsAfter = roofsBefore;
+      const plain = (canvas.walls?.placeables ?? []).map((w) => ({ c: w.document.c })), seen = new Set();
+      const x0 = Math.floor(air.bounds.x / g), y0 = Math.floor(air.bounds.y / g), x1 = Math.ceil((air.bounds.x + air.bounds.w) / g) - 1, y1 = Math.ceil((air.bounds.y + air.bounds.h) / g) - 1;
+      for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+        const k = `${cx},${cy}`;
+        if (seen.has(k) || air.outside.has(k)) continue;
+        const cells = roomCells({ x: cx * g + g / 2, y: cy * g + g / 2 }, plain, { grid: g, bounds: air.bounds, outside: air.outside, through: true });
+        for (const c of cells) seen.add(c);
+        if (cells.size) roofsAfter = housePlan(cells, style, styleId, step, roofsAfter);
+      }
+      // The roads: laid again along the line they were drawn on, as the style's road.
+      for (const r of regionsHere()) {
+        const own = r.flags?.[ID];
+        if (!isRoad(own) || own.path === style.path) continue;
+        const data = pathRegion(style.path, own.pathLine, { grid: g, smooth: own.pathSmooth !== false, seed: own.pathSeed ?? 1, levelId: canvas.level?.id ?? null });
+        if (!data) continue;
+        step.paths.push({ id: r.id, before: { name: r.name, color: r.color, shapes: r.toObject().shapes, flags: { [ID]: foundry.utils.deepClone(own) } }, after: { name: data.name, color: data.color, shapes: data.shapes, flags: data.flags } });
+      }
+      if (!step.buildings && !step.paths.length) { ui.notifications?.info("Animater: nothing here to dress — no painted buildings or drawn roads on this level."); return; }
+      try {
+        await houseWrite(step, roofsBefore, roofsAfter);
+        for (const p of step.paths) await decorRegion(p.id)?.update(p.after);
+        rememberDecorStep(step); state.houseStyles?.refresh(); refreshStatus();
+        ui.notifications?.info(`Animater: ${step.buildings} building${step.buildings === 1 ? "" : "s"}${step.paths.length ? ` and ${step.paths.length} road${step.paths.length === 1 ? "" : "s"}` : ""} dressed. Ctrl+Z takes it back.`);
+      } catch (err) { ui.notifications?.warn("Animater: the map could not be dressed."); console.warn("Animater | house style", err); }
+    };
+    // The window, open while Style is the mode in hand and shut otherwise.
+    const houseWindow = () => {
+      let on = false; try { on = wallsOn() && brushChoices().wallMode === "style"; } catch { on = false; }
+      if (on && !state.houseStyles) {
+        state.houseStyles = openHouseStyles({
+          ownArt: ownArtFor(),
+          fa: ctx.fa && faNexusOn() ? faStyles(ctx.fa, () => state.houseStyles?.refresh()) : null,
+          // (Kept here as well as in the GM's flag: the flag is written in the background, and the Mine tab is drawn at once.)
+          mine: mineStore(),
+          counts: () => stylesInScene(regionsHere().map((r) => ({ flags: r.flags })), { id: ID }),
+          onWhole: (style, styleId) => void houseDressAll(style, styleId),
+          onClose: () => { state.bar?.setWallMode?.("draw"); houseWindow(); },
+        });
+      } else if (!on && state.houseStyles) { state.houseStyles.close(); state.houseStyles = null; }
+    };
+    state.houseWindow = houseWindow;
     const wallsDown = (p, shift) => {
       const mode = brushChoices().wallMode;
       // (A roof put on or taken off is a step to take back like any other: the scene's roofs as they were, and as they are.)
@@ -1361,6 +1494,7 @@ export function createMapPainting(ctx) {
       if (mode === "rect" && !shift) { wl.rect = wallSnap(p); wl.points = boxRoom(wl.rect, p); wallsShow(); return; }
       // A whole building: the same box, and on letting go its walls, door, windows, floor and roof together.
       if (mode === "house" && !shift) { wl.rect = wallSnap(p); wl.house = { from: { x: p.x, y: p.y } }; wl.points = boxRoom(wl.rect, p); wallsShow(); return; }
+      if (mode === "style") { void houseDress(p, shift).then(refreshStatus); return; }
       if (mode === "region") { void roomRegion(p, shift).then(refreshStatus); return; }
       if (mode === "furnish") { void roomFurnish(p).then(refreshStatus); return; }
       if (mode === "move" && !shift) {
@@ -1410,6 +1544,14 @@ export function createMapPainting(ctx) {
         wl.overlay.beginFill(had ? 0xff7a64 : 0xf3e4c4, 0.1);
         wl.overlay.drawRect(box.x, box.y, box.w, box.h);
         wl.overlay.endFill();
+        return;
+      }
+      if (mode === "style") {
+        // What a click would dress: the whole building, or with Shift held the one room — walked once a square, as the roof's is.
+        const g = grid(), key = `${Math.floor(p.x / g)},${Math.floor(p.y / g)}:${state.erasing ? 1 : 0}:${canvas.walls?.placeables?.length ?? 0}`;
+        if (wl.styleKey !== key) { wl.styleKey = key; const cells = houseCells(p, state.erasing); wl.styleLoops = cells ? roomOutline(cells, { grid: g }) : []; }
+        wl.overlay.lineStyle(2, 0xffd24a, 0.9);
+        for (const loop of wl.styleLoops ?? []) { wl.overlay.beginFill(0xffd24a, 0.08); wl.overlay.drawPolygon(loop); wl.overlay.endFill(); }
         return;
       }
       if (mode === "move" && !state.erasing) {
@@ -1654,7 +1796,7 @@ export function createMapPainting(ctx) {
     // It is put away with Esc, or with the cross on the bar (Roi: "it only needs to be closed with Esc").
     const menu = (e) => { state.rightAt = null; e.preventDefault(); };
     window.addEventListener("pointerdown", down, true); window.addEventListener("pointermove", move, true); window.addEventListener("pointerup", up, true); window.addEventListener("keydown", key, true); view.addEventListener("contextmenu", menu, true); window.addEventListener("wheel", wheel, { capture: true, passive: false });
-    state.stop = () => { flushWheel(); window.removeEventListener("pointerdown", down, true); window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("keydown", key, true); view.removeEventListener("contextmenu", menu, true); window.removeEventListener("wheel", wheel, { capture: true }); for (const [hook, id] of regionHooks) Hooks.off(hook, id); try { ring.destroy(); ghost.destroy({ children: true }); fl.overlay.destroy(); hz.overlay.destroy(); hz.labels.destroy({ children: true }); pt.overlay.destroy(); sl.overlay.destroy(); sl.ghost?.destroy({ children: true }); state.float?.remove(); fl.preview?.destroy({ texture: true, baseTexture: true }); clearTimeout(hoverTimer); clearTimeout(fl.hoverAsk); fl.hover?.destroy({ texture: true, baseTexture: true }); top.parent?.removeChild(top); top.destroy(); if (sam.ready) void sam.ready.seg.drop(sam.ready.view); } catch { /* gone */ } state.bar?.close(); };
+    state.stop = () => { flushWheel(); window.removeEventListener("pointerdown", down, true); window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("keydown", key, true); view.removeEventListener("contextmenu", menu, true); window.removeEventListener("wheel", wheel, { capture: true }); for (const [hook, id] of regionHooks) Hooks.off(hook, id); try { ring.destroy(); ghost.destroy({ children: true }); fl.overlay.destroy(); hz.overlay.destroy(); hz.labels.destroy({ children: true }); pt.overlay.destroy(); sl.overlay.destroy(); sl.ghost?.destroy({ children: true }); state.float?.remove(); fl.preview?.destroy({ texture: true, baseTexture: true }); clearTimeout(hoverTimer); clearTimeout(fl.hoverAsk); fl.hover?.destroy({ texture: true, baseTexture: true }); top.parent?.removeChild(top); top.destroy(); state.houseStyles?.close(); state.houseStyles = null; if (sam.ready) void sam.ready.seg.drop(sam.ready.view); } catch { /* gone */ } state.bar?.close(); };
     if (floorsOn()) void readMap().then(refreshStatus);
     if (heightsOn()) { void readMap(); refreshHeights(); }
     refreshStatus();
@@ -1730,6 +1872,20 @@ export function createMapPainting(ctx) {
       await here.update({ [`flags.${ID}.roofs`]: roofs });
     }
   };
+  // A House styles dressing, either way: the walls' and floors' own updates, the floors it laid made or taken away, the
+  // roads laid again as they were or as they became, and the scene's roofs list as it stood.
+  const dressStepTo = async (step, which) => {
+    const here = canvas?.scene;
+    if (!here) return;
+    const walls = step.walls.filter((w) => here.walls.get(w._id)).map((w) => ({ _id: w._id, ...w[which] }));
+    if (walls.length) await here.updateEmbeddedDocuments("Wall", walls);
+    const regions = step.regions.filter((r) => here.regions.get(r._id)).map((r) => ({ _id: r._id, ...r[which] }));
+    if (regions.length) await here.updateEmbeddedDocuments("Region", regions);
+    for (const p of step.paths ?? []) await decorRegion(p.id)?.update(p[which]);
+    if (which === "before") { const ids = step.made.map((m) => m.id).filter((id) => here.regions.get(id)); if (ids.length) await here.deleteEmbeddedDocuments("Region", ids); }
+    else if (step.made.length) { const made = await here.createEmbeddedDocuments("Region", step.made.map((m) => m.data)); made.forEach((d, i) => { step.made[i].id = d.id; }); }
+    await here.update({ [`flags.${ID}.roofs`]: which === "before" ? step.roofsBefore : step.roofsAfter });
+  };
   const undoDecorStep = async () => {
     const step = decorSteps.undo.pop(); if (!step) { ui.notifications?.info?.("No brush stroke to take back."); return; }
     try {
@@ -1740,6 +1896,8 @@ export function createMapPainting(ctx) {
       else if (step.kind === "height") await decorRegion(step.id)?.update({ [`flags.${ID}.height`]: step.before, ...(/^Raised\b/.test(decorRegion(step.id)?.name ?? "") ? { name: heightName(step.before, heightUnits()) } : {}) });
       else if (step.kind === "edit") await decorRegion(step.id)?.update({ flags: { [ID]: { decor: step.before } } }, { render: false });
       else if (step.kind === "roofs") await canvas.scene?.update({ [`flags.${ID}.roofs`]: step.before });
+      // (A dressing: every wall, floor and road back as it was, the floors it laid gone, the roofs as they were.)
+      else if (step.kind === "dress") await dressStepTo(step, "before");
       // (A whole building: its walls, its floor and its roof go together, as they came.)
       else if (step.kind === "building") { await wallsBack(step.walls, []); for (const r of step.regions) await decorRegion(r.id)?.delete(); await canvas.scene?.update({ [`flags.${ID}.roofs`]: step.roofsBefore }); }
       // (Select's: every region it touched, and a region it grew goes back to the shape it had.)
@@ -1760,6 +1918,7 @@ export function createMapPainting(ctx) {
       else if (step.kind === "height") await decorRegion(step.id)?.update({ [`flags.${ID}.height`]: step.after, ...(/^Raised\b/.test(decorRegion(step.id)?.name ?? "") ? { name: heightName(step.after, heightUnits()) } : {}) });
       else if (step.kind === "edit") await decorRegion(step.id)?.update({ flags: { [ID]: { decor: step.after } } }, { render: false });
       else if (step.kind === "roofs") await canvas.scene?.update({ [`flags.${ID}.roofs`]: step.after });
+      else if (step.kind === "dress") await dressStepTo(step, "after");
       else if (step.kind === "building") { await wallsBack([], step.walls); for (const r of step.regions) { const [made] = await canvas.scene.createEmbeddedDocuments("Region", [r.data]); if (made) r.id = made.id; } await canvas.scene?.update({ [`flags.${ID}.roofs`]: step.roofsAfter }); }
       else if (step.kind === "edits") { for (const c of step.changed) await decorRegion(c.id)?.update({ flags: { [ID]: { decor: c.after } }, ...(c.shapesAfter ? { shapes: c.shapesAfter } : {}) }, { render: false }); }
       else if (step.kind === "tile") { const { _id, ...data } = step.data; void _id; const [made] = await canvas.scene.createEmbeddedDocuments("Tile", [data]); if (made) step.id = made.id; }
@@ -1781,5 +1940,5 @@ export function createMapPainting(ctx) {
   };
   Hooks.on("canvasTearDown", () => { stopDecorBrush(); decorSteps.undo = []; decorSteps.redo = []; });
   const regionPointIn = (p, areas) => areas.some((a) => pointInPolygon(p, a) && !(a.holes ?? []).some((h) => pointInPolygon(p, h)));
-  return { start: startDecorBrush, stop: stopDecorBrush, brushing: () => decorBrushing, NEW_DECOR_REGION, paintingWalls };
+  return { start: startDecorBrush, stop: stopDecorBrush, brushing: () => decorBrushing, NEW_DECOR_REGION, paintingWalls, ownArt: ownArtFor };
 }

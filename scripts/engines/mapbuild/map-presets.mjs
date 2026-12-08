@@ -331,10 +331,14 @@ export function buildPlan(preset = 'village', { x = 0, y = 0, width = 3000, heig
       const kinds = ['guardroom', 'storeroom', 'prison', 'crypt', 'shrine', 'library', 'hall', 'lair', 'treasury', 'lair', 'storeroom'];
       for (const [i, r] of rooms.entries()) {
         const beside = doors.filter((d) => d[0] >= r.x - 0.2 && d[0] <= r.x + r.w + 0.2 && d[1] >= r.y - 0.2 && d[1] <= r.y + r.h + 0.2);
-        furnish(r, i === 0 ? 'guardroom' : r.w * r.h >= 60 ? 'hall' : pick(kinds), beside);
+        r.kind = i === 0 ? 'guardroom' : r.w * r.h >= 60 ? 'hall' : pick(kinds);
+        furnish(r, r.kind, beside);
       }
       boxes.push([bx, by, bx + bw, by + bh]);
-      out.buildings.push({ kind: 'dungeon', x: bx, y: by, w: bw, h: bh, face, door: front, material: pick(['dressed', 'hewn', 'brick']), floor: { floor: 'stone', style: 'dungeon' }, windows: [], inner, roof: false, age: rand(0.35, 0.7), id: 'b0', rooms: rooms.length });
+      const material = pick(['dressed', 'hewn', 'brick']), age = rand(0.35, 0.7);
+      out.buildings.push({ kind: 'dungeon', x: bx, y: by, w: bw, h: bh, face, door: front, material, floor: { floor: 'stone', style: 'dungeon' }, windows: [], inner, roof: false, age, id: 'b0', rooms: rooms.length });
+      // (The same rooms kept as rooms, for the Plan view: room-plan.mjs makes a plan of them. In squares.)
+      out.layout = { rooms: rooms.map((r) => ({ kind: r.kind, x: r.x, y: r.y, w: r.w, h: r.h })), doors: doors.slice(1), front: { at: front.at, face }, material, age, shell: { x: bx, y: by, w: bw, h: bh } };
       const outTo = face === 's' ? [front.at[0], H] : face === 'n' ? [front.at[0], 0] : face === 'e' ? [W, front.at[1]] : [0, front.at[1]];
       out.paths.push({ name: 'Way in', floor: 'stone', style: 'flagstones', width: 1.4, line: [front.at, outTo], edge: 0.2 });
       for (const s of [-1, 1]) out.lights.push({ x: front.at[0] + (face === 'n' || face === 's' ? s * 1.3 : 0), y: front.at[1] + (face === 'e' || face === 'w' ? s * 1.3 : 0), kind: 'torch', dim: 20, bright: 8 });
@@ -395,5 +399,6 @@ export function buildPlan(preset = 'village', { x = 0, y = 0, width = 3000, heig
     things: out.things.map((t) => ({ ...t, x: X(t.x), y: Y(t.y) })),
     runs: out.runs.map((r) => ({ kind: r.kind, line: r.line.map(([px, py]) => [X(px), Y(py)]) })),
     lights: out.lights.map((l) => ({ ...l, x: X(l.x), y: Y(l.y) })),
+    ...(out.layout ? { layout: out.layout } : {}),
   };
 }

@@ -351,7 +351,7 @@ import { createDoorBursts, doorSends, doorPlace, burstTarget, flockPaths, flockS
 import { createFloorBlood, hitMarks, bleedStep, standingDrip, splatMarks, scaleMarks, packMark, unpackMark } from "./engines/motion/floor-blood.mjs";
 import { bakeBlood } from "./engines/motion/blood-bake.mjs";
 import { WATER_KINDS, fallWindAngle, stepScale, textureOpacity, waterDepthLook, noLifeOnWater, unfitForLife, waterFlows, waterKindOf, activeStep, floodedByStep, paintsOverWater, showsTexture, stepEdge, stepFlags, stepLook, takesSeason, textureFloor, textureStyleOf, castsShadow, overShadowOf, dockStyleOf, showsPosts, caveLook, indoorEdgeOf } from "./engines/motion/region-steps.mjs";
-import { createFloorLooks, createFloorTextures, skyForFloors } from "./engines/motion/floor-looks.mjs";
+import { createFloorLooks, createFloorTextures, skyForFloors, OWN_TILE_PER_SQUARE } from "./engines/motion/floor-looks.mjs";
 import { floorStack } from "./engines/motion/floor-stack.mjs";
 import { createFloorMotion } from "./engines/motion/floor-motion.mjs";
 import { openStepsWindow, refreshStepsWindow } from "./ui/region-steps-ui.mjs";
@@ -441,6 +441,8 @@ import { lightBlend, aheadOf, lightOwnReach } from "./engines/cutscene/cutscene-
 import { toggleCutsceneList, initCutsceneQuick } from "./shell/cutscene-quick.mjs";
 import { initCutsceneJournal } from "./shell/cutscene-journal.mjs";
 import { createMapBuilder } from "./shell/map-builder.mjs";
+import { createFaBridge } from "./shell/fa-bridge.mjs";
+import { createPlanView } from "./shell/plan-view.mjs";
 import { createSkyLook } from "./shell/sky-look.mjs";
 import { createSmoke } from "./shell/smoke.mjs";
 let conditionBody;
@@ -2625,11 +2627,13 @@ const flameCovered = (key, at, elevation = 0) => {
       if (doc?.documentName === "Token" || doc?.hidden) continue;
       tiles.push({ elevation: mesh.elevation, alpha: tileDrawnAt({ alpha: mesh.alpha, unoccludedAlpha: mesh.unoccludedAlpha, occludedAlpha: mesh.occludedAlpha, elevation: mesh.elevation, state: mesh._occlusionState }, reaches, at), visible: mesh.visible, covers: (p) => mesh.containsCanvasPoint(p, 0.5) === true, fixtureReach: doc ? 0 : (canvas.grid?.size ?? 100) });
     }
-    const covered = underTile(tiles, at, Number(elevation) || 0);
+    // A painted roof (drawn in canvas.interface, so no tile above) hides a fire under it too.
+    const covered = underTile(tiles, at, Number(elevation) || 0) || paintedRoofCovers(at);
     flameCover.set(key, { at: now, x: at.x, y: at.y, covered });
     return covered;
   } catch { return false; }
 };
+const paintedRoofCovers = (at) => { try { const layer = buildings.roofLayer?.(); return !!layer && layer.visible !== false && layer.worldVisible !== false && layer.renderable !== false && buildings.roofs?.covers?.(at.x, at.y) === true; } catch { return false; } };
 Hooks.on("canvasTearDown", () => { flameCover.clear(); });
 // A fire that went (a prop's wreck cleared or burnt out, a keg's blast done): its key, and its tongues' "key:i", leave the cache.
 const forgetFlame = (key) => { for (const k of [...flameCover.keys()]) if (k === key || k.startsWith(`${key}:`)) flameCover.delete(k); };
@@ -3234,6 +3238,22 @@ const floorDrawRoot = (kind) => {
 };
 const floorLooks = createFloorLooks({ PIXI: globalThis.PIXI, root: floorDrawRoot("floorLooks"), renderer: () => canvas.app.renderer, grid: () => canvas.grid?.size ?? 100, pixels: (texture) => canvas.app.renderer.extract.pixels(texture), render: (object, renderTexture, clear, transform) => canvas.app.renderer.render(object, { renderTexture, clear, transform }) });
 const floorTextures = createFloorTextures({ PIXI: globalThis.PIXI, root: floorDrawRoot("floorTextures"), grid: () => canvas.grid?.size ?? 100, pixels: (texture) => canvas.app.renderer.extract.pixels(texture), render: (object, renderTexture, clear, transform) => canvas.app.renderer.render(object, { renderTexture, clear, transform }), renderer: () => canvas.app.renderer, tileReady: () => { const moving = movingWaterList(); syncMovingWater(moving); syncFloorShadows(moving); }, tileSize: () => floorLevel.tile ?? 1024 });
+// From upstairs — a storey a plan painted onto its own Level (room-plan.mjs) — the ground storey's floors are seen below,
+// dimmed, under the upstairs floors: they are drawn only on their own Level, so without these the house stood in the dark.
+const floorBelowLayer = floorLayer("floorBelow", MAP_SORT.floorTextures - 1);
+const floorBelowRoot = () => {
+  const c = floorBelowLayer();
+  if (!c.filters?.length) { try { const F = PIXI.ColorMatrixFilter ?? PIXI.filters?.ColorMatrixFilter; const dim = new F(); dim.brightness(0.42, false); dim.saturate(-0.4, true); c.filters = [dim]; } catch { c.alpha = 0.45; } }
+  return c;
+};
+const floorBelow = createFloorTextures({ PIXI: globalThis.PIXI, root: floorBelowRoot, grid: () => canvas.grid?.size ?? 100, pixels: (texture) => canvas.app.renderer.extract.pixels(texture), render: (object, renderTexture, clear, transform) => canvas.app.renderer.render(object, { renderTexture, clear, transform }), renderer: () => canvas.app.renderer, tileSize: () => floorLevel.tile ?? 1024 });
+const regionsBelow = () => {
+  try {
+    if (canvas.level?.flags?.[ID]?.storey !== 1) return [];
+    const ground = canvas.scene.levels.find((l) => l.flags?.[ID]?.storey === 0);
+    return ground ? canvas.scene.regions.filter((r) => !r.viewed && r.levels?.has?.(ground.id) && !r.flags?.[ID]?.planStairs) : [];
+  } catch { return []; }
+};
 // Where the creatures are drawn now, for the grass they walk through.
 // (Made once a frame, however many ask: frameOf is the canvas ticker's own time for the frame.)
 const frameOf = () => canvas?.app?.ticker?.lastTime ?? NaN;
@@ -4080,7 +4100,8 @@ const syncFloorLooks = () => {
   // A region whose water moves shows its painted floor through the waves, not over them.
   const moving = movingWaterList(), movingIds = new Set(moving.map((m) => m.id));
   const painted = [], sceneChoice = canvas.scene?.flags?.[ID]?.floorTextures;
-  if (floorLevel.show && regionStepsOn()) for (const region of regionsHere()) {
+  const below = regionsBelow(), belowIds = new Set(below.map((r) => r.id)), seenBelow = [];
+  if (floorLevel.show && regionStepsOn()) for (const region of [...regionsHere(), ...below]) {
     try {
       const own = region.flags?.[ID] ?? {}, bound = planeOfRegion(region);
       if (notOnFloor(own, bound)) continue;
@@ -4091,11 +4112,12 @@ const syncFloorLooks = () => {
           image: typeof own.textureImage === "string" ? own.textureImage : "" };
         const home = floorPlaneOf(bound);
         if (home) spec.plane = { ...home, zIndex: MAP_SORT.floorTextures };
-        painted.push(spec);
+        (belowIds.has(region.id) ? seenBelow : painted).push(spec);
       }
     } catch (err) { runtime?.trace?.("floor looks", `${region?.id ?? "?"}: ${err?.message ?? err}`); /* a broken region never breaks the rest */ }
   }
   floorTextures.sync(floorStack(painted, moving));
+  floorBelow.sync(seenBelow);
   syncMovingWater(moving);
   syncFloorShadows(moving);
   iceDrawn.cut = iceCutNow;
@@ -4240,7 +4262,10 @@ const movingWaterList = () => {
       if (own.waterfall && bothSettingsOn("waterfalls")) continue;
       const areas = regionAreasKept(region), toward = waterFlows(kind) ? own.flowTo || "s" : "", plain = plainFloorOf(region);
       const under = plain && floorLevel.show && regionStepsOn() && showsTexture(own, sceneChoice) ? { floor: textureFloor(own, plain), edge: stepEdge(own) } : null;
-      const bed = under ? { texture: floorTextures.tile(under.floor, textureStyleOf(own, under.floor)), key: `${under.floor}/${textureStyleOf(own, under.floor)}`, edge: under.edge, colourOnly: under.floor === "water" } : null;
+      // (A picture the GM owns for this water — Build a map deals them — is its bed, seen whole through the waves.)
+      const pic = under && typeof own.textureImage === "string" && own.textureImage ? floorTextures.own?.(own.textureImage) : null;
+      const bed = pic ? { texture: pic, key: `own/${own.textureImage}`, edge: under.edge, colourOnly: false, squares: pic.width / OWN_TILE_PER_SQUARE }
+        : under ? { texture: floorTextures.tile(under.floor, textureStyleOf(own, under.floor)), key: `${under.floor}/${textureStyleOf(own, under.floor)}`, edge: under.edge, colourOnly: under.floor === "water" } : null;
       // (Its shadow by how far above this water it stands; with several, the highest that reaches it.)
       const above = over.filter((r) => r.id !== region.id && boxesMeet(regionAreasKept(r), areas));
       list.push({ id: region.id, areas, watery: true, over: above.map((r) => { const shape = regionAreasKept(r); return { areas: shape, ...overShadowOf(r.flags?.[ID], plainFloorOf(r) ?? ""), contact: false, cut: r.flags?.[ID]?.overWater === true, casts: castsShadow(r.flags?.[ID]), painted: !!plainFloorOf(r) && regionStepsOn() && !!floorLevel.show && showsTexture(r.flags?.[ID] ?? {}, sceneChoice), across: acrossOf(shape) }; }), lift: Math.max(0, ...above.filter((r) => castsShadow(r.flags?.[ID])).map((r) => overLiftOf({ above: r.elevation?.bottom, water: region.elevation?.bottom, distance: canvas.dimensions?.distance, grid: canvas.grid.size }))) || undefined, bed, kind, followsWind: toward === "wind", edge: stepEdge(own), depth: waterDepthLook(own.waterDepth), beach: own.seaBeach !== "off", sand: kind === "sea" && own.seaBeach !== "off" ? floorTextures.tile("sand", "beach") : null, map: mapRect, waves: kind === "sea" && own.waveTo in WIND_FROM ? ((WIND_FROM[own.waveTo] - 90) * Math.PI) / 180 : null, angle: toward in WIND_FROM ? ((WIND_FROM[toward] - 90) * Math.PI) / 180 : kind === "falls" ? fallWindAngle(skyWindAngle) : null, current: riverCurrent(stepFlags(own)?.current), keeps: !!own.noFreeze, roofed: roofedRegion(areas), hulls: kind === "sea" ? hullsOver(areas) : undefined, rocks: rocksBreak(kind) ? { stones: keptRocks(own), tiles: hullsOver(areas), holes: true } : undefined });
@@ -5460,7 +5485,7 @@ Hooks.on("deleteRegion", (doc) => { if (holeDraw?.doc === doc) stopRegionHole();
 // The menu stands by the spot it was opened for: when the map moves under it, it goes.
 Hooks.on("canvasPan", () => { regionPanel.close(); });
 Hooks.on("deleteRegion", (doc) => { if (regionPanel.doc === doc) regionPanel.close(); });
-Hooks.on("canvasTearDown", () => { clearTimeout(floorLooksTimer); forgetPlanes(); dropTileBoxes(); floorLooks.clear(); floorTextures.clear(); floorMotion.clear(); waterEngine.clear(); floorShadows.clear(); iceBreakLook.clear(); forgetIceHeard(); regionPanel.close(); });
+Hooks.on("canvasTearDown", () => { clearTimeout(floorLooksTimer); forgetPlanes(); dropTileBoxes(); floorLooks.clear(); floorTextures.clear(); floorBelow.clear(); floorMotion.clear(); waterEngine.clear(); floorShadows.clear(); iceBreakLook.clear(); forgetIceHeard(); regionPanel.close(); });
 // The region with a floor under a point, the last listed as the floor's own lookup has it.
 const floorRegionAt = (point) => {
   const elevation = Number(canvas.level?.elevation?.base) || 0, regions = regionsHere();
@@ -6821,7 +6846,9 @@ const openAnimalsPanel = () => {
 };
 const toolShown = (key) => { try { return game.settings.get(ID, key) !== false; } catch { return true; } };
 // Build a map (shell/map-builder.mjs): a whole map laid out on an empty scene. Shown with the Map painting brush.
-const mapBuilder = createMapBuilder();
+const faBridge = createFaBridge();
+const mapBuilder = createMapBuilder({ fa: faBridge, ownArt: () => mapPainting?.ownArt?.() ?? null });
+const planView = createPlanView({ builder: mapBuilder, fa: faBridge, ownArt: () => mapPainting?.ownArt?.() ?? null });
 // Map making — the painting brush and the floor regions window — is for building a map, not for playing on one. A
 // world that has never built one is not shown the tools for it (see mapMakingSeen below); a world that has keeps them.
 const mapMakingOn = () => { try { return game.settings.get(ID, "mapMaking") !== false; } catch { return true; } };
@@ -6929,6 +6956,8 @@ Hooks.on("getSceneControlButtons", (controls) => {
       onChange: () => (mapPainting?.brushing() ? stopDecorBrush() : startDecorBrush()) });
     add({ name: "animaterBuildMap", title: "Build a map: lay out a village, an inn, a camp or a farm on this scene from nothing", icon: "fa-solid fa-map", order: order - 0.9, button: true, visible: toolShown("toolDecorate") && mapMakingOn(),
       onChange: () => { void mapBuilder.open(); } });
+    add({ name: "animaterPlanView", title: "Plan view: the built map as rooms, doors and labelled things to move about, then painted", icon: "fa-solid fa-object-group", order: order - 0.85, button: true, visible: toolShown("toolDecorate") && mapMakingOn(),
+      onChange: () => { void planView.open(); } });
     add({ name: "animaterCaveIn", title: "Cave-in: click where the ceiling comes down", icon: "fa-solid fa-person-falling-burst", order, button: true, visible: toolShown("toolCaveIn"),
       onChange: () => aimCaveIn() });
     add({ name: "animaterEnergyBlast", title: "Energy blast: pick a kind, click where it goes off", icon: "fa-solid fa-explosion", order: order + 3, button: true, visible: toolShown("toolEnergyBlast"),
@@ -9736,6 +9765,8 @@ function skyTick() {
   if (floorMotion.busy) floorMotion.tick(seconds, viewNow(), skyForFloors(sunNow).strength);
   if (floorShadows.busy) { floorShadows.tick(seconds, { shade: sunReachNow, sky: () => sunNow, view: viewNow, weather: () => floorWeather }); for (const p of floorShadows.ripples(seconds)) waterEngine.addRing({ x: p.x, y: p.y, size: 0.4, keep: false }); }
   if (floorTextures.busy) floorTextures.tick(seconds, { shade: sunReachNow, wind: skyWindNow, angle: skyWindAngle, sky: () => sunNow, tokens: tokensOnFloor, view: viewNow, lights: floorLightSources, weather: () => floorWeather, flash: () => flashSun, mostLights: floorLevel.lights });
+  // (The ground seen from upstairs: its tiles come in here; no one stands in its grass.)
+  if (floorBelow.busy) floorBelow.tick(seconds, { shade: sunReachNow, wind: skyWindNow, angle: skyWindAngle, sky: () => sunNow, view: viewNow, weather: () => floorWeather });
   if (floorCover.busy) tickFloorCover(seconds);
   skyMark("blasts, drips, rivers, night");
   if (energyBlasts.busy) energyBlasts.tick(seconds);
@@ -20629,5 +20660,5 @@ mapPainting = createMapPainting({
   floorLayer, regionsHere, regionAreas, syncDecorations, decorations, decorLook, openMapBuilder: () => mapBuilder.open(),
   heightUnits, heightStep, heightsSceneOn, heightsOf, cliffsTopDown, floorTextures, openFloorRegionsTool,
   paintWallList, wallsOutsideAir, insideWall: buildings.insideWall, leadGM, lifeAfterPaint, hotSetting, bothSettingsOn,
-  pointInPolygon, sunLit,
+  pointInPolygon, sunLit, fa: faBridge,
 });

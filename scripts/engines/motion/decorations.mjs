@@ -204,7 +204,8 @@ export function decorShown(spec, grid) {
 export function decorLightList(id, placements, shown, prop) {
   const out = [], standing = shown === placements ? null : new Set(shown);
   for (const d of placements) {
-    const l = DECOR_KINDS[d.kind]?.light; if (!l || (standing && !standing.has(d) && decorLightOut(d, prop))) continue;
+    // (`unlit`: laid with a real light of its own, mapbuild/fire-lights.mjs; it makes none here as well.)
+    const l = DECOR_KINDS[d.kind]?.light; if (!l || d.unlit === true || (standing && !standing.has(d) && decorLightOut(d, prop))) continue;
     const k = Math.sqrt(d.size / DECOR_KINDS[d.kind].size);
     out.push({ id: `decor:${id}:${d.kind}:${Math.round(d.x)}:${Math.round(d.y)}:${d.seed}`, x: d.x, y: d.y, dim: l.dim * k, bright: l.bright * k, color: l.color, animation: l.animation ?? null });
   }

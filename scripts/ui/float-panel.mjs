@@ -50,3 +50,40 @@ export function floated(el, kind = "panel", put = null, styleOf = (e) => globalT
   }
   return true;
 }
+
+/**
+ * Where a dragged panel may stand (pure): its top-left kept so at least `keep` px of it, title bar included, stays in the
+ * window. `at` { left, top } as asked, `size` { w, h } the panel's, `view` { w, h } the window's.
+ */
+export function keptOnScreen(at, size, view, keep = 60) {
+  const w = Math.max(0, Number(size?.w) || 0), vw = Math.max(0, Number(view?.w) || 0), vh = Math.max(0, Number(view?.h) || 0);
+  const left = Math.min(Math.max(Number(at?.left) || 0, Math.min(0, keep - w)), Math.max(0, vw - keep));
+  const top = Math.min(Math.max(Number(at?.top) || 0, 0), Math.max(0, vh - 30));
+  return { left: Math.round(left), top: Math.round(top) };
+}
+
+/**
+ * Lets a panel be moved by its title bar (`head` a selector inside it; its buttons and lists still click), anywhere on
+ * the screen, and remembers where for next time on this screen (`key`). The panel's contents may be drawn again freely:
+ * the listener is on the panel itself. (Roi: "why we cant move the plan and style windows anywhere we want".)
+ */
+export function movableByHead(el, head, key) {
+  if (!el?.addEventListener) return;
+  const store = `animater.panelAt.${key}`, view = () => ({ w: globalThis.innerWidth ?? 1920, h: globalThis.innerHeight ?? 1080 });
+  const size = () => { const r = el.getBoundingClientRect?.(); return { w: r?.width ?? 300, h: r?.height ?? 300 }; };
+  const put = (at) => { const p = keptOnScreen(at, size(), view()); el.style.left = `${p.left}px`; el.style.top = `${p.top}px`; el.style.right = 'auto'; el.style.bottom = 'auto'; return p; };
+  try { const was = JSON.parse(globalThis.localStorage?.getItem(store) ?? 'null'); if (was && Number.isFinite(was.left) && Number.isFinite(was.top)) put(was); } catch { /* where the stylesheet puts it */ }
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !e.target?.closest?.(head) || e.target.closest('button, select, input, textarea, a')) return;
+    const r = el.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+    e.preventDefault();
+    try { el.setPointerCapture(e.pointerId); } catch { /* moves while over it */ }
+    const move = (m) => put({ left: m.clientX - dx, top: m.clientY - dy });
+    const up = (u) => {
+      el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
+      const p = put({ left: u.clientX - dx, top: u.clientY - dy });
+      try { globalThis.localStorage?.setItem(store, JSON.stringify(p)); } catch { /* not kept */ }
+    };
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  });
+}
