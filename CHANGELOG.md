@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.22.1
+
+- **"All Animater sounds on my screen" now silences everything.** A boss entrance's sting and thud, and the sound clips and effect sounds of a presented cutscene, now go quiet too on a screen with it off. Spell and ability sounds from other players, creature cries and footsteps already did.
+
 ## 4.22.0
 
 - **A fire up on a bridge no longer shows to those below it.** Flames on fire lights, their sparks, and fires a break started are now looked for at their own height, so a Define Surface region (a bridge, a balcony, an upper floor) hides them from creatures underneath, as it hides the light itself. Those standing on the bridge or flying over it still see them.
