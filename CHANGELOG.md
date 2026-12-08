@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.23.0
+
+- **Plan view: a built map as rooms you can move.** A new Plan view button beside Build a map shows the map as a plan: each room a box with its name, its doors and windows in the walls, and the things in it drawn as the pieces they will be painted as, each with its name and look on a tab. Drag a room to move it, its sides to size it, bare rock for a new room; click a wall between rooms for a door or an archway, and an outside wall for a window. Drag things about inside their room, add more, and pick another look for any of them. Painted puts the real map back, painted again from the plan where it changed. Every change can be taken back with Ctrl+Z.
+- **Piles and groups.** Drop one thing on another and it goes on top; + One on top stacks another of it, a little askew; ▲ and ▼ lay a thing over or under. Shift+click picks several, and Group makes them one group that is picked, dragged and turned together (double-click picks one thing inside it). Painted piles are laid in order, the top thing last.
+- **Forgotten Adventures pieces.** With FA Nexus on, rooms are furnished with Forgotten Adventures' own pieces, chosen to suit each room and made of the materials the house style picks; search all of them from the Plan view. Without it, rooms get our own painted decorations.
+- **House styles: one look for a whole place.** Walls, roof, door, windows, floor, road and what the furniture is made of, laid on a building with one click (or on the whole map). Pick one of ours or save your own, and take your styles out to a file or load them back. Opens from the Plan view and from the Map painting bar's Structures tab, where a click dresses a building and Shift+click one room's floor.
+- **Upstairs and cellars.** Build a map can add floors above and below, each on its own Foundry Level and joined by stairs (one square or a two-square flight) that move tokens between them. In the Plan view, Storey picks the floor you draw on, with the ground rooms dashed beneath. The ground shows dimly from upstairs, and the roofs are not seen from a cellar.
+- **Hand-painted maps in the Plan view.** Walls you painted yourself can be read as the plan's rooms; painting the plan puts it in their place, and Give back my painted walls returns them as they were.
+- **Real fires in built maps.** Hearths, braziers, candles and FA's burning pieces get a real light, which goes out when the piece is broken. Can break makes a plan's doors, glass windows and things breakable.
+- **More of a built map in your own pictures.** Dress it with your pictures now also lays them on room floors, the water's bed and the decorations about the map (one of the same height in place of each, never on the water), and says how many buildings stayed ours for want of a wall or roof picture.
+- **Tour:** Build a whole map now shows upstairs and cellars, and piles and groups in the Plan view.
+
 ## 4.22.1
 
 - **"All Animater sounds on my screen" now silences everything.** A boss entrance's sting and thud, and the sound clips and effect sounds of a presented cutscene, now go quiet too on a screen with it off. Spell and ability sounds from other players, creature cries and footsteps already did.
