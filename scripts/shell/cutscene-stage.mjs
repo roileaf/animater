@@ -519,7 +519,7 @@ export function createStage(deps = {}) {
   function fireSound(clip) {
     const src = String(clip.file ?? '').trim();
     const helper = globalThis.foundry?.audio?.AudioHelper;
-    if (!src || !helper) return;
+    if (!src || !helper || deps.silent?.()) return;
     try {
       const playing = Promise.resolve(helper.play({ src, volume: Number.isFinite(clip.volume) ? clip.volume : 0.8, loop: false }, false));
       const rec = { playing, timers: [] };

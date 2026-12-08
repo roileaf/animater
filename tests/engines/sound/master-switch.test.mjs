@@ -36,6 +36,17 @@ test('an animation\'s sound goes quiet on a screen with the switch off, and anot
   remove();
 });
 
+test('a boss entrance and a cutscene, played on every screen, stay quiet on a screen with the switch off', () => {
+  const text = main.join('\n'), src = (p) => readFileSync(new URL(`../../../scripts/${p}`, import.meta.url), 'utf8');
+  const showcase = src('integrations/creature-showcase.mjs');
+  assert.ok(showcase.includes('if(silent?.())return {stop:()=>{}};'), 'the boss sting asks first');
+  assert.ok(text.includes("silent:()=>!soundsOn(),"), 'main lends the boss entrance the switch');
+  assert.ok(src('shell/cutscene-stage.mjs').includes('if (!src || !helper || deps.silent?.()) return;'), 'a cutscene sound clip asks first');
+  for (const f of ['shell/cutscene-present.mjs', 'shell/cutscene-editor.mjs']) assert.ok(src(f).includes('silent: () => deps.silent?.() === true'), `${f} hands the stage the switch`);
+  assert.ok(text.includes('silent: () => !soundsOn(), world: cutsceneWorld'), 'main lends cutscenes the switch');
+  assert.ok(text.includes('soundsOn() || !Array.isArray(recipe?.stages) ? recipe : { ...recipe, stages: recipe.stages.filter((s) => s?.kind !== "sound") }'), "a cutscene's effect drops its sound stages here");
+});
+
 test('every sound of an animation is marked as Animater\'s, except a preview someone clicked', () => {
   const runtime = readFileSync(new URL('../../../scripts/engines/playback/runtime.mjs', import.meta.url), 'utf8');
   assert.ok(runtime.includes('...(preview ? {} : { animaterSound: true })'));

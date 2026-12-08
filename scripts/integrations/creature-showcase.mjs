@@ -21,7 +21,7 @@ const art=token=>{
 // arrivalLength(call) is how long that arrival lasts, in seconds (the title card waits for it).
 // previewArrive(tokenId,{mode,energy}) plays that arrival on this screen only; stopPreviewArrival(tokenId) stops it.
 // ownToken(tokenId) -> let go: the boss is held as owned (no per-token touches such as breath vapor) while its card shows.
-export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quality,canFocus,clientId,arrive,stopArrival,arrivalLength,previewArrive,stopPreviewArrival,ownToken}){
+export function createCreatureShowcaseTools({resolve,sounds,silent,movement,trace,quality,canFocus,clientId,arrive,stopArrival,arrivalLength,previewArrive,stopPreviewArrival,ownToken}){
  let lastShared=null,lastArrival=null,lastPreview=null,lastLength=null;
  const gm=()=>{if(!game.user.isGM)throw Error('Only a GM can use Creature showcase.');};
  const target=(id,sceneId,{preview=false}={})=>{
@@ -68,6 +68,8 @@ export function createCreatureShowcaseTools({resolve,sounds,movement,trace,quali
    return ()=>{if(frame)cancelAnimationFrame(frame);globalThis.removeEventListener?.('keydown',onKey,true);root.querySelectorAll?.('video').forEach(v=>v.pause?.());root.remove();try{letGo?.();}catch{/* its holder is gone */}};
   },
   sound:async(token,options)=>{
+   // A screen with Animater's sounds off hears no sting or thud (the entrance plays on every screen).
+   if(silent?.())return {stop:()=>{}};
    const recipe=npcAbilityPreview('fear',{motion:false,soundCatalog:sounds(),soundVolume:options.volume});
    const cue=recipe?.stages.find(s=>s.kind==='sound'&&s.soundFile&&!s.skipSound);
    const bulk=creatureBulk({system:game.system.id,actor:token.actor,name:token.name}),weight=stepWeight({size:bulk.size,squares:(token.w||100)/(canvas.grid.size||100),heavy:bulk.heavy});

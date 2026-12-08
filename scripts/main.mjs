@@ -18505,7 +18505,7 @@ Hooks.once("ready", () => {
   }
   showcaseTools=createCreatureShowcaseTools({
     resolve:showcaseRecipe,
-    sounds:()=>installedSoundCatalog(game.modules,globalThis.Sequencer?.Database),
+    sounds:()=>installedSoundCatalog(game.modules,globalThis.Sequencer?.Database),silent:()=>!soundsOn(),
     trace:(status,detail)=>runtime.trace(status,detail),
     quality:localQuality,canFocus:()=>!killCam.playing,clientId,
     movement:previewShowcaseMovement,
@@ -18545,7 +18545,8 @@ Hooks.once("ready", () => {
   // Cutscenes present and edit with Animater's own recipes, played locally for the editor's preview (shell/cutscene-*.mjs).
   // A pieces clip's overlay: the Tokenshade preset by name, as a finisher's (none while token filters are off here).
   const cutsceneTokenshade = (name) => (allowsTokenFx(localQuality()) ? tokenFx.getPresets("tokenshade").find((p) => p.name === name) ?? tokenFx.getPresets("tokenshade-custom").find((p) => p.name === name) ?? null : null);
-  const cutsceneDeps = { findRecipe, playLocal: (recipe, context) => playTest(recipe, context, { preview: true }), world: cutsceneWorld, tokenshade: cutsceneTokenshade };
+  // A cutscene plays on every screen as a local preview: a screen with Animater's sounds off drops their sound stages and clips.
+  const cutsceneDeps = { findRecipe, playLocal: (recipe, context) => playTest(soundsOn() || !Array.isArray(recipe?.stages) ? recipe : { ...recipe, stages: recipe.stages.filter((s) => s?.kind !== "sound") }, context, { preview: true }), silent: () => !soundsOn(), world: cutsceneWorld, tokenshade: cutsceneTokenshade };
   initPresent(cutsceneDeps);
   initCutsceneQuick();
   // @Cutscene[...] links in journals, and cutscenes dragged from the 🎬 list into a journal (shell/cutscene-journal.mjs).

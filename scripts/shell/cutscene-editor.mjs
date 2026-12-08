@@ -124,7 +124,7 @@ export function openCutsceneEditor(id, { fresh: makeNew = false, practice = null
       history: undoRedo(HISTORY), gesture: null, drag: null, dragOff: null, rdown: null,
       saveTimer: null, savePending: false, saving: null, stageReleased: false, lastFire: 0, lastPan: null, missingSize: 0, hidden: false, inspPending: false, holdView: false,
       rev: 0, paintSig: null, painted: null, pendingWas: 0,
-      stage: createStage({ findRecipe: (n) => deps.findRecipe?.(n) ?? null, playLocal: (...a) => deps.playLocal?.(...a), world: deps.world, tokenshade: (n) => deps.tokenshade?.(n) ?? null, editing: true }),
+      stage: createStage({ findRecipe: (n) => deps.findRecipe?.(n) ?? null, playLocal: (...a) => deps.playLocal?.(...a), silent: () => deps.silent?.() === true, world: deps.world, tokenshade: (n) => deps.tokenshade?.(n) ?? null, editing: true }),
       offs: [], host: null, panels: null, canvasEdit: null, library: null,
       priorView: { x: canvas.stage.pivot.x, y: canvas.stage.pivot.y, scale: canvas.stage.scale.x },
     };

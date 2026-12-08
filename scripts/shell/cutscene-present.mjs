@@ -461,7 +461,7 @@ function beginPresent(state, fresh) {
   // A fresh present fires what sits right at its start; a late joiner fires only what is still ahead.
   presentLastT = (fresh ? state.from : presentTime(state, serverNow())) - 1e-6;
   presentFirstFrame = true;
-  stage ??= createStage({ findRecipe: (n) => deps.findRecipe?.(n) ?? null, playLocal: (...a) => deps.playLocal?.(...a), world: deps.world, tokenshade: (n) => deps.tokenshade?.(n) ?? null });
+  stage ??= createStage({ findRecipe: (n) => deps.findRecipe?.(n) ?? null, playLocal: (...a) => deps.playLocal?.(...a), silent: () => deps.silent?.() === true, world: deps.world, tokenshade: (n) => deps.tokenshade?.(n) ?? null });
   // Pictures, videos and sounds start loading now, inside the lead a fresh present gives every screen.
   try { void stage.preload(state.cs); } catch (error) { console.warn("Animater | cutscene preload", error); }
   drawFrame();
