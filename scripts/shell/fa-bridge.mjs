@@ -74,7 +74,9 @@ export function createFaBridge({ load = (file) => import(`${BASE}${file}`) } = {
         await slot();
         try {
           const url = await content.getFullURL('assets', v.raw, null, { notifyTierRefusal: false });
-          return (await download.ensureLocal('assets', v.raw, url)) || url;
+          // (Downloaded even when FA Nexus is set to use FA's own web addresses for free pieces: a map laid with those
+          // would show nothing the day FA's store moves, and House styles takes only a picture in the world.)
+          return (await download.ensureLocal('assets', v.raw, url, { forceDownload: true })) || url;
         } finally { done(); }
       } catch (err) {
         // (Laid from FA's free store this time; tried again the next time it is painted.)

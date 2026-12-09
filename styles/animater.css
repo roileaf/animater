@@ -3548,7 +3548,6 @@ body.an-scrubbing, body.an-scrubbing * { cursor: ew-resize !important; user-sele
 #animater-animal-hud .an-ahud-btn.active{background:#3a2f22;border-color:#e9c46a;color:#f3d9ad}
 #animater-animal-hud .an-ahud-pick{position:absolute;left:0;top:46px;transform:translateX(-50%);white-space:nowrap;background:rgba(20,19,17,.92);border:1px solid #e9c46a;border-radius:6px;padding:3px 9px;font-size:11px;color:#f3d9ad}
 :is(#token-hud,#tile-hud,#drawing-hud) .an-tshud-button.active{color:#d8c4ff;border-color:#b18cff;box-shadow:0 0 6px rgba(177,140,255,.6)}
-:is(#token-hud,#tile-hud,#drawing-hud) .col.left{position:relative}
 :is(#token-hud,#tile-hud,#drawing-hud) .an-tshud-palette{position:absolute;right:calc(100% + 10px);top:0;width:290px;max-height:460px;display:flex;flex-direction:column;gap:7px;padding:10px;background:rgba(20,19,17,.94);border:1px solid #4a473f;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.55);color:#e9e4d8;font-size:13px;pointer-events:all;z-index:5;text-align:left}
 :is(#token-hud,#tile-hud,#drawing-hud) .an-tshud-head{display:flex;justify-content:space-between;align-items:baseline}
 :is(#token-hud,#tile-hud,#drawing-hud) .an-tshud-head small,:is(#token-hud,#tile-hud,#drawing-hud) .an-tshud-label,:is(#token-hud,#tile-hud,#drawing-hud) .an-tshud-hint{font-size:11px;color:#a9a294}
