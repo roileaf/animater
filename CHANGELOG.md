@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.23.1
+
+- **Token and tile HUD lined up again.** The buttons on the right of the token, tile and drawing HUD sat a whole square too low; they start level with the left ones again.
+- **FA pieces fetch with FA Nexus set to use direct cloud URLs.** House styles said walls, doors and windows could not be fetched when that FA Nexus setting was on; the pieces are now always downloaded into the world, so a map never depends on FA's site.
+
 ## 4.23.0
 
 - **Plan view: a built map as rooms you can move.** A new Plan view button beside Build a map shows the map as a plan: each room a box with its name, its doors and windows in the walls, and the things in it drawn as the pieces they will be painted as, each with its name and look on a tab. Drag a room to move it, its sides to size it, bare rock for a new room; click a wall between rooms for a door or an archway, and an outside wall for a window. Drag things about inside their room, add more, and pick another look for any of them. Painted puts the real map back, painted again from the plan where it changed. Every change can be taken back with Ctrl+Z.
