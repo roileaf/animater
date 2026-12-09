@@ -200,6 +200,8 @@ const hotSettings = frameSettings({ get: key => (settingPreview.has(key) ? setti
 Hooks.once("init", () => installTourSettings(game, { invalidate: () => hotSettings.invalidate() }));
 // While a tour runs, Animater sockets, Sequencer effects and chat stay on this screen (shell/tour-local.mjs).
 Hooks.once("init", () => installTourLocal(game, Hooks));
+// A picture in chat that never loads would otherwise hold every sidebar button shut (shell/chat-image-wait.mjs).
+Hooks.once("init", () => initChatImageWait());
 // A tour's clock (shell/tour-clock.mjs) moves only this screen's sun, sky and weather: redraw them when it changes.
 onTourClockChange(() => { if (!canvas?.ready) return; try { refreshSun(); lookSunlit(); buildShimmer(); } catch { /* not drawn */ } });
 // The welcome hub opens by itself for a GM who has not seen Start here (ui/welcome-tour.mjs).
@@ -440,6 +442,7 @@ import { initCutsceneEditor, cutsceneApi } from "./shell/cutscene-editor.mjs";
 import { lightBlend, aheadOf, lightOwnReach } from "./engines/cutscene/cutscene-model.mjs";
 import { toggleCutsceneList, initCutsceneQuick } from "./shell/cutscene-quick.mjs";
 import { initCutsceneJournal } from "./shell/cutscene-journal.mjs";
+import { initChatImageWait } from "./shell/chat-image-wait.mjs";
 import { createMapBuilder } from "./shell/map-builder.mjs";
 import { createFaBridge } from "./shell/fa-bridge.mjs";
 import { createPlanView } from "./shell/plan-view.mjs";
