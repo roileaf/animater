@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.23.2
+
+- **Sidebar buttons no longer jam.** A picture in chat that never finished loading when the page opened could leave every sidebar button doing nothing until a reload. The chat log now waits at most a few seconds for its pictures.
+
 ## 4.23.1
 
 - **Token and tile HUD lined up again.** The buttons on the right of the token, tile and drawing HUD sat a whole square too low; they start level with the left ones again.
