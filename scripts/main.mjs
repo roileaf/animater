@@ -1,6 +1,6 @@
 import { frameSettings } from './core/frame-settings.mjs';
 import { viewedRegions } from './core/viewed-regions.mjs';
-import { undergroundChoices, undergroundOf } from './core/underground.mjs';
+import { undergroundChoices, undergroundOf, undergroundWhy } from './core/underground.mjs';
 import { clearedOwn, hasOwn, overLevel } from './ui/level-scope.mjs';
 import { uuid } from "./core/uuid.mjs";
 import { displaceMovement } from "./core/displace-move.mjs";
@@ -6842,6 +6842,7 @@ const openAnimalsPanel = () => {
     // How many of each kind the regions' own animals have now (each region asking for some has layers of its own).
     regionLive: () => { try { const out = {}; for (const life of regionLife.values()) for (const [kind, n] of Object.entries(animalTally(life))) out[kind] = (out[kind] ?? 0) + n; return out; } catch { return {}; } },
     underground: () => undergroundScene(),
+    undergroundBy: () => undergroundWhy(canvas?.scene?.flags?.[ID], canvas?.level?.flags?.[ID]),
     // Any water on the map: its own floor, or a region's (named or set).
     water: () => { try { return sceneFloorNow() === "water" || regionsHere().some((doc) => regionFloor({ name: doc.name, flag: floorFlagOf(doc) }) === "water"); } catch { return true; } },
   }))();

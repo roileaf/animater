@@ -42,6 +42,13 @@ export function animalPreset(amount = '') {
   for (const [group, kinds] of ANIMAL_GROUPS) if (group !== 'Dark places') for (const [kind] of kinds) if (!ASKED_FOR.has(kind)) out[kind] = amount;
   return out;
 }
+// An underground scene's own animals, all off ('off') or back to as many as the map suits (pure): the scene flags to write, or
+// null when there is nothing to change, so On never takes away numbers already set.
+const DARK_KINDS = ANIMAL_GROUPS.find(([group]) => group === 'Dark places')[1].map(([kind]) => kind);
+const darkLifeOff = (flags) => DARK_KINDS.every((kind) => flags?.[kind] === 'none' || exactCountOf(flags?.[kind]) === 0);
+export const darkLife = (flags, to) => (darkLifeOff(flags) === (to === 'off') ? null : Object.fromEntries(DARK_KINDS.map((kind) => [kind, to === 'off' ? '0' : ''])));
+// What makes the place underground (core/underground.mjs undergroundWhy), said in the panel.
+const WHY_UNDERGROUND = { level: "this level is set to Underground in its own settings", scene: 'Underground is ticked in Scene configuration → Animater', cave: 'Acoustics is set to Cave or dungeon in Scene configuration → Animater', hall: 'Acoustics is set to Hall or temple in Scene configuration → Animater' };
 // How high a map's birds fly as a share of the usual (pure), from its slider's percent: unset, as usual.
 export const BIRD_HEIGHT = Object.freeze({ min: 25, max: 300, step: 5 });
 export const birdHeightOf = (percent) => { const n = Number(percent); return percent === null || percent === undefined || percent === '' || !Number.isFinite(n) ? 1 : Math.min(BIRD_HEIGHT.max, Math.max(BIRD_HEIGHT.min, n)) / 100; };
@@ -104,8 +111,8 @@ export function autoCounts(flags = {}, live = {}) {
 export const mapTotals = (live = {}, regions = {}) => { const sum = (o) => Object.values(o ?? {}).reduce((n, v) => n + Math.max(0, Math.round(Number(v) || 0)), 0), inRegions = sum(regions); return { all: sum(live) + inRegions, inRegions }; };
 export const mapTotalText = ({ all, inRegions }) => `${all} on this map now${inRegions ? `, ${inRegions} of them in regions` : ''}`;
 // The panel's content (pure). `flags` the scene's Animater flags; `count` how many are about on this screen; `note` why none would show; `aiming` the kind being placed; `underground` whether the scene is one: only its dark places are offered there, nothing wild living underground, and they only there; `water` whether the map has any, for what lives on it.
-export function animalsPanelHtml({ flags = {}, count = 0, note = '', aiming = '', underground = false, water = true, scope = null, live = {}, regions = {} } = {}) {
-  const on = flags.outdoorLife === 'on', placed = placedList(flags.placedAnimals);
+export function animalsPanelHtml({ flags = {}, count = 0, note = '', aiming = '', underground = false, undergroundBy = '', water = true, scope = null, live = {}, regions = {} } = {}) {
+  const on = flags.outdoorLife === 'on', darkOff = darkLifeOff(flags), why = WHY_UNDERGROUND[undergroundBy], placed = placedList(flags.placedAnimals);
   // Underground, the only ones to put down are the dark places' own; above, everything but those.
   const place = PLACEABLE.filter(([id]) => DARK_PLACEABLE.includes(id) === underground).map(([id, label, icon]) => {
     const n = placed.filter((p) => p.kind === id).length;
@@ -115,7 +122,9 @@ export function animalsPanelHtml({ flags = {}, count = 0, note = '', aiming = ''
     ${note ? `<p class="animater-wx-note"><i class="fa-solid fa-triangle-exclamation" inert></i> ${esc(note)}</p>` : ''}
     ${scopeBar(scope)}
     <p class="animater-an-total"><i class="fa-solid fa-paw" inert></i> <span data-map-total>${esc(mapTotalText(mapTotals(live, regions)))}</span></p>
-    ${underground ? '' : `<section class="animater-wx-section"><div class="animater-an-top"><span><strong>Outdoor life on this scene</strong><small${on ? ' data-animals-about' : ''}>${on ? `${count} about on your screen` : 'Off: only placed by you once it is on'}</small></span><div class="animater-wx-chips">${chip('setLife', 'data-value=""', 'Off', { active: !on })}${chip('setLife', 'data-value="on"', 'On', { active: on })}</div></div>
+    ${underground ? `<section class="animater-wx-section"><div class="animater-an-top"><span><strong>Cave life on this scene</strong><small>Rats, bats, moths and crawlers. Any placed by hand stay.</small></span><div class="animater-wx-chips">${chip('setDarkLife', 'data-value="off"', 'Off', { active: darkOff })}${chip('setDarkLife', 'data-value="on"', 'On', { active: !darkOff })}</div></div>
+      <p class="animater-an-hint">No outdoor animals here: the scene counts as underground${why ? `, because ${esc(why)}` : ''}.</p>
+    </section>` : `<section class="animater-wx-section"><div class="animater-an-top"><span><strong>Outdoor life on this scene</strong><small${on ? ' data-animals-about' : ''}>${on ? `${count} about on your screen` : 'Off: only placed by you once it is on'}</small></span><div class="animater-wx-chips">${chip('setLife', 'data-value=""', 'Off', { active: !on })}${chip('setLife', 'data-value="on"', 'On', { active: on })}</div></div>
       <div class="animater-wx-chips animater-an-presets">${chip('presetAnimals', 'data-value="few"', 'Quiet', { tip: 'A few of everything outdoors.' })}${chip('presetAnimals', 'data-value=""', 'Usual', { tip: 'The usual number of everything outdoors.' })}${chip('presetAnimals', 'data-value="many"', 'Lively', { tip: 'Many of everything outdoors.' })}${chip('reshuffleAnimals', '', 'Reshuffle', { icon: 'fa-rotate', tip: 'Scatter them afresh, on your screen. Each screen scatters its own.' })}</div>
     </section>`}
     <section class="animater-wx-section"><h3>Place by hand</h3><div class="animater-an-places">${place}</div><p class="animater-an-hint">Kept with the scene, and they start there on every screen. Then each wanders, on each screen, its own way.</p></section>
@@ -126,7 +135,7 @@ export function animalsPanelHtml({ flags = {}, count = 0, note = '', aiming = ''
 }
 
 // `flags()` the scene's Animater flags; `save(changes)` saves those flags, for everyone; `count()`, `note()`, `underground()` and `water()` as above; `aim(kind, onPlace)` starts placing, `stopAim()` ends it; `reshuffle()` scatters afresh on this screen.
-export function animalsPanel(ApplicationV2, { id, flags, save, count = () => 0, note = () => '', aim = () => {}, stopAim = () => {}, reshuffle = () => {}, underground = () => false, water = () => true, scope = () => null, scopeTo = () => {}, clearLevel = async () => {}, live = () => ({}), regionLive = () => ({}) }) {
+export function animalsPanel(ApplicationV2, { id, flags, save, count = () => 0, note = () => '', aim = () => {}, stopAim = () => {}, reshuffle = () => {}, underground = () => false, undergroundBy = () => '', water = () => true, scope = () => null, scopeTo = () => {}, clearLevel = async () => {}, live = () => ({}), regionLive = () => ({}) }) {
   return class AnimalsPanel extends ApplicationV2 {
     static DEFAULT_OPTIONS = {
       id: `${id}-animals`, classes: ['animater-weather-panel', 'animater-animals-panel'],
@@ -134,6 +143,7 @@ export function animalsPanel(ApplicationV2, { id, flags, save, count = () => 0, 
       actions: {
         setAnimal(_event, target) { void save({ [target.dataset.key]: target.dataset.value }).then(() => this.render()); },
         setLife(_event, target) { void save({ outdoorLife: target.dataset.value }).then(() => this.render()); },
+        setDarkLife(_event, target) { const changes = darkLife(flags(), target.dataset.value); if (changes) void save(changes).then(() => this.render()); },
         presetAnimals(_event, target) { void save(animalPreset(target.dataset.value)).then(() => this.render()); },
         reshuffleAnimals() { reshuffle(); },
         setScope(_event, target) { scopeTo(target.dataset.value); void this.render(); },
@@ -148,7 +158,7 @@ export function animalsPanel(ApplicationV2, { id, flags, save, count = () => 0, 
         removeAnimal(_event, target) { void save({ placedAnimals: withoutPlaced(flags().placedAnimals, target.dataset.kind) }).then(() => this.render()); },
       },
     };
-    async _renderHTML() { return animalsPanelHtml({ flags: flags(), count: count(), note: note(), aiming: this.aiming ?? '', underground: underground(), water: water(), scope: scope(), live: live(), regions: regionLive() }); }
+    async _renderHTML() { return animalsPanelHtml({ flags: flags(), count: count(), note: note(), aiming: this.aiming ?? '', underground: underground(), undergroundBy: undergroundBy(), water: water(), scope: scope(), live: live(), regions: regionLive() }); }
     _replaceHTML(html, content) { const top = content.scrollTop; content.innerHTML = html; content.scrollTop = top; }
     // A slider says its size as it moves, and saves when let go: saving scatters the animals afresh.
     // While open, the Auto rows and the count above follow the animals as they come and go (fish swim off, a rabbit is

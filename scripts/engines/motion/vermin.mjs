@@ -12,7 +12,8 @@ export const CREATURE_AMOUNTS = Object.freeze({ none: 0, few: 0.5, '': 1, more: 
 // A size is a percent of the usual. Scenes saved before the sliders hold a name.
 export const CREATURE_SIZES = Object.freeze({ small: 70, big: 140, huge: 180 });
 export const SIZE_RANGE = Object.freeze({ min: 10, max: 300, step: 5 });
-export const creatureAmount = (v) => CREATURE_AMOUNTS[String(v ?? '')] ?? 1;
+// (A number set to 0 is none; any other number is no amount word, so the usual.)
+export const creatureAmount = (v) => (String(v ?? '') === '0' ? 0 : CREATURE_AMOUNTS[String(v ?? '')] ?? 1);
 export const sizePercent = (v) => { const named = CREATURE_SIZES[String(v ?? '')]; if (named) return named; const n = v === '' || v === null || v === undefined ? NaN : Number(v); return Number.isFinite(n) ? Math.min(SIZE_RANGE.max, Math.max(SIZE_RANGE.min, n)) : 100; };
 // How big a creature is, times the usual: its own size and the whole map's, kept to what can still be drawn.
 export const creatureSize = (v, all = 100) => Math.min(4, Math.max(0.05, (sizePercent(v) / 100) * (sizePercent(all) / 100)));
