@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.23.3
+
+- **Turn off the animals of an underground scene.** On an underground scene the Animals panel had no On/Off and didn't say why. It now has Cave life on this scene, which turns its rats, bats, moths and crawlers off or on together, and says which setting makes the scene count as underground.
+- **Moths, crawlers and insects set to 0 go away.** In the Animals panel, 0 moths or crawlers left them at the usual number, and 0 insects left the dragonflies and fireflies.
+
 ## 4.23.2
 
 - **Sidebar buttons no longer jam.** A picture in chat that never finished loading when the page opened could leave every sidebar button doing nothing until a reload. The chat log now waits at most a few seconds for its pictures.
