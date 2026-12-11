@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.24.0
+
+- **31 new looks for lights.** In a light's Animation Type list, under two Animater headings. Fantasy has a torch walk, candles, a rune circle, a portal, fairy lights, watching eyes and more; sci-fi and modern has a scanner, a force dome, runway lights, a failing tube, a neon sign and more. Each follows the light's own colour, reach, speed and intensity, and they work on token lights too.
+- **Pick a look from pictures.** A Browse button beside Animation Type, in a light's and a token's settings, shows every look as it would be on your map, in your light's colour. Point at one to see it move, click to try it on the light, then keep it or cancel.
+- **Lights that react.** Eleven of the looks can answer whoever is near: torches catch two by two ahead of a walker, a rune circle wakes underfoot, eyes follow and shut. Each light on the map chooses who under Reacts to: Nobody (the default), Characters, Anyone, or When I say, which gives you a button on the map. It is only for show, and a monster a player can't see never sets a light off on their screen. To stop lights answering creatures at all, turn off Lights react to creatures in the settings, for the world or just your screen; your When I say buttons keep working.
+- **Electric lights that are not fires.** Foundry's Torch and Flickering Light count as fires, so a ship's failing lamp burned and smoked. Fire now has an Electric choice, in a light's settings and in the Flames window: the light keeps its flicker and loses the flame, smoke, sparks, heat haze, crackle, moths and soot. Lights here are electric, in the scene's Animater tab, does it for a whole map; a light given a fire of its own still burns, and so do torches that creatures carry.
+- **Smoke: Off keeps a light out of the haze.** A light with its Smoke turned off no longer adds to the smoke gathering in the room.
+
 ## 4.23.3
 
 - **Turn off the animals of an underground scene.** On an underground scene the Animals panel had no On/Off and didn't say why. It now has Cave life on this scene, which turns its rats, bats, moths and crawlers off or on together, and says which setting makes the scene count as underground.
