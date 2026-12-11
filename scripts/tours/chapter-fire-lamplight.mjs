@@ -13,7 +13,7 @@
 // without saving. The Flames button sets every light of the scene on screen, so it is pressed only while that is the
 // practice scene. Option steps carry no `say` (their caption is the setting's own).
 import { ID } from "../core/model.mjs";
-import { here, waitFor, point, tool, piece, inSheet, practiceBuilding, insideView, releaseAll, trackDialog, appOf, showTool, dark, controlsGroup, showField, CLEAR, WINDY, framed, dialogAside } from "./tour-kit.mjs";
+import { here, waitFor, point, tool, piece, inSheet, practiceBuilding, insideView, releaseAll, trackDialog, appOf, showTool, dark, controlsGroup, showField, CLEAR, WINDY, framed, dialogAside, removePiece, resetPracticeTokens, walkTo } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { fullQuality } from "./chapter-catalogs.mjs";
@@ -43,6 +43,10 @@ const house = (ctx) => practiceBuilding(ctx, "house", HOUSE, { material: "timber
 async function pieces(ctx) {
   for (const [what, make] of [["the torch", torch], ["the brazier", brazier], ["the campfire", campfire], ["the house", house], ["the lamp", lamp]]) await safe(what, () => make(ctx));
 }
+// The torch walk of the reactions step, on the open ground east of the fires, clear of their glow, running east: made and taken away by that step.
+const WALK = Object.freeze({ x: 2600, y: 1400, reach: 500 });
+const walkLight = (ctx) => piece(ctx, "AmbientLight", "walk", [{ x: WALK.x, y: WALK.y, rotation: 270, config: { dim: 25, bright: 12, color: "#3f8cff", animation: { type: "animaterTorches" } }, flags: { [ID]: { reactsTo: "all" } } }]);
+const walkGone = async (ctx) => { await safe("the torch walk", () => removePiece(ctx, "AmbientLight", "walk")); await safe("the practice tokens", () => resetPracticeTokens(ctx, { animate: false })); };
 const first = async (make, ctx) => [].concat((await safe("a practice piece", () => make(ctx))) ?? [])[0] ?? null;
 
 // Every step starts a new turn from the same night: a workspace a step before left open put away, nobody held (the
@@ -195,6 +199,17 @@ const OPTIONS = [
   opt("lightFlames", null, flip("lightFlames"), { mark: async (hand, ctx) => showField(hand, ctx, await first(torch, ctx), { tab: "animation", control: '.animater-seg[aria-label="Flame"]', mine: kit.mine(ctx) }) }),
   // A choice, not a switch: side-on tongues, then seen from overhead.
   opt("lightFlames", "lightFlamesView", through("lightFlamesView", ["side", "above"])),
+  // Off: the torches all burn whoever is near. On: dark until Aria walks in, then two by two ahead of her, and a ring.
+  opt("lightReactions", null, async (hand, ctx) => {
+    const mine = kit.mine(ctx);
+    try {
+      await offOn(hand, ctx, "lightReactions", async (on) => {
+        await walkTo(hand, ctx, "Aria", { x: WALK.x - WALK.reach - 150, y: WALK.y }, on ? 3600 : 1800);
+        await walkTo(hand, ctx, "Aria", { x: WALK.x + (on ? 100 : -250), y: WALK.y }, on ? 7500 : 1500);
+      });
+    } finally { if (mine()) await walkGone(ctx); }
+  }, { focus: () => [{ x: WALK.x, y: WALK.y }, { x: WALK.x - WALK.reach, y: WALK.y }, { x: WALK.x + WALK.reach, y: WALK.y }],
+    mark: async (hand, ctx) => { await walkGone(ctx); await showField(hand, ctx, await first(walkLight, ctx), { tab: "animation", control: '.animater-seg[aria-label="Reacts to"]', mine: kit.mine(ctx) }); } }),
   // A strong wind from the west: the torch and the fires out of doors lean with it.
   opt("windFlames", null, flip("windFlames"), { clock: { weather: WINDY } }),
 ];

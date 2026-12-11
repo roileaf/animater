@@ -295,6 +295,12 @@ import { cutOutArt } from "./engines/playback/art-crop.mjs";
 import { createTethers, createTetherPreview } from "./engines/playback/tethers.mjs";
 import { REGION_LOOK_FLAG, regionLookWants, syncRegionLooks, natureLook } from "./engines/playback/region-looks.mjs";
 import { lightAround, litKey, litPreset, lightDance } from "./engines/playback/surrounding-light.mjs";
+import { installElectricLooks, electricLookOf, stillElectric } from "./engines/lighting/electric-looks.mjs";
+import { createElectricLamps } from "./engines/motion/electric-lamps.mjs";
+import { installLightLooks, lightLookOf, reactsLight, walksLight, stillLook } from "./engines/lighting/light-looks.mjs";
+import { REACTS_TO, reactsToOf, heeding, setsOff, walkOf, WALK } from "./engines/lighting/light-reactions.mjs";
+import { createLightCues } from "./engines/motion/light-cues.mjs";
+import { openLightLooks, closeLightLooks, addLightLookButton, lookView, photoOfMap } from "./ui/light-look-picker.mjs";
 import { WINDOW_PATTERN, patternScaleOf, shaftOf, GLAZED, skyWindowOf, duskOf, sunsetTint, eraseRooms, openRooms, wallShadowQuads, wallShadowReach, shadeAcross, createWallShadows, wallSpan, windowShafts, createWindowShafts, windowGlows, createWindowGlow, windowFlashes, visionerDaylight, shaftLitShare, windowsFacing, keepToSight } from "./engines/motion/wall-shadows.mjs";
 import { tileSunlight, tileHeight, tileLeaves, solidShare, leafShare, canopyFall, directSun, createCanopyLight, createTreeSway } from "./engines/motion/canopy-light.mjs";
 import { tileProps, propMiddle, PROP_CHOICE } from "./engines/motion/tile-props.mjs";
@@ -320,7 +326,7 @@ import { SEEP_RINGS, airOpenings, seepReach, seepStep } from "./engines/motion/a
 import { createDrawnClouds } from "./engines/motion/drawn-clouds.mjs";
 import { cleanTune, rainbowAim, tuneAdds, tuneFalling, tunedRainbow, tuneWeather, tuneWords } from "./engines/motion/weather-tune.mjs";
 import { weatherPanel } from "./ui/weather-panel.mjs";
-import { createLampAir, fireSparksOf, fireLayerElevation } from "./engines/motion/lamp-air.mjs";
+import { createLampAir, fireSparksOf, fireLayerElevation, hazeFires } from "./engines/motion/lamp-air.mjs";
 import { createCeilingDust } from "./engines/motion/ceiling-dust.mjs";
 import { createVermin, creatureAmount, creatureSize, SIZE_RANGE, sizePercent, ratHolesAt } from "./engines/motion/vermin.mjs";
 import { createUndergroundLife, sootSpots, ventsIn, wetRuns, mothHome } from "./engines/motion/underground-life.mjs";
@@ -405,7 +411,7 @@ import { coverPieces, floorColourOf, coverWeather, coverAmountOf, coverColour } 
 import { inAreas as inCoverAreas } from "./engines/motion/decor-regions.mjs";
 import { shapeKey as coverShapeKey } from "./engines/motion/floor-looks.mjs";
 import { seasonOf, mistOf, firefliesOf, leavesOf, createGroundWeather, fallingOf, settlingTemperature, seasonGround, groundInputs, groundStep, groundMoved, iceHours } from "./engines/motion/ambient-life.mjs";
-import { isFireLight, hazesLight, sparksLight, smokesLight, fireHazeTag, hazeAbove } from "./engines/distortion/fire-haze.mjs";
+import { isFireLight, hazesLight, sparksLight, smokesLight, fireFlagsOf, fireHazeTag, hazeAbove } from "./engines/distortion/fire-haze.mjs";
 import { createFireSmoke, fireSize, SMOKE_FIRES, chimneyOf, chimneyPlume, SMOKE_COLOURS } from "./engines/motion/fire-smoke.mjs";
 import { createHeldTorches, torchPose, torchSide } from "./engines/motion/held-torch.mjs";
 import { createLightOrbs, orbPose, heldLightKind, isOrbEffect, orbCount, drawnLightIcons } from "./engines/motion/light-orb.mjs";
@@ -944,6 +950,9 @@ Hooks.on("canvasTearDown", () => { for (const look of litLooks.values()) { try {
 // distortion host a lasting haze, riding on the light as it moves (a torch carried by a creature).
 const fireHazes = new Map();
 let fireHazeTimer = null;
+// A light's Animater flags as its fires read them: a placed light's with its scene's "Lights here are electric" in them, a
+// creature's own light as it is (a torch carried aboard a ship is still a torch).
+const lightFlagsOf = (doc) => (doc?.documentName === "Token" ? doc.flags?.[ID] ?? {} : fireFlagsOf(doc?.flags?.[ID], (doc?.parent ?? canvas?.scene)?.flags?.[ID]));
 // Where a fire light burns: an ambient light where it stands; a token's light in the flame of the torch in its hand,
 // following the drawn token (its walk, its hover bob).
 const carrierOf = (source) => (source?.object?.document?.documentName === "Token" ? source.object : null);
@@ -959,7 +968,7 @@ const syncFireHazeNow = () => {
   if (on && canvas?.ready) for (const source of canvas.effects?.lightSources ?? []) {
     try {
       if (!source?.active || source.constructor?.name === "GlobalLightSource") continue;
-      const flags = source.object?.document?.flags?.[ID] ?? {};
+      const flags = lightFlagsOf(source.object?.document);
       if (!hazesLight(source.data, flags)) continue;
       // A token's fire shown as an orb (or nothing) has no torch to haze above.
       const bearer = carrierOf(source);
@@ -998,6 +1007,7 @@ const fireReach = (x, y, shape = null) => {
 for (const hook of ["canvasTearDown", "canvasReady", "createWall", "updateWall", "deleteWall"]) Hooks.on(hook, () => { fireReaches.clear(); });
 const syncFireHazeSoon = () => { if (fireHazeTimer) return; fireHazeTimer = setTimeout(() => { fireHazeTimer = null; syncFireHazeNow(); }, 300); };
 for (const hook of ["canvasReady", "lightingRefresh", "createAmbientLight", "updateAmbientLight", "deleteAmbientLight", "createToken", "deleteToken", "updateToken"]) Hooks.on(hook, () => { syncFireHazeSoon(); });
+Hooks.on("updateScene", (scene, change) => { if (scene?.id === canvas?.scene?.id && change?.flags?.[ID] && "electricLights" in change.flags[ID]) syncFireHazeSoon(); });
 Hooks.on("canvasTearDown", () => fireHazes.clear());
 const forgetWeatherLooks = () => { for (const look of weatherLooks.values()) { try { look.remove(); } catch { /* gone */ } } weatherLooks.clear(); };
 for (const hook of ["canvasReady", "updateScene", "createToken", "deleteToken", "drawToken"]) Hooks.on(hook, () => { setTimeout(syncWeatherLooks, 50); });
@@ -2391,7 +2401,7 @@ const fillSmoke = () => {
   try {
     if (!airField || !hazeSmokeOn()) { smokeAir = null; lampAir.smokeFill(null); return; }
     smokeAir ??= createSmokeAir();
-    smokeAir.setup(airField, lampLights.filter((l) => l.fire).map((l) => l.smokeFrom));
+    smokeAir.setup(airField, hazeFires(lampLights).map((l) => l.smokeFrom));
     lampAir.smokeFill(smokeAir.pixels, airField.cols, airField.rows);
   } catch { smokeAir = null; lampAir.smokeFill(null); }
 };
@@ -2413,13 +2423,15 @@ const rebuildLampAir = () => {
         if (!source?.active || source.constructor?.name === "GlobalLightSource") continue;
         const d = source.data ?? {}, radius = Number(d.radius) || 0;
         if (!(radius > 0)) continue;
-        const own = source.object?.document?.flags?.[ID] ?? {}, color = d.color === null || d.color === undefined ? null : Number(d.color);
-        const fire = source.object?.document?.documentName !== "Token" && isFireLight(d), shapePoints = source.shape?.points ? Array.from(source.shape.points) : null;
+        const own = lightFlagsOf(source.object?.document), color = d.color === null || d.color === undefined ? null : Number(d.color);
+        const fire = source.object?.document?.documentName !== "Token" && isFireLight(d, own), shapePoints = source.shape?.points ? Array.from(source.shape.points) : null;
         // A fire on a wall: what it throws stays on its own side, its smoke's room too.
         const home = fire && shapePoints ? mothHome({ x: d.x, y: d.y, shape: shapePoints }, { grid: canvas.grid.size }) : null;
         const onWall = home ? wallSide({ x: d.x, y: d.y }, wallsHere(), { grid: canvas.grid.size, home }) : null;
         lampLights.push({ x: d.x, y: d.y, radius, smokeFrom: onWall && home ? { x: home.x, y: home.y } : { x: d.x, y: d.y }, reach: fire ? fireReach(d.x, d.y, shapePoints) : null, smokeShape: onWall ? clipToSide(shapePoints, { x: d.x, y: d.y }, onWall.nx, onWall.ny) : null, color: Number.isFinite(color) ? color : null, shape: source.shape?.points ? Array.from(source.shape.points) : null,
           fire,
+          // Its own Smoke: Off keeps it out of the haze gathering in the room too ("Smoke in the air").
+          smokes: smokesLight(d, own),
           // How high it burns (a fire on an elevated walkway): its smoke and moths are drawn over that tile.
           elevation: Number(source.object?.document?.elevation ?? d.elevation) || 0,
           // Sparks and embers from it (Light configuration → Animater → Sparks): Auto a fire light, On or Off this one.
@@ -6560,7 +6572,7 @@ const setFlamesAsk = async () => {
   const keep = ["keep", "Leave as each light has it"];
   const content = `<p>${chosen.length ? `The ${lights.length} selected light(s)` : `All ${lights.length} light(s) in this scene (none selected)`}:</p>
     ${select("flame", "Flame", [keep, ["", "Auto (fire lights)"], ["true", "On"], ["false", "Off"]])}
-    ${select("fireKind", "Fire", [keep, ["", "Auto: one flame"], ["torch", "Torch or candle: one flame"], ["lantern", "Lantern: one flame, quieter"], ["brazier", "Brazier or fire bowl: a bed of flames"], ["bonfire", "Campfire or bonfire: a big bed of flames"], ["pot", "Cooking pot: a bed of flames, bubbling"]])}
+    ${select("fireKind", "Fire", [keep, ["", "Auto: one flame"], ["torch", "Torch or candle: one flame"], ["lantern", "Lantern: one flame, quieter"], ["brazier", "Brazier or fire bowl: a bed of flames"], ["bonfire", "Campfire or bonfire: a big bed of flames"], ["pot", "Cooking pot: a bed of flames, bubbling"], ["electric", "Electric: no fire, however it flickers"]])}
     <div class="form-group"><label>Flame size</label><div class="form-fields"><label class="checkbox" data-tooltip="Leave unticked to keep each light's own size"><input type="checkbox" name="flameSizeSet"> Set</label><range-picker name="flameSize" value="1" min="${FLAME_SCALE.min}" max="${FLAME_SCALE.max}" step="${FLAME_SCALE.step}"></range-picker></div><p class="hint">Ticked: every one of them this size, times what its light makes it. 1 as its light, 0.4 a candle, up to 4 (400%) for a great ring of fire.</p></div>
     ${select("moths", "Moths", [keep, ["", "Auto (fire lights underground)"], ["true", "On (any map)"], ["false", "Off"]])}
     ${[["fireSound", "Sound"], ["soot", "Soot"], ["smoke", "Smoke"], ["heatHaze", "Heat haze"], ["sparks", "Sparks"], ["chimney", "Chimney smoke"]].map(([k, label]) => select(k, label, [keep, ["", "Auto (fire lights)"], ["true", "On"], ["false", "Off"]])).join("")}
@@ -7100,7 +7112,7 @@ const installFoulAir = () => {
   wrapMethod("CONFIG.AmbientLight.objectClass.prototype._getLightSourceData", function (wrapped, ...args) {
     const data = wrapped(...args);
     try {
-      if (data && foulPolygons.length && foulAt(data.x, data.y) && isFireLight(data)) { data.dim = (Number(data.dim) || 0) * 0.55; data.bright = (Number(data.bright) || 0) * 0.45; }
+      if (data && foulPolygons.length && foulAt(data.x, data.y) && isFireLight(data, lightFlagsOf(this.document))) { data.dim = (Number(data.dim) || 0) * 0.55; data.bright = (Number(data.bright) || 0) * 0.45; }
     } catch { /* Foundry's own */ }
     return data;
   });
@@ -7118,7 +7130,7 @@ Hooks.once("ready", async () => {
 });
 let foulKey = "";
 const refoulLights = () => {
-  const key = JSON.stringify(foulPolygons); if (key === foulKey) return; foulKey = key;
+  const key = JSON.stringify([foulPolygons, canvas.scene?.flags?.[ID]?.electricLights === true]); if (key === foulKey) return; foulKey = key;
   try { for (const l of canvas.lighting?.placeables ?? []) l.initializeLightSource?.(); canvas.perception.update({ refreshLighting: true, refreshVision: true }); } catch { /* not ready */ }
 };
 // Blood on the floor (engines/motion/floor-blood.mjs): where Splatter paints it, Splatter's alone.
@@ -8457,8 +8469,8 @@ const readFires = () => {
     try {
       const src = light.lightSource; if (!src?.active || light.document.hidden) continue;
       if (canvas.level && light.document.includedInLevel?.(canvas.level) === false) continue;
-      const own = light.document.flags?.[ID] ?? {}, flag = own.flame;
-      const burns = flag === true || flag === "true" ? true : flag === false || flag === "false" ? false : isFireLight(src.data);
+      const own = lightFlagsOf(light.document), flag = own.flame;
+      const burns = flag === true || flag === "true" ? true : flag === false || flag === "false" ? false : isFireLight(src.data, own);
       if (!soundsLight(own, burns)) continue;
       out.push({ key: `light:${light.id}`, kind: fireKindOf(own.fireKind), x: light.center.x, y: light.center.y });
     } catch { /* a light mid-change */ }
@@ -9795,7 +9807,7 @@ function skyTick() {
   skyMark("weather sound");
   tickWeatherSound();
   skyMark("light flames");
-  { const now = performance.now(); if (now - lightFlamesAt > (now - gustAt < 8000 ? 100 : 500)) { lightFlamesAt = now; syncLightFlames(); } if (lightFlames.count) lightFlames.tick(now / 1000); }
+  { const now = performance.now(); if (now - lightFlamesAt > (now - gustAt < 8000 ? 100 : 500)) { lightFlamesAt = now; syncLightFlames(); syncElectricLamps(); } if (lightFlames.count) lightFlames.tick(now / 1000); if (electricLamps.count) electricLamps.tick(); }
   skyMark("swimmers, ripples, cavern, webs");
   if (swimmers.size) tickSwimmers();
   if (stepRipples.busy) stepRipples.tick(seconds);
@@ -10758,7 +10770,7 @@ const listSmokeFires = () => {
       // A light a token carries burns as its torch (held in its square, smoking small) when it is drawn as one; a standing
       // one smokes when it is a fire, or when it is set to smoke from its chimney (its own smoke off: a hearth whose smoke
       // only shows above the roof).
-      const own = source.object?.document?.flags?.[ID] ?? {}, chimneyAlways = own.chimney === true || own.chimney === "true";
+      const own = lightFlagsOf(source.object?.document), chimneyAlways = own.chimney === true || own.chimney === "true";
       if (token ? lightKindOf(token, d) !== "torch" : !smokesLight(d, own) && !chimneyAlways) continue;
       if (d.x < view.x || d.y < view.y || d.x > view.x + view.w || d.y > view.y + view.h) continue;
       // Whether this screen sees a standing fire, tested with the list (twice a second), not every frame.
@@ -10793,8 +10805,10 @@ const syncLightFlames = () => {
         const src = light.lightSource; if (!src?.active || light.document.hidden) continue;
         // A light on another level of the scene burns there, not on the floor viewed now.
         if (canvas.level && light.document.includedInLevel?.(canvas.level) === false) continue;
-        const own = light.document.flags?.[ID] ?? {}, flag = own.flame;
-        const on = flag === true || flag === "true" ? true : flag === false || flag === "false" ? false : isFireLight(src.data);
+        // A tube, a sign, a strobe or a sparking lamp draws itself (syncElectricLamps).
+        if (electricLookOf(src.data?.animation?.type)) continue;
+        const own = lightFlagsOf(light.document), flag = own.flame;
+        const on = flag === true || flag === "true" ? true : flag === false || flag === "false" ? false : isFireLight(src.data, own);
         if (!on) continue;
         // In bad air the flame burns low.
         const low = foulPolygons.length && foulAt(light.center.x, light.center.y) ? 0.6 : 1;
@@ -10863,6 +10877,105 @@ const torchLightRootOf = () => {
 const lightFlames = createLightFlames({ PIXI: globalThis.PIXI, root: () => torchLightRootOf() });
 for (const hook of ["createAmbientLight", "updateAmbientLight", "deleteAmbientLight", "canvasReady", "sightRefresh"]) Hooks.on(hook, () => { lightFlamesAt = 0; });
 Hooks.on("canvasTearDown", () => { lightFlames.clear(); });
+// Electric lights (engines/lighting/electric-looks.mjs): Animater's looks in Foundry's own list of light animations, and
+// what each shows over its light (engines/motion/electric-lamps.mjs). Looked at twice a second, as the flames are.
+Hooks.once("init", () => {
+  try {
+    installElectricLooks({ list: CONFIG.Canvas.lightAnimations, shaders: foundry.canvas.rendering.shaders, grid: () => canvas?.grid?.size ?? 100,
+      scaleOf: (source) => flameScaleOf(source?.object?.document?.flags?.[ID]?.flameSize),
+      steady: () => { try { return hotSetting("effectLightAnimation") === false; } catch { return false; } } });
+  } catch (error) { console.warn("Animater | electric light looks are not available", error); }
+  try {
+    installLightLooks({ list: CONFIG.Canvas.lightAnimations, shaders: foundry.canvas.rendering.shaders, grid: () => canvas?.grid?.size ?? 100,
+      scaleOf: (source) => flameScaleOf(source?.object?.document?.flags?.[ID]?.flameSize), flagsOf: (source) => source?.object?.document?.flags?.[ID], heeds: lightHeeds,
+      drawable: (program) => drawableNow(canvas?.app?.renderer, program), refresh: () => canvas.perception?.update({ refreshLightSources: true, refreshLighting: true }),
+      steady: () => { try { return hotSetting("effectLightAnimation") === false; } catch { return false; } } });
+  } catch (error) { console.warn("Animater | light looks are not available", error); }
+});
+// Who the light looks that react heed (engines/lighting/light-reactions.mjs): the creatures on this floor, gathered once a
+// frame, each light asking for those its own light reaches (never one behind a wall).
+const lightReactionsOn = () => { try { return hotSetting("lightReactions") !== false && hotSetting("lightReactionsLocal") !== false; } catch { return true; } };
+let lightCreatures = [], lightCreaturesAt = -1;
+const creaturesForLights = () => {
+  const now = canvas.app?.ticker?.lastTime ?? performance.now(); if (now === lightCreaturesAt) return lightCreatures;
+  lightCreaturesAt = now; lightCreatures = [];
+  const level = canvas.level?.id;
+  for (const t of canvas.tokens?.placeables ?? []) {
+    try {
+      const doc = t.document; if (!doc || t.isPreview || (level && doc.level && doc.level !== level)) continue;
+      const owned = t.actor?.hasPlayerOwner === true, { x, y } = t.center;
+      lightCreatures.push({ id: t.id, x, y, hidden: doc.hidden === true, secret: doc.isSecret === true, pc: owned || t.actor?.type === "character", owned, seen: t.visible === true });
+    } catch { /* a token mid-change */ }
+  }
+  return lightCreatures;
+};
+const HEEDS_NOBODY = Object.freeze({ to: "", told: null, near: Object.freeze([]) });
+const lightHeeds = (source) => {
+  const doc = source?.object?.document, flags = doc?.flags?.[ID]; if (!flags?.reactsTo || doc.documentName === "Token") return HEEDS_NOBODY;
+  const to = heeding(flags.reactsTo, lightReactionsOn()); if (!to) return HEEDS_NOBODY;
+  if (to === "gm") return { to, told: flags.lightNow === true, near: HEEDS_NOBODY.near };
+  const { x, y, radius } = source.data, near = [];
+  for (const c of creaturesForLights()) {
+    if (!setsOff(c, to)) continue;
+    const d = Math.hypot(c.x - x, c.y - y); if (d <= radius && source.shape?.contains?.(c.x, c.y) !== false) near.push({ id: c.id, x: c.x, y: c.y, d });
+  }
+  return { to, told: null, near: near.sort((a, b) => a.d - b.d) };
+};
+// "When I say": the GM's button on each such light (engines/motion/light-cues.mjs); none over the lights' own icons while
+// the lighting tools are open, so a light can still be moved.
+const lightCues = createLightCues({ PIXI: globalThis.PIXI, root: () => canvas.controls,
+  press: (id) => { const doc = canvas.scene?.lights?.get(id); if (game.user?.isGM && doc) void doc.update({ [`flags.${ID}.lightNow`]: doc.flags?.[ID]?.lightNow !== true }); } });
+const syncLightCues = () => {
+  if (!game.user?.isGM || !canvas?.ready || !canvas.controls || canvas.lighting?.active) { lightCues.clear(); return; }
+  const size = 44 * (canvas.dimensions?.uiScale ?? 1), list = [];
+  for (const light of canvas.lighting?.placeables ?? []) {
+    const doc = light.document, flags = doc?.flags?.[ID];
+    if (flags?.reactsTo !== "gm" || doc.hidden || light.isPreview || !reactsLight(doc.config?.animation?.type) || (canvas.level && doc.includedInLevel?.(canvas.level) === false)) continue;
+    list.push({ key: doc.id, x: doc.x, y: doc.y, on: flags.lightNow === true, size });
+  }
+  lightCues.sync(list);
+};
+for (const hook of ["canvasReady", "createAmbientLight", "updateAmbientLight", "deleteAmbientLight", "activateCanvasLayer"]) Hooks.on(hook, () => { setTimeout(syncLightCues, 0); });
+Hooks.on("canvasTearDown", () => { lightCues.clear(); });
+// The looks as pictures of this map under the light being set (ui/light-look-picker.mjs), opened from its window.
+// A token's light stands at its middle and counts its reach from its edge; an actor's own token (its prototype) has no place,
+// so its looks are shown where one of its tokens stands, else on the middle of what is on screen.
+const tokenLightSpot = (app) => {
+  if (app.document?.documentName !== "Token" && !app.isPrototype) return undefined;
+  const token = app.isPrototype ? app.actor?.getActiveTokens?.(true)?.[0] : app.document.object, middle = canvas?.stage?.pivot ?? { x: 0, y: 0 }, fixed = { x: middle.x, y: middle.y, extra: (canvas?.grid?.size ?? 100) / 2 };
+  return () => { try { const o = token?.document?.getLightOrigin?.() ?? token?.center; return o ? { x: o.x, y: o.y, extra: token.externalRadius || 0 } : fixed; } catch { return fixed; } };
+};
+const browseLightLooks = (app) => openLightLooks(app, { heeds: app.document?.documentName === "AmbientLight", at: tokenLightSpot(app), view: (l) => lookView(l, {
+  grid: canvas?.grid?.size ?? 100, distance: canvas?.scene?.grid?.distance || 5, scale: flameScaleOf(l.size), darkness: Number(canvas?.darknessLevel ?? canvas?.environment?.darknessLevel) || 0, level: `${canvas?.scene?.id}:${canvas?.level?.id}`,
+  calm: (() => { try { return hotSetting("effectLightAnimation") === false; } catch { return false; } })(),
+  // Nothing above the light itself: a roof over it would hide the floor it shines on.
+  photo: (rect) => (canvas?.ready && (app.isPrototype || app.document?.parent === canvas.scene) ? photoOfMap({ PIXI: globalThis.PIXI, canvas, rect, top: Math.max(Number(app.document?.elevation) || 0, Number(canvas.level?.elevation?.base) || 0) }) : null),
+}) });
+for (const name of ["AmbientLightConfig", "TokenConfig", "PrototypeTokenConfig"]) Hooks.on(`close${name}`, (app) => closeLightLooks(app));
+const electricLamps = createElectricLamps({ PIXI: globalThis.PIXI, root: () => torchLightRootOf() });
+const syncElectricLamps = () => {
+  const list = [];
+  let moving = true;
+  try { moving = game.settings.get("core", "lightAnimation") !== false; } catch { /* Foundry's default */ }
+  for (const source of canvas?.ready ? canvas.effects?.lightSources ?? [] : []) {
+    try {
+      const look = electricLookOf(source?.data?.animation?.type);
+      if (!moving && source?.active && lightLookOf(source.data?.animation?.type)) stillLook(source);
+      if (!look || !source.active) continue;
+      if (!moving) stillElectric(source);
+      const object = source.object, doc = object?.document, carried = doc?.documentName === "Token", own = doc?.flags?.[ID] ?? {};
+      if (!doc || doc.hidden || (canvas.level && !carried && doc.includedInLevel?.(canvas.level) === false)) continue;
+      const { x, y, color, rotation } = source.data, elevation = Number(doc.elevation) || 0, grid = canvas.grid.size;
+      let visible = carried ? object.visible === true : true;
+      if (!carried) try { visible = canvas.visibility?.testVisibility?.({ x, y, elevation }, { tolerance: grid * 0.1, object }) !== false; } catch { /* shown */ }
+      if (visible && flameCovered(`electric:${source.sourceId}`, { x, y }, elevation)) visible = false;
+      list.push({ key: source.sourceId, look, source, color, visible, grid, scale: flameScaleOf(own.flameSize), turn: ((Number(rotation) || 0) * Math.PI) / 180, intensity: source.data.animation.intensity,
+        lamp: !carried && own.flame !== false && own.flame !== "false", sparks: own.sparks !== false && own.sparks !== "false" && qualityRank(localQuality()) >= 2 });
+    } catch { /* a light mid-change */ }
+  }
+  electricLamps.sync(list);
+};
+Hooks.on("canvasTearDown", () => { electricLamps.clear(); });
 const heldTorches = createHeldTorches({ PIXI: globalThis.PIXI, root: torchLightRootOf, grid: () => canvas?.grid?.size ?? 100 });
 const torchLean = new Map();
 // The torch's light comes from its flame, not the creature's middle: Foundry builds a token's light at its centre
@@ -16114,7 +16227,7 @@ Hooks.once("init", () => {
   });
   registerSetting("effectLightAnimation", {
     name: "Flickering and flashing effect lights",
-    hint: "Turn off to see effect lights as a steady glow, without flicker or strobe.",
+    hint: "Turn off to see effect lights as a steady glow, without flicker or strobe. Also holds Animater's electric lights steady (failing tube, alarm strobe, neon sign, sparking lamp) and slows its other light looks to a quarter of their pace.",
     scope: "client", config: true, type: Boolean, default: true,
   });
   // Lights are planned by the client that plays the effect (the world switches) and drawn by each client: this one
@@ -16262,6 +16375,8 @@ Hooks.once("init", () => {
   skyPair("caveLava", "caveLavaLocal", "Lava", "Where a region is marked as lava (the region's right-click panel → Lava), a black crust drifts in plates over molten rock glowing up through the cracks; bubbles burst, the rock around is lit orange, and the air shimmers over it (with Heat shimmer).");
   skyPair("lightFlames", "lightFlamesLocal", "Flames on fire lights", "A light animated as a torch, flame or fire burns with a real flame where it stands (the held torch's own fire), flickering, leaning with the draft; for maps whose torches and braziers are drawn without fire. Light configuration → Animater → Flame turns it off for one light, or on for any light.");
   skyPair("caveSkylight", "caveSkylightLocal", "Light through openings to the sky", "In an underground scene, where a region is marked as open to the sky (the region's right-click panel → Air → Open to the sky: a hole in the ceiling, a shaft, a cave mouth), daylight falls in as a pool on the floor with a faint shaft of light and dust turning in it, away from the sun and longer when it is low; golden at dawn and dusk, silver moonlight at night. Nowhere else underground does the sun or moon reach.");
+  registerSetting("lightReactions", { name: "Lights react to creatures", hint: "Some of Animater's light looks answer who is near: torches catch as a character walks in, a rune circle wakes underfoot. Each light chooses who (Light configuration → Animater → Reacts to); none does until asked. Off: no light reacts to a creature; \"When I say\" still works.", scope: "world", config: true, type: Boolean, default: true });
+  registerSetting("lightReactionsLocal", { name: "Lights react to creatures on my screen", hint: "Turn off to never see a light react to a creature on this screen (the world setting decides for everyone).", scope: "client", config: true, type: Boolean, default: true });
   skyPair("caveWebs", "caveWebsLocal", "Cobwebs", "Where a region is marked as cobwebs (the region's right-click panel → Cave, or Air → Room dressing for any other region), dusty, torn webs hang in the corners of its walls and stir in the draft; now and then a spider lowers itself on a thread and climbs back.");
   skyPair("caveEyes", "caveEyesLocal", "Eyes in the dark", "In an underground scene, now and then a pair of eyes glints back from the dark at the edge of the view, blinks, and is gone when a light or a creature comes near.");
   screenOnly("wildlifeLocal", "Birds, rabbits and fish", "Hawks, crows, songbirds, rabbits, fish, ducks, herons, gulls, frogs, deer, foxes, butterflies and dragonflies, and at night an owl and bats. Only on scenes with Outdoor life on, out of doors on grass, dirt, sand, mud or snow, and in water. Each scene sets how many in its Animals panel, and regions can keep them out.");
@@ -17248,6 +17363,9 @@ Hooks.on("renderSceneConfig", (app, html) => {
     add(sceneRowHTML({ key: "fireView", label: "Fire lights are seen", control: sceneSelect("fireView", str("fireView"), [["", `World setting (${worldView})`], ["above", "From above here"], ["side", "From the side here"]]),
       hint: "How the flames on this map's fires are drawn.",
       tip: "This scene's say over \"Fire lights are seen\". From above: a fire is seen from straight overhead, as a map drawn from above shows it: curling flame over glowing coals. From the side: flame tongues stand up on it, for a map drawn at an angle. Held torches are always seen from the side." })); }
+  add(sceneRowHTML({ key: "electricLights", label: "Lights here are electric", control: `<input type="checkbox" name="flags.${ID}.electricLights"${flags.electricLights === true ? " checked" : ""}>`,
+    hint: "For a spaceship or a modern map: a flickering light is a lamp, not a fire.",
+    tip: "Foundry's Torch and Flickering Light animations count as fires, with a flame, smoke, sparks, heat haze, crackle and, underground, moths and soot. Tick this and the lights on this map keep their flicker and none of that. A light whose Fire you choose (Light configuration → Animater → Fire: a campfire, a brazier) still burns, and so do torches creatures carry." }));
 
   // Arriving here
   add(sceneRowHTML({ key: "arrival", label: "Arrival", control: sceneSelect("arrival", str("arrival"), [["", `World setting (${worldChoice("sceneArrival", ARRIVALS) || "none"})`], ...Object.entries(ARRIVALS)]),
@@ -17578,23 +17696,33 @@ Hooks.on("renderAmbientLightConfig", (app, html) => {
     return buttons(name, label, [["", "Auto", auto], ["true", "On", "This light, always"], ["false", "Off", "Never on this light"]], v, tip);
   };
   const set = document.createElement("fieldset");
-  const kinds = [["", "Auto", "One flame"], ["torch", "Torch", "Torch or candle: one flame"], ["lantern", "Lantern", "Lantern: one flame, and a quieter sound"], ["brazier", "Brazier", "Brazier or fire bowl: a bed of flames"], ["bonfire", "Campfire", "Campfire or bonfire: a big bed of flames"], ["pot", "Cooking pot", "Cooking pot: a bed of flames under it, bubbling"]];
+  const kinds = [["", "Auto", "One flame"], ["torch", "Torch", "Torch or candle: one flame"], ["lantern", "Lantern", "Lantern: one flame, and a quieter sound"], ["brazier", "Brazier", "Brazier or fire bowl: a bed of flames"], ["bonfire", "Campfire", "Campfire or bonfire: a big bed of flames"], ["pot", "Cooking pot", "Cooking pot: a bed of flames under it, bubbling"], ["electric", "Electric", "Electric or magical: no fire, however it flickers. No flame, smoke, sparks, heat haze, moths, soot or crackle, unless one is set to On below"]];
   // Flame size a slider (flameScaleOf): an old scene's fixed sizes ("0.4" … "2") show where they were.
   const sizeNow = flameScaleOf(flags.flameSize);
+  const walk = walkOf(flags), lightLevel = reactsToOf(flags.reactsTo);
+  const reacts = { "": "Its ordinary self, whoever is near", pc: "Player characters", all: "Any creature. Monsters and NPCs only where the viewer can see them, so it never gives away an ambush", gm: "Dark until you click the button on the light (only you see it). Click again to put it out" };
   set.innerHTML = `<legend>Animater</legend>
-    ${autoOnOff("flame", "Flame", "A flame burning where this light stands (\"Flames on fire lights\"). Off where the map already draws its fire.")}
+    <div data-light-reacts style="display:contents">${buttons("reactsTo", "Reacts to", Object.entries(REACTS_TO).map(([k, l]) => [k, l, reacts[k]]), lightLevel, "Who sets this light off as they come near. Only what is seen: no damage, no rules. The world's switch: Animater settings, Lights react to creatures.")}</div>
+    <div data-light-walk style="display:contents">
+      <div class="form-group animater-light-pick"><label data-tooltip="${esc("How far apart its two sides stand, in squares. The light's reach sets how long it is, and its Rotation which way it runs.")}">Walk width</label><div class="form-fields"><range-picker name="flags.${ID}.walkWidth" value="${walk.width}" min="${WALK.width.min}" max="${WALK.width.max}" step="0.25"></range-picker></div></div>
+      <div data-light-torches style="display:contents">
+        <div class="form-group animater-light-pick"><label>Pairs of torches</label><div class="form-fields"><range-picker name="flags.${ID}.walkRows" value="${walk.rows}" min="${WALK.rows.min}" max="${WALK.rows.max}" step="1"></range-picker></div></div>
+        ${buttons("walkRing", "Ends in a ring", [["", "Yes", "A ring of eight closes round whoever waits at the end"], ["false", "No", "Torches all the way"]], walk.ring ? "" : "false")}
+      </div>
+    </div>
+    ${autoOnOff("flame", "Flame", "A flame burning where this light stands (\"Flames on fire lights\"). Off where the map already draws its fire. On a failing tube or a neon sign, the lamp itself: Off where the map draws one.")}
     ${buttons("fireKind", "Fire", kinds, kinds.some(([o]) => o === flags.fireKind) ? flags.fireKind : "", "One tongue for a torch or lantern, a bed of them across a brazier's bowl, a campfire or under a cooking pot. Each kind has its own sound.")}
-    <div class="form-group animater-light-pick"><label data-tooltip="${esc("Bigger or smaller than its light makes it, to fit the sconce or bowl the map draws: 1 as its light, 0.4 a candle, 4 (400%) a great ring of fire.")}">Flame size</label><div class="form-fields"><range-picker name="flags.${ID}.flameSize" value="${sizeNow}" min="${FLAME_SCALE.min}" max="${FLAME_SCALE.max}" step="${FLAME_SCALE.step}"></range-picker></div></div>
+    <div class="form-group animater-light-pick"><label data-tooltip="${esc("Bigger or smaller than its light makes it, to fit the sconce or bowl the map draws: 1 as its light, 0.4 a candle, 4 (400%) a great ring of fire. Also how long a failing tube or neon sign is, and how far a sparking lamp throws.")}">Flame size</label><div class="form-fields"><range-picker name="flags.${ID}.flameSize" value="${sizeNow}" min="${FLAME_SCALE.min}" max="${FLAME_SCALE.max}" step="${FLAME_SCALE.step}"></range-picker></div></div>
     ${autoOnOff("moths", "Moths", "Moths loop round it (\"Moths and crawlers\"). Auto: every fire light in an underground scene; On: this light, on any map.", "Fire lights underground")}
     ${autoOnOff("soot", "Soot", "The wall behind it blackened (\"Soot over torches\"). Auto: a fire light against a wall in an underground scene; On: any light against a wall, anywhere.", "Fire lights underground, against a wall")}
     ${autoOnOff("smoke", "Smoke", "Smoke rising from this light.")}
     ${autoOnOff("heatHaze", "Heat haze", "The air shimmering over this light (\"Heat haze over fires\").")}
-    ${autoOnOff("sparks", "Sparks", "Sparks and embers rising from this light (\"Sparks from fires\").")}
+    ${autoOnOff("sparks", "Sparks", "Sparks and embers rising from this light (\"Sparks from fires\"). Off on a sparking lamp: it flashes but throws none.")}
     ${autoOnOff("fireSound", "Sound", "This fire heard close by (\"Fire sounds\"): crackling, or a pot bubbling, by its Fire kind.")}
     ${autoOnOff("chimney", "Chimney smoke", "A hearth in a room smokes from the roof above it while the roof is drawn (Auto). On: always smokes above the roofs (a forge). Off: never.", "A hearth in a room")}
     ${buttons("smokeColor", "Smoke colour", Object.entries(SMOKE_COLOURS).map(([key, c]) => [key, c.name, c.about]), SMOKE_COLOURS[flags.smokeColor] ? flags.smokeColor : "", "What this fire's smoke is made of. It colours both the smoke in the room and the plume out of its chimney, which is the paler of the two.")}
     ${smokeLightFieldHTML({ on: flags[SMOKE_LIGHT_FLAG] === true })}
-    <p class="hint">Auto follows the light's animation: a torch, flame, fire, candle or flicker light is a fire. Each switch is its own: turning Heat haze off leaves the flame, smoke and sparks. Hover a name or a button for more.</p>`;
+    <p class="hint">Auto follows the light's animation: a torch, flame, fire, candle or flicker light is a fire, unless Fire is Electric or the scene's lights are ("Lights here are electric" in the scene's Animater tab). Each switch is its own: turning Heat haze off leaves the flame, smoke and sparks. Hover a name or a button for more.</p>`;
   // A click sets the hidden field and tells the form, so Foundry's live preview of the light follows.
   set.addEventListener("click", (event) => {
     const button = event.target.closest?.("button[data-seg]"); if (!button) return;
@@ -17605,6 +17733,11 @@ Hooks.on("renderAmbientLightConfig", (app, html) => {
   });
   const tab = root.querySelector('.tab[data-tab="animation"]') ?? root.querySelector(".tab.active") ?? root.querySelector("form, .window-content") ?? root;
   tab.append(set);
+  // Reacts to, and the walk's own fields, only with a look that has them.
+  const type = root.querySelector('[name="config.animation.type"]'), show = (part, on) => { const el = set.querySelector(`[data-light-${part}]`); if (el) el.style.display = on ? "contents" : "none"; };
+  const fit = () => { const v = type?.value; show("reacts", reactsLight(v)); show("walk", walksLight(v)); show("torches", lightLookOf(v) === "torches"); };
+  type?.addEventListener("change", fit); fit();
+  addLightLookButton(root, () => browseLightLooks(app));
 });
 // Tile configuration: what this tile does with the sun ("Light through trees", "Roof shadows"): a tree's leaves let it
 // through in flecks, a roof casts a building's shadow and lets it in only through its holes. Auto goes by the tile's
@@ -17674,6 +17807,8 @@ Hooks.on("renderTileConfig", (app, html) => {
 
 // Token configuration fields go on both a placed token's sheet and its actor's prototype token.
 const onTokenConfig =(fn) => { Hooks.on("renderTokenConfig", fn); Hooks.on("renderPrototypeTokenConfig", fn); };
+// Token configuration → Light → Animation Type: Browse, as a placed light has.
+onTokenConfig((app, html) => addLightLookButton(html instanceof HTMLElement ? html : html?.[0], () => browseLightLooks(app)));
 // Token configuration: where breath vapor leaves this token's art (portrait art, top-down art turned to face, or an
 // edge where the head is drawn).
 onTokenConfig((app, html) => {

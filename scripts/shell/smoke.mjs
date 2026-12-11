@@ -22,7 +22,7 @@ import { wallBetween } from "../engines/props/fire-rounds.mjs";
 import { SMOKE_LIGHT_FLAG } from "../ui/prop-config.mjs";
 import { indoorPolygonsOf } from "../engines/regions/image-plane.mjs";
 import { sceneOpenings, createSmokeAir } from "../engines/motion/indoor-air.mjs";
-import { isFireLight } from "../engines/distortion/fire-haze.mjs";
+import { isFireLight, fireFlagsOf } from "../engines/distortion/fire-haze.mjs";
 import { breathes } from "../engines/motion/idle-life.mjs";
 import { viewedRegions } from '../core/viewed-regions.mjs';
 import { undergroundOf } from '../core/underground.mjs';
@@ -51,7 +51,7 @@ export function createSmoke(ctx) {
   // smoke" on. Off by default, so a lit hearth or brazier does not fog the inn. Each keeps its levels, so a light on
   // the cellar floor records its smoke there and not on whatever floor the scene opens on.
   const smokeLightsOf = (scene) => (scene?.lights?.contents ?? [])
-    .filter((d) => d.hidden !== true && d.flags?.[ID]?.[SMOKE_LIGHT_FLAG] === true && isFireLight(d.config ?? {}))
+    .filter((d) => d.hidden !== true && d.flags?.[ID]?.[SMOKE_LIGHT_FLAG] === true && isFireLight(d.config ?? {}, fireFlagsOf(d.flags?.[ID], scene.flags?.[ID])))
     .map((d) => ({ x: d.x, y: d.y, smokes: true, levels: [...(d.levels ?? [])] }));
   // Whether a token in the smoke is concealed: only through pf2e-visioner's own region behaviour, and only when that
   // behaviour type is really registered. Installed is not enough.

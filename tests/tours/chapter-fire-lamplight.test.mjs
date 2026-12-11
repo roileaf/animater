@@ -11,7 +11,7 @@ const keyOf = (s) => s.field ?? s.row;
 const FLAMES = '.application:has(select[name="fireKind"])';
 const TOOL = '[data-tool="animaterFlames"]';
 
-const VALUES = { lightFlames: true, lightFlamesLocal: true, lightFlamesView: 'above', windFlames: true, windFlamesLocal: true, toolFlames: true, windowLight: true, windowLightLocal: true, windowGlow: true, windowGlowLocal: true, quality: 'balanced' };
+const VALUES = { lightReactions: true, lightReactionsLocal: true, lightFlames: true, lightFlamesLocal: true, lightFlamesView: 'above', windFlames: true, windFlamesLocal: true, toolFlames: true, windowLight: true, windowLightLocal: true, windowGlow: true, windowGlowLocal: true, quality: 'balanced' };
 
 // The fake world, with what this chapter opens: a sheet on every light and wall made on the practice scene, the
 // lighting controls with the Flames button, and the Flames dialog, which on Apply sets what was chosen on every light of
@@ -87,11 +87,11 @@ function fireWorld({ values = {} } = {}) {
 test('the fire chapter claims and covers every claimed Light row and extra in order', () => {
   const chapter = chapterById('fire-lamplight');
   assert.equal(chapter.steps, FIRE_LAMPLIGHT_STEPS);
-  assert.deepEqual([...chapter.claims.rows], ['lightFlames', 'windFlames']);
+  assert.deepEqual([...chapter.claims.rows], ['lightFlames', 'lightReactions', 'windFlames']);
   assert.deepEqual([...chapter.claims.tools], ['toolFlames']);
   assert.deepEqual([...chapter.claims.surfaces], ['light.flames', 'wall.window', 'panel.flames']);
   assert.deepEqual(OPTIONS().map((s) => [s.row, s.field]), expectedOptions(chapter.claims.rows), 'one option step per row and extra, in the settings window order');
-  assert.deepEqual(FIRE_LAMPLIGHT_STEPS.map((s) => s.kind), ['show', 'setup', 'setup', 'setup', 'option', 'option', 'option']);
+  assert.deepEqual(FIRE_LAMPLIGHT_STEPS.map((s) => s.kind), ['show', 'setup', 'setup', 'setup', 'option', 'option', 'option', 'option']);
   for (const s of FIRE_LAMPLIGHT_STEPS) assert.equal(typeof s.show, 'function');
   assert.ok(Object.isFrozen(FIRE_LAMPLIGHT_STEPS) && FIRE_LAMPLIGHT_STEPS.every(Object.isFrozen));
 });
@@ -137,7 +137,7 @@ test('pieces are made once across two runs', async () => {
     await runTwice(FIRE_LAMPLIGHT_STEPS, w.hand, w.ctx);
     await runTwice(FIRE_LAMPLIGHT_STEPS, w.hand, w.ctx);
     const count = (type) => w.made.filter(([t]) => t === type).length;
-    assert.equal(count('AmbientLight'), 4, 'the torch, brazier, campfire and lamp, once');
+    assert.equal(w.made.filter(([t, d]) => t === 'AmbientLight' && d?.flags?.animater?.tourPiece !== 'walk').length, 4, 'the torch, brazier, campfire and lamp, once');
     assert.equal(count('Wall'), w.walls('house').length, 'the house walls made once');
     for (const [tag, x, y, type] of [['torch', 1000, 600, 'torch'], ['brazier', 1300, 1000, 'fire'], ['campfire', 1700, 1100, 'fire']]) {
       const l = w.light(tag);
@@ -286,7 +286,7 @@ test('the Flames dialog is moved to the right edge, and every step frames what i
       await step.show(w.hand, w.ctx);
       assert.ok(pans.length >= 2, `${keyOf(step)}: framed beside the settings and again after the stage`);
       const { y } = pans.at(-1);
-      assert.ok(y >= 600 && y <= 1100, `${keyOf(step)}: on the fires`);
+      assert.ok(step.row === 'lightReactions' ? y >= 1100 && y <= 1500 : y >= 600 && y <= 1100, `${keyOf(step)}: on the fires, or the torch walk (${y})`);
     }
     // The show frames the fires and the house, and the hand waits over them.
     w.did.length = 0;

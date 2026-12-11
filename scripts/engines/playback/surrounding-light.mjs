@@ -2,6 +2,9 @@
 // a torch, a brazier, a glowing spell (Animater's effect lights are real Foundry lights too) — takes on the light's
 // colour and catches a rim of it on the side that faces it. Strongest in the dark; nothing in full daylight.
 
+import { electricLookOf } from '../lighting/electric-looks.mjs';
+import { lightLookOf } from '../lighting/light-looks.mjs';
+
 const rgb = (c) => [(c >> 16) & 255, (c >> 8) & 255, c & 255];
 const hex = ([r, g, b]) => (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b);
 // A warm torch when the light gives no colour of its own.
@@ -27,6 +30,9 @@ export function lightShine(l, d, reach = Number(l.radius) || 0) {
 // is the light source's animation state ({ intensity, time }), `uniforms` its illumination shader's: a torch, flame or
 // siren flickers by Foundry's own brightnessPulse (0.55 to 1, past it for a fierce torch), a pulse swells and ebbs by its wave.
 export function lightFlicker(type, animation = {}, uniforms = {}) {
+  // An electric look (lighting/electric-looks.mjs): as bright as its own timing left it, dark between flashes.
+  if (electricLookOf(type)) return animation.electric?.level ?? 1;
+  if (lightLookOf(type)) return animation.look?.level ?? 1;
   if (type === 'pulse') {
     const i = (10 - (Number(animation.intensity) || 5)) * 0.1, w = 0.5 * (Math.cos((Number(animation.time) || 0) * 2.5) + 1);
     return 1 - 0.5 * (1 - i) * (1 - w);
@@ -42,7 +48,7 @@ export function lightFlicker(type, animation = {}, uniforms = {}) {
 export function lightDance(type, animation = {}, uniforms = {}) {
   const brightness = lightFlicker(type, animation, uniforms);
   if (brightness === null) return null;
-  if (type === 'pulse') return { brightness, sway: 0 };
+  if (type === 'pulse' || electricLookOf(type) || lightLookOf(type)) return { brightness, sway: 0 };
   const time = Number(animation.time) || 0, amount = Math.min(1, (Number(animation.intensity) || 5) / 5);
   return { brightness, sway: amount * (0.6 * Math.sin(time * 2.3) + 0.4 * Math.sin(time * 5.9 + 1.3)) };
 }

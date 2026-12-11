@@ -278,7 +278,7 @@ export function createLampAir({ PIXI, root, render, smokeRoot = null }) {
       mesh.visible = !!was?.visible;
       root().addChild(mesh);
       // The smoke: where the fires' smoke fills (their reach, a little further, walls and all).
-      const fires = lights.filter((l) => l.fire);
+      const fires = hazeFires(lights);
       if (smokeRoot && fires.length) {
         // A torch on a wall lights both sides of it, but smokes only its own (Light: smokeShape).
         smokeMask = reach(fires.map((l) => (l.smokeShape ? { ...l, shape: l.smokeShape } : l)), 1.15);
@@ -330,6 +330,8 @@ export function createLampAir({ PIXI, root, render, smokeRoot = null }) {
   };
 }
 
+// The fires whose smoke gathers in the room (pure): not one whose own Smoke is Off (`smokes` false).
+export const hazeFires = (lights = []) => lights.filter((l) => l.fire && l.smokes !== false);
 // How high the fires' smoke and moths are drawn (pure): the highest fire light's elevation, never below the floor
 // shown (`base`). A fire on a 10 ft walkway smokes over the walkway's tile, not under it. Lamps that are not fires,
 // and creatures' own lights, do not lift it.

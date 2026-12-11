@@ -130,7 +130,7 @@ export const CHAPTERS = Object.freeze([
     surfaces: ["menu.sun", "scene.sun", "tile.sunlight", "wall.shadow"],
   }, SUN_SHADOWS_STEPS),
   chapter("fire-lamplight", "map", "Fire and lamplight", "fa-solid fa-fire-flame-curved", 4, {
-    rows: ["lightFlames", "windFlames"], tools: ["toolFlames"], surfaces: ["light.flames", "wall.window", "panel.flames"],
+    rows: ["lightFlames", "lightReactions", "windFlames"], tools: ["toolFlames"], surfaces: ["light.flames", "wall.window", "panel.flames"],
   }, FIRE_LAMPLIGHT_STEPS),
   chapter("weather", "map", "Weather and seasons", "fa-solid fa-cloud-sun-rain", 6, {
     rows: ["weatherOnMap", "weatherClouds", "weatherLight", "lightningFlashes", "weatherSounds", "localGusts", "treeSway", "fallingLeaves", "morningMist", "wetGround", "snowCover",
