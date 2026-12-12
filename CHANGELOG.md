@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.24.1
+
+- **A torch walk of one pair, to fit sconces the map draws.** Pairs of torches in a torch walk's settings now goes down to 1: the pair stands either side of the light, with no ring at the end. Fit to sconces, under it, asks you to click the two sconces on the map, then moves the light between them and turns and widens it so its torches stand in them. With more pairs, the first pair lands on the sconces and the rest run on down the walk. Walk width now moves in hundredths of a square, down to half a square.
+
 ## 4.24.0
 
 - **31 new looks for lights.** In a light's Animation Type list, under two Animater headings. Fantasy has a torch walk, candles, a rune circle, a portal, fairy lights, watching eyes and more; sci-fi and modern has a scanner, a force dome, runway lights, a failing tube, a neon sign and more. Each follows the light's own colour, reach, speed and intensity, and they work on token lights too.
