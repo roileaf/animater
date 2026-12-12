@@ -38,6 +38,14 @@ export const ABOUT = Object.freeze({
   ball: 'Spots of colour turning round the room.',
   tube: 'A long tube that stutters, drops out and strikes again.',
   strobe: 'Two hard flashes, then dark.',
+  tendrils: 'Dark arms creeping out over the floor, feeling about and drawing back.',
+  eclipse: 'A black disc with a burning ring round its rim, in deep shade.',
+  rot: 'Dark veins cracking across the ground, swelling and drawing in.',
+  rift: 'A ragged tear with far stars inside it. Rotation turns it.',
+  ink: 'Clouds of dark curling and folding into each other.',
+  darkEyes: 'Pitch black, with eyes opening, looking about and blinking.',
+  swarm: 'A dim cloud with bats wheeling inside it. Intensity sets how many.',
+  blackout: 'The power stutters off, stays dark a while, and flickers back.',
   neon: 'A sign along a wall, with one letter working loose.',
   sparking: 'Nearly dead, then it snaps and throws sparks.',
 });
@@ -46,15 +54,15 @@ export const aboutLook = (look, heeds = true) => (heeds || !LOOK_TILES.find((i) 
 const tileOf = (type) => LOOK_TILES.find((i) => i.type === type) ?? null;
 
 // The looks a search finds (pure): every word in its name or what is said of it, of one kind or all.
-export function findLooks(text = '', kind = '', heeds = true) {
+export function findLooks(text = '', kind = '', heeds = true, dark = false) {
   const words = String(text).toLowerCase().split(/\s+/).filter(Boolean);
-  return LOOK_TILES.filter((i) => (!kind || i.kind === kind) && words.every((w) => `${i.label} ${aboutLook(i.look, heeds)}`.toLowerCase().includes(w)));
+  return LOOK_TILES.filter((i) => i.dark === dark && (!kind || i.kind === kind) && words.every((w) => `${i.label} ${aboutLook(i.look, heeds)}`.toLowerCase().includes(w)));
 }
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const tileHTML = (i, chosen, heeds) => `<button type="button" class="an-look-tile" data-look-type="${i.type}" aria-pressed="${i.type === chosen}"><canvas width="264" height="198"></canvas>${i.reacts && heeds ? '<i class="fa-solid fa-shoe-prints" role="img" aria-label="Can react to creatures" data-tooltip="Can react to creatures"></i>' : ''}<span>${esc(i.label)}</span></button>`;
-export function gridHTML({ text = '', kind = '', chosen = '', heeds = true } = {}) {
-  const found = findLooks(text, kind, heeds);
+export function gridHTML({ text = '', kind = '', chosen = '', heeds = true, dark = false } = {}) {
+  const found = findLooks(text, kind, heeds, dark);
   if (!found.length) return '<p class="an-look-none">No look matches that.</p>';
   return [['fantasy', 'Fantasy'], ['sci', 'Sci-fi and modern']].map(([k, title]) => {
     const own = found.filter((i) => i.kind === k);
@@ -62,17 +70,18 @@ export function gridHTML({ text = '', kind = '', chosen = '', heeds = true } = {
   }).join('');
 }
 const aboutHTML = (type, heeds) => { const i = tileOf(type); return i ? `<b>${esc(i.label)}</b><span>${esc(aboutLook(i.look, heeds))}</span>` : "<b>None of Animater's looks yet</b><span>Point at one to see it move. Click it to try it on your light.</span>"; };
-const bodyHTML = (type, heeds) => `<div class="an-looks">
+const bodyHTML = (type, heeds, dark) => `<div class="an-looks">
     <div class="an-look-find"><input type="search" data-look-search placeholder="Search" aria-label="Search looks"><div class="an-look-kinds" role="group" aria-label="Kind">${[['', 'All'], ['fantasy', 'Fantasy'], ['sci', 'Sci-fi']].map(([k, l]) => `<button type="button" data-look-kind="${k}" aria-pressed="${k === ''}">${l}</button>`).join('')}</div></div>
-    <div class="an-look-grid">${gridHTML({ chosen: type, heeds })}</div>
+    <div class="an-look-grid">${gridHTML({ chosen: type, heeds, dark })}</div>
     <footer class="an-look-foot"><p aria-live="polite">${aboutHTML(type, heeds)}</p><button type="button" data-look-cancel>Cancel</button><button type="button" class="an-look-use" data-look-use${tileOf(type) ? '' : ' disabled'}>Use it</button></footer>
   </div>`;
 
 // Where a window keeps its light's fields: a placed light's under "config", a token's under "light".
 const fieldsOf = (root) => (root?.querySelector?.('[name="light.animation.type"]') ? 'light' : 'config');
 const typeField = (root) => root?.querySelector?.(`[name="${fieldsOf(root)}.animation.type"]`) ?? null;
-// Whether its list has Animater's looks: a light turned into darkness has another.
+// Whether its list has Animater's looks, and whether they are darkness looks: a light turned into darkness has another list.
 const hasLooks = (field) => [...(field?.options ?? [])].some((o) => tileOf(o.value));
+const darkList = (field) => [...(field?.options ?? [])].some((o) => tileOf(o.value)?.dark);
 // What the light's window says of its light now (its fields, saved or not), falling back to the light as it is kept.
 // `at`: where a token's light stands, { x, y, extra } px, `extra` how far from its middle its reach is counted.
 export function readLight(root, doc, at = null) {
@@ -94,10 +103,11 @@ function pickerWindow(ApplicationV2) {
       id: `${ID}-light-looks`, classes: ['animater', 'animater-light-looks'],
       window: { title: 'Light looks', icon: 'fa-solid fa-lightbulb', resizable: true }, position: { width: 490, height: 640 },
     };
-    constructor(light, asks, options) { super(options); this.light = light; this.asks = asks; this.heeds = asks.heeds !== false; this.before = this.read().type; this.kind = ''; this.text = ''; this.queue = []; }
+    constructor(light, asks, options) { super(options); this.light = light; this.asks = asks; this.dark = darkList(typeField(light.element)); this.heeds = asks.heeds !== false && !this.dark; this.before = this.read().type; this.kind = ''; this.text = ''; this.queue = []; }
+    get title() { return this.dark ? 'Darkness looks' : 'Light looks'; }
     // The light's own window may draw itself again (Reset): its fields are looked up each time.
     read() { return readLight(this.light.element, this.light.document ?? this.light.token, this.asks.at?.()); }
-    async _renderHTML() { return bodyHTML(this.read().type, this.heeds); }
+    async _renderHTML() { return bodyHTML(this.read().type, this.heeds, this.dark); }
     _replaceHTML(html, content) { content.innerHTML = html; }
     _onRender(context, options) {
       super._onRender?.(context, options);
@@ -129,7 +139,7 @@ function pickerWindow(ApplicationV2) {
       root.querySelector('[data-look-search]')?.focus({ preventScroll: true });
       this.redraw(); this.last = performance.now(); this.frame = requestAnimationFrame((now) => this.tick(now));
     }
-    list() { this.over = null; this.element.querySelector('.an-look-grid').innerHTML = gridHTML({ text: this.text, kind: this.kind, chosen: this.read().type, heeds: this.heeds }); this.redraw(); }
+    list() { this.over = null; this.element.querySelector('.an-look-grid').innerHTML = gridHTML({ text: this.text, kind: this.kind, chosen: this.read().type, heeds: this.heeds, dark: this.dark }); this.redraw(); }
     redraw() { this.queue = [...this.element.querySelectorAll('.an-look-tile')]; }
     point(tile) {
       if (this.over?.tile === (tile ?? undefined)) return;
@@ -153,7 +163,7 @@ function pickerWindow(ApplicationV2) {
     look(now) {
       if (now - (this.lookedAt ?? -1e9) < 250) return;
       this.lookedAt = now;
-      const field = typeField(this.light.element); if (field && !hasLooks(field)) { this.kept = true; void this.close(); return; }   // it is darkness now
+      const field = typeField(this.light.element); if (field && (!hasLooks(field) || darkList(field) !== this.dark)) { this.kept = true; void this.close(); return; }   // turned into darkness, or back
       const l = this.read(), { key, ...view } = this.asks.view(l);
       if (l.type !== this.shown) this.mark(l.type);
       if (key === this.viewed) return;

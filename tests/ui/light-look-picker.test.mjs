@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LIGHT_LOOKS } from '../../scripts/engines/lighting/light-looks.mjs';
 import { ELECTRIC_LOOKS, electricAt } from '../../scripts/engines/lighting/electric-looks.mjs';
+import { DARK_LOOKS } from '../../scripts/engines/lighting/darkness-looks.mjs';
 import { LOOK_TILES, STILL_AT, stroll, tileReach, tileSpan, tileShader, createLookTiles } from '../../scripts/engines/lighting/light-look-tiles.mjs';
 import { ABOUT, findLooks, gridHTML, readLight, lookView, besideWindow, aboutLook, addLightLookButton } from '../../scripts/ui/light-look-picker.mjs';
 
@@ -10,7 +11,7 @@ const main = readFileSync(new URL('../../scripts/main.mjs', import.meta.url), 'u
 const form = (fields) => ({ querySelector: (q) => { const name = q.match(/name="(.+)"/)?.[1]; return name in fields ? { value: fields[name] } : null; } });
 
 test('every look has a tile, a word said of it and a shader', () => {
-  assert.deepEqual(LOOK_TILES.map((i) => i.type).sort(), [...Object.keys(LIGHT_LOOKS), ...Object.keys(ELECTRIC_LOOKS)].sort());
+  assert.deepEqual(LOOK_TILES.map((i) => i.type).sort(), [...Object.keys(LIGHT_LOOKS), ...Object.keys(ELECTRIC_LOOKS), ...Object.keys(DARK_LOOKS)].sort());
   assert.deepEqual(Object.keys(ABOUT).sort(), LOOK_TILES.map((i) => i.look).sort());
   assert.equal(LOOK_TILES.filter((i) => i.reacts).length, 11);
   for (const i of LOOK_TILES) { assert.ok(Number.isInteger(i.color), i.look); assert.match(tileShader(i), /void look\(/); assert.ok(Number.isFinite(STILL_AT[i.look])); }
@@ -26,6 +27,8 @@ test('search goes by name and description, within one kind or all', () => {
   assert.deepEqual(findLooks('  RUNE circle ').map((i) => i.look), ['rune']);
   assert.ok(findLooks('', 'sci').every((i) => i.kind === 'sci')); assert.equal(findLooks('', 'sci').length + findLooks('', 'fantasy').length, 31);
   assert.deepEqual(findLooks('rune', 'sci'), []);
+  assert.equal(findLooks('', '', true, true).length, 8); assert.ok(findLooks('', '', true, true).every((i) => i.dark)); assert.deepEqual(findLooks('bats', '', true, true).map((i) => i.look), ['swarm']);
+  assert.match(gridHTML({ dark: true }), /Shadow tendrils/); assert.doesNotMatch(gridHTML({ dark: true }), /Rune circle/); assert.doesNotMatch(gridHTML(), /Shadow tendrils/);
   assert.match(gridHTML({ text: 'zzz' }), /No look matches/);
   const html = gridHTML({ chosen: 'animaterRune' });
   assert.equal(html.match(/aria-pressed="true"/g).length, 1); assert.equal(html.match(/fa-shoe-prints/g).length, 11);
@@ -86,12 +89,12 @@ test("a light that never reacts promises nothing", () => {
   for (const { look, reacts } of LOOK_TILES) { const all = aboutLook(look), only = aboutLook(look, false); assert.ok(only.endsWith('.') && only.length > 8, look); assert.equal(only === all, !reacts, look); assert.doesNotMatch(only, /\bcan\b/i, look); }
 });
 
-test('Browse is not offered for darkness, nor where the field is locked', () => {
+test("Browse is offered for Animater's darkness looks, not Foundry's alone, nor where the field is locked", () => {
   globalThis.document = { createElement: () => ({ dataset: {}, addEventListener() {} }) };
   try {
     const offered = (field) => { let put = 0; const root = { querySelector: (q) => (q.includes('light.animation.type') ? { ...field, after() { put++; } } : null) }; addLightLookButton(root, () => {}); return put; };
     const looks = [{ value: '' }, { value: 'torch' }, { value: 'animaterRune' }];
-    assert.equal(offered({ options: looks }), 1); assert.equal(offered({ options: looks, disabled: true }), 0); assert.equal(offered({ options: [{ value: '' }, { value: 'blackHole' }] }), 0);
+    assert.equal(offered({ options: looks }), 1); assert.equal(offered({ options: looks, disabled: true }), 0); assert.equal(offered({ options: [{ value: '' }, { value: 'blackHole' }] }), 0); assert.equal(offered({ options: [{ value: 'hole' }, { value: 'animaterTendrils' }] }), 1);
   } finally { delete globalThis.document; }
 });
 

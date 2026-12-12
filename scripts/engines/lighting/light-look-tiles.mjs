@@ -7,12 +7,16 @@ import { LOOK_HEADER, LOOK_BODIES } from './light-look-shaders.mjs';
 import { ELECTRIC_LOOKS, electricAt } from './electric-looks.mjs';
 import { LIGHT_LOOKS, FANTASY, SQUARE, deepen } from './light-looks.mjs';
 import { REACTIVE, CREATURES, think } from './light-reactions.mjs';
+import { DARK_LOOKS } from './darkness-looks.mjs';
+import { DARK_HEADER, DARK_BODIES } from './darkness-look-shaders.mjs';
 
 const ELECTRIC_COLORS = { tube: 0xdcfff2, strobe: 0xff3018, neon: 0xff2a5c, sparking: 0xb8dbff };
-// Every look there is to pick: { type, look, label, color, kind: 'fantasy' | 'sci', reacts, electric }.
+// Every look there is to pick: { type, look, label, color, kind: 'fantasy' | 'sci', reacts, electric, dark }. `dark`: for
+// a light turned into darkness (lighting/darkness-looks.mjs), which has its own list.
 export const LOOK_TILES = Object.freeze([
-  ...Object.entries(LIGHT_LOOKS).map(([type, e]) => Object.freeze({ type, look: e.look, label: e.label, color: e.color, kind: e.group === FANTASY ? 'fantasy' : 'sci', reacts: REACTIVE.includes(e.look), electric: null })),
-  ...Object.entries(ELECTRIC_LOOKS).map(([type, e]) => Object.freeze({ type, look: e.look, label: e.label, color: ELECTRIC_COLORS[e.look], kind: 'sci', reacts: false, electric: e })),
+  ...Object.entries(LIGHT_LOOKS).map(([type, e]) => Object.freeze({ type, look: e.look, label: e.label, color: e.color, kind: e.group === FANTASY ? 'fantasy' : 'sci', reacts: REACTIVE.includes(e.look), electric: null, dark: false })),
+  ...Object.entries(ELECTRIC_LOOKS).map(([type, e]) => Object.freeze({ type, look: e.look, label: e.label, color: ELECTRIC_COLORS[e.look], kind: 'sci', reacts: false, electric: e, dark: false })),
+  ...Object.entries(DARK_LOOKS).map(([type, e]) => Object.freeze({ type, look: e.look, label: e.label, color: e.color, kind: e.group === FANTASY ? 'fantasy' : 'sci', reacts: false, electric: null, dark: true })),
 ]);
 
 // How far a tile's light reaches, in look pixels (pure): as far as the light's own, but never so far that its picture is
@@ -27,7 +31,8 @@ const litMoment = (look) => {
   for (let t = 60; t < 75; t += 0.04) { const e = electricAt(look, t), v = e.level + (e.burst && e.burst.age > 0.1 && e.burst.age < 0.2 ? 1 : 0); if (v > top) { top = v; best = t; } }
   return best;
 };
-export const STILL_AT = Object.freeze(Object.fromEntries(LOOK_TILES.map((i) => [i.look, i.electric ? litMoment(i.look) : 66])));
+// The blackout's still is a moment its power is out.
+export const STILL_AT = Object.freeze(Object.fromEntries(LOOK_TILES.map((i) => [i.look, i.electric ? litMoment(i.look) : i.look === 'blackout' ? 70 : 66])));
 
 // Somebody walking through the tile of a look that reacts (pure), `t` seconds in: { x, y, face } from the light.
 export function stroll(look, t, R, dir = [0, 1]) {
@@ -80,7 +85,22 @@ const ELECTRIC_BODY = `
     }
   }`;
 const VERTEX = 'attribute vec2 p; varying vec2 uv; void main() { uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5); gl_Position = vec4(p, 0.0, 1.0); }';
-export const tileShader = (item) => `precision highp float;
+// A darkness look over the map as the room is lit (as lighting/darkness-looks.mjs darkens it, before the lighting).
+const darkTile = (item) => `precision highp float;
+  varying vec2 uv;
+  uniform sampler2D uMap;
+  uniform vec2 uSpan;
+  uniform float uRoom;
+  ${LOOK_HEADER}${DARK_HEADER}${DARK_BODIES[item.look]}
+  void main() {
+    vec2 q = (uv - 0.5) * uSpan;
+    float d = length(q), k = 0.0;
+    vec3 map = texture2D(uMap, uv).rgb * min(1.0, uRoom * 2.6), g = vec3(0.0);
+    if (d < R) look(q, q + lkPlace, d, k, g);
+    k = clamp(k, 0.0, 1.0) * min(lkPower, 1.0);
+    gl_FragColor = vec4(map * (1.0 - k) + C * 0.28 * k * (1.0 - k) + max(g, 0.0) * lkPower, 1.0);
+  }`;
+export const tileShader = (item) => item.dark ? darkTile(item) : `precision highp float;
   varying vec2 uv;
   uniform sampler2D uMap;
   uniform vec2 uSpan;

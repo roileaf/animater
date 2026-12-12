@@ -297,6 +297,7 @@ import { REGION_LOOK_FLAG, regionLookWants, syncRegionLooks, natureLook } from "
 import { lightAround, litKey, litPreset, lightDance } from "./engines/playback/surrounding-light.mjs";
 import { installElectricLooks, electricLookOf, stillElectric } from "./engines/lighting/electric-looks.mjs";
 import { createElectricLamps } from "./engines/motion/electric-lamps.mjs";
+import { installDarkLooks } from "./engines/lighting/darkness-looks.mjs";
 import { installLightLooks, lightLookOf, reactsLight, walksLight, stillLook } from "./engines/lighting/light-looks.mjs";
 import { REACTS_TO, reactsToOf, heeding, setsOff, walkOf, WALK } from "./engines/lighting/light-reactions.mjs";
 import { createLightCues } from "./engines/motion/light-cues.mjs";
@@ -10892,6 +10893,11 @@ Hooks.once("init", () => {
       drawable: (program) => drawableNow(canvas?.app?.renderer, program), refresh: () => canvas.perception?.update({ refreshLightSources: true, refreshLighting: true }),
       steady: () => { try { return hotSetting("effectLightAnimation") === false; } catch { return false; } } });
   } catch (error) { console.warn("Animater | light looks are not available", error); }
+  try {
+    installDarkLooks({ list: CONFIG.Canvas.darknessAnimations, shaders: foundry.canvas.rendering.shaders, grid: () => canvas?.grid?.size ?? 100,
+      drawable: (program) => drawableNow(canvas?.app?.renderer, program),
+      steady: () => { try { return hotSetting("effectLightAnimation") === false; } catch { return false; } } });
+  } catch (error) { console.warn("Animater | darkness looks are not available", error); }
 });
 // Who the light looks that react heed (engines/lighting/light-reactions.mjs): the creatures on this floor, gathered once a
 // frame, each light asking for those its own light reaches (never one behind a wall).
