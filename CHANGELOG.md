@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.25.0
+
+- **8 new darkness looks.** For a light with Darkness ticked, the Animation Type list now has Animater's own beside Foundry's four: shadow tendrils, an eclipse, creeping rot, a void rift, ink in water, eyes in the dark, a shadow swarm and a blackout. Each follows the light's colour, reach, speed and intensity, blends into the scene's own darkness, and Browse shows them as pictures of your map.
+
 ## 4.24.1
 
 - **A torch walk of one pair, to fit sconces the map draws.** Pairs of torches in a torch walk's settings now goes down to 1: the pair stands either side of the light, with no ring at the end. Fit to sconces, under it, asks you to click the two sconces on the map, then moves the light between them and turns and widens it so its torches stand in them. With more pairs, the first pair lands on the sconces and the rest run on down the walk. Walk width now moves in hundredths of a square, down to half a square.
