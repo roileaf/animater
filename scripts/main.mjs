@@ -301,6 +301,7 @@ import { installLightLooks, lightLookOf, reactsLight, walksLight, stillLook } fr
 import { REACTS_TO, reactsToOf, heeding, setsOff, walkOf, WALK } from "./engines/lighting/light-reactions.mjs";
 import { createLightCues } from "./engines/motion/light-cues.mjs";
 import { openLightLooks, closeLightLooks, addLightLookButton, lookView, photoOfMap } from "./ui/light-look-picker.mjs";
+import { startTorchPairFit, stopTorchPairFit } from "./ui/torch-pair-fit.mjs";
 import { WINDOW_PATTERN, patternScaleOf, shaftOf, GLAZED, skyWindowOf, duskOf, sunsetTint, eraseRooms, openRooms, wallShadowQuads, wallShadowReach, shadeAcross, createWallShadows, wallSpan, windowShafts, createWindowShafts, windowGlows, createWindowGlow, windowFlashes, visionerDaylight, shaftLitShare, windowsFacing, keepToSight } from "./engines/motion/wall-shadows.mjs";
 import { tileSunlight, tileHeight, tileLeaves, solidShare, leafShare, canopyFall, directSun, createCanopyLight, createTreeSway } from "./engines/motion/canopy-light.mjs";
 import { tileProps, propMiddle, PROP_CHOICE } from "./engines/motion/tile-props.mjs";
@@ -6727,7 +6728,7 @@ const startAnimalAim = (kind, done) => {
   animalAim = { down, key, menu, done };
   window.addEventListener("pointerdown", down, true); window.addEventListener("keydown", key, true); window.addEventListener("contextmenu", menu, true);
 };
-Hooks.on("canvasTearDown", () => { stopAnimalAim(); });
+Hooks.on("canvasTearDown", () => { stopAnimalAim(); stopTorchPairFit(); });
 // The animal HUD (ui/animal-hud.mjs, GM only): right-click an animal for Go here, Follow token, Circle token, Let it go
 // and Remove. An order is kept on the placed animal (animal-orders.mjs); a wild one given an order is put down by hand
 // where it stands, with it, so every screen has it and moves it the same way.
@@ -17704,10 +17705,11 @@ Hooks.on("renderAmbientLightConfig", (app, html) => {
   set.innerHTML = `<legend>Animater</legend>
     <div data-light-reacts style="display:contents">${buttons("reactsTo", "Reacts to", Object.entries(REACTS_TO).map(([k, l]) => [k, l, reacts[k]]), lightLevel, "Who sets this light off as they come near. Only what is seen: no damage, no rules. The world's switch: Animater settings, Lights react to creatures.")}</div>
     <div data-light-walk style="display:contents">
-      <div class="form-group animater-light-pick"><label data-tooltip="${esc("How far apart its two sides stand, in squares. The light's reach sets how long it is, and its Rotation which way it runs.")}">Walk width</label><div class="form-fields"><range-picker name="flags.${ID}.walkWidth" value="${walk.width}" min="${WALK.width.min}" max="${WALK.width.max}" step="0.25"></range-picker></div></div>
+      <div class="form-group animater-light-pick"><label data-tooltip="${esc("How far apart its two sides stand, in squares. The light's reach sets how long it is, and its Rotation which way it runs.")}">Walk width</label><div class="form-fields"><range-picker name="flags.${ID}.walkWidth" value="${walk.width}" min="${WALK.width.min}" max="${WALK.width.max}" step="0.01"></range-picker></div></div>
       <div data-light-torches style="display:contents">
         <div class="form-group animater-light-pick"><label>Pairs of torches</label><div class="form-fields"><range-picker name="flags.${ID}.walkRows" value="${walk.rows}" min="${WALK.rows.min}" max="${WALK.rows.max}" step="1"></range-picker></div></div>
-        ${buttons("walkRing", "Ends in a ring", [["", "Yes", "A ring of eight closes round whoever waits at the end"], ["false", "No", "Torches all the way"]], walk.ring ? "" : "false")}
+        <div data-light-ring style="display:contents">${buttons("walkRing", "Ends in a ring", [["", "Yes", "A ring of eight closes round whoever waits at the end"], ["false", "No", "Torches all the way"]], flags.walkRing === false || flags.walkRing === "false" ? "false" : "")}</div>
+        <div class="form-group animater-light-pick"><label data-tooltip="${esc("For torches the map already draws in sconces: click the two sconces, and this light moves between them, turns and widens so its first pair stands on them. One pair of torches for just the two.")}">Fit to sconces</label><div class="form-fields"><button type="button" data-light-fit><i class="fa-solid fa-crosshairs" inert></i> Click two on the map</button></div></div>
       </div>
     </div>
     ${autoOnOff("flame", "Flame", "A flame burning where this light stands (\"Flames on fire lights\"). Off where the map already draws its fire. On a failing tube or a neon sign, the lamp itself: Off where the map draws one.")}
@@ -17735,8 +17737,11 @@ Hooks.on("renderAmbientLightConfig", (app, html) => {
   tab.append(set);
   // Reacts to, and the walk's own fields, only with a look that has them.
   const type = root.querySelector('[name="config.animation.type"]'), show = (part, on) => { const el = set.querySelector(`[data-light-${part}]`); if (el) el.style.display = on ? "contents" : "none"; };
-  const fit = () => { const v = type?.value; show("reacts", reactsLight(v)); show("walk", walksLight(v)); show("torches", lightLookOf(v) === "torches"); };
-  type?.addEventListener("change", fit); fit();
+  const rows = set.querySelector(`[name="flags.${ID}.walkRows"]`);
+  // One pair never ends in a ring.
+  const fit = () => { const v = type?.value; show("reacts", reactsLight(v)); show("walk", walksLight(v)); show("torches", lightLookOf(v) === "torches"); show("ring", walkOf({ walkRows: rows?.value }).rows > 1); };
+  type?.addEventListener("change", fit); rows?.addEventListener("change", fit); rows?.addEventListener("input", fit); fit();
+  set.querySelector("[data-light-fit]")?.addEventListener("click", () => startTorchPairFit(app, { id: ID, say: (text) => ui.notifications?.warn(text) }));
   addLightLookButton(root, () => browseLightLooks(app));
 });
 // Tile configuration: what this tile does with the sun ("Light through trees", "Roof shadows"): a tree's leaves let it

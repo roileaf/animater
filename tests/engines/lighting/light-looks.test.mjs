@@ -113,7 +113,7 @@ test('the others answer as they were drawn to', () => {
 
 test('a walk reads its light\'s fields, within reason', () => {
   assert.deepEqual(walkOf({}), { rows: 5, width: 2.5, ring: true }); assert.deepEqual(walkOf(undefined), { rows: 5, width: 2.5, ring: true });
-  assert.deepEqual(walkOf({ walkRows: '99', walkWidth: 0, walkRing: 'false' }), { rows: 8, width: 1, ring: false }); assert.equal(walkOf({ walkRows: '', walkWidth: 'x' }).rows, 5);
+  assert.deepEqual(walkOf({ walkRows: '99', walkWidth: 0, walkRing: 'false' }), { rows: 8, width: 0.5, ring: false }); assert.equal(walkOf({ walkRows: '', walkWidth: 'x' }).rows, 5);
 });
 
 test('turned as Foundry turns an angled light, and its colour a little deeper', () => {

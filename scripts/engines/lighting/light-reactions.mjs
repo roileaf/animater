@@ -18,10 +18,30 @@ export function setsOff({ hidden = false, secret = false, pc = false, owned = fa
   return (owned || seen) && (to === 'pc' ? pc : to === 'all');
 }
 
-// A walk (runway, torch walk): how many rows, how far apart its sides, whether it ends in a ring.
-export const WALK = Object.freeze({ rows: { min: 2, max: 8, value: 5 }, width: { min: 1, max: 10, value: 2.5 } });
+// A walk (runway, torch walk): how many rows, how far apart its sides, whether it ends in a ring. A torch walk of one pair
+// stands it across the light's centre, to fit two sconces the map draws, and never ends in a ring.
+export const WALK = Object.freeze({ rows: { min: 1, max: 8, value: 5 }, width: { min: 0.5, max: 10, value: 2.5 } });
 const within = (v, { min, max, value }) => { const n = Number(v); return v !== null && v !== '' && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : value; };
-export const walkOf = (flags = {}) => ({ rows: Math.round(within(flags?.walkRows, WALK.rows)), width: within(flags?.walkWidth, WALK.width), ring: !(flags?.walkRing === false || flags?.walkRing === 'false') });
+export function walkOf(flags = {}) {
+  const rows = Math.round(within(flags?.walkRows, WALK.rows));
+  return { rows, width: within(flags?.walkWidth, WALK.width), ring: rows > 1 && !(flags?.walkRing === false || flags?.walkRing === 'false') };
+}
+
+// Fit to sconces (pure): a light's place, Rotation and Walk width so that its first pair of torches stands on `a` and `b`
+// (map px). `rotation` the way it faced, kept if it can be (else turned round); `rows` its pairs, `reach` its reach in px,
+// `grid` px to a square. A longer walk's first pair stands 0.8 of the walk (0.86 of its reach) behind its centre, so the
+// light goes that far ahead. null for two clicks on one spot; `capped` when they are further apart than the widest walk.
+export function fitPair({ a, b, rotation = 0, rows = 1, reach = 0, grid = 100 }) {
+  const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+  if (!(d >= 1) || !(grid > 0)) return null;
+  // Its pair stands across (-cos, -sin) of its Rotation: that across along a→b.
+  let turn = (Math.atan2(-dy, -dx) * 180) / Math.PI;
+  if (Math.abs((((turn - (Number(rotation) || 0)) % 360) + 540) % 360 - 180) > 90) turn += 180;
+  turn = ((turn % 360) + 360) % 360;
+  const wide = d / grid, width = Math.min(WALK.width.max, Math.max(WALK.width.min, wide));
+  const r = (turn * Math.PI) / 180, ahead = rows > 1 ? 0.8 * 0.86 * Math.max(0, Number(reach) || 0) : 0;
+  return { x: (a.x + b.x) / 2 - Math.sin(r) * ahead, y: (a.y + b.y) / 2 + Math.cos(r) * ahead, rotation: turn, width, capped: wide > WALK.width.max };
+}
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const soft = (a, b, v) => { const x = clamp((v - a) / (b - a)); return x * x * (3 - 2 * x); };
@@ -103,6 +123,8 @@ const MINDS = {
     if (told !== null) { row = told ? n : -2; end = told; s.away = told ? 0 : 9; }
     else {
       for (const c of near) {
+        // One pair: lit whole by anybody within its reach.
+        if (n === 1) { if (c.d < R) row = 1; continue; }
         const v = (c.x * dir[0] + c.y * dir[1]) / L, x = Math.abs(c.y * dir[0] - c.x * dir[1]);
         if (x < half * 1.8 && v < last + 0.4) row = Math.max(row, (v + 0.9) / step + 0.6);
         if (walk.ring && Math.hypot(x, (v - 0.68) * L) < L * 0.52) end = true;

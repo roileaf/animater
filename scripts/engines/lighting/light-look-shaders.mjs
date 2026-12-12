@@ -357,9 +357,9 @@ vec4 fire(vec2 p, float t, float seed){ float r = length(p); vec2 dir = p / max(
   float f = pow(mix(f1, f2, abs(ph * 2. - 1.)), 2.4) * 2.3, edge = .95 + .6 * (fb(dir * 2.3 + vec2(t * .35, -t * .25)) - .5), k = smoothstep(edge, edge * .3, r), I = f * k * 1.15 + .3 * k * k;
   vec3 c = mix(C * .32, C, smoothstep(.12, .5, I)); c = mix(c, mix(C, vec3(1.), .3), smoothstep(.6, 1.05, I)); c = mix(c, mix(C, vec3(1.), .8), smoothstep(1.15, 1.7, I)); return vec4(c, smoothstep(.1, .4, I)); }
 void look(vec2 q, vec2 p, float d, out vec3 m, out vec3 g){
-  float RR = R * .86; vec2 al = vec2(-uDir.y, uDir.x), w = vec2(dot(q, al), dot(q, uDir)); m = vec3(0.); g = vec3(0.); float rag = 1. + (n2(p * .05) - .5) * .4, S = RR * .088, dark = 1., best = 1e5; vec2 bo = vec2(0.); vec4 bf = vec4(0.);
+  float RR = R * .86; vec2 al = vec2(-uDir.y, uDir.x), w = vec2(dot(q, al), dot(q, uDir)); m = vec3(0.); g = vec3(0.); float rag = 1. + (n2(p * .05) - .5) * .4, S = W.x > 1.5 ? RR * .088 : 23.5, dark = 1., best = 1e5; vec2 bo = vec2(0.); vec4 bf = vec4(0.);
   for (int i = 0; i < 24; i++) { float f = float(i), x; vec2 at;
-    if (i < 16) { float row = floor(f / 2.); if (row >= W.x) continue; x = A.x - row; at = vec2((mod(f, 2.) < .5 ? -1. : 1.) * W.y, RR * mix(-.8, W.z > .5 ? .12 : .95, row / (W.x - 1.))); }        // the pairs along the walk
+    if (i < 16) { float row = floor(f / 2.); if (row >= W.x) continue; x = A.x - row; at = vec2((mod(f, 2.) < .5 ? -1. : 1.) * W.y, W.x > 1.5 ? RR * mix(-.8, W.z > .5 ? .12 : .95, row / (W.x - 1.)) : 0.); }        // the pairs along the walk (one pair: across its centre, a default walk's size)
     else { if (W.z < .5) break; float k = f - 16., a = (k + .5) * .7854 - 1.5708; at = vec2(sin(a + 3.14159), cos(a + 3.14159)) * RR * .31 + vec2(0., RR * .68); x = A.y - abs(k - 3.5) + .5; }   // then a ring, closing from the near side round to the far
     vec2 o = w - at; float e = length(o); float on = smoothstep(0., .9, x), rush = on * exp(-max(0., x - .5) * 1.6), v = on * (.93 + .07 * n2(vec2(T * 1.8, f * 7.))) + rush * .55;
     m += C * v * (.6 + .4 * K) * (.62 / (1. + e * e * rag / (RR * RR * .012)) + .035) * smoothstep(RR * .85, RR * .1, e);
