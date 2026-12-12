@@ -297,7 +297,8 @@ import { REGION_LOOK_FLAG, regionLookWants, syncRegionLooks, natureLook } from "
 import { lightAround, litKey, litPreset, lightDance } from "./engines/playback/surrounding-light.mjs";
 import { installElectricLooks, electricLookOf, stillElectric } from "./engines/lighting/electric-looks.mjs";
 import { createElectricLamps } from "./engines/motion/electric-lamps.mjs";
-import { installDarkLooks } from "./engines/lighting/darkness-looks.mjs";
+import { installDarkLooks, darkLookOf } from "./engines/lighting/darkness-looks.mjs";
+import { createDarknessVeils } from "./engines/motion/darkness-veils.mjs";
 import { installLightLooks, lightLookOf, reactsLight, walksLight, stillLook } from "./engines/lighting/light-looks.mjs";
 import { REACTS_TO, reactsToOf, heeding, setsOff, walkOf, WALK } from "./engines/lighting/light-reactions.mjs";
 import { createLightCues } from "./engines/motion/light-cues.mjs";
@@ -10899,6 +10900,23 @@ Hooks.once("init", () => {
       steady: () => { try { return hotSetting("effectLightAnimation") === false; } catch { return false; } } });
   } catch (error) { console.warn("Animater | darkness looks are not available", error); }
 });
+// Players see a darkness look from outside it (engines/motion/darkness-veils.mjs): only where Foundry hides the darkness
+// behind its grey (token sight), and not on a light whose "Players see it" is No.
+const darknessVeils = createDarknessVeils({ PIXI: globalThis.PIXI, root: () => canvas.interface, vision: () => canvas.masks?.vision?.renderTexture, screen: () => canvas.screenDimensions ?? [1, 1] });
+const syncDarknessVeils = () => {
+  if (!canvas?.ready || !canvas.interface) { darknessVeils.clear(); return; }
+  const list = [], masked = canvas.scene?.tokenVision && (canvas.effects.visionSources.some((s) => s.active) || !game.user?.isGM);
+  if (masked) for (const source of canvas.effects.darknessSources ?? []) {
+    try {
+      const look = darkLookOf(source.data?.animation?.type); if (!look || !source.active) continue;
+      const seen = source.object?.document?.flags?.[ID]?.darkSeen; if (seen === false || seen === "false") continue;
+      list.push({ key: source.sourceId, look, x: source.data.x, y: source.data.y, radius: source.data.radius, uniforms: source.layers?.darkness?.shader?.uniforms, shape: source.shape?.points ?? null });
+    } catch { /* a darkness mid-change */ }
+  }
+  darknessVeils.sync(list);
+};
+Hooks.on("canvasReady", () => { canvas.app.ticker.remove(syncDarknessVeils); canvas.app.ticker.add(syncDarknessVeils, null, globalThis.PIXI.UPDATE_PRIORITY.LOW); });
+Hooks.on("canvasTearDown", () => { canvas.app?.ticker?.remove(syncDarknessVeils); darknessVeils.clear(); });
 // Who the light looks that react heed (engines/lighting/light-reactions.mjs): the creatures on this floor, gathered once a
 // frame, each light asking for those its own light reaches (never one behind a wall).
 const lightReactionsOn = () => { try { return hotSetting("lightReactions") !== false && hotSetting("lightReactionsLocal") !== false; } catch { return true; } };
@@ -17718,6 +17736,7 @@ Hooks.on("renderAmbientLightConfig", (app, html) => {
         <div class="form-group animater-light-pick"><label data-tooltip="${esc("For torches the map already draws in sconces: click the two sconces, and this light moves between them, turns and widens so its first pair stands on them. One pair of torches for just the two.")}">Fit to sconces</label><div class="form-fields"><button type="button" data-light-fit><i class="fa-solid fa-crosshairs" inert></i> Click two on the map</button></div></div>
       </div>
     </div>
+    <div data-light-seen style="display:contents">${buttons("darkSeen", "Players see it", [["", "Yes", "Players see the look from outside the darkness, over the grey of what they cannot see. Nobody inside it shows"], ["false", "No", "Players see only the grey, as Foundry shows any darkness"]], flags.darkSeen === false || flags.darkSeen === "false" ? "false" : "", "A darkness blocks sight like a wall. Yes: players still see its look (its dark and its glow), never the map or anybody inside it.")}</div>
     ${autoOnOff("flame", "Flame", "A flame burning where this light stands (\"Flames on fire lights\"). Off where the map already draws its fire. On a failing tube or a neon sign, the lamp itself: Off where the map draws one.")}
     ${buttons("fireKind", "Fire", kinds, kinds.some(([o]) => o === flags.fireKind) ? flags.fireKind : "", "One tongue for a torch or lantern, a bed of them across a brazier's bowl, a campfire or under a cooking pot. Each kind has its own sound.")}
     <div class="form-group animater-light-pick"><label data-tooltip="${esc("Bigger or smaller than its light makes it, to fit the sconce or bowl the map draws: 1 as its light, 0.4 a candle, 4 (400%) a great ring of fire. Also how long a failing tube or neon sign is, and how far a sparking lamp throws.")}">Flame size</label><div class="form-fields"><range-picker name="flags.${ID}.flameSize" value="${sizeNow}" min="${FLAME_SCALE.min}" max="${FLAME_SCALE.max}" step="${FLAME_SCALE.step}"></range-picker></div></div>
@@ -17745,7 +17764,7 @@ Hooks.on("renderAmbientLightConfig", (app, html) => {
   const type = root.querySelector('[name="config.animation.type"]'), show = (part, on) => { const el = set.querySelector(`[data-light-${part}]`); if (el) el.style.display = on ? "contents" : "none"; };
   const rows = set.querySelector(`[name="flags.${ID}.walkRows"]`);
   // One pair never ends in a ring.
-  const fit = () => { const v = type?.value; show("reacts", reactsLight(v)); show("walk", walksLight(v)); show("torches", lightLookOf(v) === "torches"); show("ring", walkOf({ walkRows: rows?.value }).rows > 1); };
+  const fit = () => { const v = type?.value; show("seen", !!darkLookOf(v)); show("reacts", reactsLight(v)); show("walk", walksLight(v)); show("torches", lightLookOf(v) === "torches"); show("ring", walkOf({ walkRows: rows?.value }).rows > 1); };
   type?.addEventListener("change", fit); rows?.addEventListener("change", fit); rows?.addEventListener("input", fit); fit();
   set.querySelector("[data-light-fit]")?.addEventListener("click", () => startTorchPairFit(app, { id: ID, say: (text) => ui.notifications?.warn(text) }));
   addLightLookButton(root, () => browseLightLooks(app));
