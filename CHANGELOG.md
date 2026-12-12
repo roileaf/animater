@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.25.1
+
+- **Players see the darkness looks.** A darkness blocks sight like a wall, so players saw only flat grey where Animater's darkness looks stand. They now see the look itself over that grey (its dark and its glow, never the map or anybody inside it). Players see it, in the light's Animater settings, turns this off for one light.
+
 ## 4.25.0
 
 - **8 new darkness looks.** For a light with Darkness ticked, the Animation Type list now has Animater's own beside Foundry's four: shadow tendrils, an eclipse, creeping rot, a void rift, ink in water, eyes in the dark, a shadow swarm and a blackout. Each follows the light's colour, reach, speed and intensity, blends into the scene's own darkness, and Browse shows them as pictures of your map.
