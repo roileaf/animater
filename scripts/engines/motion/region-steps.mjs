@@ -144,6 +144,8 @@ export const paintsOverWater = (own, floor, sceneChoice) => stepLook(own, floor)
 // What a region's water does: said outright (`waterKind`), else going by what it is marked as. Rapids are no kind of their
 // own to pick but a river at its hardest, its Current 'rapids'; regions saved as the old kind "Rapids" still read as rapids.
 export const WATER_KINDS = Object.freeze([['still', 'Still pool'], ['river', 'River'], ['falls', 'Waterfall'], ['sea', 'Sea']]);
+// How rough a sea's waves are: by the weather's wind, or set for this sea alone whatever the weather.
+export const SEA_WAVES = Object.freeze([['', 'With the wind'], ['calm', 'Calm'], ['choppy', 'Choppy'], ['rough', 'Rough'], ['stormy', 'Stormy']]);
 export const WATER_TOWARD = Object.freeze([['n', 'North'], ['ne', 'North-east'], ['e', 'East'], ['se', 'South-east'], ['s', 'South'], ['sw', 'South-west'], ['w', 'West'], ['nw', 'North-west']]);
 // What the water engine does with it. Region configuration's ticks for a waterfall and the sea are their own drawings, apart from this.
 export const waterKindOf = (own) => {

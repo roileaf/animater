@@ -1,6 +1,6 @@
 // What the region panel (the right-click panel holding every Animater setting of a map region) is made of, apart from how it
 // is drawn: the kinds of region, the sections each kind shows, and the one-line summary on each section's heading.
-import { waterKindOf, stepMenu, caveMenu, caveKindFlags, caveHasMenu, stepFlags, WATER_KINDS, WATER_TOWARD, WATER_DEPTHS, DOCK_STYLES, dockStyleOf, castsShadow } from '../engines/motion/region-steps.mjs';
+import { waterKindOf, stepMenu, caveMenu, caveKindFlags, caveHasMenu, stepFlags, WATER_KINDS, WATER_TOWARD, SEA_WAVES, WATER_DEPTHS, DOCK_STYLES, dockStyleOf, castsShadow } from '../engines/motion/region-steps.mjs';
 import { REGION_ANIMAL_GROUPS, regionAnimalCounts, regionHasAnimals, animalSizeOf, outAtAllHours, animalPaceOf } from '../engines/motion/region-animals.mjs';
 import { weatherLabel } from '../engines/motion/sky-weather.mjs';
 import { readHeight, readRamp, CROSSING_KINDS } from '../engines/regions/heights.mjs';
@@ -170,7 +170,10 @@ export function summaryOf(id, own = {}, floor) {
     }
     case 'water': {
       const kind = waterKindOf(own), flows = ['river', 'rapids', 'falls'].includes(kind) || !!own?.flowTo;
-      const toward = labelIn(WATER_TOWARD, own?.flowTo), way = flows ? (toward ? `flowing ${lower(toward)}` : 'flowing with the wind') : 'still';
+      // (A sea never lies still: it has waves, not a current, so its summary names them.)
+      const toward = labelIn(WATER_TOWARD, own?.flowTo), waves = labelIn(WATER_TOWARD, own?.waveTo);
+      const rough = labelIn(SEA_WAVES, own?.seaWaves || '_'), wave = rough ? `${lower(rough)} waves` : 'waves';
+      const way = kind === 'sea' ? (waves ? `${wave} toward ${lower(waves)}` : `${wave} with the wind`) :flows ? (toward ? `flowing ${lower(toward)}` : 'flowing with the wind') : 'still';
       return [POND[kind] ?? labelIn(WATER_KINDS, kind), way, lower(labelIn(WATER_DEPTHS, own?.waterDepth ?? '', 'Medium'))].join(' · ');
     }
     case 'animals': {

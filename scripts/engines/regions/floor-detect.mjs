@@ -4,7 +4,7 @@
 // Both grow four-connected components, preserve contrasting enclosed objects, and simplify every loop.
 // These colour heuristics need GM review: similar roofs or vegetation can also match.
 
-import { WATER_KINDS, WATER_TOWARD, flowChoices, waterFlows, waterKindFlags, caveKindFlags, STEP_EFFECTS } from "../motion/region-steps.mjs";
+import { WATER_KINDS, WATER_TOWARD, SEA_WAVES, flowChoices, waterFlows, waterKindFlags, caveKindFlags, STEP_EFFECTS } from "../motion/region-steps.mjs";
 
 // Every threshold the detector uses. Tuned against map corpora that are no longer in this
 // repository, so the values cannot be re-measured here.
@@ -52,6 +52,7 @@ export const WATER_TUNING = Object.freeze({
 
 const FLOW = new Set(flowChoices().map(([value]) => value));
 const WAVES = new Set(WATER_TOWARD.map(([value]) => value));
+const ROUGHNESS = new Set(SEA_WAVES.map(([value]) => value).filter(Boolean));
 const WATER_COLOR = "#2c7da0";
 
 export function fitSize(width, height, maxDimension = WATER_TUNING.maxDimension) {
@@ -824,7 +825,7 @@ export const floorName = (floor) => FLOOR_LOOK[floor]?.[0] ?? FLOOR_LOOK.water[0
 export const floorColour = (floor) => FLOOR_LOOK[floor]?.[1] ?? FLOOR_LOOK.water[1];
 export const isAreaFloor = (floor) => AREA_FLOORS.includes(floor);
 // The flags a floor brings with it beyond `floor`: water its kind and flow, lava its own steps.
-export function floorFlags(floor, { waterKind = "still", flowTo = "", current = "", waveTo = "", seaBeach = "" } = {}) {
+export function floorFlags(floor, { waterKind = "still", flowTo = "", current = "", waveTo = "", seaWaves = "", seaBeach = "" } = {}) {
   if (floor === "lava") return caveKindFlags({}, "lava");
   if (floor !== "water") return {};
   const kind = waterKind === "rapids" || WATER_KINDS.some(([value]) => value === waterKind) ? waterKind : "still";
@@ -832,6 +833,7 @@ export function floorFlags(floor, { waterKind = "still", flowTo = "", current = 
   if (kind === "sea") {
     if (seaBeach === "off") flags.seaBeach = "off";
     if (WAVES.has(waveTo)) flags.waveTo = waveTo;
+    if (ROUGHNESS.has(seaWaves)) flags.seaWaves = seaWaves;
   }
   if (kind === "river" && (current === "swift" || current === "rapids")) flags.current = current;
   else if (waterFlows(kind) && kind !== "rapids" && current === "swift") flags.current = "swift";

@@ -351,6 +351,9 @@ test('water: the sea has its waves and beach, and drips, coast and waterfall fol
   const t = await setup({ floor: 'water', waterKind: 'sea' }, 'water');
   await t.click(t.byLabel('Waves toward').children.find((b) => b.attrs['aria-label'] === 'East'));
   assert.deepEqual(t.saves.at(-1), { waveTo: 'e' });
+  await t.click(t.button('Stormy', t.byLabel('Waves')));
+  assert.deepEqual(t.saves.at(-1), { seaWaves: 'stormy' });
+  assert.ok(t.button('With the wind', t.byLabel('Waves')), 'the weather\'s wind is the first choice');
   await t.click(t.byLabel('Beach along the shore'));
   assert.deepEqual(t.saves.at(-1), { seaBeach: 'off' });
   assert.equal(t.byLabel('Drips from the ceiling'), null, 'folded away');

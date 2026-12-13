@@ -288,6 +288,12 @@ const OPTIONS = [
     await loadViaHud(hand, ctx);
     await each(hand, ctx, "carrierVolume", [0.3, 2], (value, i) => ride(hand, ctx, i));
   }),
+  // The number at the loaded wagon's corner: gone, then back.
+  opt("carriers", "carrierBadge", async (hand, ctx) => {
+    await ensure(ctx, "carriers");
+    await loadViaHud(hand, ctx);
+    await each(hand, ctx, "carrierBadge", [false, true], () => onField(() => hand.pause(1800)));
+  }),
   opt("carrierSounds", null, async (hand, ctx) => {
     await heard(ctx);
     await loadViaHud(hand, ctx);

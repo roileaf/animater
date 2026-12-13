@@ -147,7 +147,7 @@ test('the sea has swells of its own and foam only from its surf and crests', () 
   assert.ok(frag.includes('uBeach > 0.5') && frag.includes('calm * seaEdge'), 'a beach, whose edge hides the shape of the region');
   assert.ok(frag.includes('smoothstep(0.2, 0.45, rough) * smoothstep(0.42, 0.62, clots)'), 'river foam needs rough water, not just noise');
   assert.ok(!frag.includes('clots + rough'));
-  assert.ok(frag.includes('max(uWind, 0.45)'), 'never still, wind or none');
+  assert.ok(frag.includes('max(uWind, uSeaFloor)'), 'never still, wind or none: the sea swells at least its floor');
   assert.ok(frag.includes('one = uSwellDir'), 'its waves can be set their own way');
   assert.ok(/float face = normalize\(vec3\(-slope/.test(frag) && !/float face[^;]*heave/.test(frag), 'a swell is too broad to glint, or a whole crest would flash');
 });
@@ -345,4 +345,49 @@ test('a part of the light outside 0 to 1, or junk for it, never leaves the range
   // Only a real number is an answer: an infinity is not one, so it falls back to the open sky rather than clamping.
   for (const junk of [NaN, Infinity, -Infinity, null, undefined, '0.2', []]) assert.deepEqual(litParts({ light: junk }), { day: 1, lamps: 1 }, `junk ${String(junk)} is the open sky`);
   assert.deepEqual(litParts({ light: { day: 2, lamps: -1 } }), { day: 1, lamps: 0 }, 'each is held in range on its own');
+});
+
+// Paulomat: "the waves break on it setting seems misplaced and not form fitted", and asked for it on tokens (a ship
+// that is a carrier). The break was drawn from the picture stretched over the whole frame, which is only what Foundry
+// draws for fit "fill"; a token is "contain" by default, so a long ship in a square token broke the waves on a ghost
+// stretched to the square. Now the picture is placed as Foundry places it: fit, scale, mirror and anchor.
+test('the hull is the picture where Foundry draws it: fit, scale, mirror and anchor', async () => {
+  const { pictureHull } = await import('../../../scripts/engines/motion/water-engine.mjs');
+  const frame = { x: 100, y: 200, width: 400, height: 400, rotation: 30 };
+  // A ship picture twice as tall as wide in a square frame.
+  const fill = pictureHull({ ...frame, texture: { fit: 'fill' } }, 100, 200);
+  assert.deepEqual(fill, { x: 100, y: 200, width: 400, height: 400, rotation: 30, scaleX: 1, scaleY: 1 }, 'fill: the frame, as before');
+  const contain = pictureHull({ ...frame, texture: { fit: 'contain' } }, 100, 200);
+  assert.deepEqual(contain, { x: 200, y: 200, width: 200, height: 400, rotation: 30, scaleX: 1, scaleY: 1 }, 'contain: its own shape, centred');
+  const cover = pictureHull({ ...frame, texture: { fit: 'cover' } }, 100, 200);
+  assert.deepEqual([cover.width, cover.height], [400, 800]);
+  assert.deepEqual([pictureHull({ ...frame, texture: { fit: 'width' } }, 100, 200).height, pictureHull({ ...frame, texture: { fit: 'height' } }, 100, 200).width], [800, 200]);
+  // Scaled and mirrored: bigger by the scale, the mirror kept as a sign.
+  const scaled = pictureHull({ ...frame, texture: { fit: 'contain', scaleX: -1.5, scaleY: 1.5 } }, 100, 200);
+  assert.deepEqual([scaled.width, scaled.height, scaled.scaleX, scaled.scaleY], [300, 600, -1, 1]);
+  assert.equal(scaled.x + scaled.width / 2, 300, 'still centred on the frame');
+  // An anchor off the middle moves the picture, turned with the frame.
+  const level = pictureHull({ ...frame, rotation: 0, texture: { fit: 'fill', anchorX: 0, anchorY: 0.5 } }, 100, 200);
+  assert.equal(level.x + level.width / 2, 500, 'anchor 0: the picture starts at the middle');
+  const turned = pictureHull({ ...frame, rotation: 90, texture: { fit: 'fill', anchorX: 0, anchorY: 0.5 } }, 100, 200);
+  assert.deepEqual([Math.round(turned.x + turned.width / 2), Math.round(turned.y + turned.height / 2)], [300, 600]);
+  // No picture size known: the frame, as before.
+  assert.deepEqual(pictureHull({ ...frame, texture: { fit: 'contain' } }, 0, 0), fill);
+});
+
+test('tokens ticked "waves break on it" break the sea too, and a sailing one waits until it stops', () => {
+  const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
+  const hulls = main.slice(main.indexOf('const hullsOver = (areas) => {'), main.indexOf('// Checking a river\'s rocks on the map'));
+  assert.match(hulls, /for \(const token of canvas\?\.tokens\?\.placeables \?\? \[\]\)/);
+  assert.match(hulls, /if \(doc\?\.flags\?\.\[ID\]\?\.wavesBreak !== true \|\| doc\.hidden \|\| hullSailing\.has\(doc\.id\)\) continue;/);
+  assert.match(hulls, /pictureHull\(\{ x: src\.x, y: src\.y, width: src\.width \* grid, height: src\.height \* grid/, 'a token\'s frame is in squares, read from its source');
+  assert.match(hulls, /pictureHull\(\{ x: doc\.x, y: doc\.y, width: doc\.width, height: doc\.height/, 'a tile placed by its fit as well');
+  // Moving: out of the sea while it sails (a rebuild every frame is far too slow), back where it stops.
+  assert.match(main, /movementAnimationPromise/);
+  assert.match(main, /hullSailing\.add\(doc\.id\)/);
+  assert.match(main, /hullSailing\.delete\(doc\.id\)/);
+  assert.match(main, /\["createToken", "deleteToken"\]/);
+  // The tick, on the token's own configuration beside the carrier settings.
+  const config = main.slice(main.indexOf('Hooks.on("renderTokenConfig", (app, html) => {\r\n  const root = html instanceof HTMLElement ? html : html?.[0];\r\n  if (!root || root.querySelector(`[name="flags.${ID}.${CARRIER_KIND}"]`)) return;'));
+  assert.match(config.slice(0, config.indexOf('\n});')), /name="flags\.\$\{ID\}\.wavesBreak"/);
 });

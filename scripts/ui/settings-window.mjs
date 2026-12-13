@@ -227,7 +227,7 @@ export const SETTINGS_TABS = Object.freeze([
     { world: "handoutArrival", local: "handoutArrivalLocal" },
     { world: "mapMaking" },
     { world: "paintedWalls", local: "paintedWallsLocal" },
-    { world: "carriers", extras: ["carrierVolume"] },
+    { world: "carriers", extras: ["carrierVolume", "carrierBadge"] },
     { world: "carrierSounds", local: "carrierSoundsLocal" },
   ] },
   { id: "automation", group: "Table", label: "Automation & catalogs", icon: "fa-solid fa-wand-magic-sparkles", rows: [

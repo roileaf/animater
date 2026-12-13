@@ -5,7 +5,7 @@
 
 import { FLOOR_CHOICES } from '../engines/motion/movement-feel.mjs';
 import { floorBody } from '../engines/motion/floor-shadows.mjs';
-import { WATER_DEPTHS, WATER_TOWARD, waterFlows, waterKindFlags, waterKindOf, pickedWaterKind, pickedCurrent, waterCurrentFlags, DOCK_STYLES, OVER_DARK, OVER_SOFT, castsShadow, dockStyleOf, overShadowChoices, overShadowOf, showsPosts, STEP_EDGE, STEP_SCALE, STEP_STRENGTH, STEP_SPEEDS, TEXTURE_STYLES, textureFloor, textureStyleOf, activeStep, changeStep, setStepSpeed, setStepStrength, stepEdge, stepMenu, stepScale, TEXTURE_OPACITY, textureOpacity, CAVE_AMOUNT, CAVE_CHOICES, caveKindFlags, caveMenu, INDOOR_EDGE, indoorEdgeOf } from '../engines/motion/region-steps.mjs';
+import { WATER_DEPTHS, WATER_TOWARD, SEA_WAVES, waterFlows, waterKindFlags, waterKindOf, pickedWaterKind, pickedCurrent, waterCurrentFlags, DOCK_STYLES, OVER_DARK, OVER_SOFT, castsShadow, dockStyleOf, overShadowChoices, overShadowOf, showsPosts, STEP_EDGE, STEP_SCALE, STEP_STRENGTH, STEP_SPEEDS, TEXTURE_STYLES, textureFloor, textureStyleOf, activeStep, changeStep, setStepSpeed, setStepStrength, stepEdge, stepMenu, stepScale, TEXTURE_OPACITY, textureOpacity, CAVE_AMOUNT, CAVE_CHOICES, caveKindFlags, caveMenu, INDOOR_EDGE, indoorEdgeOf } from '../engines/motion/region-steps.mjs';
 import { REGION_ANIMAL_GROUPS, ANIMAL_SIZE, animalSizeOf, MOST_HAWKS, MOST_COUNT, regionAnimalCounts, outAtAllHours, ANIMAL_PACE, animalPaceOf } from '../engines/motion/region-animals.mjs';
 import { SKY_WINDOWS, skyWindowOf, WINDOW_PATTERN, patternScaleOf } from '../engines/motion/wall-shadows.mjs';
 import { keepsOut } from '../engines/motion/wildlife.mjs';
@@ -221,6 +221,7 @@ export const SECTIONS = {
       row('Current', seg(CURRENTS, pickedCurrent(own), (v) => act(waterCurrentFlags(own, v)), 'Current'), 'Rapids: the river runs at its hardest, breaking white in heaped foam.'), ...overriddenCurrent(c));
     if (kind === 'river' || kind === 'rapids') parts.push(...rockParts(c));
     if (kind === 'sea') parts.push(row('Waves toward', compass('Waves toward', own.waveTo ?? '', (v) => act({ waveTo: v }), ['', 'With the wind'])),
+      row('Waves', seg(SEA_WAVES, own.seaWaves ?? '', (v) => act({ seaWaves: v }), 'Waves'), 'With the wind: as rough as the weather\'s wind. Any other: this sea stays that rough, whatever the weather.'),
       toggle('Beach along the shore', own.seaBeach !== 'off', (on) => act({ seaBeach: on ? '' : 'off' })));
     if (kind !== 'falls') parts.push(row('Depth', choice(WATER_DEPTHS, own.waterDepth ?? '', 'How deep the water is', (v) => act({ waterDepth: v }))));
     parts.push(toggle('Reflections', own.reflections !== 'off', (on) => act({ reflections: on ? '' : 'off' }), 'Still water mirrors creatures, tiles, fires and the moon. Off in Scene configuration turns them off everywhere.'),

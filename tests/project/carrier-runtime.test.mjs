@@ -212,3 +212,14 @@ test('a carrier move that changes only one axis reads the other from the source,
   assert.match(body, /const src = doc\._source \?\? doc;/);
   assert.match(body, /const to = \{ x: change\.x \?\? src\.x, y: change\.y \?\? src\.y, elevation: change\.elevation \?\? src\.elevation \};/);
 });
+
+// Paulomat: "is there any way to toggle the showing of the passenger count of carriers?" Now there is, beside Carriers.
+test('the passenger count badge can be turned off, and turning it redraws every carrier', () => {
+  assert.match(main, /registerSetting\("carrierBadge", \{ name: "Show how many are aboard"/);
+  const badge = main.slice(main.indexOf('const drawCarryBadge = (token) => {'), main.indexOf('// Drawn when the token is'));
+  assert.match(badge, /const many = carrierBadgeOn\(\) \? aboardOf\(token\?\.document\)\.length : 0;/);
+  assert.match(main, /const carrierBadgeOn = \(\) => \{ try \{ return hotSetting\("carrierBadge"\) !== false; \} catch \{ return true; \} \};/);
+  assert.match(main, /onChange: \(\) => \{ for \(const token of canvas\?\.tokens\?\.placeables \?\? \[\]\) \{ try \{ drawCarryBadge\(token\); \}/);
+  const tabs = readFileSync(new URL('../../scripts/ui/settings-window.mjs', import.meta.url), 'utf8');
+  assert.match(tabs, /\{ world: "carriers", extras: \["carrierVolume", "carrierBadge"\] \}/);
+});

@@ -161,6 +161,17 @@ export function smoothOutline(ctrl, passes = 3) {
   for (let k = 0; k < passes; k++) { const n = []; p.forEach((a, j) => { const b = p[(j + 1) % p.length]; n.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 }, { x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 }); }); p = n; }
   return p;
 }
+// The water's rocks split by how they came (pure): a rock the GM outlined by hand the water simply skips, cut out as drawn with no
+// white water round it (Roi: "just make it skip the rock when i make a outline around the rock"); `skips` their smoothed edges as
+// flat x, y pairs, the way a region's shape is kept. Found and added rocks (and an outline too thin to close) are `breaks`, as before.
+export function outlinedApart(stones) {
+  const breaks = [], skips = [];
+  for (const r of stones ?? []) {
+    const edge = r?.ctrl ? smoothOutline(r.ctrl) : null;
+    if (edge?.length >= 3) skips.push(edge.flatMap((q) => [q.x, q.y])); else breaks.push(r);
+  }
+  return { breaks, skips };
+}
 // Whether a point lies inside an outline ([{ x, y }]) (pure).
 export const insideOutline = (pts, x, y) => { let c = false; for (let j = 0, k = pts.length - 1; j < pts.length; k = j++) if ((pts[j].y > y) !== (pts[k].y > y) && x < ((pts[k].x - pts[j].x) * (y - pts[j].y)) / (pts[k].y - pts[j].y) + pts[j].x) c = !c; return c; };
 const lengthOf = (pts) => pts.reduce((s, q, j) => { const b = pts[(j + 1) % pts.length]; return s + Math.hypot(b.x - q.x, b.y - q.y); }, 0);

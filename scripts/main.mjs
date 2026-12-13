@@ -390,7 +390,7 @@ import { FLYOVER_MESSAGE, flyoverCall, flyoverReach, flyoverPlace, flyoverLandsA
 import { flyoverPanelHtml, flyoverCreatureOptions, flyoverAsk, flyoverShows, flyoverNote, flyoverPlaceHint, flyoverAimHint, voiceForShape } from "./ui/flyover-panel.mjs";
 import { createFlyoverLayer } from "./engines/motion/flyover-draw.mjs";
 import { createWakeRipples, wakeAim } from "./engines/motion/wake-ripples.mjs";
-import { createWaterEngine, overLiftOf, seaShore, wakeRingDue } from "./engines/motion/water-engine.mjs";
+import { createWaterEngine, overLiftOf, seaShore, wakeRingDue, pictureHull } from "./engines/motion/water-engine.mjs";
 import { createFloorShadows, floorBody, longEdges, postSpots } from "./engines/motion/floor-shadows.mjs";
 import { createLightFlames, flameUnit, fireKindOf, underTile, tileDrawnAt, flameViewOf, flameScaleOf, FLAME_SCALE } from "./engines/motion/light-flames.mjs";
 import { draftField, sceneOpenings, draftStrength, draftPixels, gustDelays, createSmokeAir, MIST_AIR } from "./engines/motion/indoor-air.mjs";
@@ -4234,17 +4234,37 @@ const shadowOn = (region, caster) => {
 // Whether moving water is drawn on this screen: its quality level allows it and the Moving water setting (world and player) is on.
 // What lives on its shore (the cut-out shore, the beach animals keep off, the crabs) asks this too, so none of it acts on a sea not drawn.
 const movingWaterOn = () => { try { return !!floorLevel.water && hotSetting("movingWater") !== false && hotSetting("movingWaterLocal") !== false; } catch { return false; } };
-// Tiles the sea's waves break on (a ship): ticked "Waves break on it" in their configuration, shown, and lying over this water. Each as the water engine draws it, from its own picture.
+// Tiles and tokens the sea's waves break on (a ship): ticked "Waves break on it" in their configuration, shown, and lying over this water.
+// Each as the water engine draws it, from its own picture, placed where Foundry draws that picture (water-engine pictureHull: its fit,
+// scale, mirror and anchor; Paulomat: a ship token, "contain" by default, broke the waves on its whole square).
+// A token that is sailing is left out until it stops (hullSailing): the sea is built again for every change of its hulls, far too
+// slow to follow a ship frame by frame, and a break left where it set out, or already waiting where it is going, is worse than none.
+const hullSailing = new Set();
+const pictureSize = (source) => [Number(source?.naturalWidth ?? source?.videoWidth ?? source?.width) || 0, Number(source?.naturalHeight ?? source?.videoHeight ?? source?.height) || 0];
 const hullsOver = (areas) => {
   const out = [];
+  const near = (h) => {
+    const reach = Math.hypot(h.width, h.height) / 2, cx = h.x + h.width / 2, cy = h.y + h.height / 2;
+    return boxesMeet([[cx - reach, cy - reach, cx + reach, cy - reach, cx + reach, cy + reach, cx - reach, cy + reach]], areas);
+  };
   for (const tile of canvas?.tiles?.placeables ?? []) {
     const doc = tile.document;
     if (doc?.flags?.[ID]?.wavesBreak !== true || doc.hidden) continue;
     const source = (tile.mesh?.texture ?? tile.texture)?.baseTexture?.resource?.source;
     if (!source) continue;
-    const reach = Math.hypot(doc.width, doc.height) / 2, cx = doc.x + doc.width / 2, cy = doc.y + doc.height / 2;
-    if (!boxesMeet([[cx - reach, cy - reach, cx + reach, cy - reach, cx + reach, cy + reach, cx - reach, cy + reach]], areas)) continue;
-    out.push({ id: doc.id, src: doc.texture?.src ?? "", source, x: doc.x, y: doc.y, width: doc.width, height: doc.height, rotation: doc.rotation, scaleX: doc.texture?.scaleX, scaleY: doc.texture?.scaleY });
+    const hull = pictureHull({ x: doc.x, y: doc.y, width: doc.width, height: doc.height, rotation: doc.rotation, texture: doc.texture ?? {} }, ...pictureSize(source));
+    if (near(hull)) out.push({ id: doc.id, src: doc.texture?.src ?? "", source, ...hull });
+  }
+  const grid = canvas?.grid?.size ?? 100;
+  for (const token of canvas?.tokens?.placeables ?? []) {
+    const doc = token.document;
+    if (doc?.flags?.[ID]?.wavesBreak !== true || doc.hidden || hullSailing.has(doc.id)) continue;
+    const source = (token.mesh?.texture ?? token.texture)?.baseTexture?.resource?.source;
+    if (!source) continue;
+    // (From its source: on Foundry 14 the document's own x and y follow the drawn token through its animation.)
+    const src = doc._source ?? doc;
+    const hull = pictureHull({ x: src.x, y: src.y, width: src.width * grid, height: src.height * grid, rotation: src.rotation, texture: src.texture ?? {} }, ...pictureSize(source));
+    if (near(hull)) out.push({ id: `token.${doc.id}`, src: src.texture?.src ?? "", source, ...hull });
   }
   return out;
 };
@@ -4287,7 +4307,7 @@ const movingWaterList = () => {
         : under ? { texture: floorTextures.tile(under.floor, textureStyleOf(own, under.floor)), key: `${under.floor}/${textureStyleOf(own, under.floor)}`, edge: under.edge, colourOnly: under.floor === "water" } : null;
       // (Its shadow by how far above this water it stands; with several, the highest that reaches it.)
       const above = over.filter((r) => r.id !== region.id && boxesMeet(regionAreasKept(r), areas));
-      list.push({ id: region.id, areas, watery: true, over: above.map((r) => { const shape = regionAreasKept(r); return { areas: shape, ...overShadowOf(r.flags?.[ID], plainFloorOf(r) ?? ""), contact: false, cut: r.flags?.[ID]?.overWater === true, casts: castsShadow(r.flags?.[ID]), painted: !!plainFloorOf(r) && regionStepsOn() && !!floorLevel.show && showsTexture(r.flags?.[ID] ?? {}, sceneChoice), across: acrossOf(shape) }; }), lift: Math.max(0, ...above.filter((r) => castsShadow(r.flags?.[ID])).map((r) => overLiftOf({ above: r.elevation?.bottom, water: region.elevation?.bottom, distance: canvas.dimensions?.distance, grid: canvas.grid.size }))) || undefined, bed, kind, followsWind: toward === "wind", edge: stepEdge(own), depth: waterDepthLook(own.waterDepth), beach: own.seaBeach !== "off", sand: kind === "sea" && own.seaBeach !== "off" ? floorTextures.tile("sand", "beach") : null, map: mapRect, waves: kind === "sea" && own.waveTo in WIND_FROM ? ((WIND_FROM[own.waveTo] - 90) * Math.PI) / 180 : null, angle: toward in WIND_FROM ? ((WIND_FROM[toward] - 90) * Math.PI) / 180 : kind === "falls" ? fallWindAngle(skyWindAngle) : null, current: riverCurrent(stepFlags(own)?.current), keeps: !!own.noFreeze, roofed: roofedRegion(areas), hulls: kind === "sea" ? hullsOver(areas) : undefined, rocks: rocksBreak(kind) ? { stones: keptRocks(own), tiles: hullsOver(areas), holes: true } : undefined });
+      list.push({ id: region.id, areas, watery: true, over: above.map((r) => { const shape = regionAreasKept(r); return { areas: shape, ...overShadowOf(r.flags?.[ID], plainFloorOf(r) ?? ""), contact: false, cut: r.flags?.[ID]?.overWater === true, casts: castsShadow(r.flags?.[ID]), painted: !!plainFloorOf(r) && regionStepsOn() && !!floorLevel.show && showsTexture(r.flags?.[ID] ?? {}, sceneChoice), across: acrossOf(shape) }; }), lift: Math.max(0, ...above.filter((r) => castsShadow(r.flags?.[ID])).map((r) => overLiftOf({ above: r.elevation?.bottom, water: region.elevation?.bottom, distance: canvas.dimensions?.distance, grid: canvas.grid.size }))) || undefined, bed, kind, followsWind: toward === "wind", edge: stepEdge(own), depth: waterDepthLook(own.waterDepth), beach: own.seaBeach !== "off", sand: kind === "sea" && own.seaBeach !== "off" ? floorTextures.tile("sand", "beach") : null, map: mapRect, seaWaves: kind === "sea" ? own.seaWaves ?? "" : "", waves: kind === "sea" && own.waveTo in WIND_FROM ? ((WIND_FROM[own.waveTo] - 90) * Math.PI) / 180 : null, angle: toward in WIND_FROM ? ((WIND_FROM[toward] - 90) * Math.PI) / 180 : kind === "falls" ? fallWindAngle(skyWindAngle) : null, current: riverCurrent(stepFlags(own)?.current), keeps: !!own.noFreeze, roofed: roofedRegion(areas), hulls: kind === "sea" ? hullsOver(areas) : undefined, rocks: rocksBreak(kind) ? { stones: keptRocks(own), tiles: hullsOver(areas), holes: true } : undefined });
     } catch (err) { runtime?.trace?.("moving water", `${region?.id ?? "?"}: ${err?.message ?? err}`); /* a broken region never breaks the rest */ }
   }
   // The decorations' puddles and cave pools: still water in the outline their painted rim goes round, deep, the colour of a painted water floor.
@@ -4387,6 +4407,24 @@ Hooks.on("deleteTile", (doc) => {
 });
 // A tile the waves break on, placed, moved, turned, hidden or gone: the sea round it again.
 for (const hook of ["createTile", "updateTile", "deleteTile"]) Hooks.on(hook, (doc, change) => { if (doc?.flags?.[ID]?.wavesBreak === true || change?.flags?.[ID]?.wavesBreak !== undefined) floorLooksSoon(); });
+// The same for a token: placed or gone, ticked or unticked, turned, resized or given another picture, the sea again at once. Moved,
+// it leaves the sea while it sails and the waves break on it again where its move ends (hullSailing, above).
+for (const hook of ["createToken", "deleteToken"]) Hooks.on(hook, (doc) => { if (doc?.flags?.[ID]?.wavesBreak === true) { hullSailing.delete(doc.id); floorLooksSoon(); } });
+Hooks.on("updateToken", (doc, change) => {
+  const ticked = doc?.flags?.[ID]?.wavesBreak === true, toggled = change?.flags?.[ID]?.wavesBreak !== undefined || change?.flags?.[ID]?.["-=wavesBreak"] !== undefined;
+  if (!ticked && !toggled) return;
+  const moved = "x" in change || "y" in change || "elevation" in change;
+  if (moved && ticked) {
+    const done = doc.object?.movementAnimationPromise;
+    if (done) {
+      hullSailing.add(doc.id);
+      // (Only this move's end brings it back: a newer move that is still sailing keeps it out.)
+      const mine = done;
+      void Promise.resolve(done).catch(() => {}).finally(() => { if (doc.object?.movementAnimationPromise && doc.object.movementAnimationPromise !== mine) return; hullSailing.delete(doc.id); floorLooksSoon(); });
+    }
+  }
+  if (toggled || moved || "rotation" in change || "width" in change || "height" in change || "hidden" in change || "texture" in change) floorLooksSoon();
+});
 // Ships rock with the sea (engines/motion/ship-roll.mjs): a tile ticked "Animater: rocks with the sea" rolls with the swell,
 // gently, harder in the wind and most in a storm. Only drawn: the tile turns a little, the tokens and tiles on its deck are
 // carried with it (tokens through conditionBody, over their own poses), the sun slides across its deck in painted steps and,
@@ -4749,8 +4787,10 @@ Hooks.on("renderTokenHUD", (hud, html) => {
 // are inside it, the left-hand controls carry the same Load so it can take a keybind, and a passenger cannot be dragged
 // out from under the wagon that is carrying it.
 const CARRY_BADGE = `${ID}-aboard`;
+// Paulomat: "is there any way to toggle the showing of the passenger count of carriers?" Show how many are aboard, beside Carriers.
+const carrierBadgeOn = () => { try { return hotSetting("carrierBadge") !== false; } catch { return true; } };
 const drawCarryBadge = (token) => {
-  const many = aboardOf(token?.document).length;
+  const many = carrierBadgeOn() ? aboardOf(token?.document).length : 0;
   let badge = token?.children?.find((c) => c?.[CARRY_BADGE]);
   if (!many || !token || token.destroyed) { if (badge) { try { token.removeChild(badge); badge.destroy({ children: true }); } catch { /* gone with the token */ } } return; }
   if (!badge) {
@@ -6950,6 +6990,11 @@ Hooks.on("renderTokenConfig", (app, html) => {
   stow.className = "form-group";
   stow.innerHTML = `<label>Animater: stow passengers out of sight</label><div class="form-fields"><input type="checkbox" name="flags.${ID}.${CARRIER_STOW}"${doc?.flags?.[ID]?.[CARRIER_STOW] === true ? " checked" : ""}></div><p class="hint">Hide everyone aboard while they ride. Foundry puts out a hidden token's light, takes away its vision, and shows it to nobody but you — so a party that boards at night blinds itself. Leave this off unless the wagon is meant to be a surprise.</p>`;
   tab.append(stow);
+  // Paulomat: a ship that is a token (a carrier) wanted the sea to break on it as a tile's does. Any token, carrier or not.
+  const waves = document.createElement("div");
+  waves.className = "form-group";
+  waves.innerHTML = `<label>Animater: waves break on it</label><div class="form-fields"><input type="checkbox" name="flags.${ID}.wavesBreak"${doc?.flags?.[ID]?.wavesBreak === true ? " checked" : ""}></div><p class="hint">The sea's waves crash against this token on the side they come from, along the edge of its picture, and its far side lies calm. For a ship or a boat in moving sea. While it sails the sea runs on round it; the waves break on it again where it stops.</p>`;
+  tab.append(waves);
 });
 Hooks.on("getSceneControlButtons", (controls) => {
   try {
@@ -16447,6 +16492,9 @@ Hooks.once("init", () => {
   registerSetting("carriers", { name: "Carriers",
     hint: "Tokens that carry other tokens: a wagon, a boat, a sled, a mount. The GM marks one (Token configuration → Animater: carrier), then loads the party aboard with the people button on its HUD; they ride in plain sight, keeping their own light and vision, and get out round it. Walking onto a carrier boards nobody: getting aboard is always asked for. Off: no carrier button, no riding and no painted vehicle is drawn. Anyone already aboard stays where they are.",
     scope: "world", config: true, type: Boolean, default: true });
+  registerSetting("carrierBadge", { name: "Show how many are aboard", hint: "A loaded carrier wears a small number at its corner saying how many ride it, for everyone who can see it. Off: no number on any carrier.",
+    scope: "world", config: true, type: Boolean, default: true,
+    onChange: () => { for (const token of canvas?.tokens?.placeables ?? []) { try { drawCarryBadge(token); } catch { /* the badge is never worth an error */ } } } });
   registerSetting("carrierVolume", { name: "Carrier volume", hint: "How loud wagons and carts are for you: 0 silent, 1 as recorded, 2 twice as loud.", scope: "client", config: true, type: Number, range: { min: 0, max: 2, step: 0.05 }, default: 1 });
   skyPair("doorBurst", "doorBurstLocal", "Bats and rats bursting through doors", "A door set to it (Wall configuration → Animater door) sends a flock of bats or a run of rats through as it opens, over whoever opened it, with their sounds.");
   skyPair("verminSounds", "verminSoundsLocal", "Rat and bat sounds", "The rats' claws and squeaks, sharper when one bolts, and the bats' wings and chirps, quietly and a few at a time, only near enough to be heard, ringing in the room and muffled by walls. With Rats and bats on.", "");

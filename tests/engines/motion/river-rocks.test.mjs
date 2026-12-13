@@ -1,10 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ROCK_REACH, rocksBreak, rockRun, rockNear, rockLumps, rockShapes, findRocks, cleanRocks, keptRocks, rockKey, mergeFound, onRock, outlineRock, smoothOutline, insideOutline, softEdge, frameAlong, frameAcross } from '../../../scripts/engines/motion/river-rocks.mjs';
+import { ROCK_REACH, rocksBreak, outlinedApart, rockRun, rockNear, rockLumps, rockShapes, findRocks, cleanRocks, keptRocks, rockKey, mergeFound, onRock, outlineRock, smoothOutline, insideOutline, softEdge, frameAlong, frameAcross } from '../../../scripts/engines/motion/river-rocks.mjs';
 
 const W = 60, H = 30;
 const solidAt = (cx, cy, r) => { const s = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (Math.hypot(x - cx, y - cy) <= r) s[y * W + x] = 1; return s; };
+
+// Roi: "this looks bad just make it skip the rock when i make a outline around the rock". A rock traced by hand is cut out of
+// the water as it is drawn, with no white water round it; found and added rocks still break the current.
+test('a rock outlined by hand is skipped, not broken on', () => {
+  const traced = { x: 50, y: 50, rx: 20, ry: 20, ctrl: [30, 30, 70, 30, 70, 70, 30, 70] }, found = { x: 200, y: 200, rx: 15, ry: 15 };
+  const { breaks, skips } = outlinedApart([traced, found]);
+  assert.deepEqual(breaks, [found]);
+  assert.equal(skips.length, 1);
+  // A closed, smoothed outline as flat x, y pairs, the way a region's shape is kept, round the rock as drawn.
+  const flat = skips[0];
+  assert.ok(flat.length >= 6 && flat.length % 2 === 0);
+  for (let i = 0; i < flat.length; i += 2) { assert.ok(flat[i] >= 30 && flat[i] <= 70); assert.ok(flat[i + 1] >= 30 && flat[i + 1] <= 70); }
+  // An outline with too few points stays a rock the water breaks on, as it was.
+  const thin = { x: 5, y: 5, rx: 3, ry: 3, ctrl: [1, 1, 2, 2] };
+  assert.deepEqual(outlinedApart([thin]), { breaks: [thin], skips: [] });
+  assert.deepEqual(outlinedApart(undefined), { breaks: [], skips: [] });
+});
+
+test('the water engine cuts outlined rocks out and leaves them out of the rock foam', () => {
+  const src = readFileSync(new URL('../../../scripts/engines/motion/water-engine.mjs', import.meta.url), 'utf8');
+  assert.match(src, /outlinedApart\(spec\.rocks\?\.stones\)/);
+  assert.match(src, /takenOut\(held\.data, shapeOf\(skips/);
+});
 
 test('only running water breaks on rocks, and harder the faster it runs', () => {
   assert.equal(rocksBreak('river'), true);

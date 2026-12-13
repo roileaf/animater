@@ -130,6 +130,10 @@ test('summaryOf: water, steps, air, cavern, deck, ground', () => {
   assert.equal(summaryOf('water', {}, 'water'), 'Pond · still · medium');
   assert.equal(summaryOf('water', { waterDepth: 'deep' }, 'water'), 'Pond · still · deep');
   assert.match(summaryOf('water', { flowTo: 'e', waterDepth: 'shallow' }, 'water'), /^River · flowing east · shallow$/);
+  // A sea is never still: its summary names its waves.
+  assert.equal(summaryOf('water', { waterKind: 'sea', waveTo: 'ne' }, 'water'), 'Sea · waves toward north-east · medium');
+  assert.equal(summaryOf('water', { waterKind: 'sea' }, 'water'), 'Sea · waves with the wind · medium');
+  assert.equal(summaryOf('water', { waterKind: 'sea', waveTo: 'e', seaWaves: 'stormy' }, 'water'), 'Sea · stormy waves toward east · medium');
   assert.match(summaryOf('steps', {}, 'grass'), /\(\d+ of \d+\)$/);
   assert.equal(summaryOf('steps', { steps: [{ name: 'Dry', walks: 'grass' }, { name: 'Wet', walks: 'grass' }], step: 1, stepsFloor: 'grass', stepsEdited: true }, 'grass'), 'Wet (2 of 2)');
   assert.equal(summaryOf('air', {}), 'As the scene');

@@ -54,7 +54,7 @@ test('claims and order', () => {
   assert.deepEqual([...chapter.claims.rows], ['carriers', 'carrierSounds']);
   assert.deepEqual([...chapter.claims.rows], TAB.rows.filter((r) => ['carriers', 'carrierSounds'].includes(r.world)).map((r) => r.world));
   assert.deepEqual(OPTIONS().map((s) => [s.row, s.field]), expectedOptions(chapter.claims.rows), 'one option step per row and extra, in the settings window order');
-  assert.deepEqual(OPTIONS().map(keyOf), ['carriers', 'carrierVolume', 'carrierSounds']);
+  assert.deepEqual(OPTIONS().map(keyOf), ['carriers', 'carrierVolume', 'carrierBadge', 'carrierSounds']);
   const kinds = CARRIERS_STEPS.map((s) => s.kind);
   assert.equal(kinds[0], 'show');
   assert.deepEqual(kinds.slice(1, 5), ['setup', 'setup', 'setup', 'setup']);
@@ -286,6 +286,23 @@ test('the volume is heard at 0.3 and 2, each with a ride', async () => {
     assert.ok(w.sets.some(([k, v]) => k === 'carrierVolume' && v === 0.3));
     assert.ok(w.sets.some(([k, v]) => k === 'carrierVolume' && v === 2));
     assert.deepEqual(wagon().updates.filter((u) => typeof u.x === 'number').map((u) => u.x), [1500, 1200], 'a three-square ride for each value, out and back');
+  } finally { w.restore(); }
+});
+
+// The count badge shown on a loaded wagon: off, then on, the wagon full both times (a badge on an empty wagon is
+// nothing to see).
+test('the count badge is turned off and on over a loaded wagon', async () => {
+  const w = fakeWorld();
+  try {
+    withWagon(w);
+    const { hand, did } = fakeHand();
+    const set = w.ctx.set;
+    w.ctx.set = async (key, value) => { did.push(['set', key, value]); return set(key, value); };
+    await step('carriers', 'carrierBadge').show(hand, w.ctx);
+    const sets = did.filter(([n, k]) => n === 'set' && k === 'carrierBadge').map(([, , v]) => v);
+    assert.deepEqual(sets.slice(0, 2), [false, true]);
+    const load = did.findIndex(([n, sel]) => n === 'click' && sel === CARRY), off = did.findIndex(([n, k]) => n === 'set' && k === 'carrierBadge');
+    assert.ok(load >= 0 && load < off, 'loaded through the HUD first');
   } finally { w.restore(); }
 });
 

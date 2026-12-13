@@ -208,6 +208,6 @@ export function createRockMarking({ PIXI, layer, view = () => null, hooks = glob
   };
   return { start, end, get active() { return !!live; }, get rocks() { return live?.rocks ?? null; }, get drawing() { return !!live?.drawing; } };
 }
-const HELP = 'Click a ring to drop it · click water to add one · Draw outline to trace a rock by hand · drag a drawn one\'s dots to adjust it, click it to take it away';
+const HELP = 'Click a ring to drop it · click water to add one · Draw outline round a rock and the water skips it · drag a drawn one\'s dots to adjust it, click it to take it away';
 const HELP_DRAWING = 'Drag round a rock, or click points round it and click the first one to close · Esc to stop';
 const outlineLength = (pts) => pts.reduce((s, q, j) => (j ? s + Math.hypot(q.x - pts[j - 1].x, q.y - pts[j - 1].y) : 0), 0);
