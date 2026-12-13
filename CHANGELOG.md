@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.25.3
+
+- **Carried tokens ride along with the carrier.** When a carrier moved, its riders jumped straight to where it was going and waited there. They now travel with it the whole way, in their seats, round every corner and waypoint, whether it is dragged, moved with the keyboard or snapped to the grid or not. Riding costs them no movement, goes through no walls, and makes no footsteps or tracks of its own. Thanks Paulomat.
+- **The Carriers tour says how to pick who gets in.** Shift+click the riders and the carrier (or drag a box round them all), then right-click the carrier and press the people button. Thanks Paulomat.
+
 ## 4.25.2
 
 - **Animated tokens in Flash Screens.** A token whose art is a video (WEBM, also MP4, M4V, OGV) showed as a broken picture in Face Off and every other screen with portraits. Its face now plays the video, muted and looping. Thanks Outrider.
