@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.25.2
+
+- **Animated tokens in Flash Screens.** A token whose art is a video (WEBM, also MP4, M4V, OGV) showed as a broken picture in Face Off and every other screen with portraits. Its face now plays the video, muted and looping. Thanks Outrider.
+
 ## 4.25.1
 
 - **Players see the darkness looks.** A darkness blocks sight like a wall, so players saw only flat grey where Animater's darkness looks stand. They now see the look itself over that grey (its dark and its glow, never the map or anybody inside it). Players see it, in the light's Animater settings, turns this off for one light.
