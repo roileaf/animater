@@ -7,6 +7,7 @@
 - **Outline a rock and the water skips it.** A rock traced with Draw outline in Check them on the map is now cut out of the water exactly as drawn, with no foam, bulge or wake round it. Rocks found or clicked in still break the current.
 - **Waves break on tokens too.** "Animater: waves break on it" is now in the token configuration as well as the tile's, for a ship token. The break follows the picture where Foundry draws it (its fit, scale, mirror and anchor), so a long ship in a square token no longer breaks the waves on the whole square; this fixes tiles too. While the token moves its break lifts, and it comes back where the move ends. Thanks Paulomat.
 - **Show how many are aboard.** A new setting under Carriers hides or shows the number on each carrier.
+- **Long sessions no longer slow down with ringed tokens.** A token with a dynamic ring made a new copy of its picture for its shadow every frame, and none was ever freed: over a long session memory kept growing and the game stuttered for seconds at a time. The picture is now made once and reused.
 
 ## 4.25.3
 
