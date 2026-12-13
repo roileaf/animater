@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.25.4
+
+- **A sea's own waves.** Sea regions have a new Waves row under Waves toward: With the wind (as before, as rough as the weather's wind), or Calm, Choppy, Rough or Stormy, which keeps that sea that rough whatever the weather, even under a roof. A flat harbour in a gale, or a storm-tossed sea under a clear sky. Thanks Paulomat.
+- **A sea is no longer called still.** The Water section's summary for a sea named it "still"; it now names its waves, such as "Sea · stormy waves toward east · medium". Thanks Paulomat.
+- **Outline a rock and the water skips it.** A rock traced with Draw outline in Check them on the map is now cut out of the water exactly as drawn, with no foam, bulge or wake round it. Rocks found or clicked in still break the current.
+- **Waves break on tokens too.** "Animater: waves break on it" is now in the token configuration as well as the tile's, for a ship token. The break follows the picture where Foundry draws it (its fit, scale, mirror and anchor), so a long ship in a square token no longer breaks the waves on the whole square; this fixes tiles too. While the token moves its break lifts, and it comes back where the move ends. Thanks Paulomat.
+- **Show how many are aboard.** A new setting under Carriers hides or shows the number on each carrier.
+
 ## 4.25.3
 
 - **Carried tokens ride along with the carrier.** When a carrier moved, its riders jumped straight to where it was going and waited there. They now travel with it the whole way, in their seats, round every corner and waypoint, whether it is dragged, moved with the keyboard or snapped to the grid or not. Riding costs them no movement, goes through no walls, and makes no footsteps or tracks of its own. Thanks Paulomat.
