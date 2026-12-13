@@ -51,9 +51,10 @@ export const PORTRAIT_SHAPES = Object.freeze({ circle: "Circle", square: "Rounde
 const MOMENT = { flash: 300, shake: 450, punch: 350 };
 // A file path's extension, read past a URL's ?query or #hash (CDNs add them).
 export const mediaExtension = (v) => (/\.([a-z0-9]+)$/i.exec(String(v ?? "").split(/[?#]/)[0])?.[1] ?? "").toLowerCase();
-const IMAGE_OR_VIDEO = /^(webm|mp4|png|jpe?g|webp|gif|svg)$/, AUDIO = /^(ogg|mp3|wav|flac|webm|m4a)$/;
+const IMAGE_OR_VIDEO = /^(webm|mp4|m4v|ogv|png|jpe?g|webp|gif|svg)$/, AUDIO = /^(ogg|mp3|wav|flac|webm|m4a)$/;
 export const isFlashMedia = (v) => IMAGE_OR_VIDEO.test(mediaExtension(v));
-export const isFlashVideo = (v) => /^(webm|mp4)$/.test(mediaExtension(v));
+// Foundry's own video kinds (token art can be any of them).
+export const isFlashVideo = (v) => /^(webm|mp4|m4v|ogv)$/.test(mediaExtension(v));
 // A file is a Foundry path (User Data, Core Data, a module's), or a full http(s) address: The Forge's
 // Assets library and other hosts hand the file picker an https://assets.forge-vtt.com/... URL. No other
 // scheme (data:, javascript:, blob:) and no climbing out of the data folder with "..".

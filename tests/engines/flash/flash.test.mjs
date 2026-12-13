@@ -470,3 +470,34 @@ test("the play-time media resolvers keep a file address with a query instead of 
     assert.ok(!re.test("jb2a.impact.001.orange"), r);
   }
 });
+
+// Outrider: a token whose art is a WEBM (animated tokens) showed as a broken picture in Face Off and every
+// other screen with portraits, because a face was always an <img>. Video art is a muted, looping <video>.
+test("portrait faces play video token art (webm, mp4, m4v, ogv) as a muted looping video", async () => {
+  const { createFlash } = await import("../../../scripts/engines/flash/flash-render.mjs");
+  const { isFlashVideo } = await import("../../../scripts/engines/flash/flash-model.mjs");
+  for (const ext of ["webm", "mp4", "m4v", "ogv"]) assert.ok(isFlashVideo(`tokens/a.${ext}`), ext);
+  const faceOff = validateFlash(STARTER_FLASHES.find((f) => f.id === "start-faceoff"));
+  const combatants = [
+    { name: "Hero", img: "tokens/hero.webm", portrait: "portraits/hero.png", side: "party", level: 3 },
+    { name: "Rogue", img: "https://assets.forge-vtt.com/x/rogue.m4v?v=2", portrait: "", side: "party", level: 3 },
+    { name: "Ogre", img: "tokens/ogre.png", portrait: "portraits/ogre.mp4", side: "enemies", level: 5 },
+  ];
+  const draw = (screen, vars) => {
+    const saved = globalThis.document, stop = new Error("drawn");
+    globalThis.document = { createElement: () => ({ innerHTML: "" }) };
+    let el;
+    try { createFlash({ append: (node) => { el = node; throw stop; } }, screen, { resolveMedia: (src) => src, vars }); }
+    catch (error) { if (error !== stop) throw error; }
+    finally { globalThis.document = saved; }
+    return el.innerHTML;
+  };
+  const html = draw(faceOff, { combatants });
+  assert.match(html, /<video src="tokens\/hero\.webm" muted autoplay loop playsinline/);
+  assert.match(html, /<video src="https:\/\/assets\.forge-vtt\.com\/x\/rogue\.m4v\?v=2" muted autoplay loop playsinline/);
+  assert.ok(html.includes(`<img src="tokens/ogre.png"`), "a still token stays a picture");
+  assert.ok(!/<img src="[^"]*\.(webm|m4v)/.test(html), "no video file in an <img>");
+  // Actor portrait art: a video portrait plays too.
+  const cutIn = validateFlash({ layers: [{ kind: "portraits", side: "boss", art: "portrait" }] });
+  assert.match(draw(cutIn, { combatants }), /<video src="portraits\/ogre\.mp4" muted autoplay loop playsinline/);
+});

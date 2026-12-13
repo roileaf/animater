@@ -262,6 +262,8 @@ function textHTML(layer, vars) {
   const line = layer.gradient ? layer.gradientTo : layer.color;
   return `<span class="an-flash-outline-wrap">${main}<span class="an-flash-text is-outline" data-flash-line aria-hidden="true" style="${font};color:transparent;-webkit-text-stroke:${Math.max(0.12, layer.size * 0.03).toFixed(2)}cqh ${line};filter:drop-shadow(0 0 ${(layer.size * 0.06).toFixed(2)}cqh ${line})">${esc(text)}</span></span>`;
 }
+// Token or portrait art: animated tokens are video files, which an <img> shows as broken.
+const faceArt = (src) => (VIDEO.test(src) ? `<video src="${esc(src)}" muted autoplay loop playsinline></video>` : `<img src="${esc(src)}" alt="">`);
 function portraitsHTML(layer, vars, editing) {
   // Played at a turn, the screen carries whose turn it is and who is next; played any other way (the editor,
   // Play for everyone), the cut-in's stand-in fills them.
@@ -271,7 +273,7 @@ function portraitsHTML(layer, vars, editing) {
   if (!people.length && !editing) return "";
   if (!people.length) return `<span class="an-flash-missing">${layer.side === "actor" ? "No one is using an action" : layer.side === "turn" ? "Whose turn it is shows here on a turn screen" : layer.side === "next" ? "Who is up next shows here on a turn screen" : `No ${layer.side === "enemies" ? "enemies" : layer.side === "party" ? "party members" : "combatants"} in this encounter`}</span>`;
   const wide = layer.shape === "slash" ? 1.7 : 1;
-  const face = (p, n) => `<span class="an-flash-person" data-flash-pop="${n}"><span class="an-flash-face is-${layer.shape}${layer.art === "portrait" ? " is-portrait-art" : ""}" style="width:${(layer.size * wide).toFixed(2)}cqh;height:${layer.size}cqh;border-color:${layer.ring};${layer.shape === "slash" ? `filter:drop-shadow(0.6cqh 0 0 ${layer.ring}) drop-shadow(-0.6cqh 0 0 ${layer.ring})` : ""}"><img src="${esc(layer.art === "portrait" ? p.portrait || p.img : p.img || p.portrait)}" alt=""></span>${layer.names ? `<span class="an-flash-name" style="font-size:${(layer.size * 0.13).toFixed(2)}cqh">${esc(p.name)}</span>` : ""}</span>`;
+  const face = (p, n) => `<span class="an-flash-person" data-flash-pop="${n}"><span class="an-flash-face is-${layer.shape}${layer.art === "portrait" ? " is-portrait-art" : ""}" style="width:${(layer.size * wide).toFixed(2)}cqh;height:${layer.size}cqh;border-color:${layer.ring};${layer.shape === "slash" ? `filter:drop-shadow(0.6cqh 0 0 ${layer.ring}) drop-shadow(-0.6cqh 0 0 ${layer.ring})` : ""}">${faceArt(layer.art === "portrait" ? p.portrait || p.img : p.img || p.portrait)}</span>${layer.names ? `<span class="an-flash-name" style="font-size:${(layer.size * 0.13).toFixed(2)}cqh">${esc(p.name)}</span>` : ""}</span>`;
   // Rows of perRow (0 = one line); each row is centred, so a short last row sits in the middle.
   const per = layer.perRow > 0 ? layer.perRow : people.length, rows = [];
   for (let i = 0; i < people.length; i += per) rows.push(people.slice(i, i + per).map((p, k) => face(p, i + k)).join(""));
