@@ -180,6 +180,7 @@ import { createOldTracks, trackMode, trackHours, stepsAlong, pruneTracks } from 
 import { LOCK_TOOLS, listedClientSettings, organizeConfigCategory, syncConfigFields } from "./ui/settings-config-listing.mjs";
 import { peakOf } from "./engines/sound/hit-timing.mjs";
 import { installTourSettings } from "./shell/tour-settings.mjs";
+import { ringTextures } from "./shell/ring-texture.mjs";
 import { installTourLocal, tourSequence } from "./shell/tour-local.mjs";
 import { actingGM, actingGMId, tourSpares } from "./shell/tour-acting.mjs";
 import { isTouring, onTourChange } from "./shell/tour-session.mjs";
@@ -9964,6 +9965,9 @@ const carrierShadowOf = (t) => {
     },
   };
 };
+// One texture per ring picture, not one per frame (Foundry's getTexture wraps the picture anew on each call).
+const ringArt = ringTextures({ base: (src) => foundry.canvas.TextureLoader.loader.getCache(src), wrap: (base) => new PIXI.Texture(base) });
+Hooks.on('canvasTearDown', () => ringArt.clear());
 const tokenArt = (t) => {
   // A carrier wearing its painted wagon casts the wagon's shadow, not the shadow of the picture the token was given.
   const worn = wornLook(t);
@@ -9972,7 +9976,7 @@ const tokenArt = (t) => {
   if (!mesh || mesh.destroyed || !mesh.texture) return null;
   let texture = mesh.texture;
   const ring = t.document?.ring;
-  if (ring?.enabled && ring.subject?.texture) { try { texture = foundry.canvas.getTexture(ring.subject.texture) ?? texture; } catch { /* the mesh's own */ } }
+  if (ring?.enabled && ring.subject?.texture) { try { texture = ringArt.get(ring.subject.texture) ?? texture; } catch { /* the mesh's own */ } }
   return { texture, width: Math.abs(mesh.width), height: Math.abs(mesh.height), flipX: mesh.scale.x < 0, flipY: mesh.scale.y < 0, rotation: mesh.rotation ?? 0 };
 };
 for (const hook of ['canvasReady', 'canvasTearDown', 'updateActor', 'createItem', 'updateItem', 'deleteItem', 'sightRefresh', 'controlToken', 'clientSettingChanged', 'updateSetting','updateScene','createRegion','updateRegion','deleteRegion','updateSceneLevel'])
