@@ -1025,7 +1025,9 @@ export function thudLevel(weight) {
 //   'climb'  climb: a hand or foot gripping rock. 'crawl' crawl: a body and clothes shuffling over the ground.
 //   'jump'   jump: one whoosh as it leaves the ground, then a heavier footstep where it lands.
 //   null     blink and displace (a teleport: silent here), and anything incorporeal (gait 'none').
-const ACTION_SOUND = { burrow: 'burrow', swim: 'swim', climb: 'climb', crawl: 'crawl', jump: 'jump', blink: null, displace: null };
+// animaterRide (carriers.mjs RIDE_ACTION, lowercased as the key is read): carried by a wagon, a boat, a horse — the carrier
+// makes the noise, not the rider.
+const ACTION_SOUND = { burrow: 'burrow', swim: 'swim', climb: 'climb', crawl: 'crawl', jump: 'jump', blink: null, displace: null, animaterride: null };
 export const MOVE_SOUND_KINDS = Object.freeze(['step', 'wing', 'flight', 'burrow', 'swim', 'climb', 'crawl', 'jump']);
 export function movementSound(action, { floor, gait, statuses, flight } = {}) {
   if (gait === 'none') return null;
@@ -1218,7 +1220,7 @@ export function swimOutWaypoints(start, waypoints, floorAt, { walk = 'walk', bas
 // across, a creature in the middle of a jump over it. (Swimming is not here, and is the reason this is not the list of
 // actions that leave the floor alone — thin-ice.mjs OFF_THE_FLOOR, which the ice and the footprints share: a creature
 // swimming leaves no print and cracks no ice, but it is as plainly in the water as anything can be.)
-const OUT_OF_WATER = new Set(['fly', 'burrow', 'displace', 'jump']);
+const OUT_OF_WATER = new Set(['fly', 'burrow', 'displace', 'jump', 'animaterRide']);
 // Depth is relative to the viewed level, not absolute world elevation. Swimming
 // below water (or explicit Swim on an underwater map) is never burrowing.
 export function movementEnvironment(token, floor) {

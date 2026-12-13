@@ -180,3 +180,35 @@ test('the whole thing has an off switch, and the window owns it', () => {
   assert.ok(rows.some((r) => r.world === 'carriers'), 'listed in the module window, not in Configure Settings');
   assert.match(main, /const carriersOn = \(\)/);
 });
+
+// Paulomat: the rider jumped to the end of the carrier's move. The hook hands the carrier's own path (its passed
+// waypoints, read the moment the move is made) and how long it takes to the ride, which walks the riders that way in
+// the same time; only a carrier put somewhere with no path displaces them.
+test('the riders are walked along the carrier\'s path, in its time, not displaced to its end', () => {
+  const hook = main.slice(main.indexOf('Hooks.on("updateToken", (doc, change, options) => {\r\n  // One GM client does the moving.'));
+  const body = hook.slice(0, hook.indexOf('\n});'));
+  assert.match(body, /const path = carrierPath\(doc, to, options\);/);
+  assert.match(body, /rideCarrier\(doc, to, \{ path \}\)/);
+  const ride = main.slice(main.indexOf('const rideCarrier = async'), main.indexOf('// Who the party is'));
+  assert.match(ride, /rideMovement\(aboard, path\?\.waypoints\)/);
+  assert.match(ride, /animation: \{ duration: path\.duration \}/);
+  assert.match(ride, /animate: false, movement: displaceMovement\(plan/, 'and the displace stays for a carrier with no path');
+  // At init: Foundry deep-freezes the movement actions once init is over (game.mjs, "Freeze movement actions"); one
+  // added at setup was silently dropped, live, and every rider fell back to Foundry's unknown-action path.
+  assert.match(main, /Hooks\.once\("init", \(\) => \{ try \{ CONFIG\.Token\.movement\.actions\[RIDE_ACTION\] \?\?= rideAction\(/);
+});
+
+test('the carrier path keeps what Foundry animates by: which waypoints are in-between, which were placed', () => {
+  const path = main.slice(main.indexOf('const carrierPath = '), main.indexOf('const ridingFlag = '));
+  assert.match(path, /\(\{ x, y, elevation, action, checkpoint, intermediate, explicit \}\) => \(\{ x, y, elevation, action, checkpoint, intermediate, explicit \}\)/);
+});
+
+// Seen live on Foundry 14.371, keyboard: right, right, down. The down step's change has no x, and the document's x in
+// the middle of the wagon's animation is where it is drawn (652.7), not where it is going (700): the rider was put down
+// half a square off and jumped there. What the change leaves out is read from the document's source.
+test('a carrier move that changes only one axis reads the other from the source, not the animated document', () => {
+  const hook = main.slice(main.indexOf('Hooks.on("updateToken", (doc, change, options) => {\r\n  // One GM client does the moving.'));
+  const body = hook.slice(0, hook.indexOf('\n});'));
+  assert.match(body, /const src = doc\._source \?\? doc;/);
+  assert.match(body, /const to = \{ x: change\.x \?\? src\.x, y: change\.y \?\? src\.y, elevation: change\.elevation \?\? src\.elevation \};/);
+});

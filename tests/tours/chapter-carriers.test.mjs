@@ -110,18 +110,27 @@ test('the stage puts the wagon back and drops what rode it', async () => {
   } finally { w.restore(); }
 });
 
-test('loading goes through the HUD with Aria and Brute selected', async () => {
+test('loading goes through the HUD with Aria, Brute and the wagon selected together', async () => {
   const w = fakeWorld();
   try {
     withWagon(w);
     let selected = null;
     const { hand, did } = fakeHand();
     const click = hand.click;
-    hand.click = async (sel) => { if (sel === CARRY && !selected) selected = globalThis.canvas.tokens.controlled.map((o) => o === w.aria.object ? 'Aria' : o === w.brute.object ? 'Brute' : '?'); return click(sel); };
+    hand.click = async (sel) => { if (sel === CARRY && !selected) selected = globalThis.canvas.tokens.controlled.map((o) => o === w.aria.object ? 'Aria' : o === w.brute.object ? 'Brute' : o === [...w.scene.tokens].find((t) => t.name === WAGON)?.object ? 'Wagon' : '?'); return click(sel); };
     await CARRIERS_STEPS[0].show(hand, w.ctx);
     assert.ok(did.some(([n, sel]) => n === 'click' && sel === CARRY), 'the HUD button is clicked');
-    assert.deepEqual(selected, ['Aria', 'Brute']);
+    // Paulomat: right-clicking the wagon drops a selection that does not hold it, so the riders and the wagon are
+    // selected together, as the caption tells a GM to do.
+    assert.deepEqual(selected, ['Aria', 'Brute', 'Wagon']);
   } finally { w.restore(); }
+});
+
+test('the HUD step says how to select the riders and the carrier together', () => {
+  const hud = CARRIERS_STEPS.find((s) => /people button/.test(s.say ?? ''));
+  assert.match(hud.say, /Shift\+click/);
+  assert.match(hud.say, /drag a box/);
+  assert.match(hud.say, /right-click the carrier/);
 });
 
 test('the carrier sheet: boat, boat, two seats, stowed, submitted only on the wagon', async () => {

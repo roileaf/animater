@@ -86,7 +86,9 @@ export function squaresCrossed(path, grid) {
 
 /** The actions that leave the floor as it was: nothing is cracked and nothing is printed. Not movement-feel's
  *  OUT_OF_WATER, which answers another question — whether a creature is in the water at all, where swimming plainly is. */
-export const OFF_THE_FLOOR = Object.freeze(["fly", "burrow", "swim", "displace"]);
+// "animaterRide" is carriers.mjs RIDE_ACTION: a rider carried along by its wagon is not walking (kept as text here: this
+// file imports nothing).
+export const OFF_THE_FLOOR = Object.freeze(["fly", "burrow", "swim", "displace", "animaterRide"]);
 
 /** The legs of one move that were really walked, in the order they were walked: `{ from, to, last }`, the two points `mid`
  *  reads off the waypoints at either end, and `last` true for the leg that ends on the move's final waypoint (so a caller

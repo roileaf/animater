@@ -118,13 +118,15 @@ async function hudOn(hand, ctx, w) {
   if (!onScreen(ctx, w)) return null;
   return tokenHud(hand, ctx, w);
 }
-// Aria and Brute selected, the wagon's HUD, and its people button: they climb aboard. Then the HUD closes.
+// Aria, Brute and the wagon selected together, the wagon's HUD, and its people button: they climb aboard. Then the HUD
+// closes. The wagon is in the selection as a GM's would be (Paulomat: a right-click on a token outside the selection
+// lets go of everything else, so the riders and the carrier are Shift-picked together and the carrier right-clicked).
 async function loadViaHud(hand, ctx) {
   const w = await wagon(ctx);
   if (!w) return false;
   holdSelection(ctx);
   if (!onScreen(ctx, w)) return false;
-  selectOnly(aria(ctx), brute(ctx));
+  selectOnly(aria(ctx), brute(ctx), w);
   if (!(await hudOn(hand, ctx, w))) return false;
   const clicked = await clickIf(hand, CARRY, 10);
   if (clicked) await settle(hand, w, true);
@@ -193,7 +195,7 @@ const SETUP = [
       await lookAt(ctx, { x: w.x + 100, y: w.y + 50 }, { scale: 1.2, ms: 500 });
       await onField(() => hand.pause(2500));
     } },
-  { kind: "setup", say: "With riders selected, the people button on the carrier's HUD takes them aboard, and lets them out again.",
+  { kind: "setup", say: "Select the riders and the carrier together (Shift+click each, or drag a box round them all), then right-click the carrier: the people button on its HUD takes them aboard, and lets them out again.",
     show: async (hand, ctx) => {
       await stage(hand, ctx);
       await view(ctx);

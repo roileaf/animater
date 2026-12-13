@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boarding, boardList, stillAboard, ridePlan, landPlan, aroundSpots, boardLabel, carrierAt, pulledOff, carrierKind, kindLabel, capacityOf, overCapacity, tooBig, seatsOf, overSeats, seatsLeft, CARRIER_KINDS, ABOARD, KIND, STOW, RIDING, SEATS } from '../../../scripts/engines/motion/carriers.mjs';
+import { boarding, boardList, stillAboard, ridePlan, rideMovement, RIDE_ACTION, rideAction, landPlan, aroundSpots, boardLabel, carrierAt, pulledOff, carrierKind, kindLabel, capacityOf, overCapacity, tooBig, seatsOf, overSeats, seatsLeft, CARRIER_KINDS, ABOARD, KIND, STOW, RIDING, SEATS } from '../../../scripts/engines/motion/carriers.mjs';
 
 // Roi: a wagon the GM "can put and remove quickly and put all tokens inside".
 const wagon = { id: 'w', x: 1000, y: 1000, elevation: 0 };
@@ -229,4 +229,82 @@ test('the kinds are a short list, and anything unknown is simply not a carrier',
   assert.equal(carrierKind('party'), 'party');
   assert.equal(kindLabel('party'), 'Carries (nothing added)');
   assert.equal(KIND, 'carrier');
+});
+
+// Paulomat: "its not intended what the carried position teleport to the end point like in the videos i am sharing,
+// right?" Seen live on a throwaway Foundry 14.371: the wagon walked its path over a second while the rider was written
+// to the end of it in one displace and stood there waiting. The riders now go the carrier's own way, square by square,
+// each at its seat, so they arrive with it and turn every corner it turns.
+test('riders follow the carrier along its own path, at their seats, not straight to the end', () => {
+  const aboard = [{ id: 'a', dx: -100, dy: -60, ax: 0, ay: 0, dz: 0 }, { id: 'b', dx: 60, dy: -60, ax: 100, ay: 0, dz: 10 }];
+  const path = [
+    { x: 1000, y: 1100, elevation: 0, action: 'walk', snapped: true, explicit: false, checkpoint: false },
+    { x: 1000, y: 1200, elevation: 0, action: 'walk', snapped: true, explicit: true, checkpoint: true },
+    { x: 900, y: 1200, elevation: 5, action: 'walk', snapped: false, explicit: false, checkpoint: true, width: 2, terrain: {} },
+  ];
+  const move = rideMovement(aboard, path);
+  assert.deepEqual(move.a.waypoints.map((w) => [w.x, w.y, w.elevation]), [[1000, 1100, 0], [1000, 1200, 0], [900, 1200, 5]]);
+  assert.deepEqual(move.b.waypoints.map((w) => [w.x, w.y, w.elevation]), [[1100, 1100, 10], [1100, 1200, 10], [1000, 1200, 15]], 'at the seat, at the carrier\'s height and their own above it');
+  // The last waypoint is where ridePlan seats them, so the document and the path agree.
+  const end = ridePlan(aboard, { x: 900, y: 1200, elevation: 5 });
+  assert.deepEqual(move.b.waypoints.at(-1).x, end[1].x);
+  assert.deepEqual(move.b.waypoints.at(-1).y, end[1].y);
+  // Carried, not walking: no cost, no walls, nothing measured against the rider's own move. Only position and the
+  // stop points are copied; the carrier's size and terrain are its own.
+  assert.ok(move.a.waypoints.every((w) => w.action === RIDE_ACTION && w.snapped === false && w.explicit === false && !('width' in w) && !('terrain' in w)));
+  assert.deepEqual(move.a.waypoints.map((w) => w.checkpoint), [false, true, true]);
+  assert.equal(move.a.constrainOptions.ignoreWalls, true);
+  assert.equal(move.a.constrainOptions.ignoreCost, true);
+  assert.equal(move.a.autoRotate, false);
+  assert.equal(move.a.showRuler, false);
+});
+
+test('a carrier that was put somewhere rather than moved puts its riders there too', () => {
+  const aboard = [{ id: 'a', dx: 0, dy: 0, dz: 0 }];
+  assert.equal(rideMovement(aboard, []), null, 'no path: the caller displaces them');
+  assert.equal(rideMovement(aboard, null), null);
+  assert.equal(rideMovement(aboard, [{ x: 5, y: 5, elevation: 0, action: 'displace' }]), null, 'a carrier displaced is not driven');
+  // A path with a jump cut into it (a blink) keeps the jump: the rider blinks where the carrier did.
+  const move = rideMovement(aboard, [{ x: 100, y: 0, elevation: 0, action: 'walk' }, { x: 900, y: 0, elevation: 0, action: 'blink' }]);
+  assert.deepEqual(move.a.waypoints.map((w) => w.action), [RIDE_ACTION, 'blink']);
+});
+
+test('riding is a movement action of its own: carried, free, through walls, never picked by hand', () => {
+  const walk = { label: 'walk', icon: 'w', order: 0, getAnimationOptions: () => ({ speedMultiplier: 1 }) };
+  const ride = rideAction(walk);
+  assert.equal(ride.teleport, false);
+  assert.equal(ride.measure, false);
+  assert.equal(ride.walls, null);
+  assert.equal(ride.visualize, false);
+  assert.equal(ride.canSelect(), false);
+  assert.equal(ride.getCostFunction()(5), 0);
+  assert.equal(ride.deriveTerrainDifficulty(), 1);
+  assert.deepEqual(ride.getAnimationOptions(), {}, 'speed comes from the carrier\'s duration, not the rider\'s gait');
+});
+
+// Carried along now rather than put down at the end, a rider is still not walking: no footsteps, no prints in the
+// mud or the old tracks, no crack in the thin ice, and no splash for a ride through a ford.
+test('a rider being carried makes no steps, leaves no tracks and does not walk on the ice', async () => {
+  const { movementSound } = await import('../../../scripts/engines/motion/movement-feel.mjs');
+  const { walkedLegs, OFF_THE_FLOOR } = await import('../../../scripts/engines/regions/thin-ice.mjs');
+  assert.equal(movementSound(RIDE_ACTION, {}), null);
+  assert.ok(OFF_THE_FLOOR.includes(RIDE_ACTION));
+  const legs = walkedLegs([{ x: 100, y: 0, elevation: 0, action: RIDE_ACTION }, { x: 200, y: 0, elevation: 0, action: RIDE_ACTION }], { from: { x: 0, y: 0, elevation: 0 } });
+  assert.deepEqual(legs, []);
+});
+
+test('the ride action is spelled the same wherever a file cannot import it', () => {
+  assert.equal(RIDE_ACTION, 'animaterRide');
+});
+
+// Seen live (an unsnapped drag): Foundry animates a token straight past the in-between squares its path finder put in
+// (intermediate and not placed by the user), so the rider has to skip them too, or it walks the corners the wagon cuts.
+test('the rider skips the in-between squares the carrier is animated straight past', () => {
+  const move = rideMovement([{ id: 'a', dx: 0, dy: 0, dz: 0 }], [
+    { x: 600, y: 600, elevation: 0, action: 'walk', intermediate: true, explicit: false },
+    { x: 700, y: 700, elevation: 0, action: 'walk', intermediate: true, explicit: true },
+    { x: 800, y: 700, elevation: 0, action: 'walk', intermediate: true },
+    { x: 837, y: 713, elevation: 0, action: 'walk', checkpoint: true },
+  ]);
+  assert.deepEqual(move.a.waypoints.map((w) => [w.x, w.y]), [[700, 700], [837, 713]]);
 });

@@ -166,6 +166,46 @@ export function ridePlan(aboard = [], carrier, { stow = false, show = false, sor
   });
 }
 
+// Paulomat: "its not intended what the carried position teleport to the end point like in the videos i am sharing,
+// right?" Riders used to be written to the end of the carrier's move in one displace, so they stood at the far end
+// while the wagon was still rolling there, and cut across every corner it turned. Now they take the carrier's own
+// path, waypoint by waypoint, each at its seat (the same seat ridePlan puts them in, so the path ends where the
+// document says they are), and the caller hands over the carrier's animation time so they arrive with it.
+//
+// They move as RIDE_ACTION: being carried costs a rider nothing, no wall stops it (the carrier already went that way),
+// and it is not measured as its own move. A jump cut into the carrier's path (a blink, a displace) is kept as it is.
+// Null when there is nothing to follow — no path, or a carrier only ever put somewhere — and the caller displaces them.
+export const RIDE_ACTION = "animaterRide";
+const JUMPS = new Set(["displace", "blink"]);
+export function rideMovement(aboard = [], waypoints = []) {
+  if (!Array.isArray(waypoints) || !waypoints.length || waypoints.every((w) => w?.action === "displace")) return null;
+  const movement = {};
+  for (const p of aboard) {
+    const ox = Number.isFinite(p.ax) ? p.ax : p.dx, oy = Number.isFinite(p.ay) ? p.ay : p.dy, oz = Number(p.dz) || 0;
+    movement[p.id] = {
+      // Foundry animates a token straight past the in-between squares its path finder added (intermediate, not placed
+      // by the user); the rider skips the same ones, or it walks the corners the carrier cuts (seen live, unsnapped).
+      waypoints: waypoints.filter((w) => !(w.intermediate === true && w.explicit !== true)).map((w) => ({
+        x: w.x + ox, y: w.y + oy, elevation: (Number(w.elevation) || 0) + oz,
+        action: JUMPS.has(w.action) ? w.action : RIDE_ACTION, snapped: false, explicit: false, checkpoint: w.checkpoint === true,
+      })),
+      method: "api", autoRotate: false, showRuler: false,
+      constrainOptions: { ignoreWalls: true, ignoreCost: true },
+    };
+  }
+  return movement;
+}
+// The movement action riders are carried with, built from Foundry's walk (its label and icon are never shown: nobody
+// picks it). No speed of its own: the carrier's duration sets it, whatever gait the rider has.
+export const rideAction = (walk = {}) => ({
+  ...walk, label: "Riding", icon: "fa-solid fa-people-group", img: null, order: 99,
+  teleport: false, measure: false, walls: null, visualize: false,
+  canSelect: () => false,
+  getAnimationOptions: () => ({}),
+  deriveTerrainDifficulty: () => 1,
+  getCostFunction: () => () => 0,
+});
+
 // The spots to try for a passenger stepping out, in order: the squares round the carrier, nearest first, then further
 // rings out. Roi: "when disembarking the carried tokens should exit next to the carrier not in their original place"
 // — a party that boarded from across the field used to be flung back across it when the wagon stopped somewhere else

@@ -444,7 +444,8 @@ test("the squares a fire area covers are the region's own, on the map's grid", (
 const way = (col, row, extra = {}) => ({ x: col * 100, y: row * 100, elevation: 0, action: "walk", teleport: false, ...extra });
 
 test("the actions that leave the floor alone are one list, and swimming is in it", () => {
-  assert.deepEqual([...OFF_THE_FLOOR], ["fly", "burrow", "swim", "displace"]);
+  // animaterRide: a rider carried along by its wagon (carriers.mjs RIDE_ACTION) is not walking either.
+  assert.deepEqual([...OFF_THE_FLOOR], ["fly", "burrow", "swim", "displace", "animaterRide"]);
   assert.ok(Object.isFrozen(OFF_THE_FLOOR), "shared, so never changed under a reader");
 });
 

@@ -439,7 +439,7 @@ import { separateBatchBuffers, gpuName } from './core/apple-gpu.mjs';
 import {ConditionBody,bodyTreatment,FLOOR_MOTIONS} from './engines/motion/condition-body.mjs';
 import { IdleLife, breathes, idleKind, pickIdle } from "./engines/motion/idle-life.mjs";
 import { seaStrength, rollSeed, shipRoll, onDeck, carriedBy, deckShade, hullWash, tileMiddle } from "./engines/motion/ship-roll.mjs";
-import { ABOARD, KIND as CARRIER_KIND, STOW as CARRIER_STOW, RIDING as CARRIER_RIDING, SEATS as CARRIER_SEATS, CARRIER_KINDS, carrierKind, kindLabel, pulledOff, boardList, stillAboard, ridePlan, landPlan, boardLabel, capacityOf, overCapacity, tooBig, seatsOf, seatsLeft } from "./engines/motion/carriers.mjs";
+import { ABOARD, KIND as CARRIER_KIND, STOW as CARRIER_STOW, RIDING as CARRIER_RIDING, SEATS as CARRIER_SEATS, CARRIER_KINDS, carrierKind, kindLabel, pulledOff, boardList, stillAboard, ridePlan, rideMovement, rideAction, RIDE_ACTION, landPlan, boardLabel, capacityOf, overCapacity, tooBig, seatsOf, seatsLeft } from "./engines/motion/carriers.mjs";
 import { LOOK as CARRIER_LOOK, CARRIER_LOOKS, lookStep, lookSize, lookFor, trueTall, trueSquares, framePath, squareMetres, drawnSize, idleFrame, headUp, BREATH_SWELL, SETS as CARRIER_SETS } from "./engines/motion/carrier-look.mjs";
 import { paintCarrier } from "./engines/motion/carrier-paint.mjs";
 import { rollFile, rollShape, lapFile, lapShape, paceGap, paceVoice, knocksFor, teamCall, callGap, carrierSoundFiles, hoofFile, hoofShape, mountPace } from "./engines/sound/carrier-sound.mjs";
@@ -4564,19 +4564,43 @@ const landingFree = (doc) => (x, y, id) => {
 };
 // What a passenger's own update carries beside its place: the carrier it is riding, so a passenger whose carrier has
 // lost its list can still be found and put down (orphanRiders, below).
+// Being carried, as a movement action of its own (carriers.mjs rideAction): free, through walls, never picked by hand.
+// At init: Foundry deep-freezes the movement actions when init is over, so one added at setup is silently dropped.
+Hooks.once("init", () => { try { CONFIG.Token.movement.actions[RIDE_ACTION] ??= rideAction(CONFIG.Token.movement.actions.walk); } catch { /* no movement actions: riders are displaced */ } });
+// The carrier's path for this very move, read while its updateToken runs (doc.movement is this update's movement then;
+// by the next tick another may have begun): the waypoints it passed, when they end where it is going, and how long
+// its animation takes on this screen. Null for a move made without animation or one that does not end there.
+const carrierPath = (doc, to, options) => {
+  if (options?.animate === false) return null;
+  const moved = doc.movement, waypoints = moved?.passed?.waypoints;
+  if (!waypoints?.length) return null;
+  const last = waypoints.at(-1);
+  if (last.x !== to.x || last.y !== to.y) return null;
+  const duration = moved.animation?.duration;
+  return {
+    waypoints: waypoints.map(({ x, y, elevation, action, checkpoint, intermediate, explicit }) => ({ x, y, elevation, action, checkpoint, intermediate, explicit })),
+    duration: Number.isFinite(duration) && duration > 0 ? duration : undefined,
+  };
+};
 const ridingFlag = (carrierId) => ({ [`flags.${ID}.${CARRIER_RIDING}`]: carrierId });
 const landedFlag = () => withDeletes({ [`flags.${ID}.-=${CARRIER_RIDING}`]: null }, propDel());
 const carrierSaving = new Set();
 // `to` is where the carrier is going. Foundry v14 fires updateToken before the document itself moves: the change holds the
 // new place and doc.x still the old one, so a plan read off the document put everyone exactly where they already were.
 // `show` is for the moment the GM unticks Stow: the ride itself never touches whether anyone can be seen.
-const rideCarrier = async (doc, to = doc, { show = false } = {}) => {
+// `path` is the carrier's own path for this move (carrierPath): the riders go that way, at their seats, in the time it
+// takes the carrier (Paulomat: they used to be displaced to the end and wait there while the wagon was still rolling).
+// With no path — a carrier put somewhere, or the GM unticking Stow — they are put at their seats at once.
+const rideCarrier = async (doc, to = doc, { show = false, path = null } = {}) => {
   const aboard = stillAboard(carrierHere(doc), (id) => !!doc.parent?.tokens?.get(id));
   if (!aboard.length) return;
   carrierSaving.add(doc.id);
   try {
     const plan = ridePlan(aboard, to, { stow: stowOf(doc), show, sort: doc.sort }).map((p) => ({ ...p, ...ridingFlag(doc.id) }));
-    await doc.parent.updateEmbeddedDocuments("Token", plan, { animater: { carrying: true }, animate: false, movement: displaceMovement(plan, (id) => doc.parent.tokens.get(id)) });
+    const walk = rideMovement(aboard, path?.waypoints);
+    const how = walk ? { movement: walk, ...(Number.isFinite(path.duration) ? { animation: { duration: path.duration } } : {}) }
+      : { animate: false, movement: displaceMovement(plan, (id) => doc.parent.tokens.get(id)) };
+    await doc.parent.updateEmbeddedDocuments("Token", plan, { animater: { carrying: true }, ...how });
     if (aboard.length !== aboardOf(doc).length) await doc.setFlag(ID, ABOARD, aboard);
   } catch (err) { ui.notifications?.warn(`Animater: the wagon's passengers did not follow it (${err?.message ?? err})`); }
   finally { carrierSaving.delete(doc.id); }
@@ -4675,8 +4699,12 @@ Hooks.on("updateToken", (doc, change, options) => {
   // token in the middle of a move still reports the place it set out from — read off the document, the party rode a
   // step behind the wagon all the way down the road. The move itself is handed to the next tick rather than made
   // from inside the carrier's own movement, which keeps the passengers out of that operation's bookkeeping.
-  const to = { x: change.x ?? doc.x, y: change.y ?? doc.y, elevation: change.elevation ?? doc.elevation };
-  setTimeout(() => { void rideCarrier(doc, to); }, 0);
+  // What the change leaves out comes from the source: on Foundry 14 the document's own x and y follow the drawn token
+  // through its animation, so a keyboard step down while the wagon was still rolling right read x half a square short.
+  const src = doc._source ?? doc;
+  const to = { x: change.x ?? src.x, y: change.y ?? src.y, elevation: change.elevation ?? src.elevation };
+  const path = carrierPath(doc, to, options);
+  setTimeout(() => { void rideCarrier(doc, to, { path }); }, 0);
 });
 Hooks.on("deleteToken", (doc, options) => {
   if (options?.animater?.carrying || !leadGM(doc) || !aboardOf(doc).length) return;
