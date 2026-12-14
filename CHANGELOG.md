@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.25.6
+
+- **Faster loading, especially for players.** Players' screens load catalogs a little at a time, after the scene is up, and NPC actions only when needed; the Draw Steel and Daggerheart catalogs are built on first use instead of in every world.
+- **Smoother token movement.** Animater's own saves (blood, holes, tracks, smoke) no longer rebuild wall shadows or painted buildings; a change to one actor re-checks only its tokens; wagons and riders, light from surroundings and roof cover only work on what moved.
+- **Lighter every frame.** Torches, lanterns and fliers' shadows are drawn once and animated, settled footprints are skipped until they fade, and painted buildings and lens blood stop drawing when there is nothing to show.
+- **Less memory over a long session.** Floor textures are capped and freed with the scene.
+- **Quicker editors.** Workspace search waits until you stop typing, and the floor-regions editor paints at most once per frame.
+
 ## 4.25.5
 
 - **Cave life is now yours to turn on, scene by scene.** Underground scenes no longer fill with rats, bats, moths and crawlers by themselves. Open the Animals window on an underground scene and set **Cave life on this scene** to On; each scene (and each Level) has its own switch, off until you turn it on, the same as Outdoor life. Rats and bats you place by hand, and a light you set to have moths, still show with it off. **Upgrading:** your underground scenes are quiet until you turn their cave life back on — this includes scenes that count as underground only because their Acoustics is Cave or Hall.
