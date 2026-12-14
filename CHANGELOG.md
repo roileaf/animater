@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.25.11
+
+- **Door locks keep what you set.** In Wall Configuration, Lock, Lock DC and Successes to pick went back to Automatic after Update Wall: each was drawn twice, once for doors and once for windows, and the save got both. They are now drawn once. A door set up before this may still read Automatic: set its lock again and save. Thanks 00specter00.
+
 ## 4.25.10
 
 - **Lights no longer pop on and off the water as you pan.** Water and lit floors light by only a few lights at a time, the ones nearest the middle of the screen, so panning swapped which and a glow went out or came on at once. Now a light whose glow reaches the screen comes before one that only lies near its middle, and as the set changes each light fades out or in over about half a second.
