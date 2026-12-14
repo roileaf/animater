@@ -7,6 +7,8 @@
 // decoders return all-zero scores, while the split matches a CPU-only run exactly (about 2 s to read a map,
 // 0.2 s per mark). Without WebGPU everything runs on the CPU, which is much slower to read a map.
 
+import { workerUrl } from '../core/worker-url.mjs';
+
 export const SMART_MODEL = Object.freeze({
   name: "SAM 2.1 large",
   repo: "onnx-community/sam2.1-hiera-large-ONNX",
@@ -73,8 +75,9 @@ export function loadSmartModel({ onProgress, importer = (url) => import(url), gp
 // The same model in a background worker (workers/smart-model-worker.mjs), so it never holds up Foundry's page: `.ready` gives
 // { device, read(rgba, width, height) → view, masks(view, points) → { masks, scores }, drop(view), close() }, as loadSmartModel's
 // does. The map is sent as a copy (transferred); the masks come back transferred.
-export function smartModelWorker({ onProgress, Worker = globalThis.Worker, url = new URL('../workers/smart-model-worker.mjs', import.meta.url) } = {}) {
-  const worker = new Worker(url, { type: 'module' }), waiting = new Map();
+// Started through core/worker-url.mjs, so it also starts where the module is served from another origin (The Forge).
+export function smartModelWorker({ onProgress, Worker = globalThis.Worker, url = new URL('../workers/smart-model-worker.mjs', import.meta.url), origin, blobUrl } = {}) {
+  const worker = new Worker(workerUrl(url, { origin, blobUrl }), { type: 'module' }), waiting = new Map();
   let next = 1;
   worker.onmessage = ({ data }) => {
     if (data?.type === 'progress') { onProgress?.(data.loaded, data.total); return; }
@@ -99,11 +102,12 @@ export function smartModelWorker({ onProgress, Worker = globalThis.Worker, url =
 // memory). A promise of the worker's model, as loadSmartModel's; download progress goes to whoever asked last. A failed load is
 // tried afresh next time. (Where there are no workers, it loads on the page as before.) `reset` forgets it (tests).
 let sharedModel = null, sharedProgress = null;
-export function smartModelShared({ onProgress, Worker = globalThis.Worker, url, reset = false } = {}) {
+export function smartModelShared({ onProgress, Worker = globalThis.Worker, url, reset = false, onPage = loadSmartModel } = {}) {
   if (reset) { sharedModel = null; sharedProgress = null; return null; }
   if (onProgress) sharedProgress = onProgress;
-  if (!Worker) return loadSmartModel({ onProgress });
-  sharedModel ??= smartModelWorker({ Worker, url, onProgress: (loaded, total) => sharedProgress?.(loaded, total) }).ready.catch((error) => { sharedModel = null; throw error; });
+  if (!Worker) return onPage({ onProgress });
+  // A page that refuses to start the worker at all loads the model on the page, as before.
+  try { sharedModel ??= smartModelWorker({ Worker, url, onProgress: (loaded, total) => sharedProgress?.(loaded, total) }).ready.catch((error) => { sharedModel = null; throw error; }); } catch (error) { console.warn('Animater | smart model worker could not start, loading on the page instead:', error); return onPage({ onProgress }); }
   return sharedModel;
 }
 

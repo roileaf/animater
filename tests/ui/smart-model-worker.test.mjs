@@ -54,6 +54,32 @@ test('one shared worker for the page: the same model for every caller, progress 
   assert.equal((await smartModelShared({ Worker: Counting })).device, 'webgpu', 'tried afresh after a failure');
 });
 
+// Forge: "Failed to construct 'Worker': Script at 'https://assets.forge-vtt.com/…/smart-model-worker.mjs' cannot be accessed
+// from origin 'https://….forge-vtt.com'". A worker's script must be the page's own origin; from a CDN it starts from a
+// same-origin stub that imports it.
+test('a worker whose script is on another origin (The Forge\'s CDN) starts from a stub of the page\'s own that imports it', async () => {
+  const made = [];
+  const blobUrl = (src) => { made.push(src); return 'blob:https://me.forge-vtt.com/1'; };
+  const cdn = new URL('https://assets.forge-vtt.com/bazaar/modules/animater/4.25.7/scripts/workers/smart-model-worker.mjs');
+  await smartModelWorker({ Worker: FakeWorker, url: cdn, origin: 'https://me.forge-vtt.com', blobUrl }).ready;
+  assert.equal(FakeWorker.last.url, 'blob:https://me.forge-vtt.com/1');
+  assert.equal(FakeWorker.last.options.type, 'module');
+  assert.deepEqual(made, [`import ${JSON.stringify(cdn.href)};`]);
+  made.length = 0;
+  await smartModelWorker({ Worker: FakeWorker, url: new URL('https://me.forge-vtt.com/modules/animater/scripts/workers/smart-model-worker.mjs'), origin: 'https://me.forge-vtt.com', blobUrl }).ready;
+  assert.deepEqual(made, [], 'its own origin: started as it is');
+  assert.match(FakeWorker.last.url, /^https:\/\/me\.forge-vtt\.com\//);
+});
+
+test('a page that refuses workers altogether loads the model on the page, as before', async () => {
+  const { smartModelShared } = await import('../../scripts/ui/smart-model.mjs');
+  smartModelShared({ reset: true });
+  class Refused { constructor() { throw new Error('SecurityError'); } }
+  const pageLoad = () => Promise.resolve({ device: 'wasm' });
+  assert.equal((await smartModelShared({ Worker: Refused, onPage: pageLoad })).device, 'wasm');
+  smartModelShared({ reset: true });
+});
+
 test('Floor regions\' Smart selection and Map painting both take the shared worker', () => {
   const ui = readFileSync(new URL('../../scripts/ui/floor-regions-ui.mjs', import.meta.url), 'utf8'), main = `${readFileSync(new URL('../../scripts/main.mjs', import.meta.url), 'utf8')}\n${readFileSync(new URL('../../scripts/shell/map-painting.mjs', import.meta.url), 'utf8')}`;
   assert.match(ui, /smart = smartModelShared,/);

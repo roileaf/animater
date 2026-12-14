@@ -13,6 +13,7 @@ import { tones, lookOf, outline, paint, splatData } from './lens-blood-paint.mjs
 import { lensEffectsFor, LENS_EFFECTS } from './lens-effects.mjs';
 import { drawEffect, releaseEffect, boardHost } from './lens-effects-draw.mjs';
 import { boardAt, mergeBoard, boardStyle } from './lens-effects.mjs';
+import { workerUrl } from '../../core/worker-url.mjs';
 import { NO_WOUND, woundGradient, woundBoard, mixWound, stainAlpha, stainMoving, stainState } from './lens-wounds.mjs';
 
 const TAU = Math.PI * 2;
@@ -449,7 +450,7 @@ function workerPainter(win, onFail) {
     if (worker) return true;
     if (failed) { onFail(); return false; }
     try {
-      worker = new win.Worker(new URL('./lens-blood-paint-worker.mjs', import.meta.url), { type: 'module' });
+      worker = new win.Worker(workerUrl(new URL('./lens-blood-paint-worker.mjs', import.meta.url), { origin: win.location?.origin }), { type: 'module' });
       worker.onmessage = (event) => receive(event.data);
       worker.onerror = () => fail();
       worker.onmessageerror = () => fail();
