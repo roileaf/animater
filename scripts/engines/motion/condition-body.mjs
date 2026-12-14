@@ -177,6 +177,8 @@ export class ConditionBody {
     if (r.tip) { try { r.tip(); } catch { /* the canvas already went away */ } }
     if (r.tint !== undefined && r.token.mesh && !r.token.mesh.destroyed) r.token.mesh.tint = r.tint;
     if (!this.records.size && !this.riders.size && this.handle) { this.cancel(this.handle); this.handle = null; }
+    // What is left may move again (stillness lifted off a frightened creature); a tick asks for its own next frame.
+    else if (this.records.size && !this.handle && !this.ticking) this.handle = this.frame(() => this.tick());
   }
   // Something began carrying tokens (a ship's deck started rocking): tick if not already.
   wake() { if (!this.handle) this.handle = this.frame(() => this.tick()); }
@@ -219,7 +221,9 @@ export class ConditionBody {
   tick() {
     this.handle = null;
     const time = this.now(), on = this.enabled();
-    for (const [name, r] of [...this.records]) if (r.leaving !== undefined && time - r.leaving >= (r.tipFilter ? TIP_RISE : RISE)) this.remove(name, { immediate: true });
+    this.ticking = true;
+    try { for (const [name, r] of [...this.records]) if (r.leaving !== undefined && time - r.leaving >= (r.tipFilter ? TIP_RISE : RISE)) this.remove(name, { immediate: true }); }
+    finally { this.ticking = false; }
     let riding = [];
     try { riding = [...(this.carried() ?? [])].filter((t) => t?.mesh && !t.destroyed); } catch { riding = []; }
     const rides = new Set(riding);
@@ -288,6 +292,8 @@ export class ConditionBody {
         baseSX, setSX: mesh.scale.x, ...(order ?? {}) });
     }
     this.riders = rides;
-    if (this.records.size || rides.size) this.handle = this.frame(() => this.tick());
+    // Stone and stillness hold the natural pose: with nothing posed, carried or getting up, no frame is needed until
+    // add, remove or wake asks for one.
+    if (posed.size || [...this.records.values()].some((r) => r.leaving !== undefined)) this.handle = this.frame(() => this.tick());
   }
 }

@@ -14,6 +14,7 @@ import {
 import { PF2E_ACTION_CATALOG, PF2E_FEATURE_CATALOG } from "../catalogs/pf2e/ability-catalog.mjs";
 import { SPELL_THEMES } from "../catalogs/pf2e/spells/spell-choreography.mjs";
 import { ownRecipe, EVENTS } from "../core/model.mjs";
+import { renderMemo } from "../core/render-memo.mjs";
 import { sampleRecipe } from "../engines/playback/composition.mjs";
 import { motionSyncNoticeHTML } from "./spell-catalog-ui.mjs";
 import { abilitySoundSettingsHTML, abilitySoundDetailHTML } from "./ability-sounds-ui.mjs";
@@ -59,12 +60,24 @@ export const ABILITY_PAGE_PROFILES = {
 export const abilityProfileForPage = (page) => ABILITY_PAGE_PROFILES[page] ?? null;
 export const abilityProfileForKey = (key) => Object.values(ABILITY_PAGE_PROFILES).find((p) => p.key === key) ?? null;
 export const defaultAbilityFilters = () => ({ search: "", level: "all", activity: "all", category: "all", classTrait: "all", theme: "all", quality: "all" });
+// The entries matching the filters: one catalog scan per render, shared by the workspace and this page.
+export const abilityMatches = (w, profile, filter) =>
+  renderMemo(w.host, `ability-matches:${profile.key}:${JSON.stringify(filter)}`, () => profile.catalog.filter(filter));
+// The category and class option lists, built once per catalog array (again when its data loads and its length changes).
+const optionLists = new WeakMap();
+function abilityOptions(entries) {
+  let lists = optionLists.get(entries);
+  if (lists?.length !== entries.length) optionLists.set(entries, lists = { length: entries.length,
+    categories: [...new Set(entries.map((f) => f.category).filter(Boolean))].sort(),
+    classes: [...new Set(entries.flatMap((f) => f.classTraits ?? []))].sort() });
+  return lists;
+}
 
 export function featCatalogHTML(w, profile = ABILITY_PAGE_PROFILES.feats) {
   const p = profile, catalog = p.catalog, key = p.key;
   const filter = w[p.filtersKey] ??= defaultAbilityFilters();
   w[p.pageKey] ??= 0;
-  const matches = leftOutOnly(w, catalog.normalizeState(w.host[p.stateKey]?.()), catalog.filter(filter));
+  const matches = leftOutOnly(w, catalog.normalizeState(w.host[p.stateKey]?.()), abilityMatches(w, p, filter));
   const pages = Math.max(1, Math.ceil(matches.length / 36));
   w[p.pageKey] = Math.max(0, Math.min(w[p.pageKey], pages - 1));
   if (!matches.some((f) => f.id === w[p.selectedKey])) w[p.selectedKey] = matches[0]?.id;
@@ -77,8 +90,7 @@ export function featCatalogHTML(w, profile = ABILITY_PAGE_PROFILES.feats) {
   const selectedCount = [...new Set([...state.selected, ...state.customized])]
     .filter((id) => !state.excluded.includes(id)).length;
   const canConfigure = !env.demo && pf2eCatalogsLive(env) && env.ready && !w.busy;
-  const categories = [...new Set(catalog.entries.map((f) => f.category).filter(Boolean))].sort();
-  const classes = [...new Set(catalog.entries.flatMap((f) => f.classTraits ?? []))].sort();
+  const { categories, classes } = abilityOptions(catalog.entries);
   return `<div class="an-work an-spell-work an-feat-work"><section class="an-library an-spell-library an-feat-library">
     <div class="an-catalog-intro"><div><span class="an-eyebrow">${p.eyebrow}</span><h2>${p.heading(catalog.entries.length.toLocaleString())}</h2><p>${esc(p.intro)}</p></div></div>
     <div class="an-search"><span>⌕</span><input data-search="${p.page}" aria-label="Search PF2e ${p.plural}" placeholder="${esc(p.placeholder)}" value="${esc(filter.search)}"><kbd>/</kbd></div>

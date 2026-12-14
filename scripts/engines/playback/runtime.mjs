@@ -170,6 +170,8 @@ export function withWallStrikes(plan, blocked, { asset = null, grid = 100, cueOf
   }
   return out;
 }
+// The order localeCompare gives, without building a comparison for each of the many thousand pairs.
+const keyOrder = new Intl.Collator();
 // Namespaces and their entry counts: cheap enough to compare on every catalog read.
 function databaseSignature(database) {
   try {
@@ -277,7 +279,7 @@ export class AnimaterRuntime {
   }
   refreshCatalog() {
     this.catalogSignature = databaseSignature(this.host.database);
-    this.catalog = registeredMedia(this.host.database).filter(a => a.type !== 'audio').sort((a,b)=>a.key.localeCompare(b.key));
+    this.catalog = registeredMedia(this.host.database).filter(a => a.type !== 'audio').sort((a,b)=>keyOrder.compare(a.key,b.key));
     return this.catalog;
   }
   // Where an automatic play came from: the host knows its catalogs; a saved recipe is a recipe.

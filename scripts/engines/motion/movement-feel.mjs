@@ -656,6 +656,11 @@ export function particleState(p, age) {
   return { x: p.x + p.vx * seconds + sway, y: p.y + p.vy * seconds - lift, scale, alpha, rotation, lift };
 }
 
+// Whether particle `p`, `age` ms after it was laid, lies exactly as particleState will have it until its fade starts:
+// nothing of it travels, hops, grows, turns, sways or twinkles, its delay is over and its `hold` not yet.
+export const lyingStill = (p, age) => p.hold > 0 && !p.vx && !p.vy && !p.hop && !p.spin && !p.grow && !p.sway && !p.flutter && !p.twinkle
+  && Number.isFinite(p.delay) && p.life > 0 && age >= p.delay && (age - p.delay) / p.life < Math.min(1, p.hold);
+
 // Balanced and above draw every puff; Low draws half; Off none.
 export const movementDensity = (rank) => (rank >= 2 ? 1 : rank >= 1 ? 0.5 : 0);
 
@@ -1848,7 +1853,8 @@ export function createMovementFeel({ groundShadows = () => false, shadowsOverTok
     // Prints filling in (fresh snow on snow prints, rain on mud): they age `fills(floor)` times as fast, once a frame.
     const filling = new Map(), step = Math.max(0, Math.min(250, time - (lastFill ?? time)));
     lastFill = time;
-    for (const particle of [...particles]) {
+    // (A Set walked while the one in hand is deleted from it is walked safely: no copy of it a frame.)
+    for (const particle of particles) {
       let state = null;
       if (step > 0 && particle.floor && prints.has(particle)) {
         if (!filling.has(particle.floor)) { const f = Number(fills(particle.floor)); filling.set(particle.floor, Number.isFinite(f) && f > 1 ? f : 1); }
@@ -1858,11 +1864,15 @@ export function createMovementFeel({ groundShadows = () => false, shadowsOverTok
         const life = (particle.trailKind ? trailLife(particle.trailKind) : footprintLife(particle.floor)) || particle.nativeLife;
         if (particle.spec.life !== life) particle.spec = { ...particle.spec, life, motionLife:particle.nativeLife };
       }
-      try { state = particleState(particle.spec, time - particle.born); } catch { /* drop it */ }
+      const hidden = !!(particle.owner && unseen.has(particle.owner)), age = time - particle.born;
+      // A print lying still before it starts to fade looks the same every frame: drawn once, then left until it fades.
+      if (particle.still === particle.spec && particle.hidden === hidden && lyingStill(particle.spec, age)) continue;
+      try { state = particleState(particle.spec, age); } catch { /* drop it */ }
       try {
-        if (state && particle.owner && unseen.has(particle.owner)) state = { ...state, alpha: 0 };
+        if (state && hidden) state = { ...state, alpha: 0 };
         if (state) layer.updateParticle(particle.handle, state);
         else drop(particle);
+        particle.still = state && lyingStill(particle.spec, age) ? particle.spec : null; particle.hidden = hidden;
       } catch { particles.delete(particle); prints.delete(particle); }
     }
   };

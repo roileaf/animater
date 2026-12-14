@@ -700,6 +700,11 @@ export function createMovementFeelLayer({ PIXI, root, overRoot = null, silhouett
         const shaped = !!geom.art && laySilhouette(box, box.__animaterShade, geom, true);
         g.visible = !shaped;
         box.alpha = shaped ? 1 : geom.alpha;
+        // The creatures it covers mostly stand still while it passes: their cut-out is drawn again only when they change.
+        let maskKey = '';
+        for (const t of covers) maskKey += `${t.x},${t.y},${t.width},${t.ring ?? ''}|`;
+        if (box.__animaterMaskKey === maskKey) return;
+        box.__animaterMaskKey = maskKey;
         mask.clear();
         mask.beginFill(0xffffff, 1);
         // A token in a ring: its disc exactly (`ring`, how far its ring reaches as a share of its width), darkened

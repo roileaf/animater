@@ -20,6 +20,7 @@ import { roofOpenings } from '../engines/motion/roof-sight.mjs';
 import { dressingOf, dressingKey, handDressing } from '../engines/motion/holiday-dressing.mjs';
 import { outsideSquares, partition } from '../engines/motion/building-plan.mjs';
 import { createRoofCovers } from '../engines/motion/roof-cover.mjs';
+import { quietSave } from '../engines/props/quiet-writes.mjs';
 
 /** Degrees of sky worth painting a building again for. */
 const SUN_STEP = 12;
@@ -322,14 +323,17 @@ export function createPaintedBuildings(ctx) {
   let ticks = 0;
   const tick = () => {
     ticks++;
+    const now = on();
+    if (now !== were) { were = now; dirty = true; }
+    // Painting off and everything put away: no roof to light or hover, nothing to step, so the frame is left alone.
+    // (The switch is still looked at above, so turning painting on is seen on the next frame.)
+    if (!now && !dirty && !roofs.state.laid) return;
     // The sky's light on the roofs, kept up each frame: it is theirs to carry now that the lighting pass cannot
     // reach them. Cheap, and the clock moves it a little at dawn and dusk.
     if (roofRoot && !roofRoot.destroyed) lightRoofs();
     // (Down in a cellar — the Level a plan with storeys painted for one — the roofs overhead are not seen at all.)
     if (roofRoot && !roofRoot.destroyed) roofRoot.renderable = globalThis.canvas?.level?.flags?.animater?.storey !== -1;
     try { hoverNow(); } catch { /* no pointer yet */ }
-    const now = on();
-    if (now !== were) { were = now; dirty = true; }
     if (now && wallsNow() !== from) dirty = true;
     // A throw in here would otherwise be swallowed by the ticker and the walls would simply never appear.
     if (dirty) {
@@ -554,6 +558,15 @@ export function createPaintedBuildings(ctx) {
   // hard to see and asked for the plain control back.)
 
   let coverTimer = null;
+  // Where each token stood when its refresh was last looked at, so a refresh that did not move it is passed over.
+  const seenAt = new Map();
+  const movedSeen = (t) => {
+    const id = t?.id ?? t?.document?.id, x = t?.center?.x ?? t?.x, y = t?.center?.y ?? t?.y;
+    const was = seenAt.get(id);
+    if (was && was[0] === x && was[1] === y) return false;
+    seenAt.set(id, [x, y]);
+    return seeing().includes(t);
+  };
   const coverSoon = () => {
     if (coverTimer) return;
     coverTimer = setTimeout(() => {
@@ -580,13 +593,19 @@ export function createPaintedBuildings(ctx) {
     try { roofRoot?.destroy({ children: true }); } catch { /* gone with the canvas */ }
     roofRoot = null; roofLight = null; litWas = '';
     lightsOut();
-    lights.clear(); eaveEdges.clear();
+    lights.clear(); eaveEdges.clear(); seenAt.clear();
   });
-  for (const hook of ['canvasReady', 'controlToken', 'updateToken', 'createToken', 'deleteToken', 'refreshToken']) Hooks.on(hook, () => { coverSoon(); });
+  for (const hook of ['canvasReady', 'controlToken', 'updateToken', 'createToken', 'deleteToken']) Hooks.on(hook, () => { coverSoon(); });
+  // A token is refreshed for its border, its bars and the pointer passing over it as well as for moving, many times a
+  // second, and every cover is a sight sweep per seen creature. Only a creature whose eyes count, having moved, can
+  // change what the roofs show.
+  Hooks.on('refreshToken', (t) => { if (movedSeen(t)) coverSoon(); });
   // And whenever the GM changes what they are working on, since that is what decides whether the roofs stand aside.
   for (const hook of ['activateCanvasLayer', 'renderSceneControls']) Hooks.on(hook, () => { coverSoon(); });
   for (const hook of ['createWall', 'updateWall', 'deleteWall']) Hooks.on(hook, (doc) => { if (doc?.parent?.id === scene()?.id) { dirty = true; soon(); } });
-  Hooks.on('updateScene', (doc) => { if (doc?.id === scene()?.id) { dirty = true; soon(); } });
+  // Not for Animater's own quiet writes (smoke cells, cutscenes, the kept blood, holes and tracks): those land every few
+  // seconds and none of them is a building.
+  Hooks.on('updateScene', (doc, changes, options) => { if (doc?.id === scene()?.id && !quietSave(doc, changes, options)) { dirty = true; soon(); } });
 
   return {
     walls, doors, windows, roofs, dressing,

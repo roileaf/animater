@@ -39,21 +39,41 @@ const paneShape = (s, k) => {
 };
 
 const IRON = { outline: 0x0a0807, dark: 0x1e1a16, mid: 0x3b342d, light: 0x7a6c5c };
+// The most the flame's flicker brightens the lantern's light (its heat, 0.75 to this).
+const HOTTEST = 1.15;
 
 // One lantern per carrier. `sync(list)` keeps one per [{ key, x, y, width, side, lean, visible, color }]; `tick(t)`.
 export function createHeldLanterns({ PIXI, root, grid = () => 100 }) {
   const lanterns = new Map();
   const make = (key) => {
     const box = new PIXI.Container(), flame = new PIXI.Container();
-    const halo = new PIXI.Graphics(), inside = new PIXI.Graphics(), candle = new PIXI.Graphics(), drawn = new PIXI.Graphics();
+    const halo = new PIXI.Graphics(), inside = new PIXI.Graphics(), lit = new PIXI.Graphics(), candle = new PIXI.Graphics(), drawn = new PIXI.Graphics();
     const glass = new PIXI.Graphics(), body = new PIXI.Graphics();
     box.eventMode = 'none';
     if (PIXI.BLEND_MODES?.ADD !== undefined) halo.blendMode = PIXI.BLEND_MODES.ADD;
     flame.addChild(drawn);
-    // Back to front: the halo, the lit inside of the cage, the candle and its flame, the glass over them, the iron.
-    box.addChild(halo, inside, candle, flame, glass, body);
+    // Back to front: the halo, the lit inside of the cage (dark behind, the flame's light over it), the candle and its
+    // flame, the glass over them, the iron.
+    box.addChild(halo, inside, lit, candle, flame, glass, body);
     root().addChild(box);
-    return { box, halo, inside, candle, flame, drawn, glass, body, mesh: null, shader: null, seed: hash(String(key)) * 50, drawnFor: null };
+    return { box, halo, inside, lit, candle, flame, drawn, glass, body, mesh: null, shader: null, seed: hash(String(key)) * 50, drawnFor: null, glowFor: null };
+  };
+  // The inside's light and the halo, drawn once for a size and colour as bright as the flame's heat ever makes them
+  // (HOTTEST): the flicker only fades them, by heat / HOTTEST (each shape's own alpha times its Graphics' is the same
+  // picture as drawing it afresh each frame at that alpha; a Graphics' alpha is kept to 1 or under, which PIXI clamps to).
+  const drawGlow = (l, s, warm) => {
+    const g = l.inside, cy = (CAGE.wick - 0.06) * s;
+    g.clear();
+    g.beginFill(warm(0x3a1d0a, -0.8), 1).drawPolygon(cageShape(s)).endFill();
+    l.lit.clear();
+    l.lit.beginFill(warm(0xb0581a, -0.3), 0.6 * HOTTEST).drawPolygon(cageShape(s)).endFill();
+    for (let i = 6; i >= 1; i--) {
+      const k = i / 6;
+      l.lit.beginFill(k > 0.5 ? warm(0xf09030) : warm(0xffd27a, 0.5), 0.22 * HOTTEST).drawEllipse(0, cy, s * 0.3 * k, s * 0.34 * k).endFill();
+    }
+    // A soft warm halo around the glass.
+    l.halo.clear();
+    for (let i = 12; i >= 1; i--) l.halo.beginFill(warm(0xffa040, 0.2), 0.016 * HOTTEST).drawCircle(0, s * 0.6, s * 1.5 * Math.sqrt(i / 12)).endFill();
   };
   const drop = (l) => { try { if (!l.box.destroyed) l.box.destroy({ children: true }); } catch { /* gone */ } };
   // The parts that never change at one size: the iron, the glass's tint and glints, the candle.
@@ -146,7 +166,7 @@ export function createHeldLanterns({ PIXI, root, grid = () => 100 }) {
           const swing = lanternSwing(key, seconds, spec.lean ?? 0);
           l.box.position.set(pose.hand.x, pose.hand.y);
           l.box.rotation = swing;
-          const f = flicker(key, seconds), heat = Math.max(0.75, Math.min(1.15, f.height)), tint = flameTint(spec.color);
+          const f = flicker(key, seconds), heat = Math.max(0.75, Math.min(HOTTEST, f.height)), tint = flameTint(spec.color);
           // Warm by default; a coloured light (flameTint) burns and lights the cage in its own colour.
           const warm = (hex, k = 0) => (tint ? mixHex(tint.hex, k > 0 ? 0xffffff : 0x000000, Math.abs(k)) : hex);
           // The flame on the wick, burning upright as the lantern swings, its tip trailing the swing a little.
@@ -163,18 +183,11 @@ export function createHeldLanterns({ PIXI, root, grid = () => 100 }) {
             l.drawn.beginFill(warm(0xff8a1e), 0.9); teardrop(l.drawn, h, w); l.drawn.endFill();
             l.drawn.beginFill(0xfff0b8, 1); teardrop(l.drawn, h * 0.55, w * 0.55); l.drawn.endFill();
           }
-          // The inside of the cage: dark behind, lit warm round the flame, brightest at it, flickering with it.
-          const g = l.inside, cy = (CAGE.wick - 0.06) * s;
-          g.clear();
-          g.beginFill(warm(0x3a1d0a, -0.8), 1).drawPolygon(cageShape(s)).endFill();
-          g.beginFill(warm(0xb0581a, -0.3), 0.6 * heat).drawPolygon(cageShape(s)).endFill();
-          for (let i = 6; i >= 1; i--) {
-            const k = i / 6;
-            g.beginFill(k > 0.5 ? warm(0xf09030) : warm(0xffd27a, 0.5), 0.22 * heat).drawEllipse(0, cy, s * 0.3 * k, s * 0.34 * k).endFill();
-          }
-          // A soft warm halo around the glass.
-          l.halo.clear();
-          for (let i = 12; i >= 1; i--) l.halo.beginFill(warm(0xffa040, 0.2), 0.016 * heat).drawCircle(0, s * 0.6, s * 1.5 * Math.sqrt(i / 12)).endFill();
+          // The inside of the cage: dark behind, lit warm round the flame, brightest at it, flickering with it; and its
+          // halo. Drawn again only when the lantern's size or colour changes.
+          const glowFor = `${s}|${tint?.hex ?? ''}`;
+          if (l.glowFor !== glowFor) { drawGlow(l, s, warm); l.glowFor = glowFor; }
+          l.lit.alpha = heat / HOTTEST; l.halo.alpha = heat / HOTTEST;
         } catch { /* a lantern mid-teardown: the next sync drops it */ }
       }
     },

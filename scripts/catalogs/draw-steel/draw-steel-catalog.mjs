@@ -103,17 +103,22 @@ function conditionEntry(c) {
   return entry;
 }
 
-const DS_ENTRIES = [...DRAW_STEEL_ABILITIES.map(abilityEntry), ...WEAPON_FALLBACKS.map(weaponFallback), ...DS_ELEMENTS.map(elementFallback),
-  ...["boon", "heal"].map(utilityFallback), ...DS_CONDITION_LIST.map(conditionEntry)];
-const byId = new Map(DS_ENTRIES.map((e) => [e.id, e]));
-const byUuid = new Map(DS_ENTRIES.filter((e) => e.uuid).map((e) => [e.uuid, e]));
-const byDsid = new Map(DRAW_STEEL_ABILITIES.filter((a) => a.dsid).map((a) => [a.dsid, byId.get(`draw-steel-ability-${a.id}`)]));
-export const dsEntries = (kind) => (kind ? DS_ENTRIES.filter((e) => e.kind === kind) : DS_ENTRIES);
-export const dsEntry = (id) => byId.get(String(id).replace(/^animater-/, "")) ?? null;
+// Built on first use: every world imports this file, and building (and validating) every entry took ~80 ms at load.
+let tables = null;
+const built = () => (tables ??= (() => {
+  const entries = [...DRAW_STEEL_ABILITIES.map(abilityEntry), ...WEAPON_FALLBACKS.map(weaponFallback), ...DS_ELEMENTS.map(elementFallback),
+    ...["boon", "heal"].map(utilityFallback), ...DS_CONDITION_LIST.map(conditionEntry)];
+  const byId = new Map(entries.map((e) => [e.id, e]));
+  const byUuid = new Map(entries.filter((e) => e.uuid).map((e) => [e.uuid, e]));
+  const byDsid = new Map(DRAW_STEEL_ABILITIES.filter((a) => a.dsid).map((a) => [a.dsid, byId.get(`draw-steel-ability-${a.id}`)]));
+  return { entries, byId, byUuid, byDsid };
+})());
+export const dsEntries = (kind) => (kind ? built().entries.filter((e) => e.kind === kind) : built().entries);
+export const dsEntry = (id) => built().byId.get(String(id).replace(/^animater-/, "")) ?? null;
 
 export function normalizeDsCatalogState(state = {}) {
   state ??= {};
-  const ids = (values) => [...new Set((Array.isArray(values) ? values : []).filter((id) => byId.has(id)))];
+  const ids = (values) => (Array.isArray(values) && values.length ? [...new Set(values.filter((id) => built().byId.has(id)))] : []);
   return { enabled: state.enabled === true, independent: state.independent === true, preferCatalog: state.preferCatalog === true, scope: state.scope === "selected" ? "selected" : "all",
     selected: ids(state.selected), excluded: ids(state.excluded), customized: ids(state.customized), motion: state.motion !== false, fade: state.fade === true, turn: state.turn === true, sound: state.sound !== false,
     soundVolume: Number.isFinite(Number(state.soundVolume)) ? Math.max(0, Math.min(1, Number(state.soundVolume))) : 0.35,
@@ -121,7 +126,7 @@ export function normalizeDsCatalogState(state = {}) {
 }
 export const dsEntryEnabled = (id, state) => state?.enabled === true && !state.excluded?.includes(id) && (state.scope !== "selected" || state.selected?.includes(id) || state.customized?.includes(id));
 export function useDsEntry(state, id) {
-  if (!byId.has(id)) throw Error("Choose a Draw Steel catalog entry first.");
+  if (!built().byId.has(id)) throw Error("Choose a Draw Steel catalog entry first.");
   state = normalizeDsCatalogState(state);
   return normalizeDsCatalogState({ ...state, enabled: true, independent: true, scope: state.enabled ? state.scope : "selected", selected: state.enabled ? [...state.selected, id] : [id],
     excluded: state.excluded.filter((v) => v !== id), customized: state.customized.filter((v) => v !== id) });
@@ -175,9 +180,9 @@ export function findDsEntry(event) {
     return dsEntries("condition").find((e) => statuses.has(e.statusId)) ?? null;
   }
   if (item && item.type !== "ability") return null;
-  for (const uuid of [item?._stats?.compendiumSource, item?.flags?.core?.sourceId]) { const hit = uuid ? byUuid.get(uuid) : null; if (hit) return hit; }
+  for (const uuid of [item?._stats?.compendiumSource, item?.flags?.core?.sourceId]) { const hit = uuid ? built().byUuid.get(uuid) : null; if (hit) return hit; }
   const dsid = item?.system?._dsid;
-  if (dsid && byDsid.has(dsid)) return byDsid.get(dsid);
+  if (dsid && built().byDsid.has(dsid)) return built().byDsid.get(dsid);
   const name = normalize(item?.name ?? event?.itemName);
   // Only a hero's ability is known by name: a monster's same-named ability is its own.
   const byName = name && item?.actor?.type !== "npc" ? dsEntries("ability").find((e) => normalize(e.name) === name) : null;

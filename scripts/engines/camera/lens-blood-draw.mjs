@@ -703,8 +703,19 @@ export function createLensBloodOverlay({ doc = globalThis.document, win = global
       applyBoard(t);
     }
     if (state.splats.length || state.pulses.length || fx.length) frame = win.requestAnimationFrame(render);
+    else rest();
   };
   const kick = () => { if (frame === null) frame = win.requestAnimationFrame(render); };
+  // Nothing left to show: the lens canvases leave the page instead of lying over the board empty, where the browser
+  // went on compositing them (two of them multiplied) every frame for the rest of the session after the first hit.
+  // node() and stains() lay fresh ones down again on the next draw.
+  function rest() {
+    if (!state.splats.length && !state.pulses.length && !fx.length && !(lingering > 0)) {
+      if (el?.isConnected) el.remove?.();
+      if (glintEl?.isConnected) glintEl.remove?.();
+    }
+    if (!stainList.length && stainEl?.isConnected) stainEl.remove?.();
+  }
   return {
     splash(splash, { seed, color, duration = 1, source = null } = {}) {
       node();
@@ -740,6 +751,7 @@ export function createLensBloodOverlay({ doc = globalThis.document, win = global
       lingering = l;
       if (l > 0) { node(); size(); }
       if (el) el.style.background = l > 0 ? tunnelGradient(l) : '';
+      if (!(l > 0) && frame === null) rest();
     },
     // Ends the damage-type effects only (their switch turned off), the board put back (the wound's own look kept).
     clearEffects() {
@@ -766,6 +778,7 @@ export function createLensBloodOverlay({ doc = globalThis.document, win = global
       if (next === stainList) return;
       stainList = next;
       if (!stainList.length && !stainEl) return;
+      if (!stainList.length) { rest(); return; }
       if (!stainEl?.isConnected) {
         stainEl = doc.createElement('canvas');
         stainEl.id = 'animater-lens-stains';
@@ -807,6 +820,7 @@ export function createLensBloodOverlay({ doc = globalThis.document, win = global
       if (frame !== null) { try { win.cancelAnimationFrame(frame); } catch { /* gone */ } frame = null; }
       if (el) { el.style.background = ''; try { ctx?.clearRect(0, 0, el.width, el.height); } catch { /* no context */ } }
       if (glintEl) { try { gctx?.save?.(); gctx?.setTransform?.(1, 0, 0, 1, 0, 0); gctx?.clearRect(0, 0, glintEl.width, glintEl.height); gctx?.restore?.(); } catch { /* no context */ } }
+      rest();
     },
   };
 }

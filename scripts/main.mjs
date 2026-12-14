@@ -42,6 +42,8 @@ import { CONCEALMENT_BEHAVIOUR, smokeRegionPlan, skyRegionsOf, openSideRegionsOf
 import { smokeRoundPlan, smokeRoomAt, smokeClearPlan, smokeRunsOn, smokeHeldBy, smokeLeftovers, smokeLevelFor, smokeShapes, createSmokeAlarm, smokeNote, SMOKE_VENT_FLAG } from "./engines/props/smoke-round.mjs";
 import { smokeGathering } from "./engines/props/smoke-gather.mjs";
 import { quietSave, isClockSave } from "./engines/props/quiet-writes.mjs";
+import { KEPT_NOTE } from "./engines/props/quiet-writes.mjs";
+import { shadowSunKey } from "./engines/motion/shadow-sun-key.mjs";
 import { PROP_BREAK_MESSAGE, validBreakRequest, slamPlausible, breakNoteFor, cleanCause, undoUpdates, repairUpdates, withDeletes, levelTopOf, PATH_SQUARES, mergeWallFixes } from "./engines/props/prop-requests.mjs";
 import { propsInArea, propsOnPath, onLevel, tilesOnLevel } from "./engines/props/prop-pick.mjs";
 import { ownWalls, blockingWalls, wallStop } from "./engines/props/prop-walls.mjs";
@@ -289,7 +291,7 @@ const ABILITY_CATALOGS = { actionCatalog: PF2E_ACTION_CATALOG, featureCatalog: P
 const abilitySettingKey = item => item?.type === "action" ? "actionCatalog" : isFeatureItem(item) ? "featureCatalog" : null;
 import { PF2E_WEAPONS, PF2E_WEAPON_SOURCE, catalogWeapon, weaponRecipe, normalizeWeaponCatalogState } from "./catalogs/pf2e/weapons/weapon-catalog.mjs";
 import { PF2E_CONDITIONS, PF2E_EFFECTS, PF2E_STATE_SOURCE, normalizeStateCatalogState, catalogStateEntry, stateRecipe } from "./catalogs/pf2e/state-catalog.mjs";
-import { PersistentStates, perceivedStates, LASTING_MODES, tokenLookChanged } from "./engines/playback/persistent-states.mjs";
+import { PersistentStates, perceivedStates, LASTING_MODES, tokenLookChanged, tokensOfChange } from "./engines/playback/persistent-states.mjs";
 import { AURAS_OUTSIDE_COMBAT, BLOOD_DROPS, STEPS_OUTSIDE_COMBAT, auraCalm, bloodDropsNow, stepCalm } from "./engines/playback/outside-combat.mjs";
 import { AURA_STYLES, createAuraFields } from "./engines/playback/aura-fields.mjs";
 import { cutOutArt } from "./engines/playback/art-crop.mjs";
@@ -430,6 +432,7 @@ import { saveReaction, twoeSaveOutcome, dnd5eSaveOutcome } from './systems/outco
 import { approvalState, approvedPlayerRecipe, playerSubmissions, validatePlayerRecipes, decide, normalizePlayerAccess, playerLibraryOpen, isPlayable } from './core/player-recipes.mjs';
 import { dndSettingKey,sfSettingKey,dhSettingKey,dsSettingKey, catalogListText } from './catalogs/shared/catalog-system.mjs';
 import { loadCatalogData, catalogDataLoaded, onCatalogData } from './catalogs/shared/catalog-data.mjs';
+import { catalogPlan, catalogNamesFor } from './catalogs/shared/catalog-pacing.mjs';
 import { dndStateHost } from './catalogs/dnd5e/dnd5e-states.mjs';
 import {SF_KINDS,SF2E_SOURCE,sfEntries,sfEntry,sfRecipe,normalizeSfCatalogState} from './catalogs/sf2e/sf2e-catalog.mjs';
 import {sfStateHost} from './catalogs/sf2e/sf2e-states.mjs';
@@ -924,15 +927,33 @@ const lightsReaching = (token, { own = false } = {}) => {
   }
   return out;
 };
+// What every creature's surrounding light was last worked out from: where each light stands, how it shines, the lit
+// area walls leave it (a new shape object whenever walls or the light change) and the scene's darkness. A creature
+// that has not moved under the same lights keeps its look without asking every light again.
+const litShapeIds = new WeakMap();
+let litShapeNext = 0;
+const litShapeId = (shape) => { if (!shape || typeof shape !== "object") return 0; if (!litShapeIds.has(shape)) litShapeIds.set(shape, ++litShapeNext); return litShapeIds.get(shape); };
+const lightsSignature = () => {
+  const parts = [canvas.environment?.darknessLevel ?? 0];
+  for (const source of canvas.effects?.lightSources ?? []) {
+    const d = source?.data ?? {};
+    parts.push(`${source?.sourceId ?? ""}:${source?.active ? 1 : 0}:${d.x},${d.y},${d.radius},${d.bright},${d.color},${d.alpha},${d.elevation},${d.luminosity},${d.attenuation}:${litShapeId(source?.shape)}`);
+  }
+  return parts.join("|");
+};
+const litInputs = new Map();
 const syncLitLooksNow = () => {
   let on = false;
   try { on = bothOn("litBySurroundings"); } catch { /* not registered yet */ }
   const live = on && canvas?.ready && allowsTokenFx(localQuality());
-  const seen = new Set();
+  const seen = new Set(), lights = live ? lightsSignature() : "";
   if (live) for (const token of canvas.tokens?.placeables ?? []) {
     // (One hidden from the players is a GM's note to themself, half clear: it takes no torchlight. A dungeon's worth
     // of monsters set out ahead of time was a pass a frame each on the GM's screen, for a rim nobody else sees.)
     if (!token.actor || !token.mesh || !token.visible || token.document?.hidden) continue;
+    const inputs = `${token.center.x},${token.center.y},${token.document?.elevation ?? 0}|${lights}`;
+    if (litInputs.get(token.id) === inputs) { if (litLooks.has(token.id)) seen.add(token.id); continue; }
+    litInputs.set(token.id, inputs);
     let darkness = canvas.environment?.darknessLevel ?? 0;
     try { darkness = canvas.effects?.getDarknessLevel?.({ x: token.center.x, y: token.center.y, elevation: token.document?.elevation ?? 0 }) ?? darkness; } catch { /* older Foundry */ }
     const light = lightAround(token.center, lightsReaching(token), Math.max(0.15, darkness));
@@ -944,12 +965,15 @@ const syncLitLooksNow = () => {
     try { had?.remove(); } catch { /* gone */ }
     litLooks.set(token.id, { key, remove: tokenFx.apply(token, litPreset(light), { key: `lit:${token.id}` }) });
   }
-  for (const [id, look] of litLooks) if (!seen.has(id)) { try { look.remove(); } catch { /* gone */ } litLooks.delete(id); }
+  for (const [id, look] of litLooks) if (!seen.has(id)) { try { look.remove(); } catch { /* gone */ } litLooks.delete(id); litInputs.delete(id); }
+  if (!live) litInputs.clear();
 };
 const syncLitLooksSoon = () => { if (litTimer) return; litTimer = setTimeout(() => { litTimer = null; syncLitLooksNow(); }, 250); };
 for (const hook of ["canvasReady", "lightingRefresh", "createToken", "deleteToken", "drawToken", "updateAmbientLight", "createAmbientLight", "deleteAmbientLight", "sightRefresh"]) Hooks.on(hook, () => { syncLitLooksSoon(); });
 Hooks.on("refreshToken", (token, flags) => { if (flags?.refreshPosition && (litLooks.size || canvas.effects?.lightSources?.size)) syncLitLooksSoon(); });
-Hooks.on("canvasTearDown", () => { for (const look of litLooks.values()) { try { look.remove(); } catch { /* gone */ } } litLooks.clear(); });
+Hooks.on("canvasTearDown", () => { for (const look of litLooks.values()) { try { look.remove(); } catch { /* gone */ } } litLooks.clear(); litInputs.clear(); });
+// Darkness regions change what a spot's darkness is without touching any light; settings change how the look is made.
+for (const hook of ["createRegion", "updateRegion", "deleteRegion", "updateScene", "updateSetting", "clientSettingChanged"]) Hooks.on(hook, (first, changes, options) => { if (!quietSave(first, changes, options)) { litInputs.clear(); syncLitLooksSoon(); } });
 // Heat haze over fires (engines/distortion/fire-haze.mjs): each light animated as a torch or flame feeds the map
 // distortion host a lasting haze, riding on the light as it moves (a torch carried by a creature).
 const fireHazes = new Map();
@@ -1967,13 +1991,13 @@ Hooks.on("updateScene", (scene, change) => { if (change?.active === true) sunDar
 // The calendars' own changes too (a new day's sunrise, a climate zone), not only Foundry's clock.
 for (const hook of ["canvasReady", "updateWorldTime", "updateSetting", "clientSettingChanged", "calendaria.dateTimeChange", "calendaria.ready", "calendaria.weatherChange", "simple-calendar-date-time-change", "simple-calendar-ready"]) Hooks.on(hook, () => { refreshSun(); refreshSunWash(); lookSunlit(); });
 Hooks.on("updateScene", (scene, change, options) => {
-  if (scene?.id !== canvas?.scene?.id) return;
+  if (scene?.id !== canvas?.scene?.id || quietSave(scene, change, options)) return;
   if (options?.animaterGround) { if (!game.user.isGM) { groundWeather = null; lookSunlit(); } return; }
   refreshSun(); refreshSunWash(); lookSunlit();
 });
 // Walls cast shadows in sunlight (engines/motion/wall-shadows.mjs): each wall that stops light throws its shadow away
 // from the sun, baked once into one picture under the creatures; a creature standing in one casts no sun shadow.
-let wallShadowRoot = null, wallQuads = [], wallShadowTimer = null;
+let wallShadowRoot = null, wallQuads = [], wallShadowTimer = null, wallShadowFull = true, wallShadowSun = null;
 const wallShadowRootOf = () => {
   if (!wallShadowRoot || wallShadowRoot.destroyed) {
     wallShadowRoot = new PIXI.Container();
@@ -2175,6 +2199,10 @@ const indoorPolygons = () => [...walledRooms(), ...indoorPolygonsOf(regionsHere(
 }), ...roofedRooms()];
 const rebuildWallShadows = () => {
   wallShadowTimer = null;
+  // Only the clock moved: nothing to bake again until the sun has moved enough to see.
+  const sunKey = shadowSunKey(sunNow, canvas?.environment?.darknessLevel);
+  if (!wallShadowFull && sunKey === wallShadowSun) return;
+  wallShadowFull = false; wallShadowSun = sunKey;
   try {
     if (!canvas?.ready || !wallShadowsOn() || !sunNow) { wallQuads = []; wallShadows.clear(); return; }
     // The sun's share by the scene's darkness, as a creature's sun shadow has it (movement-feel.mjs shadowFalls).
@@ -4046,7 +4074,7 @@ const drawHeightShadows = () => {
 };
 for (const hook of ["canvasReady", "updateWorldTime", "calendaria.dateTimeChange", "calendaria.weatherChange", "simple-calendar-date-time-change"]) Hooks.on(hook, () => { heightShadowsSoon(); });
 Hooks.on("canvasReady", () => { cliffWallsSoon(); });
-Hooks.on("updateScene", (scene, change, options, userId) => { if (scene?.id !== canvas?.scene?.id) return; heightShadowsSoon(); const own = change?.flags?.[ID]; if (own && ("cliffWalls" in own || "cliffView" in own)) cliffWallsSoon(userId === game.user?.id); });
+Hooks.on("updateScene", (scene, change, options, userId) => { if (scene?.id !== canvas?.scene?.id || quietSave(scene, change, options)) return; heightShadowsSoon(); const own = change?.flags?.[ID]; if (own && ("cliffWalls" in own || "cliffView" in own)) cliffWallsSoon(userId === game.user?.id); });
 // The sun or moon aims their shadows: away from it, as long as it is low.
 const lightDecorations = () => {
   if (!decorations.busy) return;
@@ -4909,6 +4937,11 @@ const drawCarrierLook = (token) => {
   const doc = token?.document;
   if (!token || token.destroyed || !doc) return;
   if (!carriersOn()) { dropCarrierLook(token); return; }
+  // Every token refreshes through here: one that is no carrier and wears no carrier look has nothing to ride or draw.
+  if (!kindOf(doc) && !doc.flags?.[ID]?.[CARRIER_LOOK]) {
+    if (lookStates.has(doc.id)) { lookStates.delete(doc.id); dropCarrierLook(token); }
+    return;
+  }
   const state = lookStateOf(doc), grid = canvas?.grid?.size ?? 100;
   // Where it is this very frame, not where the document says it will end up: a wagon's wheels turn as it rolls, so the
   // frames follow the drawn token along its journey.
@@ -5223,10 +5256,21 @@ const carrierVolume = () => { try { const n = Number(hotSetting("carrierVolume")
 // picked up at all. (Roi: "make it easy for the gm to select the carrier token(because they are all stacked)".) While
 // it is aboard, a passenger lets the click through to the carrier under it; it takes them again the moment it is put
 // down, and the GM can still reach it by name in the sidebar or by letting it out.
+// Who carries whom on this scene, worked out once and again only when someone gets on or off: every token's refresh asks,
+// and looking through every token's passengers each time was a scan of the scene per token per frame.
+let carriersByPassenger = null;
+const carrierOfPassenger = (doc) => {
+  if (!carriersByPassenger) {
+    carriersByPassenger = new Map();
+    for (const t of canvas?.scene?.tokens ?? []) for (const p of aboardOf(t)) if (p?.id && p.id !== t.id && !carriersByPassenger.has(p.id)) carriersByPassenger.set(p.id, t);
+  }
+  return carriersByPassenger.get(doc.id) ?? null;
+};
+for (const hook of ["canvasReady", "canvasTearDown", "createToken", "deleteToken"]) Hooks.on(hook, () => { carriersByPassenger = null; });
 const ridingClear = (token) => {
   const doc = token?.document;
   if (!doc || token.destroyed) return;
-  const on = doc.parent === canvas?.scene ? (canvas.scene?.tokens ?? []).find((t) => t !== doc && aboardOf(t).some((p) => p.id === doc.id)) : null;
+  const on = doc.parent === canvas?.scene ? carrierOfPassenger(doc) : null;
   // On a mount it is the other way round: the rider is the one the GM wants to take hold of, not the horse under it,
   // and a rider nobody can click or target is not mounted — it has been swallowed.
   const riding = !!on && kindOf(on) !== "mount";
@@ -5253,7 +5297,7 @@ Hooks.on("updateToken", (doc, change) => {
 Hooks.on("updateToken", (doc, change) => {
   const keys = change?.flags?.[ID] ? Object.keys(change.flags[ID]) : [];
   if (!keys.length) return;
-  if (keys.some((k) => k === ABOARD || k === `-=${ABOARD}`)) { try { for (const t of canvas?.tokens?.placeables ?? []) ridingClear(t); } catch { /* no canvas to clear */ } }
+  if (keys.some((k) => k === ABOARD || k === `-=${ABOARD}`)) { carriersByPassenger = null; try { for (const t of canvas?.tokens?.placeables ?? []) ridingClear(t); } catch { /* no canvas to clear */ } }
   if (keys.some((k) => k === CARRIER_STOW || k === `-=${CARRIER_STOW}`) && leadGM(doc) && aboardOf(doc).length) void rideCarrier(doc, doc, { show: true });
 });
 Hooks.on("canvasReady", () => {
@@ -5792,7 +5836,7 @@ const writeTracks = async () => {
   const scene = canvas?.scene, fresh = trackWaiting; trackWaiting = [];
   if (!scene || !fresh.length || !actingGM(scene)) return;
   const { mode, hours, steps } = tracksOf(scene); if (mode === "off") return;
-  try { await scene.setFlag(ID, "tracks", pruneTracks([...steps, ...fresh], game.time?.worldTime ?? 0, hours)); } catch (e) { console.warn("Animater old tracks:", e.message); }
+  try { await scene.update({ flags: { [ID]: { tracks: pruneTracks([...steps, ...fresh], game.time?.worldTime ?? 0, hours) } } }, { ...KEPT_NOTE }); } catch (e) { console.warn("Animater old tracks:", e.message); }
 };
 Hooks.on("moveToken", (doc, movement) => {
   try {
@@ -7269,7 +7313,7 @@ const saveKeptBlood = () => {
   const list = [...bloodLoaded, ...floorBlood.snapshot()].slice(-BLOOD_KEPT_MOST).map(packMark), key = `${list.length}:${list.at(-1)?.join() ?? ""}`;
   if (key === bloodSavedKey) return;
   bloodSavedKey = key;
-  void scene.update({ flags: { [ID]: { [BLOOD_KEPT]: list } } }, { render: false }).catch((error) => console.warn("Animater | saving the scene's blood", error));
+  void scene.update({ flags: { [ID]: { [BLOOD_KEPT]: list } } }, { render: false, ...KEPT_NOTE }).catch((error) => console.warn("Animater | saving the scene's blood", error));
 };
 // Splat blood: the GM dresses the ground around the selected tokens, in each one's own blood, for good. Where Splatter paints the
 // blood it is Splatter's to paint.
@@ -9931,11 +9975,12 @@ function skyTick() {
   else flashSun = null;
   skyMark(null);
 }
-const wallShadowsSoon = () => { if (!wallShadowTimer) wallShadowTimer = setTimeout(rebuildWallShadows, 150); };
-for (const hook of ["canvasReady", "createWall", "updateWall", "deleteWall", "createRegion", "updateRegion", "deleteRegion", "updateWorldTime", "updateSetting", "clientSettingChanged", "calendaria.dateTimeChange", "calendaria.ready", "calendaria.weatherChange", "simple-calendar-date-time-change", "simple-calendar-ready"]) Hooks.on(hook, (first, changes, options) => { if (!quietSave(first, changes, options)) wallShadowsSoon(); });
-Hooks.on("updateScene", (scene) => { if (scene?.id === canvas?.scene?.id) wallShadowsSoon(); });
+const WALL_SHADOW_CLOCK = new Set(["updateWorldTime", "calendaria.dateTimeChange", "simple-calendar-date-time-change"]);
+const wallShadowsSoon = (clockOnly = false) => { if (!clockOnly) wallShadowFull = true; if (!wallShadowTimer) wallShadowTimer = setTimeout(rebuildWallShadows, 150); };
+for (const hook of ["canvasReady", "createWall", "updateWall", "deleteWall", "createRegion", "updateRegion", "deleteRegion", "updateWorldTime", "updateSetting", "clientSettingChanged", "calendaria.dateTimeChange", "calendaria.ready", "calendaria.weatherChange", "simple-calendar-date-time-change", "simple-calendar-ready"]) Hooks.on(hook, (first, changes, options) => { if (!quietSave(first, changes, options)) wallShadowsSoon(WALL_SHADOW_CLOCK.has(hook)); });
+Hooks.on("updateScene", (scene, change, options) => { if (scene?.id === canvas?.scene?.id && !quietSave(scene, change, options)) wallShadowsSoon(); });
 Hooks.on("canvasTearDown", () => {
-  clearTimeout(wallShadowTimer); wallShadowTimer = null; wallQuads = []; wallShadows.clear(); windowShaftLayer.clear();
+  clearTimeout(wallShadowTimer); wallShadowTimer = null; wallShadowFull = true; wallShadowSun = null; wallQuads = []; wallShadows.clear(); windowShaftLayer.clear();
   try { if (shaftRoot && !shaftRoot.destroyed) shaftRoot.mask = null; } catch { /* gone with the canvas */ }
   clearTimeout(glowTimer); glowTimer = null; windowGlowLayer.clear();
   try { glowRoot?.destroy({ children: true }); } catch { /* gone with the canvas */ }
@@ -10354,7 +10399,7 @@ const saveHolesSoon = () => {
     if (!scene || !add.length || actingGMId(scene) !== game.user?.id) return;
     const saved = sceneHoles(), keys = new Set(saved.map((h) => h.key ?? holeKey(h)));
     const list = [...saved, ...add.filter((h) => !keys.has(h.key))].slice(-BURROW_HOLES_MOST);
-    void scene.update({ flags: { [ID]: { [BURROW_HOLES]: list } } }, { render: false }).catch((error) => console.warn("Animater | saving burrow holes", error));
+    void scene.update({ flags: { [ID]: { [BURROW_HOLES]: list } } }, { render: false, ...KEPT_NOTE }).catch((error) => console.warn("Animater | saving burrow holes", error));
   }, 500);
 };
 // movementFeel's keepHole: true when the hole stays (then it is drawn from here, not left to fade).
@@ -10563,7 +10608,10 @@ const VOICE_AUDIO = /\.(ogg|oga|mp3|wav|flac|m4a|webm)$/i;
 async function scanVoiceFolder({ quiet = false } = {}) {
   let base = "";
   try { base = String(game.settings.get(ID, "creatureVoiceFolder") ?? "").trim().replace(/\/+$/, ""); } catch { return; }
-  if (!base) return void game.settings.set(ID, "creatureVoiceIndex", {});
+  // An unchanged folder is not saved again: a world setting written on every load reaches every screen.
+  let had = {};
+  try { had = game.settings.get(ID, "creatureVoiceIndex") ?? {}; } catch { /* not registered yet */ }
+  if (!base) return Object.keys(had).length ? void game.settings.set(ID, "creatureVoiceIndex", {}) : undefined;
   const browse = (path) => foundry.applications.apps.FilePicker.implementation.browse("data", path).catch(() => null);
   const name = (p) => decodeURIComponent(String(p).split("/").filter(Boolean).pop() ?? "");
   const top = await browse(base);
@@ -10590,7 +10638,10 @@ async function scanVoiceFolder({ quiet = false } = {}) {
       verdicts = { keep: Array.isArray(raw.keep) ? raw.keep : [], reject: Array.isArray(raw.reject) ? raw.reject : [], family: raw.family && typeof raw.family === "object" ? raw.family : {}, prefer: Array.isArray(raw.prefer) ? raw.prefer : [] };
     } catch (error) { ui.notifications?.warn(`Animater | animater-voices.json in "${base}" could not be read: ${error.message}`); }
   }
-  await game.settings.set(ID, "creatureVoiceIndex", { base, entries, verdicts, scanned: Date.now() });
+  // Folders are read a few at a time and come back in any order: kept in one order, so the same folder reads the same.
+  entries.sort((x, y) => `${x.folder}/${x.use}`.localeCompare(`${y.folder}/${y.use}`));
+  const same = had.base === base && JSON.stringify(had.entries ?? []) === JSON.stringify(entries) && JSON.stringify(had.verdicts ?? {}) === JSON.stringify(verdicts);
+  if (!same) await game.settings.set(ID, "creatureVoiceIndex", { base, entries, verdicts, scanned: Date.now() });
   const voices = Object.values(libraryBank(base, entries, verdicts)).reduce((n, v) => n + v.length, 0);
   if (!quiet) ui.notifications?.info(`Animater | ${voices} creature voices found in "${base}".`);
 }
@@ -10957,7 +11008,9 @@ const torchLightRootOf = () => {
   return torchLightRoot;
 };
 const lightFlames = createLightFlames({ PIXI: globalThis.PIXI, root: () => torchLightRootOf() });
-for (const hook of ["createAmbientLight", "updateAmbientLight", "deleteAmbientLight", "canvasReady", "sightRefresh"]) Hooks.on(hook, () => { lightFlamesAt = 0; });
+for (const hook of ["createAmbientLight", "updateAmbientLight", "deleteAmbientLight", "canvasReady"]) Hooks.on(hook, () => { lightFlamesAt = 0; });
+// Sight refreshes every frame while a creature with vision moves: look again soon, at most ten times a second.
+Hooks.on("sightRefresh", () => { lightFlamesAt = Math.min(lightFlamesAt, performance.now() - 400); });
 Hooks.on("canvasTearDown", () => { lightFlames.clear(); });
 // Electric lights (engines/lighting/electric-looks.mjs): Animater's looks in Foundry's own list of light animations, and
 // what each shows over its light (engines/motion/electric-lamps.mjs). Looked at twice a second, as the flames are.
@@ -11896,7 +11949,7 @@ async function dispatchNow(event) {
   if (event.skipped) return runtime.trace("Skipped", event.skipped);
   if (yieldsToAA(event)) return runtime.trace("Skipped", `${event.item?.name ?? "Unknown item"}: ${aaYield(event)}.`, null, { item: event.item?.name, reason: "aa", why: aaYield(event) });
   try {
-    await afterDice(event);
+    await Promise.all([afterDice(event), catalogsReadyFor(event)]);
     const enriched = await enrich(event);
     // A maneuver's check carries its finishers on its own (checkFinisherEvent): never twice. A player's private
     // roll plays for its audience only, and finishers move tokens the whole table sees: none.
@@ -15259,11 +15312,30 @@ function catalogDataWanted(system) {
   return keys.some(settingOn) || (system === game.system.id && npcCatalogOn()) ? ["entries", "npcActions"] : [];
 }
 let catalogsStarted = false;
+// A player's screen takes the big files one at a time when it is idle, a few seconds apart, not all in its first seconds.
+const CATALOG_IDLE_GAP = 3000;
+const catalogIdle = () => new Promise((resolve) => setTimeout(() => (globalThis.requestIdleCallback ? globalThis.requestIdleCallback(() => resolve(), { timeout: 10000 }) : resolve()), CATALOG_IDLE_GAP));
 async function loadWorldCatalogs({ all = false } = {}) {
   try {
     for (const system of catalogSystemsHere()) {
-      const names = all ? undefined : [...new Set(catalogDataWanted(system))];
-      if (!names || names.length) await loadCatalogData({ systems: [system], names });
+      if (all) { await loadCatalogData({ systems: [system] }); continue; }
+      const plan = catalogPlan([...new Set(catalogDataWanted(system))], { gm: game.user?.isGM === true });
+      if (plan.now.length) await loadCatalogData({ systems: [system], names: plan.now });
+      for (const name of plan.idle) {
+        if (catalogDataLoaded(system, name)) continue;
+        await catalogIdle();
+        await loadCatalogData({ systems: [system], names: [name] });
+      }
+    }
+  } catch (error) { console.warn("Animater | catalog data did not load", error); }
+}
+// A player's own roll before its catalog came in waits for it (once), so it still finds its animation.
+async function catalogsReadyFor(event) {
+  if (game.user?.isGM) return;
+  try {
+    for (const system of catalogSystemsHere()) {
+      const names = catalogNamesFor([...new Set(catalogDataWanted(system))], event?.actor);
+      if (names.some((name) => !catalogDataLoaded(system, name))) await loadCatalogData({ systems: [system], names });
     }
   } catch (error) { console.warn("Animater | catalog data did not load", error); }
 }
@@ -18317,8 +18389,13 @@ Hooks.once("ready", () => {
     statuses: (token) => [...Array.from(token.actor?.statuses ?? []), ...(token.actor?.itemTypes?.condition?.map((c) => c.slug) ?? [])],
     defeated: (token) => isDefeated(token.actor, game.system.id === "daggerheart" ? DH_DEFEATED_STATUSES : [defeatedStatusId()]),
     levelBase: () => canvas.level?.elevation?.base ?? 0 });
-  let idlePending = null;
-  const scheduleIdle = () => { idlePending ??= setTimeout(() => { idlePending = null; try { idleLife.sync(); } catch (error) { console.warn("Animater idle life:", error?.message ?? error); } }, 150); };
+  // Pans, sight refreshes and moves come many times a second: wait for them to settle, but not more than a second.
+  let idlePending = null, idleSince = 0;
+  const scheduleIdle = () => {
+    const now = performance.now();
+    if (!idlePending) idleSince = now; else if (now - idleSince < 1000) clearTimeout(idlePending); else return;
+    idlePending = setTimeout(() => { idlePending = null; try { idleLife.sync(); } catch (error) { console.warn("Animater idle life:", error?.message ?? error); } }, 250);
+  };
   for (const hook of ["canvasReady", "canvasPan", "createToken", "updateToken", "deleteToken", "updateActor", "createActiveEffect", "updateActiveEffect", "deleteActiveEffect", "createItem", "deleteItem", "sightRefresh", "clientSettingChanged", "updateSetting"])
     Hooks.on(hook, (...args) => { if (!isClockSave(args[0])) scheduleIdle(...args); });
   Hooks.on("canvasTearDown", () => { clearTimeout(idlePending); idlePending = null; idleLife.clear(); });
@@ -18334,8 +18411,12 @@ Hooks.once("ready", () => {
     hp: (actor) => hpState(actor, game.system.id),
     defeated: (token) => isDefeated(token.actor, game.system.id === "daggerheart" ? DH_DEFEATED_STATUSES : [defeatedStatusId()]),
     moving: tokenMoving });
-  let woundPending = null;
-  const scheduleWounds = () => { woundPending ??= setTimeout(() => { woundPending = null; try { woundedLooks.sync(); } catch (error) { console.warn("Animater wounded looks:", error?.message ?? error); } }, 120); };
+  let woundPending = null, woundSince = 0;
+  const scheduleWounds = () => {
+    const now = performance.now();
+    if (!woundPending) woundSince = now; else if (now - woundSince < 1000) clearTimeout(woundPending); else return;
+    woundPending = setTimeout(() => { woundPending = null; try { woundedLooks.sync(); } catch (error) { console.warn("Animater wounded looks:", error?.message ?? error); } }, 200);
+  };
   for (const hook of ["canvasReady", "createToken", "deleteToken", "createActiveEffect", "updateActiveEffect", "deleteActiveEffect", "createItem", "deleteItem", "sightRefresh", "clientSettingChanged", "updateSetting"])
     Hooks.on(hook, (...args) => { if (!isClockSave(args[0])) scheduleWounds(...args); });
   Hooks.on("updateActor", (actor, changes) => {
@@ -18674,7 +18755,8 @@ Hooks.once("ready", () => {
       if (app?.workspace?.page === "activity") app.workspace.render();
     },
   });
-  runtime.refreshCatalog();
+  // Built here once, and again at sequencer.ready only if its database changed since (getCatalog compares).
+  runtime.getCatalog();
   if (['pf2e','sf2e','dnd5e','daggerheart','draw-steel'].includes(game.system.id)) {
     persistentStates = new PersistentStates({
       ...(game.system.id==='sf2e'?sfStateHost:game.system.id==='dnd5e'?dndStateHost:game.system.id==='daggerheart'?dhStateHost:game.system.id==='draw-steel'?dsStateHost:{}),
@@ -18748,7 +18830,10 @@ Hooks.once("ready", () => {
       origin: (item, recipe) => recipeOrigin(recipe, { item }),
       trace: (status, detail, recipe, meta) => runtime.trace(status, detail, recipe, meta),
     });
-    for (const hook of ["createActiveEffect","updateActiveEffect","deleteActiveEffect","createItem", "updateItem", "deleteItem", "updateActor", "createToken", "deleteToken", "canvasReady", "updateWorldTime", "updateCombat", "deleteCombat", "updateUser", "controlToken"])
+    // An actor, item or effect change re-checks only that actor's tokens; it used to re-check the whole scene.
+    for (const hook of ["createActiveEffect","updateActiveEffect","deleteActiveEffect","createItem", "updateItem", "deleteItem", "updateActor"])
+      Hooks.on(hook, (doc) => { const ids = tokensOfChange(doc); if (!ids) persistentStates.schedule(); else if (ids.length) persistentStates.schedule(ids); });
+    for (const hook of ["createToken", "deleteToken", "canvasReady", "updateWorldTime", "updateCombat", "deleteCombat", "updateUser", "controlToken"])
       Hooks.on(hook, () => { persistentStates.schedule(); });
     // Moving/resizing an ordinary token only changes its own attached looks.
     // The controlled observer can change everybody's perceived conditions.
@@ -20193,7 +20278,7 @@ Hooks.once("ready", () => {
 Hooks.on("sequencer.ready", () => {
   // JB2A registers in this hook; wait until all synchronous listeners finish.
   queueMicrotask(() => {
-    runtime?.refreshCatalog();
+    runtime?.getCatalog();
     persistentStates?.schedule();
     app?.workspace?.render();
   });

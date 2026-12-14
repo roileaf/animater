@@ -795,14 +795,23 @@ function labelSpot(proposal, width) {
   return spot;
 }
 
-// The read as a canvas, made once per read, so it can be drawn scaled like the sharp map.
-const readCanvases = new WeakMap();
+// The read as image data and as a canvas, each made once per read (and size), not on every redraw, so it can be
+// drawn scaled like the sharp map. A read's pixels never change once loaded.
+const readImages = new WeakMap(), readCanvases = new WeakMap();
+function readImage(rgba, width, height) {
+  const cached = readImages.get(rgba);
+  if (cached && cached.width === width && cached.height === height) return cached;
+  const image = new ImageData(new Uint8ClampedArray(rgba), width, height);
+  readImages.set(rgba, image);
+  return image;
+}
 function readCanvas(rgba, width, height) {
-  if (readCanvases.has(rgba)) return readCanvases.get(rgba);
+  const cached = readCanvases.get(rgba);
+  if (cached && cached.width === width && cached.height === height) return cached;
   const Canvas = globalThis.OffscreenCanvas;
   if (!Canvas) return null;
   const canvas = new Canvas(width, height);
-  canvas.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0);
+  canvas.getContext("2d").putImageData(readImage(rgba, width, height), 0, 0);
   readCanvases.set(rgba, canvas);
   return canvas;
 }
@@ -817,7 +826,7 @@ export function paintAreaPreview(ctx, rgba, width, height, proposals, highlightI
   ctx.setTransform?.(scale, 0, 0, scale, 0, 0);
   const drawn = typeof ctx.drawImage === "function" && (view.image ?? (scale !== 1 && rgba ? readCanvas(rgba, width, height) : null));
   if (drawn) { ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high"; ctx.drawImage(drawn, 0, 0, width, height); }
-  else if (rgba) ctx.putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0);
+  else if (rgba) ctx.putImageData(readImage(rgba, width, height), 0, 0);
   else ctx.clearRect(0, 0, width, height);
   if (view.painted?.image && typeof ctx.drawImage === "function") ctx.drawImage(view.painted.image, 0, 0, width, height);
   const line = view.unit ? view.unit * 1.25 : Math.max(1, width / 600);
@@ -1047,7 +1056,16 @@ export function floorRegionsWindow(ApplicationV2, hooks = {}) {
       this.zoomMap(this.zoom ?? 1);
     }
 
+    // Redraws wait for the next frame: a drag or a hover asks many times a frame and gets one redraw.
+    // Without requestAnimationFrame (outside a browser) it draws at once.
     paint() {
+      const frame = globalThis.requestAnimationFrame;
+      if (typeof frame !== "function") return this.paintNow();
+      if (this.paintFrame) return;
+      this.paintFrame = frame(() => { this.paintFrame = null; this.paintNow(); });
+    }
+
+    paintNow() {
       const canvas = this.element?.querySelector("canvas.an-floors-preview");
       const { detect } = this;
       if (!canvas?.getContext || !detect) return;
@@ -1600,6 +1618,7 @@ export function floorRegionsWindow(ApplicationV2, hooks = {}) {
       this.resizeObserver?.disconnect();
       if (this.pageUndo) { globalThis.removeEventListener?.("keydown", this.pageUndo, { capture: true }); this.pageUndo = null; }
       clearTimeout(this.tileTimer); clearTimeout(this.snapTimer); this.snap = null;
+      if (this.paintFrame) { globalThis.cancelAnimationFrame?.(this.paintFrame); this.paintFrame = null; }
       if (openWindow === this) openWindow = null;
       const seen = new Set();
       const closeImage = (detect) => {

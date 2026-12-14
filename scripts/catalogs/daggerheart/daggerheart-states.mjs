@@ -6,7 +6,9 @@ import { dhEntries, dhRecipe, dhEntryEnabled, normalizeDhCatalogState } from "./
 import { matchRecipe } from "../../core/model.mjs";
 import { defeatedStates } from "../../engines/playback/defeated-look.mjs";
 
-const byStatus = new Map(dhEntries("condition").filter((e) => e.state?.lasting).map((e) => [e.statusId, e]));
+// Read on first use, so a world of another system never builds the catalog.
+let statusTable = null;
+const byStatus = { get: (id) => (statusTable ??= new Map(dhEntries("condition").filter((e) => e.state?.lasting).map((e) => [e.statusId, e]))).get(id), has: (id) => byStatus.get(id) !== undefined };
 // The system's own defeated set (toggleDefeated, DH 2.10.12): the per-type default and a finisher's Dead.
 export const DH_DEFEATED_STATUSES = Object.freeze(["defeated", "unconscious", "dead", "deathMove"]);
 const statusesOf = (doc) => Array.from(doc?.statuses ?? []);

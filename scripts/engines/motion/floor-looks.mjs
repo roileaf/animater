@@ -1053,15 +1053,32 @@ const bladesOf = (PIXI, areas, box, style, size, mask, peak, random = Math.rando
  */
 /** How many of an own ground picture's pixels make one grid square: the asset packs' own scale. */
 export const OWN_TILE_PER_SQUARE = 200;
-export function createFloorTextures({ PIXI, root, render, renderer, pixels, grid = () => 100, tileReady = () => {}, tileSize = () => 1024 }) {
+/** How many painted floor tiles are kept made at once: each is a 1024 square held twice (its pixels and on the GPU). */
+export const MOST_FLOOR_TILES = 16;
+export function createFloorTextures({ PIXI, root, render, renderer, pixels, grid = () => 100, tileReady = () => {}, tileSize = () => 1024, mostTiles = MOST_FLOOR_TILES }) {
   const known = new Map(), tiles = new Map(), roofed = new Set(), waiting = [];
+  // Tiles handed to another layer (tile()): it may still be drawing with one, so they are kept until the scene goes.
+  const lent = new Set();
   let lastList = [];
   let clock = 0, skyAt = 0, pressAt = 0, lightsAt = 0, flashing = false, lightsNow = floorLights();
   const presses = createBladePresses();
+  const freeTile = (tile) => { if (tile && tile !== PIXI.Texture?.WHITE) { try { tile.destroy(true); } catch { /* gone */ } } };
+  // The tiles, the least lately used first: past `mostTiles`, the oldest that no floor here shows and no other layer
+  // was given are let go (a session that went through many floors and styles kept every one of them).
+  const trimTiles = () => {
+    if (tiles.size <= mostTiles) return;
+    const used = new Set();
+    for (const entry of known.values()) for (const mesh of [entry.mesh, entry.old]) { const u = mesh?.shader?.uniforms; if (u) { used.add(u.uTile); used.add(u.uShape); } }
+    for (const [key, tile] of tiles) {
+      if (tiles.size <= mostTiles) break;
+      if (used.has(tile) || lent.has(tile)) continue;
+      tiles.delete(key); freeTile(tile);
+    }
+  };
   // A floor's tile, or null while it is being made: the shader aside, then one tile drawn a frame, so nothing stops for it.
   const tileOf = (floor, style, asSurface = false) => {
     const key = `${floor}/${style}${asSurface ? '/surface' : ''}`, tile = tiles.get(key);
-    if (tile && !tile.baseTexture?.destroyed) return tile;
+    if (tile && !tile.baseTexture?.destroyed) { tiles.delete(key); tiles.set(key, tile); return tile; }
     if (!waiting.some((w) => w.key === key)) { const frag = tileFrag(floor, style, asSurface); waiting.push({ key, frag }); programsFor(PIXI, renderer()).get(frag); }
     return null;
   };
@@ -1073,6 +1090,7 @@ export function createFloorTextures({ PIXI, root, render, renderer, pixels, grid
       const [{ key }] = waiting.splice(i, 1);
       // The picture as sharp as this screen's quality asks for; which way the surface leans doesn't need the detail.
       tiles.set(key, program ? tileFromProgram(program, key.endsWith('/surface') ? 1024 : tileSize()) : PIXI.Texture.WHITE);
+      trimTiles();
       return true;
     }
     return false;
@@ -1223,7 +1241,14 @@ export function createFloorTextures({ PIXI, root, render, renderer, pixels, grid
         if (u.uAlpha >= top) { drop(entry.old); entry.old = null; }
       }
     },
-    clear() { for (const entry of known.values()) { drop(entry.old); drop(entry.mesh); } known.clear(); },
+    // (The scene going: its tiles go with it. A picture of the GM's is PIXI's own, shared by its url with whatever else
+    // shows it, so it is only let go of here, never destroyed.)
+    clear() {
+      for (const entry of known.values()) { drop(entry.old); drop(entry.mesh); }
+      known.clear();
+      for (const tile of tiles.values()) freeTile(tile);
+      tiles.clear(); lent.clear(); ownTiles.clear();
+    },
     // Regions that are not on the scene yet (the floor regions window's drafts), painted exactly as sync would paint them
     // and lit as the scene is now, into a canvas of `width` x `height` showing `rect` of the scene. Nothing is added to
     // the scene. Null while a tile they need is still being made: ask again a moment later.
@@ -1262,7 +1287,7 @@ export function createFloorTextures({ PIXI, root, render, renderer, pixels, grid
       }
     },
     // A floor's tile for another layer to draw, null while it is being made.
-    tile: (floor, style) => tileOf(floor, style),
+    tile: (floor, style) => { const tile = tileOf(floor, style); if (tile) lent.add(tile); return tile; },
     // (A picture the GM owns, as a repeating texture: null while it loads, false where it cannot be read. Asked for
     // here, its arrival redraws what waits on it, as a tile of ours does.)
     own: (url) => ownTile(url),

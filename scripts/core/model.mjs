@@ -555,7 +555,7 @@ export function resolveAsset(stage, catalog) {
 // unless the stage picks at random).
 export function installedAssets(stage, catalog, limit = Infinity) {
   if (["motion", "sprite", "sound", "teleport"].includes(stage.kind)) return [];
-  const index = catalog instanceof CatalogIndex ? catalog : null, keys = index ? null : catalog.map((e) => e.key), found = [];
+  const index = catalog instanceof CatalogIndex ? catalog : indexOf(catalog), keys = index ? null : catalog.map((e) => e.key), found = [];
   for (const key of stage.assets) {
     if (found.length >= limit) break;
     const hit = (index ? index.has(key) : keys.includes(key)) ? key : safeMediaFile(key) && mediaType(key) !== 'audio' ? key : index ? index.firstWithPrefix(key + ".") : keys.find((k) => k.startsWith(key + "."));
@@ -585,6 +585,17 @@ class CatalogIndex {
   }
 }
 export const catalogIndex = (catalog) => new CatalogIndex(catalog);
+// Every stage of every play asks the same media catalog (thousands of keys): its index is made once per catalog array,
+// again only if the array grows or shrinks. A short list is searched as it is.
+const indexes = new WeakMap();
+function indexOf(catalog) {
+  if (!Array.isArray(catalog) || catalog.length < 64) return null;
+  const had = indexes.get(catalog);
+  if (had?.length === catalog.length) return had.index;
+  const index = new CatalogIndex(catalog);
+  indexes.set(catalog, { length: catalog.length, index });
+  return index;
+}
 // A surface cue's recordings: a few per surface, each with its own balanced volume and length, and the layers
 // played over them (blood, a flame burst, icicles...), each with a chance, a delay range and its own recordings.
 // Its kind of blow sets its pitch: a hammer lower, a point higher.

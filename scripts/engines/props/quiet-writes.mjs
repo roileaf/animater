@@ -5,13 +5,15 @@
 // views, the ground looks, the blood, the drafts — and the smoke round's own room walk. All of that is right when a GM
 // has really edited the map, and all of it is waste when the write was a feature talking to itself.
 //
-// Four such voices, and they are quiet:
+// Five such voices, and they are quiet:
 //   - Foundry keeps the game's clock in a setting, so every tick of it arrives as a setting saved.
 //   - A decoration break storing or clearing its own flag on a region (decor-break.mjs decorOnlySave).
 //   - The smoke round putting its own cells back on the scene (smoke-round.mjs smokeOnlySave) and its own concealment
 //     region back beside them (smoke-regions.mjs smokeRegionSave), every few seconds for as long as anything burns.
 //   - The cutscene director saving or deleting its own cutscenes on the scene (cutscene-model.mjs cutsceneOnlySave),
 //     every few hundred milliseconds while the GM edits a timeline.
+//   - One GM keeping what the scene should remember (keptOnlySave): the blood that stays, the burrow holes and the old
+//     tracks, every 15 to 30 seconds while anything bleeds, digs or walks. Each screen draws those from its own hooks.
 //
 // This lived spelled out in main.mjs, where the only thing that could check it was a source-text regex — three of them,
 // in three different suites — and the test that cared most re-implemented the composition instead of using it, so a
@@ -22,6 +24,24 @@ import { smokeOnlySave } from "./smoke-round.mjs";
 import { smokeRegionSave } from "./smoke-regions.mjs";
 import { cutsceneOnlySave } from "../cutscene/cutscene-model.mjs";
 
+const KEPT_MARK = "keptOnly";
+const KEPT_OWN = new Set(["bloodKept", "burrowHoles", "tracks"]);
+export const KEPT_NOTE = Object.freeze({ animater: Object.freeze({ [KEPT_MARK]: true }) });
+
+// A scene write of only the kept blood, burrow holes or tracks, under KEPT_NOTE. Anything riding along is not quiet.
+export function keptOnlySave(changes, options) {
+  if (options?.animater?.[KEPT_MARK] !== true) return false;
+  const keys = Object.keys(changes ?? {}).filter((k) => k !== "_id" && k !== "_stats");
+  if (!keys.length) return false;
+  if (keys.length === 1 && keys[0] === "flags") {
+    const scopes = Object.keys(changes.flags ?? {});
+    if (scopes.length !== 1 || scopes[0] !== "animater") return false;
+    const own = Object.keys(changes.flags.animater ?? {});
+    return own.length > 0 && own.every((k) => KEPT_OWN.has(k.replace(/^-=/, "")));
+  }
+  return keys.every((k) => k.startsWith("flags.animater.") && KEPT_OWN.has(k.slice("flags.animater.".length).split(".")[0].replace(/^-=/, "")));
+}
+
 // Foundry's own clock, saved as a setting. `first` is the setting, not a document, so it has no documentName.
 export const isClockSave = (first) => first?.key === "core.time";
 
@@ -31,6 +51,6 @@ export const isClockSave = (first) => first?.key === "core.time";
 export function quietSave(first, changes, options) {
   if (isClockSave(first)) return true;
   if (first?.documentName === "Region") return decorOnlySave(changes, options) || smokeRegionSave(first, changes, options);
-  if (first?.documentName === "Scene") return smokeOnlySave(changes, options) || cutsceneOnlySave(changes, options);
+  if (first?.documentName === "Scene") return smokeOnlySave(changes, options) || cutsceneOnlySave(changes, options) || keptOnlySave(changes, options);
   return false;
 }

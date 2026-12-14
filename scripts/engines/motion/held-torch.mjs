@@ -178,15 +178,23 @@ export function createHeldTorches({ PIXI, root, lightRoot = root, grid = () => 1
   const make = (key) => {
     const box = new PIXI.Container(), fire = new PIXI.Container();
     box.eventMode = 'none'; fire.eventMode = 'none';
-    const glow = new PIXI.Graphics(), handle = new PIXI.Graphics(), sparks = new PIXI.Graphics(), drawn = new PIXI.Graphics(), ghost = new PIXI.Graphics();
-    if (PIXI.BLEND_MODES?.ADD !== undefined) { glow.blendMode = PIXI.BLEND_MODES.ADD; sparks.blendMode = PIXI.BLEND_MODES.ADD; }
-    fire.addChild(glow, drawn);
+    const halo = new PIXI.Graphics(), glow = new PIXI.Graphics(), handle = new PIXI.Graphics(), sparks = new PIXI.Graphics(), drawn = new PIXI.Graphics(), ghost = new PIXI.Graphics();
+    if (PIXI.BLEND_MODES?.ADD !== undefined) { halo.blendMode = PIXI.BLEND_MODES.ADD; glow.blendMode = PIXI.BLEND_MODES.ADD; sparks.blendMode = PIXI.BLEND_MODES.ADD; }
+    fire.addChild(halo, glow, drawn);
     root().addChild(box);
     const lit = lightRoot();
     // The fire envelops the head: the stick and its wrapped head, then the flame in front of the head's upper part,
     // then the wrap's dark shape faintly over the flame's root (seen through the fire, as in any torch), then sparks.
     if (lit === root()) box.addChild(handle, fire, ghost, sparks); else { box.addChild(handle); lit.addChild(fire); box.addChild(ghost, sparks); }
-    return { box, fire, glow, handle, sparks, drawn, ghost, mesh: null, shader: null, seed: hash(String(key)) * 50, drawnFor: null };
+    return { box, fire, halo, glow, handle, sparks, drawn, ghost, mesh: null, shader: null, seed: hash(String(key)) * 50, drawnFor: null, glowFor: null };
+  };
+  // The halo and the head's glow, drawn once for a torch's size and colour; the flicker only scales the halo and
+  // fades the glow (the same picture as drawing them afresh each frame, for none of the work).
+  const drawGlow = (torch, pose, tint) => {
+    const { halo, glow } = torch, r = pose.flame * 0.9;
+    halo.clear(); glow.clear();
+    for (let i = 14; i >= 1; i--) { halo.beginFill(tint ? tint.hex : 0xff8a30, 0.014); halo.drawCircle(0, 0, r * Math.sqrt(i / 14)); halo.endFill(); }
+    glow.beginFill(tint ? mixHex(tint.hex, 0x000000, 0.2) : 0xff5a10, 1).drawEllipse(0, pose.length * 0.02, pose.length * 0.09, pose.length * 0.035).endFill();
   };
   // The head's measures: a wrap of oil-soaked cloth round the stick's end, `top` to `bottom`, `half` wide each side at
   // its widest; the flame roots at `root`, low on it, so the fire covers most of the wrap.
@@ -259,8 +267,8 @@ export function createHeldTorches({ PIXI, root, lightRoot = root, grid = () => 1
           const f = flicker(key, seconds), lean = (spec.lean ?? 0) + f.sway, head = { x: 0, y: -pose.length + pose.length * 0.04 };
           // The flame starts a little down the head, so it wraps it as it burns.
           const root = { x: head.x, y: headOf(pose).root };
-          const { drawn, glow, sparks } = torch, tint = flameTint(spec.color);
-          drawn.clear(); glow.clear(); sparks.clear();
+          const { drawn, halo, glow, sparks } = torch, tint = flameTint(spec.color);
+          drawn.clear(); sparks.clear();
           if (torch.mesh && !torch.mesh.destroyed) {
             // Upright whatever the handle's tilt: flames burn up.
             torch.mesh.position.set(root.x, root.y);
@@ -281,9 +289,12 @@ export function createHeldTorches({ PIXI, root, lightRoot = root, grid = () => 1
             drawn.beginFill(0xffe8a8, 1); teardrop(drawn, h * 0.4, w * 0.42); drawn.endFill();
           }
           // The head glowing where it burns, and a faint warm halo (never a disc in daylight).
-          const r = pose.flame * (0.9 + 0.1 * (f.height - 1));
-          for (let i = 14; i >= 1; i--) { glow.beginFill(tint ? tint.hex : 0xff8a30, 0.014); glow.drawCircle(head.x, head.y - r * 0.3, r * Math.sqrt(i / 14)); glow.endFill(); }
-          glow.beginFill(tint ? mixHex(tint.hex, 0x000000, 0.2) : 0xff5a10, 0.5 + 0.2 * (f.height - 1)).drawEllipse(head.x, head.y + pose.length * 0.02, pose.length * 0.09, pose.length * 0.035).endFill();
+          const r = pose.flame * (0.9 + 0.1 * (f.height - 1)), glowFor = `${pose.length}|${tint?.hex ?? ''}`;
+          if (torch.glowFor !== glowFor) { drawGlow(torch, pose, tint); torch.glowFor = glowFor; }
+          halo.position.set(head.x, head.y - r * 0.3);
+          halo.scale.set(r / (pose.flame * 0.9), r / (pose.flame * 0.9));
+          glow.position.set(head.x, head.y);
+          glow.alpha = 0.5 + 0.2 * (f.height - 1);
           // Sparks, in the flame's upright frame.
           const cos = Math.cos(-tilt), sin = Math.sin(-tilt), unit = pose.flame * 2;
           for (const e of embers(key, seconds)) {

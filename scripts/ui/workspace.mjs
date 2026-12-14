@@ -57,7 +57,7 @@ import { spellCatalogHTML, motionSyncNoticeHTML } from "./spell-catalog-ui.mjs";
 import {
   PF2E_FEATS,
 } from "../catalogs/pf2e/feats/feat-catalog.mjs";
-import { featCatalogHTML, ABILITY_PAGE_PROFILES, abilityProfileForPage, abilityProfileForKey, defaultAbilityFilters } from "./feat-catalog-ui.mjs";
+import { featCatalogHTML, ABILITY_PAGE_PROFILES, abilityProfileForPage, abilityProfileForKey, defaultAbilityFilters, abilityMatches } from "./feat-catalog-ui.mjs";
 import { NPC_PAGE, npcAbilityCatalogHTML, npcAbilityPageRecipe, npcAbilityAction, npcAbilitySearch } from "./npc-ability-ui.mjs";
 import {CreatureShowcaseUI,SHOWCASE_PAGE} from './creature-showcase-ui.mjs';
 import {DamageShowcaseUI,DAMAGE_SHOWCASE_PAGE} from './damage-showcase-ui.mjs';
@@ -152,6 +152,8 @@ const shortNav = ([page, icon, name]) => [page, icon, String(name).replace(/^(PF
 // A PF2e catalog page's kind, for its reset's backup name.
 const PF2E_PAGE_KINDS = { spells: "spell", feats: "feat", actions: "action", features: "feature", weapons: "weapon", conditions: "condition", effects: "effect" };
 const systemCaption = (env) => { const id = worldCatalogSystem(env); return id ? ` · ${({ pf2e: "PF2E", sf2e: "SF2E", dnd5e: "D&D 5E", daggerheart: "DAGGERHEART", "draw-steel": "DRAW STEEL" })[id]}` : ""; };
+// How long typing in a search box pauses before the page redraws (ms).
+export const SEARCH_RENDER_DELAY = 150;
 // +0.25 s / −0.10 s for a timing offset.
 const signedSeconds = (ms) => `${ms < 0 ? "−" : "+"}${(Math.abs(ms) / 1000).toFixed(2)} s`;
 function assetName(key) {
@@ -522,6 +524,7 @@ export class Workspace {
     this.creatureShowcase?.destroy();
     this.damageShowcase?.destroy();
     clearInterval(this.activityTimer);
+    clearTimeout(this.searchRender);
     void this.mediaLibrary?.stopTokenPreview();
     this.stopEditorPreview();
     this.tokenshadeStudio?.stop();
@@ -876,7 +879,12 @@ export class Workspace {
   }
   // The PF2e catalog page on screen: the page itself in a PF2e world, a borrowed pf2e-* page in an SF2e one.
   pf2ePage() { return pf2eCatalogPage(this.page, this.host.environment?.() ?? {}); }
-  render() { const out = withRenderMemo(this, () => this.renderPage()); this.scheduleMessageFade(); return out; }
+  render() { clearTimeout(this.searchRender); this.searchRender = null; const out = withRenderMemo(this, () => this.renderPage()); this.scheduleMessageFade(); return out; }
+  // Typing in a search box redraws once the typing pauses, not on every key: the box keeps what was typed meanwhile.
+  scheduleSearchRender() {
+    clearTimeout(this.searchRender);
+    this.searchRender = setTimeout(() => { this.searchRender = null; this.render(); }, SEARCH_RENDER_DELAY);
+  }
   // An "ok" message fades after a few seconds; errors and warnings wait to be dismissed.
   scheduleMessageFade() {
     clearTimeout(this.messageFade);
@@ -901,7 +909,7 @@ export class Workspace {
     // Catalog pages read-only for a player (catalog-terms.mjs words their entries for copying).
     setPlayerLibrary(this.playerLibrary());
     if (abilityProfileForPage(this.pf2ePage())&&!this.dndCatalog?.isCatalogPage()) {
-      const profile = abilityProfileForPage(this.pf2ePage()), matches = profile.catalog.filter(this[profile.filtersKey] ?? defaultAbilityFilters());
+      const profile = abilityProfileForPage(this.pf2ePage()), matches = abilityMatches(this, profile, this[profile.filtersKey] ?? defaultAbilityFilters());
       if (!matches.some((feat) => feat.id === this[profile.selectedKey]))
         this[profile.selectedKey] = matches[0]?.id;
     }
@@ -2337,7 +2345,7 @@ export class Workspace {
         const kind = t.dataset.search === "conditions" ? "condition" : "effect";
         this.stateFilters[kind].search = t.value; this.statePages[kind] = 0;
       } else this.assetSearch = t.value;
-      this.render();
+      this.scheduleSearchRender();
       return;
     }
     if (t.matches("[data-import]")) {

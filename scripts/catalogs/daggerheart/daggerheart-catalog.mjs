@@ -368,15 +368,18 @@ function conditionEntry(c) {
   return entry;
 }
 
-const DH_ENTRIES = [...DAGGERHEART_CARDS.map(cardEntry), ...DAGGERHEART_WEAPONS.map(weaponEntry), ...GENERIC_WEAPONS.map(weaponEntry), ...FAMILY_WEAPONS.map(weaponEntry), ...Object.keys(AREA_LOOKS).map(featureEntry), ...Object.keys(UTILITY_LOOKS).map(utilityEntry), ...DH_CONDITIONS.map(conditionEntry)];
-const byId = new Map(DH_ENTRIES.map((e) => [e.id, e]));
-const byUuid = new Map(DH_ENTRIES.filter((e) => e.uuid).map((e) => [e.uuid, e]));
-export const dhEntries = (kind) => (kind ? DH_ENTRIES.filter((e) => e.kind === kind) : DH_ENTRIES);
-export const dhEntry = (id) => byId.get(String(id).replace(/^animater-/, "")) ?? null;
+// Built on first use: every world imports this file, and building (and validating) every entry took ~80 ms at load.
+let tables = null;
+const built = () => (tables ??= (() => {
+  const entries = [...DAGGERHEART_CARDS.map(cardEntry), ...DAGGERHEART_WEAPONS.map(weaponEntry), ...GENERIC_WEAPONS.map(weaponEntry), ...FAMILY_WEAPONS.map(weaponEntry), ...Object.keys(AREA_LOOKS).map(featureEntry), ...Object.keys(UTILITY_LOOKS).map(utilityEntry), ...DH_CONDITIONS.map(conditionEntry)];
+  return { entries, byId: new Map(entries.map((e) => [e.id, e])), byUuid: new Map(entries.filter((e) => e.uuid).map((e) => [e.uuid, e])) };
+})());
+export const dhEntries = (kind) => (kind ? built().entries.filter((e) => e.kind === kind) : built().entries);
+export const dhEntry = (id) => built().byId.get(String(id).replace(/^animater-/, "")) ?? null;
 
 export function normalizeDhCatalogState(state = {}) {
   state ??= {};
-  const ids = (values) => [...new Set((Array.isArray(values) ? values : []).filter((id) => byId.has(id)))];
+  const ids = (values) => (Array.isArray(values) && values.length ? [...new Set(values.filter((id) => built().byId.has(id)))] : []);
   return { enabled: state.enabled === true, independent: state.independent === true, preferCatalog: state.preferCatalog === true, scope: state.scope === "selected" ? "selected" : "all",
     selected: ids(state.selected), excluded: ids(state.excluded), customized: ids(state.customized), motion: state.motion !== false, fade: state.fade === true, turn: state.turn === true, sound: state.sound !== false,
     soundVolume: Number.isFinite(Number(state.soundVolume)) ? Math.max(0, Math.min(1, Number(state.soundVolume))) : 0.35,
@@ -384,7 +387,7 @@ export function normalizeDhCatalogState(state = {}) {
 }
 export const dhEntryEnabled = (id, state) => state?.enabled === true && !state.excluded?.includes(id) && (state.scope !== "selected" || state.selected?.includes(id) || state.customized?.includes(id));
 export function useDhEntry(state, id) {
-  if (!byId.has(id)) throw Error("Choose a Daggerheart catalog entry first.");
+  if (!built().byId.has(id)) throw Error("Choose a Daggerheart catalog entry first.");
   state = normalizeDhCatalogState(state);
   return normalizeDhCatalogState({ ...state, enabled: true, independent: true, scope: state.enabled ? state.scope : "selected", selected: state.enabled ? [...state.selected, id] : [id],
     excluded: state.excluded.filter((v) => v !== id), customized: state.customized.filter((v) => v !== id) });
@@ -445,7 +448,7 @@ export function findDhEntry(event) {
   const name = normalize(item?.name ?? event?.itemName);
   const byName = name ? dhEntries(kind).find((e) => e.uuid && normalize(e.name) === name) : null;
   if (byName) return byName;
-  for (const uuid of [item?._stats?.compendiumSource, item?.flags?.core?.sourceId]) { const hit = uuid ? byUuid.get(uuid) : null; if (hit) return hit; }
+  for (const uuid of [item?._stats?.compendiumSource, item?.flags?.core?.sourceId]) { const hit = uuid ? built().byUuid.get(uuid) : null; if (hit) return hit; }
   return kind === "weapon" ? genericWeapon(event) : null;
 }
 

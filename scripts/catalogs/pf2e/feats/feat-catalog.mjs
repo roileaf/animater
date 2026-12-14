@@ -57,10 +57,17 @@ export function resolveAutomaticFeatRecipe(event, state, customRecipes = [], {cu
   const configured = customEnabled || (feat && state?.enabled && state.customized?.includes(feat.id)) ? customRecipes : [];
   return matchRecipe(configured,event) ?? automaticFeatCatalogRecipe(event,state,configured,soundCatalog);
 }
+// Each feat's searchable text, normalized once (catalog data does not change), not once per keystroke.
+const searchTexts = new WeakMap();
+const searchText = feat => {
+  let text = searchTexts.get(feat);
+  if (text === undefined) searchTexts.set(feat, text = normalize(`${feat.name} ${feat.slug} ${feat.traits.join(" ")} ${feat.publication} ${feat.rationale}`));
+  return text;
+};
 export function filterFeats({search="",level="all",activity="all",actionType=activity,activation=actionType,category="all",classTrait="all",theme="all",quality="all",edition="all"} = {}) {
   const query=normalize(search);
   return PF2E_FEATS.filter(feat => (level === "all" || feat.level === Number(level)) && (activation === "all" || feat.actionType === activation) &&
     (category === "all" || feat.category === category) && (classTrait === "all" || feat.classTraits.includes(classTrait)) && (theme === "all" || feat.theme === theme) &&
     (quality === "all" || feat.quality === quality) && (edition === "all" || feat.edition === edition) &&
-    (!query || normalize(`${feat.name} ${feat.slug} ${feat.traits.join(" ")} ${feat.publication} ${feat.rationale}`).includes(query)));
+    (!query || searchText(feat).includes(query)));
 }

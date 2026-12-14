@@ -5,7 +5,9 @@
 import { dsEntries, dsRecipe, dsEntryEnabled, normalizeDsCatalogState } from "./draw-steel-catalog.mjs";
 import { matchRecipe } from "../../core/model.mjs";
 
-const byStatus = new Map(dsEntries("condition").filter((e) => e.state?.lasting).map((e) => [e.statusId, e]));
+// Read on first use, so a world of another system never builds the catalog.
+let statusTable = null;
+const byStatus = { get: (id) => (statusTable ??= new Map(dsEntries("condition").filter((e) => e.state?.lasting).map((e) => [e.statusId, e]))).get(id), has: (id) => byStatus.get(id) !== undefined };
 const statusesOf = (doc) => Array.from(doc?.statuses ?? []);
 export const findDsState = (state) => (state?.type === "condition" ? byStatus.get(state.statusId) ?? null : null);
 

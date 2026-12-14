@@ -169,6 +169,15 @@ export function storedStateDocument(item){
 const BUILTIN_STATE=Object.freeze({opacity:1,motion:true});
 // Each client derives its own visible layers from native documents. Persistent
 // Sequencer media is temporary/local: no socket playback or stale scene flags.
+// The tokens a change to an actor, or to one of its items or effects, can touch: that actor's own on the canvas. Null
+// asks for the whole scene (a controlled one: the observer changes what everybody perceives). Empty: none to look at.
+export function tokensOfChange(doc){
+ const actor=doc?.documentName==='Actor'?doc:doc?.parent?.documentName==='Actor'?doc.parent:doc?.actor??doc?.parent?.actor??null;
+ if(!actor)return null;
+ let tokens;try{tokens=actor.getActiveTokens?.()??[];}catch{return null;}
+ if(tokens.some(t=>t?.controlled))return null;
+ return tokens.map(t=>t?.document?.id??t?.id).filter(Boolean);
+}
 export class PersistentStates{
  constructor(host){this.host=host;this.active=new Map();this.stopped=new Set();this.played=new Set();this.introduced=new Set();this.serial=0;this.revision=0;this.timer=null;this.closed=false;this.pending=new Set();this.handoff=new Map();this.present=new Set();this.gone=new Set();this.dirtyTokens=new Set();this.fullScheduled=false;}
  // A lasting layer Sequencer no longer has: its scene re-initializing destroys every effect on the canvas
