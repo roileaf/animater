@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.25.8
+
+- **Holes cut in water stay dry.** A hole drawn in a water region was still treated as water by the reflections and the sea shore: the water's sheen showed in it and a creature standing there was mirrored all round. Holes are now left out everywhere, and cutting one updates the water at once. Thanks shakespar.
+- **One reflection per creature.** A creature now shows at most one reflection, on the water below it on the map, as the table sees it, whether it stands in the water, on a bank, a bridge, an island or in a hole. Water beside or behind it shows nothing. The mirror also no longer checks every creature's footing many times a second.
+
 ## 4.25.7
 
 - **Still creatures cost less.** A creature standing still in lamp or torch light keeps its ground shadow instead of redrawing it every frame; it moves again as soon as a light, the sun or a shadow setting changes.
