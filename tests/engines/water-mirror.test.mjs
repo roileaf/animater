@@ -138,28 +138,31 @@ test('tiles by the water show in it; hidden, map-sized and far ones do not', () 
 
 // Roi: walking Celdar up and down over the river, his reflection jumped from one side to the other; with water on both
 // sides both should show. Each water within reach shows its own copy, each fading with its own distance.
-test('each water within reach shows its own copy; wading, only the one down the map', () => {
-  const ways = (t, areas = [pond]) => mirrorsOf(token(t), areas, { grid: 100 }).map((s) => s.dir).sort();
+// Then shakespar, a token in a hole cut in the water: "it's quadrupling the player's reflection". Roi asked how it would
+// look in real life — one image, on the line from the creature to the eye, and the map is read from below — "Yes, one copy".
+test('every creature shows one copy at most, down the map, wherever it stands', () => {
+  const ways = (t, areas = [pond], options = {}) => mirrorsOf(token(t), areas, { grid: 100, ...options }).map((s) => s.dir).sort();
   assert.deepEqual(ways({ x: 1300, y: 950 }), [0], 'on the north bank: into the pond below');
-  assert.deepEqual(ways({ x: 950, y: 1300 }), [2], 'on the west bank: into the pond beside');
-  assert.deepEqual(ways({ x: 1300, y: 1650 }), [1], 'on the south bank: up into it');
-  // A river running across the map, a bridge over it down the map: from the bridge the water lies to either side.
+  assert.deepEqual(ways({ x: 950, y: 1300 }), [], 'on the west bank: the water is beside it, not below');
+  assert.deepEqual(ways({ x: 1300, y: 1650 }), [], 'on the south bank: the water is behind it');
   const river = [0, 1000, 3000, 1000, 3000, 1400, 0, 1400], bridge = [1250, 950, 1350, 950, 1350, 1450, 1250, 1450];
   assert.deepEqual(ways({ x: 1300, y: 1200 }, [river]), [0], 'standing in the river: wading');
-  assert.deepEqual(mirrorsOf(token({ x: 1300, y: 1200 }), [river], { grid: 100, decks: [bridge] }).map((s) => s.dir).sort(), [2, 3], 'on the bridge: the water on both sides, none on the deck');
-  // A pier out into the pond from its north bank: in its middle, water to the east, west and south.
-  const pier = [1250, 900, 1350, 900, 1350, 1300, 1250, 1300];
-  assert.deepEqual(mirrorsOf(token({ x: 1300, y: 1200 }), [pond], { grid: 100, decks: [pier] }).map((s) => s.dir).sort(), [0, 2, 3]);
-  const side = mirrorsOf(token({ x: 950, y: 1300 }), [pond], { grid: 100 })[0];
-  assert.equal(side.footX, 1000, 'from the edge facing the water'); assert.equal(side.rotation, 0, 'turned over across the bank, never turned on its side');
+  assert.deepEqual(ways({ x: 1300, y: 1200 }, [river], { decks: [bridge] }), [], 'on a bridge running down the map: under it is its own deck');
+  // A bridge across the river: the water below it shows the one copy, never the water above it as well.
+  const across = [1000, 1150, 1600, 1150, 1600, 1250, 1000, 1250];
+  assert.deepEqual(ways({ x: 1300, y: 1200, dry: true }, [river], { decks: [across] }), [0]);
+  // An island, or a hole cut in the water: water all round, one copy.
+  const holed = Object.assign([...pond], { holes: [[1250, 1250, 1350, 1250, 1350, 1350, 1250, 1350]] });
+  assert.deepEqual(ways({ x: 1300, y: 1300, dry: true }, [holed]), [0]);
 });
 
 // (Sampled in strips, a copy's strength steps a little; the layer eases every change over half a second.)
-test('walking over a bridge, each copy slides along and grows and fades smoothly, never jumping', () => {
-  const river = [0, 1000, 3000, 1000, 3000, 1400, 0, 1400], bridge = [1250, 950, 1350, 950, 1350, 1450, 1250, 1450];
+// (Walked down across a river: since one copy shows, down the map, a bridge running that way hides it under its deck.)
+test('walking across the water, the copy slides along and grows and fades smoothly, never jumping', () => {
+  const river = [0, 1000, 3000, 1000, 3000, 1400, 0, 1400];
   const was = new Map(); let seen = 0;
   for (let y = 700; y <= 1700; y += 5) {
-    const now = new Map(mirrorsOf(token({ x: 1300, y, dry: true }), [river], { grid: 100, decks: [bridge] }).map((s) => [s.dir, s]));
+    const now = new Map(mirrorsOf(token({ x: 1300, y, dry: true }), [river], { grid: 100 }).map((s) => [s.dir, s]));
     for (const [dir, s] of now) {
       seen++;
       const before = was.get(dir);
@@ -540,10 +543,9 @@ test('a reflection is a mirror image across the water\'s edge, whichever side th
   mirror.look({ tokens: [{ ...island, id: 'south', x: 1500, y: 1940, texture }, { ...island, id: 'east', x: 1940, y: 1500, texture }], lamps: [], moon: null, sunny: true });
   for (let i = 0; i < 60; i++) mirror.tick(0.05, { view: { x: 0, y: 0, w: 3000, h: 3000 }, wind: 0 });
   const shown = sprites.filter((s) => s.alpha > 0.05);
-  assert.ok(shown.length >= 2, `${shown.length} copies drawn`);
-  const overTopToBottom = shown.filter((s) => s.scale.x > 0 && s.scale.y < 0), overSideToSide = shown.filter((s) => s.scale.x < 0 && s.scale.y > 0);
-  assert.ok(overTopToBottom.length >= 1, 'the one with water below it');
-  assert.ok(overSideToSide.length >= 1, 'the one with water beside it');
+  // (Only the copy down the map is drawn now: the one with water beside it shows none.)
+  assert.equal(shown.length, 1, `${shown.length} copies drawn`);
+  assert.ok(shown[0].scale.x > 0 && shown[0].scale.y < 0, 'the one with water below it, turned over top to bottom');
   assert.ok(shown.every((s) => s.rotation === 0), 'none turned round or laid on its side');
   assert.ok(shown.every((s) => !(s.scale.x < 0 && s.scale.y < 0)), 'none turned over both ways');
 });
@@ -561,4 +563,25 @@ test('a token under the water casts no copy; one diving or surfacing fades with 
   const main = readFileSync(new URL('../../scripts/main.mjs', import.meta.url), 'utf8');
   assert.ok(main.includes('t.mesh.texture?.valid && above(t) > 0)'), 'a token wholly under the water is left out');
   assert.ok(main.includes('surfaceShare({ sunk: waterSink.has(d?.id) ? waterSink.depth(d.id) : null, below:'), 'its share goes by the submerged look as it eases');
+});
+
+// shakespar: "even though i've cut a hole, 1. it's still rendering the water in this area and 2. it's quadrupling the
+// player's reflection." The water's areas were copied for the mirror and the shore with Array.from, which drops their
+// holes, and compared by JSON, which drops them too: a hole was water to the mirror, and cutting one redrew nothing.
+test('a region hole stays a hole for the mirror and the shore, and cutting one rebuilds them', async () => {
+  const { flatArea, areasKey } = await import('../../scripts/engines/motion/water-mirror.mjs');
+  const area = Object.assign(new Float32Array([0, 0, 400, 0, 400, 400, 0, 400]), { holes: [[100, 100, 300, 100, 300, 300, 100, 300]] });
+  const flat = flatArea(area);
+  assert.ok(Array.isArray(flat));
+  assert.deepEqual([...flat], [0, 0, 400, 0, 400, 400, 0, 400]);
+  assert.deepEqual(flat.holes, [[100, 100, 300, 100, 300, 300, 100, 300]]);
+  assert.deepEqual(flatArea([0, 0, 1, 0, 1, 1]).holes, []);
+  assert.notEqual(areasKey([[flat]]), areasKey([[flatArea([0, 0, 400, 0, 400, 400, 0, 400])]]));
+  // A token standing in the hole is not wading: the copy only lands on the water round it.
+  const [inHole] = mirrorsOf({ id: 't', x: 200, y: 200, w: 100, h: 100 }, [flat], { grid: 100 }).filter((m) => m.dir === 0);
+  assert.ok(!inHole || inHole.down > 0);
+  const src = readFileSync(new URL('../../scripts/main.mjs', import.meta.url), 'utf8');
+  const body = src.slice(src.indexOf('const rebuildWater = () => {'), src.indexOf('const mirrorLamps = () => {'));
+  assert.doesNotMatch(body, /areas\.map\(\(a\) => Array\.from\(a\)\)/);
+  assert.match(body, /areasKey\(\[/);
 });

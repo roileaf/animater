@@ -173,7 +173,7 @@ import { weaponCategories } from "./systems/weapon-categories.mjs";
 import { beachKeepOff, createCoast, shoreAt, shoreField, tideLevel } from "./engines/motion/coast.mjs";
 import { PLACE_VOLUME, THROUGH_WALL, calmSeaShare, placeHeard, placeHeardLouds, fallLoudness, spotsHeard, placeFile } from "./engines/motion/place-sounds.mjs";
 import { createWaterfalls } from "./engines/motion/waterfall.mjs";
-import { createWaterMirror, waterStillness, tokenTurn as mirrorTokenTurn, createRingPictures, mirrorSize, surfaceShare } from "./engines/motion/water-mirror.mjs";
+import { createWaterMirror, waterStillness, tokenTurn as mirrorTokenTurn, createRingPictures, mirrorSize, surfaceShare, flatArea, areasKey } from "./engines/motion/water-mirror.mjs";
 import { createAftermath, bodyStage } from "./engines/motion/aftermath.mjs";
 import { createTownLife, lightsOutAt } from "./engines/motion/town-life.mjs";
 import { dayShift, chorusGap, chorusSpot } from "./engines/motion/day-shift.mjs";
@@ -8127,15 +8127,15 @@ const rebuildWater = () => {
       const areas = regionAreas(region);
       const heard = region.flags?.[ID]?.regionSound !== "off";
       if (isWater && own.waterfall) for (const area of areas) { const fall = { area: Array.from(area), flowTo: own.flowTo in WIND_FROM ? own.flowTo : "s", swift: own.current === "swift" || own.current === "rapids", loud: fallLoudness(riverCurrent(own.current)) }; falls.push(fall); if (heard) fallsHeard.push(fall); }
-      else if (isWater && own.sea) { seas.push(...areas.map((a) => Array.from(a))); if (heard) seasHeard.push(...areas.map((a) => Array.from(a))); }
+      else if (isWater && own.sea) { seas.push(...areas.map(flatArea)); if (heard) seasHeard.push(...areas.map(flatArea)); }
       // The type of water sounds as it is, with or without those drawings.
       if (isWater && engineFalls && heard) for (const area of areas) { fallSounds.push(Array.from(area)); fallLouds.push(fallLoudness(riverCurrent(own.current))); }
-      if (isWater && engineSea && heard) seaSounds.push(...areas.map((a) => Array.from(a)));
+      if (isWater && engineSea && heard) seaSounds.push(...areas.map(flatArea));
       // The crabs on the beach moving water draws.
       if (isWater && engineSea && movingWaterOn() && own.seaBeach !== "off") beaches.push(...areas);
-      (still === "rough" ? rough : calm).push(...areas.map((a) => Array.from(a)));
+      (still === "rough" ? rough : calm).push(...areas.map(flatArea));
       // Reflections off: no glints on it either.
-      if (own.reflections === "off") dull.push(...areas.map((a) => Array.from(a)));
+      if (own.reflections === "off") dull.push(...areas.map(flatArea));
     } catch { /* a broken region never breaks the rest */ }
   }
   const useSea = bothSettingsOn("coast") && !undergroundScene(), useFalls = bothSettingsOn("waterfalls"), useMirror = bothSettingsOn("waterMirror") && canvas?.scene?.flags?.[ID]?.reflections !== "off";
@@ -8144,7 +8144,7 @@ const rebuildWater = () => {
   // What stands over the water (a dock, a bridge): nothing reflects on it, and a creature on it is not wading.
   // A sheet of ice a cold spell laid on the water (ice-patch.mjs) lies over it the same way: the pond under it still mirrors, the ice does not.
   const decks = canvas?.ready ? drawnRegions().filter((r) => r.flags?.[ID]?.overWater === true || r.flags?.[ID]?.[SPELL_ICE] === true).flatMap((r) => regionAreas(r).map((a) => Array.from(a))) : [];
-  const key = JSON.stringify([canvas?.scene?.id, canvas?.level?.id, useSea && seas, useFalls && falls, useMirror && calm, useMirror && rough, useMirror && dull, useMirror && decks, useBeaches && beaches]);
+  const key = areasKey([canvas?.scene?.id, canvas?.level?.id, useSea && seas, useFalls && falls, useMirror && calm, useMirror && rough, useMirror && dull, useMirror && decks, useBeaches && beaches]);
   if (key === waterKey) return; waterKey = key;
   coast.clear(); beachLife.clear(); waterfalls.clear(); waterMirror.clear(); calmWater = useMirror ? calm : []; glintWater = useMirror ? rough : []; waterLookAt = 0; mirrorTilesAt = 0; mirrorTilesKey = "";
   if (!canvas?.ready) return;
@@ -8166,47 +8166,6 @@ const mirrorLamps = () => {
     } catch { /* a broken light never breaks the rest */ }
   }
   return out;
-};
-// Which tokens the mirror asks the floor about. Whether a token is dry only tells the mirror whether it is wading, and that is
-// only read of a token standing in the water itself (water-mirror.mjs mirrorsOf), while the floor's reading walks every region's
-// shapes — so a token out on the land is taken as dry without asking, by its own water's outline. What is asked is kept a second
-// per place: the mirror looks twenty times a second and the ground under a standing token does not change that fast.
-let mirrorAreasFor = null, mirrorBoxes = [];
-const mirrorWaterBoxes = () => {
-  if (mirrorAreasFor?.calm === calmWater && mirrorAreasFor?.rough === glintWater) return mirrorBoxes;
-  mirrorAreasFor = { calm: calmWater, rough: glintWater };
-  mirrorBoxes = [];
-  for (const area of [...calmWater, ...glintWater]) {
-    if (!(area?.length >= 6)) continue;
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (let i = 0; i < area.length; i += 2) {
-      if (area[i] < x0) x0 = area[i]; if (area[i] > x1) x1 = area[i];
-      if (area[i + 1] < y0) y0 = area[i + 1]; if (area[i + 1] > y1) y1 = area[i + 1];
-    }
-    mirrorBoxes.push({ x0, y0, x1, y1, area });
-  }
-  return mirrorBoxes;
-};
-const mirrorOverWater = (point) => {
-  for (const box of mirrorWaterBoxes()) {
-    if (point.x < box.x0 || point.x > box.x1 || point.y < box.y0 || point.y > box.y1) continue;
-    if (pointInPolygon(point, box.area)) return true;
-  }
-  return false;
-};
-const mirrorDry = new Map();
-const forgetMirrorDry = () => { mirrorDry.clear(); mirrorAreasFor = null; mirrorBoxes = []; };
-const mirrorDryOf = (token) => {
-  const centre = token.center;
-  if (!mirrorOverWater(centre)) return true;
-  const elevation = Number(token.document?.elevation ?? 0);
-  const key = `${Math.round(centre.x)},${Math.round(centre.y)},${elevation},${floorGen}`;
-  const now = performance.now(), was = mirrorDry.get(token.id);
-  if (was && was.key === key && now - was.at < 1000) return was.dry;
-  let dry = false;
-  try { dry = movementFeelFloor(centre, token.document) !== "water"; } catch { dry = false; }
-  mirrorDry.set(token.id, { key, at: now, dry });
-  return dry;
 };
 // What the water's reflections are made from, as one number: where each creature is drawn and how, the lights (their
 // age: any light made, moved or changed), the sun or moon, the floors. The same number as last time and nothing by the
@@ -8263,7 +8222,7 @@ const tickWater = (seconds) => {
       const worn = wornLook(t); if (worn) { const off = wornOffset(t, worn); pic = { texture: worn.texture, x: t.mesh.position.x + off.ox, y: t.mesh.position.y + off.oy, w: Math.abs(worn.width), h: Math.abs(worn.height) }; }
       // (Placed by its squares, drawn as big as its picture: water-mirror.mjs mirrorSize. A picture of its own, a ring
       // or a painted carrier, already says its size.)
-      return { id: t.id, texture: pic?.texture ?? t.mesh.texture, x: pic?.x ?? t.mesh.position.x, y: pic?.y ?? t.mesh.position.y, liveX: t.mesh.position.x, liveY: t.mesh.position.y, live: t.mesh.position, dry: mirrorDryOf(t), w: pic?.w ?? t.w, h: pic?.h ?? t.h, rotation: mirrorTokenTurn(t.document), alpha: t.mesh.alpha * above(t), drawn: pic ? null : mirrorSize({ w: t.w, h: t.h, mesh: t.mesh }) };
+      return { id: t.id, texture: pic?.texture ?? t.mesh.texture, x: pic?.x ?? t.mesh.position.x, y: pic?.y ?? t.mesh.position.y, liveX: t.mesh.position.x, liveY: t.mesh.position.y, live: t.mesh.position, w: pic?.w ?? t.w, h: pic?.h ?? t.h, rotation: mirrorTokenTurn(t.document), alpha: t.mesh.alpha * above(t), drawn: pic ? null : mirrorSize({ w: t.w, h: t.h, mesh: t.mesh }) };
     });
     mirrorRings.keep(ringed);
     const moonOut = sunNow?.moon && Number(sunNow.strength) > 0.05;
@@ -8275,7 +8234,7 @@ const tickWater = (seconds) => {
   if (waterfalls.busy) waterfalls.tick(seconds, { view });
   if (waterMirror.busy) waterMirror.tick(seconds, { view, wind: skyWindNow });
 };
-Hooks.on("canvasTearDown", () => { coast.clear(); beachLife.clear(); waterfalls.clear(); waterMirror.clear(); waterKey = null; calmWater = []; glintWater = []; forgetMirrorDry(); });
+Hooks.on("canvasTearDown", () => { coast.clear(); beachLife.clear(); waterfalls.clear(); waterMirror.clear(); waterKey = null; calmWater = []; glintWater = []; });
 // Town life (engines/motion/town-life.mjs): only the town's animals the GM asks for in a scene's Animals panel (Town). Its streets are any open ground, stone too, not water and not in a room.
 const townLife = createTownLife({ PIXI: animalPIXI, restyle: animalLook, floor: floorLayer("townLife", 659), sky: lowFlierRoot, high: highSkyOf });
 let townKey = null, townOpen = null, townPreview = null;

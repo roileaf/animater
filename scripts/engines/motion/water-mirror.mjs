@@ -23,6 +23,12 @@ const inAny = (p, areas) => areas.some((a) => inPoly(p, a));
 const calmAt = (p, areas, rough) => areas.some((a) => inPoly(p, a) && !(a.holes ?? []).some((h) => inPoly(p, h))) && !inAny(p, rough);
 const nearestWater = (p, areas) => { let best = Infinity; for (const a of areas) best = Math.min(best, nearestOfArea(p, a).d); return best; };
 
+// A region's area as a plain array with its holes kept (pure): Array.from alone drops them, and a hole the GM cut in
+// the water was then water to the mirror and the shore (shakespar: "even though i've cut a hole ... it's still rendering
+// the water"). `areasKey` compares lists of them with their holes, which JSON alone leaves out.
+export const flatArea = (a) => Object.assign(Array.from(a), { holes: Array.from(a?.holes ?? [], (h) => Array.from(h)) });
+export const areasKey = (value) => JSON.stringify(value, (_, v) => (Array.isArray(v) && v.holes?.length ? { shape: Array.from(v), holes: v.holes } : v));
+
 // What a region's water is to a mirror (pure): `own` its Animater flags, `isWater` whether its floor is water. 'calm' mirrors and 'rough' does not; null is no water at all. A dripping region's pool is still water whatever the floor around it. A region can ask for no reflections.
 export function waterStillness(own = {}, isWater = false) {
   if (!isWater && !own.drips) return null;
@@ -139,19 +145,14 @@ export function mirrorOf(token, areas = [], { grid = 100, rough = [], decks = []
   return { id: token.id, x: foot.x + way.x * tall / 2, y: foot.y + way.y * tall / 2, footX: foot.x, foot: foot.y, way: { x: way.x, y: way.y }, w: w * sx, h: tall * sy, span: tall, stretch, rotation: 0 - (Number(token.rotation) || 0), alpha: (token.alpha ?? 1) * 0.62 * Math.min(1, showing * 1.6) * Math.min(1, wet * 2.5), distance, down, wet };
 }
 
-// Every copy a token shows (pure): one into each water it reaches, down, up or to a side, so on a bridge both sides show
-// it, each fading with its own distance. Standing in open water (wading; `token.dry` not set: no bridge or dock under it)
-// only the copy down the map, as the table sees it from below. Each copy carries `dir`, which way it is (0-3).
+// Every copy a token shows (pure): one at most, down the map, wherever it stands — in the water, on its bank, a bridge,
+// an island or a hole cut in it. Water lies to the side of it or behind it: nothing. A reflection is the creature seen
+// by the one bounce that reaches the eye, and the map is read from below (Roi, after a token in a hole showed four:
+// "Yes, one copy"). The list and `dir` (always 0) stay, so the layer is unchanged.
 export function mirrorsOf(token, areas = [], options = {}) {
   if (!token || !areas.length) return [];
-  const centre = { x: token.x, y: token.y }, wading = token.dry !== true && !inAny(centre, options.decks ?? []) && areas.some((a) => inPoly(centre, a) && !(a.holes ?? []).some((h) => inPoly(centre, h)));
-  const out = [];
-  MIRROR_WAYS.forEach((way, dir) => {
-    if (wading && dir !== 0) return;
-    const spot = mirrorOf(token, areas, { ...options, way });
-    if (spot && spot.wet > 0) out.push({ ...spot, dir });
-  });
-  return out;
+  const spot = mirrorOf(token, areas, { ...options, way: MIRROR_WAYS[0] });
+  return spot && spot.wet > 0 ? [{ ...spot, dir: 0 }] : [];
 }
 
 // The tiles that show in the water (pure): `tiles` as tokens are, with their `texture`; a hidden one, one the size of a map, or one with none of it landing on calm water shows nothing. Tiles are not stretched.
