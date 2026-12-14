@@ -257,6 +257,22 @@ test("a lock takes as many ways in as the GM says", () => {
   assert.doesNotMatch(wallBreakFieldsHTML({ door: 1, system: "swade", own: {} }), /breakWall\.lockSuccesses"/);
 });
 
+// Issue #31: Foundry v14's FormDataExtended reads two inputs of one name as a list ([door group's, window group's]), and
+// a list reads back as Automatic. Each lock field is drawn once, enabled, whichever group shows.
+test("the lock fields are drawn once, so a save keeps what the GM picked", () => {
+  for (const door of [0, 1, 2]) for (const windowWall of [false, true]) {
+    const html = wallBreakFieldsHTML({ door, windowWall, system: "pf2e", own: { lock: "good", lockDC: 25, lockSuccesses: 3 } });
+    for (const name of ["lock", "lockDC", "lockSuccesses"]) {
+      const tags = html.match(new RegExp(`<(input|select)[^>]*name="flags\\.animater\\.breakWall\\.${name}"[^>]*>`, "g")) ?? [];
+      assert.equal(tags.length, 1, `door ${door}: one ${name} field`);
+      assert.doesNotMatch(tags[0], /disabled/, `door ${door}: ${name} is not disabled`);
+    }
+    assert.match(html, /breakWall\.lockDC"[^>]*value="25"/);
+    assert.match(html, /breakWall\.lockSuccesses"[^>]*value="3"/);
+    assert.match(html, /breakWall\.lock"[^>]*>[\s\S]*?<option value="good" selected>/);
+  }
+});
+
 test("door fieldset: no attack stats outside PF2e", () => {
   for (const sys of ["dnd5e", "sf2e", "daggerheart", "draw-steel", undefined]) assert.doesNotMatch(wallBreakFieldsHTML({ door: 1, system: sys }), /breakWall\.(ac|hardness|maxHp|bt)"/);
 });

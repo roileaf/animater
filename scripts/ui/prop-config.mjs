@@ -105,7 +105,9 @@ function doorBreakNowField({ own = {}, sceneOn = false, isGM = false, disabled =
 }
 
 // The lock on a door or a window: its quality, and the GM's own DC over the top of it. Both live in the same place
-// for either kind, because a wall is one or the other and never both.
+// for either kind, because a wall is one or the other and never both. Drawn once, outside the door and window groups:
+// Foundry submits a hidden group's disabled inputs too, and two inputs of one name save as a list that reads as
+// Automatic (issue #31).
 function lockFields({ own, system, disabled, kind }) {
   const w = pickLockWording(system);
   if (!w) return "";
@@ -220,14 +222,13 @@ export function wallBreakFieldsHTML({ door, own = {}, sceneOn = false, system, w
       <div class="form-group"><label>Can be forced open</label><div class="form-fields"><input type="checkbox" name="flags.${ID}.breakWall.forceOpen"${own.forceOpen === false ? "" : " checked"}${off(!isDoor)}></div><p class="hint">${forceOpenHint(system)}</p></div>
       ${forceDCField({ own, mat, system, disabled: !isDoor })}
       ${doorStatFields({ own, mat, system, disabled: !isDoor })}
-      ${lockFields({ own, system, disabled: !isDoor, kind: "door" })}
       ${doorBreakNowField({ own, sceneOn, isGM, disabled: !isDoor })}
     </div>
     <div data-group="window"${isDoor ? " hidden" : ""}>
       <div class="form-group"><label>Window</label><div class="form-fields"><select name="flags.${ID}.breakWall.window"${off(isDoor)}>${options([["", `Automatic (${GLASS_PANES.includes(windowKind) ? "yes: a glass window" : "no"})`], ["yes", "Yes"], ["no", "No"]], own.window === true ? "yes" : own.window === false ? "no" : ["yes", "no"].includes(own.window) ? own.window : "")}</select></div><p class="hint">${sceneOn ? "This scene has Breakable props on." : "Needs Breakable props on in the scene."} Whether this wall is a window that can break. Automatic: yes when its Animater window (below) is glass, leaded, mosaic, rose or frosted. When it breaks it opens: a glass window becomes an open one, shutters stand open. Repair puts it back.</p></div>
       <div class="form-group"><label>Material</label><div class="form-fields"><select name="flags.${ID}.breakWall.windowMaterial"${off(isDoor)}>${options(panes, pane)}</select></div><p class="hint">Glass breaks to most blows, cold, fire and any shove, and a strike made through it, hit or miss, always shatters it. Won't break keeps it whole. A broken window lets sight, light and sound through but still blocks movement.</p></div>
-      ${lockFields({ own, system, disabled: isDoor, kind: "window" })}
     </div>
+    ${lockFields({ own, system, disabled: false, kind: isDoor ? "door" : "window" })}
     ${wallGroupHTML({ own, sceneOn, system, show: isWall })}
     ${spellsField({ own })}
     ${wallRepairField({ own })}
