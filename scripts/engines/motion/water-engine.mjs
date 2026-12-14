@@ -3,7 +3,7 @@
 // and the shadows, the creatures and the darkness all fall on it as on the map. One quad a region, drawn only while it is in view.
 
 import { OVER_SHADOWS as OVER_SHADOW_CODES } from './region-steps.mjs';
-import { createLightFade, floorLights, glareAt, SHORE_LINE, skyForFloors, SUN_REACH, sunUniforms } from './floor-looks.mjs';
+import { createLightFade, floorLights, MOST_FLOOR_LIGHTS, glareAt, SHORE_LINE, skyForFloors, SUN_REACH, sunUniforms } from './floor-looks.mjs';
 import { FRAME, ROCK_REACH, outlinedApart, rockKey, rockNear, rockRun, rockShapes, rocksBreak, smoothOutline, softEdge } from './river-rocks.mjs';
 // How long the rock foam's clock runs before it goes round, in seconds (see rockFoamFlow).
 const ROCK_LOOP = 600;
@@ -28,7 +28,7 @@ const FLOW_CYCLE = 1.6;
 const FLOW_PHASE = Object.freeze({ span: 7, amount: 0.5 });
 // How much the timing bends the pattern (pure): the stretch across it at the fastest it runs, 0 none. Much over a quarter draws arcs in the water.
 export const flowBend = (current = 1) => (FLOW_PHASE.amount / FLOW_PHASE.span) * current * 1.4 * 0.9 * FLOW_CYCLE * 1.5;
-const MOST_FISH = 14, MOST_LIGHTS = 6, MOST_RINGS = 16, RING_LIFE = 3, SKY_EVERY = 0.5, LIGHTS_EVERY = 0.2;
+const MOST_FISH = 14, MOST_LIGHTS = MOST_FLOOR_LIGHTS, MOST_RINGS = 16, RING_LIFE = 3, SKY_EVERY = 0.5, LIGHTS_EVERY = 0.2;
 
 const VERT = `precision highp float;
 attribute vec2 aVertexPosition;

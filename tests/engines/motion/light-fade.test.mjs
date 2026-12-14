@@ -16,6 +16,21 @@ test('lights whose glow reaches the view come before ones nearer its middle that
   assert.equal(got.lights[0], 990, 'the one in view, though further from the middle');
 });
 
+// The Forge's Lower Cellblock: 17 lights reached the view, 5 stood in it; two standing off it with radii of 4000 px took
+// places from one standing in the water on screen.
+test('a light standing in the view comes before one standing off it, however far that one reaches', () => {
+  const view = { x: 0, y: 0, w: 1000, h: 1000 };
+  const huge = { x: 500, y: -100, radius: 5000 }, here = { x: 950, y: 950, radius: 300 };
+  assert.equal(floorLights([huge, here], view, 1).lights[0], 950);
+});
+
+test('every light on screen lights: twenty in view, twenty lit, on water and floors alike', () => {
+  const view = { x: 0, y: 0, w: 2000, h: 1000 }, many = Array.from({ length: 20 }, (_, i) => ({ x: 50 + i * 95, y: 500, radius: 300 }));
+  assert.equal(floorLights(many, view).count, 20);
+  const water = readFileSync(new URL('../../../scripts/engines/motion/water-engine.mjs', import.meta.url), 'utf8');
+  assert.match(water, /MOST_LIGHTS = MOST_FLOOR_LIGHTS/, 'the water takes as many as the floors');
+});
+
 test('a light picked fades in, and one dropped fades out while the new one fades in', () => {
   const fade = createLightFade(), view = { x: 0, y: 0, w: 1000, h: 1000 };
   const a = { x: 100, y: 500, radius: 300, strength: 1 }, b = { x: 900, y: 500, radius: 300, strength: 0.5 };

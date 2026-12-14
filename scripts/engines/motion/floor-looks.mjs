@@ -567,7 +567,8 @@ void main(){
 }`;
 
 
-const MOST_FLOOR_LIGHTS = 6;
+// Every light whose glow reaches the view lights the floors and the water: room for 32 at once, more than a screen holds.
+export const MOST_FLOOR_LIGHTS = 32;
 // A floor on a region: its tile, sampled twice so it does not read as a repeat, broken up by a much larger sampling.
 const SHOW_FRAG = `precision highp float;
 varying vec2 vWorld;
@@ -975,13 +976,14 @@ export function glareAt(box, sky) {
   return [(box?.x ?? 0) + (box?.w ?? 0) / 2 + ((sky?.half?.[0] ?? 0) / up) * reach, (box?.y ?? 0) + (box?.h ?? 0) / 2 + ((sky?.half?.[1] ?? 0) / up) * reach];
 }
 // The lights a floor answers (pure): lit ones near the view, nearest first, as the shader wants them.
-// The lights to light by, best first (pure): those whose glow reaches into the view before those that only lie near its
-// middle, then those in `keep` (lit already: a lit light keeps its place while it is on screen, so panning does not trade
-// one lit light for another), then the nearer its middle.
+// The lights to light by, best first (pure): those standing in the view, then those standing off it, the nearer it the
+// sooner; among those in it, those in `keep` first (lit already: a lit light keeps its place while it is on screen, so
+// panning does not trade one lit light for another), then the nearer its middle.
 const lightKey = (s) => `${Math.round(s.x)},${Math.round(s.y)}`;
 const nearLights = (sources, view, most, keep = null) => {
   const cx = view ? view.x + view.w / 2 : 0, cy = view ? view.y + view.h / 2 : 0, room = view ? Math.hypot(view.w, view.h) / 2 : Infinity;
-  const outside = (s) => (view ? Math.max(0, Math.hypot(Math.max(view.x - s.x, 0, s.x - view.x - view.w), Math.max(view.y - s.y, 0, s.y - view.y - view.h)) - s.radius) : 0);
+  // (By where it stands, not how far it reaches: a big light standing off the view only glints faintly at the far end of its reach.)
+  const outside = (s) => (view ? Math.hypot(Math.max(view.x - s.x, 0, s.x - view.x - view.w), Math.max(view.y - s.y, 0, s.y - view.y - view.h)) : 0);
   return sources.filter((s) => s.radius > 0 && Math.hypot(s.x - cx, s.y - cy) < room + s.radius)
     .map((s) => ({ s, out: outside(s), kept: keep?.has(lightKey(s)) ? 1 : 0, mid: Math.hypot(s.x - cx, s.y - cy) })).sort((a, b) => a.out - b.out || b.kept - a.kept || a.mid - b.mid)
     .slice(0, Math.max(0, Math.min(most, MOST_FLOOR_LIGHTS))).map((n) => n.s);

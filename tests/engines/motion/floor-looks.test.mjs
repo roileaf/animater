@@ -182,15 +182,17 @@ test('the moon is faint on what it lights, yet its reflection shows', () => {
 
 test('each quality level leaves less of the floors, cheapest last to go', async () => {
   const { floorDetail } = await import('../../../scripts/core/quality.mjs');
-  assert.deepEqual(floorDetail('full'), { show: true, motion: true, blades: true, shine: true, sheen: true, lights: 6, water: 'full', tile: 2048 });
-  assert.equal(floorDetail('light').lights, 3);
+  // Roi: "all lights should light, without selection!" Every quality that shines takes every light the screen has.
+  assert.deepEqual(floorDetail('full'), { show: true, motion: true, blades: true, shine: true, sheen: true, lights: FLOOR_SHADERS.MOST_FLOOR_LIGHTS, water: 'full', tile: 2048 });
+  assert.equal(FLOOR_SHADERS.MOST_FLOOR_LIGHTS, 32);
+  assert.equal(floorDetail('light').lights, 32);
   assert.ok(floorDetail('light').blades && floorDetail('light').sheen);
   assert.equal(floorDetail('light').tile, 2048, 'floors stay sharp on Light');
   assert.equal(floorDetail('balanced').tile, 1024, 'and take a quarter of the memory on Balanced');
-  const balanced = floorDetail('balanced'); assert.ok(balanced.show && balanced.shine && !balanced.blades && !balanced.motion && !balanced.sheen && balanced.lights === 2);
+  const balanced = floorDetail('balanced'); assert.ok(balanced.show && balanced.shine && !balanced.blades && !balanced.motion && !balanced.sheen && balanced.lights === 32);
   const low = floorDetail('low'); assert.ok(low.show && !low.shine && !low.sheen && !low.motion && low.lights === 0);
   assert.equal(floorDetail('off').show, false);
-  assert.equal(floorDetail('nonsense').lights, 6);
+  assert.equal(floorDetail('nonsense').lights, 32);
 });
 
 test('a level can ask for fewer lights', async () => {
