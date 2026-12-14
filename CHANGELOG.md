@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.25.5
+
+- **Cave life is now yours to turn on, scene by scene.** Underground scenes no longer fill with rats, bats, moths and crawlers by themselves. Open the Animals window on an underground scene and set **Cave life on this scene** to On; each scene (and each Level) has its own switch, off until you turn it on, the same as Outdoor life. Rats and bats you place by hand, and a light you set to have moths, still show with it off. **Upgrading:** your underground scenes are quiet until you turn their cave life back on — this includes scenes that count as underground only because their Acoustics is Cave or Hall.
+
 ## 4.25.4
 
 - **A sea's own waves.** Sea regions have a new Waves row under Waves toward: With the wind (as before, as rough as the weather's wind), or Calm, Choppy, Rough or Stormy, which keeps that sea that rough whatever the weather, even under a roof. A flat harbour in a gale, or a storm-tossed sea under a clear sky. Thanks Paulomat.
