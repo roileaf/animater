@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.25.9
+
+- **Smart selection works on The Forge.** On The Forge it failed with "Failed to construct 'Worker': Script at 'https://assets.forge-vtt.com/…' cannot be accessed from origin". The Forge serves modules from its own assets site, and a browser starts a background worker only from the page's own site; Animater's workers (Smart selection's model, and the blood drawn on the lens) now start from a small stub on the page's site that loads the real script. Where a browser refuses workers altogether, Smart selection loads on the page as before.
+
 ## 4.25.8
 
 - **Holes cut in water stay dry.** A hole drawn in a water region was still treated as water by the reflections and the sea shore: the water's sheen showed in it and a creature standing there was mirrored all round. Holes are now left out everywhere, and cutting one updates the water at once. Thanks shakespar.
