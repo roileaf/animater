@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.25.10
+
+- **Lights no longer pop on and off the water as you pan.** Water and lit floors light by only a few lights at a time, the ones nearest the middle of the screen, so panning swapped which and a glow went out or came on at once. Now a light whose glow reaches the screen comes before one that only lies near its middle, and as the set changes each light fades out or in over about half a second.
+
 ## 4.25.9
 
 - **Smart selection works on The Forge.** On The Forge it failed with "Failed to construct 'Worker': Script at 'https://assets.forge-vtt.com/…' cannot be accessed from origin". The Forge serves modules from its own assets site, and a browser starts a background worker only from the page's own site; Animater's workers (Smart selection's model, and the blood drawn on the lens) now start from a small stub on the page's site that loads the real script. Where a browser refuses workers altogether, Smart selection loads on the page as before.
