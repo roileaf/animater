@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.25.7
+
+- **Still creatures cost less.** A creature standing still in lamp or torch light keeps its ground shadow instead of redrawing it every frame; it moves again as soon as a light, the sun or a shadow setting changes.
+- **Less work on other people's updates.** The interface bleed and the lens only react to your own creature; damage in a chat message is read once; sustained spells, gaits and window controls only re-check what changed; window glows skip their tracing when nothing they show has changed.
+- **Fewer leftovers over a long session.** Pitch-shifted sounds release their reverb, the friend-hit video frees its decoder, closed sheets are forgotten, and the shadow, canopy, roof and cloud bakes free their one-off filters. Without Sequencer, Animater's Sequencer speed-up no longer hooks every function bind.
+- **Lighter every frame.** Smoke, token shades, roofs and water allocate less per frame, the light-look picker stops redrawing while idle, and the hover tooltip only checks while it is on and you are hovering.
+- **The heartbeat at low HP** pulses by fading a brighter copy of the bloody edge instead of filtering the whole screen every frame; it looks the same.
+
 ## 4.25.6
 
 - **Faster loading, especially for players.** Players' screens load catalogs a little at a time, after the scene is up, and NPC actions only when needed; the Draw Steel and Daggerheart catalogs are built on first use instead of in every world.
