@@ -4,6 +4,7 @@
 // sun, the walls or the scene change, so a scene in daylight costs one sprite a frame.
 
 import { createSilhouettes, laidArt, silhouetteScale, SILHOUETTE_SIZE } from './flier-silhouette.mjs';
+import { destroyBakeStage } from './bake-stage.mjs';
 
 // The longest a wall's shadow grows (squares), with the sun on the horizon: past it, it is cut.
 export const WALL_SHADOW_CAP = 12;
@@ -517,7 +518,7 @@ export function createWindowGlow({ PIXI, root, render }) {
         stage.addChild(leaves);
       }
       texture = PIXI.RenderTexture.create({ width: w, height: h });
-      try { render(stage, texture); } finally { try { stage.destroy({ children: true }); } catch { /* drawn */ } }
+      try { render(stage, texture); } finally { destroyBakeStage(stage); }
       built = glows; frame = { bounds, k, w, h };
       if (typeof PIXI.Mesh === 'function') {
         // Drawn through the creatures' shadows (none until shadows() is given them).
@@ -604,7 +605,7 @@ export function createWindowGlow({ PIXI, root, render }) {
       });
       for (const { box, lit } of groups.values()) { box.addChild(lit); stage.addChild(box); }
       stage.filters = [new PIXI.BlurFilter(SOFTNESS)];
-      try { render(stage, shade); } finally { try { stage.destroy({ children: true }); } catch { /* drawn */ } }
+      try { render(stage, shade); } finally { destroyBakeStage(stage); }
       return waiting;
     },
     clear: drop,
@@ -812,7 +813,7 @@ export function createWindowShafts({ PIXI, root, render }) {
       // (Soft enough to read as light, never so soft its frame's lines blur away.)
       stage.filters = [new PIXI.BlurFilter(SOFTNESS * 0.75 * (k / SHAFT_RESOLUTION))];
       texture = PIXI.RenderTexture.create({ width: w, height: h });
-      try { render(stage, texture); } finally { try { stage.destroy({ children: true }); } catch { /* drawn */ } }
+      try { render(stage, texture); } finally { destroyBakeStage(stage); }
       // The rooms the sun shines into go dim as it gets low, so its light through their windows blazes against them.
       if (dusk > 0.02 && typeof PIXI.Graphics === 'function') {
         const lit = indoors.filter((p) => shafts.some((s) => inside({ x: (s.points[0] + s.points[2]) / 2 + (s.points[6] - s.points[0]) * 0.02, y: (s.points[1] + s.points[3]) / 2 + (s.points[7] - s.points[1]) * 0.02 }, p)));
@@ -823,7 +824,7 @@ export function createWindowShafts({ PIXI, root, render }) {
           const dk = k * (RESOLUTION / SHAFT_RESOLUTION), dw = Math.max(1, Math.ceil(bounds.width * dk)), dh = Math.max(1, Math.ceil(bounds.height * dk));
           fill.scale.set(dk / k); dim.addChild(fill); dim.filters = [new PIXI.BlurFilter(Math.max(2, grid * dk * 0.25))];
           dimTexture = PIXI.RenderTexture.create({ width: dw, height: dh });
-          try { render(dim, dimTexture); } finally { try { dim.destroy({ children: true }); } catch { /* drawn */ } }
+          try { render(dim, dimTexture); } finally { destroyBakeStage(dim); }
           dimSprite = new PIXI.Sprite(dimTexture); dimSprite.eventMode = 'none'; dimSprite.tint = 0x0e0a18; dimSprite.alpha = DUSK_DIM * dusk;
           dimSprite.position.set(bounds.x, bounds.y); dimSprite.scale.set(1 / dk, 1 / dk);
           root().addChild(dimSprite);
@@ -946,7 +947,7 @@ export function createWallShadows({ PIXI, root, render }) {
       if (above.length) g.addChild(onTops(0xffffff, PIXI.BLEND_MODES.ERASE));
       g.filters = [new PIXI.BlurFilter(SOFTNESS)];
       texture = PIXI.RenderTexture.create({ width: w, height: h });
-      try { render(g, texture); } finally { try { g.destroy({ children: true }); } catch { /* drawn */ } }
+      try { render(g, texture); } finally { destroyBakeStage(g); }
       sprite = new PIXI.Sprite(texture);
       sprite.eventMode = 'none';
       sprite.position.set(bounds.x, bounds.y);
@@ -964,7 +965,7 @@ export function createWallShadows({ PIXI, root, render }) {
       lit.addChild(shade, ...eraseRooms(PIXI, indoors, at, grid * k), ...openRooms(PIXI, open, at, grid * k), ...(above.length ? [onTops(0xffffff, null)] : []));
       lit.filters = [new PIXI.BlurFilter(SOFTNESS)];
       sunlitTexture = PIXI.RenderTexture.create({ width: w, height: h });
-      try { render(lit, sunlitTexture); } finally { try { lit.destroy({ children: true }); } catch { /* drawn */ } }
+      try { render(lit, sunlitTexture); } finally { destroyBakeStage(lit); }
       sunlit = { texture: sunlitTexture, x: bounds.x, y: bounds.y, scale: 1 / k };
     },
     clear: drop,

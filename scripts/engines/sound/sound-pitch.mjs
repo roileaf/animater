@@ -193,14 +193,21 @@ export function installSoundPitch({ hooks = globalThis.Hooks, Sound = globalThis
         if (added.length) this.effects.push(...added);
         if (added.length || send) {
           const gain = this.gainNode;
-          source.addEventListener?.("ended", () => {
+          let undone = false;
+          const undo = () => {
+            if (undone) return;
+            undone = true;
             for (const n of added) { const i = this.effects.indexOf(n); if (i >= 0) this.effects.splice(i, 1); }
             if (send) {
               try { gain.disconnect(share ?? send); } catch { /* already cut at stop */ }
               if (share) { try { share.disconnect(); } catch { /* gone */ } }
               try { send.disconnect(); } catch { /* gone */ }
             }
-          }, { once: true });
+          };
+          source.addEventListener?.("ended", undo, { once: true });
+          // A streamed sound's source (a media element's) never fires "ended": the Sound's own "stop", which it
+          // sends however it stops (ended, stopped, faded out), undoes it too, so its reverb tap is not left on.
+          try { this.addEventListener?.("stop", undo, { once: true }); } catch { /* a sound class without "stop" */ }
         }
       }
     }

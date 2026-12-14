@@ -1038,7 +1038,13 @@ for (const hook of ["canvasReady", "lightingRefresh", "createAmbientLight", "upd
 Hooks.on("updateScene", (scene, change) => { if (scene?.id === canvas?.scene?.id && change?.flags?.[ID] && "electricLights" in change.flags[ID]) syncFireHazeSoon(); });
 Hooks.on("canvasTearDown", () => fireHazes.clear());
 const forgetWeatherLooks = () => { for (const look of weatherLooks.values()) { try { look.remove(); } catch { /* gone */ } } weatherLooks.clear(); };
-for (const hook of ["canvasReady", "updateScene", "createToken", "deleteToken", "drawToken"]) Hooks.on(hook, () => { setTimeout(syncWeatherLooks, 50); });
+// One pending sync at a time: a scene drawing all its tokens asked for one per token, each walking every token.
+let weatherLooksTimer = null;
+const syncWeatherLooksSoon = () => {
+  if (weatherLooksTimer) return;
+  weatherLooksTimer = setTimeout(() => { weatherLooksTimer = null; syncWeatherLooks(); }, 50);
+};
+for (const hook of ["canvasReady", "updateScene", "createToken", "deleteToken", "drawToken"]) Hooks.on(hook, () => { syncWeatherLooksSoon(); });
 Hooks.on("canvasTearDown", forgetWeatherLooks);
 // Clear on demand (api.clearGroundMarks, the GM keybinding): a GM clears every screen, a player their own.
 // (A blast's scorch is a mark on the ground too, though its own engine keeps it.)
@@ -1267,6 +1273,17 @@ const feelSkip = new Map();
 // Each creature's tracks (engines/motion/creature-gait.mjs), worked out once per actor and token name and forgotten
 // when an actor or a token's name or actor changes.
 const feelGaits = new Map();
+// One actor's entries: `${actorId}|name`, `flight|${actorId}|name` (bulk, body alike) and `blood|${tokenId}|${actorId}`.
+const feelKeyActor = (key) => {
+  const parts = key.split("|");
+  if (parts[0] === "blood") return parts[2] ?? "";
+  return ["flight", "bulk", "body"].includes(parts[0]) && parts.length >= 3 ? parts[1] : parts[0];
+};
+const forgetFeelOf = (actor) => {
+  const id = actor?.id;
+  if (!id) { feelGaits.clear(); return; }
+  for (const key of [...feelGaits.keys()]) if (feelKeyActor(key) === id) feelGaits.delete(key);
+};
 // A token told what kind of carrier it is goes by that before its name: a wagon called "Oleg's pride" still rolls on
 // wheels, and a mount still walks on hooves. Every kind says what it leaves behind, so none of them is left guessing from
 // its name: a wagon's two ruts with its team's hoofprints down the middle, a hand cart's narrower pair with boots between
@@ -1385,13 +1402,14 @@ const movementFeelBody = (d) => {
   }
   return body;
 };
-Hooks.on("updateActor", () => feelGaits.clear());
-for (const hook of ["createActiveEffect", "updateActiveEffect", "deleteActiveEffect"]) Hooks.on(hook, (effect) => { if (effect?.parent?.documentName === "Actor") feelGaits.clear(); });
+// Only the changed actor's entries are forgotten (every token of it, linked or not, shares its id): the rest stay.
+Hooks.on("updateActor", (actor) => forgetFeelOf(actor));
+for (const hook of ["createActiveEffect", "updateActiveEffect", "deleteActiveEffect"]) Hooks.on(hook, (effect) => { if (effect?.parent?.documentName === "Actor") forgetFeelOf(effect.parent); });
 // An ancestry, a race or an Incorporeal Movement feature can change the feet.
-for (const hook of ["createItem", "updateItem", "deleteItem"]) Hooks.on(hook, (item) => { if (item?.parent?.documentName === "Actor") feelGaits.clear(); });
+for (const hook of ["createItem", "updateItem", "deleteItem"]) Hooks.on(hook, (item) => { if (item?.parent?.documentName === "Actor") forgetFeelOf(item.parent); });
 Hooks.on("updateToken", (doc, changes) => { if ("name" in changes || "actorId" in changes || "delta" in changes) feelGaits.clear(); });
 // A token's own blood colour (Animater's or Splatter's flag) changes only its blood.
-Hooks.on("updateToken", (doc, changes) => { if (changes?.flags?.[ID]?.bloodColor !== undefined || changes?.flags?.splatter !== undefined || Object.keys(changes?.flags ?? {}).some((k) => k.startsWith("-="))) feelGaits.delete(`blood|${doc.id}`); });
+Hooks.on("updateToken", (doc, changes) => { if (changes?.flags?.[ID]?.bloodColor !== undefined || changes?.flags?.splatter !== undefined || Object.keys(changes?.flags ?? {}).some((k) => k.startsWith("-="))) { for (const key of [...feelGaits.keys()]) if (key.startsWith(`blood|${doc.id}|`)) feelGaits.delete(key); } });
 const movementFeelRoot = () => {
   if (!feelRoot || feelRoot.destroyed) {
     feelRoot = new PIXI.Container();
@@ -1579,7 +1597,7 @@ const tokenBlood = (token) => creatureBlood(token, {
 // is badly hurt (a quarter of its HP or less), and its blood colour (tokenBlood); cached per token with the gaits (forgotten as an actor or a token
 // changes, a token's blood flags change or the Blood colours are saved).
 const movementFeelBlood = (d) => {
-  const key = `blood|${d.id}`;
+  const key = `blood|${d.id}|${d.actorId ?? ""}`;
   let blood = feelGaits.get(key);
   if (blood === undefined) {
     try {
@@ -1628,6 +1646,11 @@ const shadowClips = (t, reaching) => {
 const LIGHT_SHADOWS = 4;
 let lightingAge = 0;
 for (const hook of ["lightingRefresh", "createAmbientLight", "updateAmbientLight", "deleteAmbientLight", "canvasReady"]) Hooks.on(hook, () => { lightingAge++; });
+// What a still creature's ground shadow hangs on, besides the sun (movement-feel.mjs lightAge): the lighting changing, as
+// above, and the creatures' lights being worked out afresh (flierLights cleared: the walls' shade, the window light).
+let feelLightAge = 0;
+const feelLightsChanged = () => { feelLightAge++; };
+for (const hook of ["lightingRefresh", "createAmbientLight", "updateAmbientLight", "deleteAmbientLight", "canvasReady", "canvasTearDown", "updateScene", "createWall", "updateWall", "deleteWall", "updateSetting", "clientSettingChanged"]) Hooks.on(hook, () => { feelLightsChanged(); });
 // How far each creature's body is lifted from its place now, in pixels (ConditionBody's hover bob, through followBody).
 const bodyLift = new Map();
 // `at` and `key`: the light somewhere other than the token's own middle, kept under its own key — a wagon's team
@@ -2220,7 +2243,7 @@ const rebuildWallShadows = () => {
   } catch { wallQuads = []; wallShadows.clear(); } finally {
     // Creatures look again for whether they stand in the shade or indoors (with wall shadows off too), and their sun
     // shadows lie under the new sunlit floor.
-    flierLights.clear();
+    flierLights.clear(); feelLightsChanged();
     try { feelLayer.refreshSunlit(); } catch { /* not drawn yet */ }
     rebuildShafts();
     glowsSoon();
@@ -2375,7 +2398,7 @@ const glowCreatures = () => {
   }
   return out;
 };
-let glowKey = "", gloomNow = 0;
+let glowKey = "", gloomNow = 0, glowInputKey = "", glowsInputVersion = 0;
 const lightBlocked = (from, to) => { try { const level = canvas.level; return CONFIG.Canvas.polygonBackends.light.testCollision(from, to, { type: "light", mode: "any", ...(level ? { level } : {}) }) === true; } catch { return false; } };
 // All that light from a point reaches, as Foundry works it out for any light (flat x, y pairs), or null if it can't say.
 const lightFrom = (at, radius) => { try { const level = canvas.level; return CONFIG.Canvas.polygonBackends.light.create(at, { type: "light", radius, ...(level ? { level } : {}) })?.points ?? null; } catch { return null; } };
@@ -2400,10 +2423,19 @@ const rebuildGlows = () => {
     const town = bothSettingsOn("townLife") && townLevel(), hourNow = town ? (clockNow()?.day ?? 0.75) * 24 : 0;
     // (How light the night is round the house: under a bright moon, or in a dusk, a lamp's spill fades into it sooner.)
     const ambient = Math.max(sunNow?.moon ? Math.min(1, Number(sunNow.strength) || 0) : 0, 1 - night);
-    const glows = windowGlows({ blocked: lightBlocked, walls: wallsHere(), indoors, lights, grid: canvas.grid.size, height: Number(hotSetting("wallShadowHeight")) || 2, foot: footInSquares(), ambient }).filter((g) => !town || !lightsOutAt(g.points.slice(0, 2).map(Math.round).join(), hourNow)).map((g) => ({ ...g, clip: lightFrom(g.past, g.reach * 1.5) }));
+    const height = Number(hotSetting("wallShadowHeight")) || 2, foot = footInSquares();
     // Hidden under the trees' leaves (whether or not they cast their own shade) and the roofs' eaves: the light comes
     // out from under them.
     const { tree, roof } = sunlitTiles(), covers = [...tree, ...roof];
+    // Everything the glows are worked out from, before working them out: the lamps, the night, the clock (with a town),
+    // the covers, and the version of the walls, rooms, regions, tiles and settings (glowsInputVersion). Unchanged, the
+    // tracing of each window's light (the costly part) is skipped too: a creature walking about refreshes the lighting
+    // many times over without changing any of it.
+    const inputKey = JSON.stringify([glowsInputVersion, canvas.scene?.id ?? null, canvas.level?.id ?? null, Math.round(glowAlpha * 100), Math.round(layerAlpha * 100), Math.round(ambient * 20), height, foot, town ? 1 : 0, hourNow,
+      lights.map((l) => [l.x, l.y, l.radius, l.color]), covers.map((t) => [t.x, t.y, t.width, t.height, t.rotation, Math.round((t.alpha ?? 1) * 100)])]);
+    if (inputKey === glowInputKey && windowGlowLayer.built) return;
+    glowInputKey = inputKey;
+    const glows = windowGlows({ blocked: lightBlocked, walls: wallsHere(), indoors, lights, grid: canvas.grid.size, height, foot, ambient }).filter((g) => !town || !lightsOutAt(g.points.slice(0, 2).map(Math.round).join(), hourNow)).map((g) => ({ ...g, clip: lightFrom(g.past, g.reach * 1.5) }));
     // Baked again only when something in it changed: a creature walking about refreshes the lighting many times over.
     const key = JSON.stringify([Math.round(glowAlpha * 100), Math.round(layerAlpha * 100), Math.round(ambient * 20), glows.map((g) => [g.points.map(Math.round), g.clip?.map(Math.round), Math.round(g.alpha * 100), g.color, g.kind, g.panes, g.leaves, g.scale, g.lamp && Math.round(g.lamp.x), g.lamp && Math.round(g.lamp.y)]),
       covers.map((t) => [t.x, t.y, t.width, t.height, t.rotation, Math.round((t.alpha ?? 1) * 100)])]);
@@ -2412,13 +2444,16 @@ const rebuildGlows = () => {
     // (Bands through shutters are all the light there is of them, and thin: they keep the layer's strength, where an open window's soft glow, under Foundry's own light, stays gentle by day.)
     windowGlowLayer.build({ glows: glows.map((g) => (g.slats > 0 ? g : { ...g, alpha: g.alpha * glowAlpha / Math.max(0.001, layerAlpha) })), bounds: canvas.dimensions.sceneRect, alpha: layerAlpha, covers, grid: canvas.grid.size });
     glowShadowsDirty = true;
-  } catch { windowGlowLayer.clear(); glowKey = ""; }
+  } catch { windowGlowLayer.clear(); glowKey = ""; glowInputKey = ""; }
 };
-const glowsSoon = () => { if (!glowTimer) glowTimer = setTimeout(rebuildGlows, 300); };
+// Any ask to look at the glows again, other than a lamp lit, moved or put out (whose lights are read into the input key
+// itself), may come from a change the key cannot see (walls, rooms, roofs, regions, tiles, settings): it is a new version.
+const glowsSoon = (lightsOnly = false) => { if (lightsOnly !== true) glowsInputVersion++; if (!glowTimer) glowTimer = setTimeout(rebuildGlows, 300); };
+for (const hook of ["canvasReady", "createWall", "updateWall", "deleteWall", "updateScene", "createLevel", "updateLevel", "deleteLevel", "updateSceneLevel"]) Hooks.on(hook, () => { glowsInputVersion++; });
 // Light through a window shows only where this screen's vision reaches, as Foundry's own lights do; a token selected or let go changes that.
 Hooks.on("sightRefresh", () => { keepToSight(glowRoot, canvas); keepToSight(shaftRoot, canvas); keepToSight(shaftLitRoot, canvas); });
 // A light lit, moved or put out in a room (a lamp, a hearth, a creature carrying a torch indoors).
-for (const hook of ["createAmbientLight", "updateAmbientLight", "deleteAmbientLight", "createToken", "deleteToken", "lightingRefresh"]) Hooks.on(hook, () => { glowsSoon(); });
+for (const hook of ["createAmbientLight", "updateAmbientLight", "deleteAmbientLight", "createToken", "deleteToken", "lightingRefresh"]) Hooks.on(hook, () => { glowsSoon(true); });
 // The air around the lamps (engines/motion/lamp-air.mjs): sparks off the fires and dust turning in the light, drawn over
 // the darkness with the window glow. Where the lights reach is baked again when they change; the fires near the view are
 // picked a few times a second.
@@ -4541,6 +4576,22 @@ const shipTick = () => {
   const ships = new Set(tiles.map((t) => t.document.id)), posed = new Map();
   const t = performance.now() / 1000, strength = seaStrength({ wind: skyWind, storm: skyStorm }), grid = canvas?.grid?.size ?? 100;
   shipRiders.clear();
+  // What could stand on a deck, read once a frame for every ship (not once per ship): the other tiles with their
+  // height, order and middle, and the creatures with their height and centre.
+  let deckTiles = [], deckTokens = [];
+  if (tiles.length) {
+    try {
+      for (const other of canvas.tiles.placeables) {
+        const od = other.document;
+        if (!od || ships.has(od.id) || !other.mesh || other.mesh.destroyed || od.hidden) continue;
+        deckTiles.push({ other, up: Number(od.elevation) || 0, sort: Number(od.sort) || 0, middle: tileMiddle(tileRectOf(od)) });
+      }
+      for (const token of canvas.tokens?.placeables ?? []) {
+        if (!token.mesh || token.destroyed) continue;
+        deckTokens.push({ token, up: Number(token.document?.elevation) || 0, at: token.center });
+      }
+    } catch (err) { runtime?.trace?.("ships", `decks: ${err?.message ?? err}`); deckTiles = []; deckTokens = []; }
+  }
   for (const tile of tiles) {
     try {
       const doc = tile.document, roll = shipRoll(t, strength, rollSeed(doc.id));
@@ -4551,17 +4602,13 @@ const shipTick = () => {
       const rec = poseShipMesh(tile.mesh, () => ({ x: roll.drift.x * grid, y: roll.drift.y * grid, r: roll.tilt }), shipPoses.get(tile));
       posed.set(tile, rec);
       const centre = { x: rec.baseX, y: rec.baseY }, rect = tileRectOf(doc), floor = Number(doc.elevation) || 0, sort = Number(doc.sort) || 0;
-      for (const other of canvas.tiles.placeables) {
-        const od = other.document;
-        if (other === tile || ships.has(od?.id) || !other.mesh || other.mesh.destroyed || od.hidden) continue;
-        const up = Number(od.elevation) || 0;
-        if (up < floor || (up === floor && (Number(od.sort) || 0) <= sort)) continue;
-        if (!onDeck(tileMiddle(tileRectOf(od)), rect)) continue;
+      for (const { other, up, sort: otherSort, middle } of deckTiles) {
+        if (up < floor || (up === floor && otherSort <= sort)) continue;
+        if (!onDeck(middle, rect)) continue;
         posed.set(other, poseShipMesh(other.mesh, (base) => carriedBy(base, centre, roll, grid), shipPoses.get(other)));
       }
-      for (const token of canvas.tokens?.placeables ?? []) {
-        if (!token.mesh || token.destroyed || (Number(token.document?.elevation) || 0) < floor - 1) continue;
-        const at = token.center;
+      for (const { token, up, at } of deckTokens) {
+        if (up < floor - 1) continue;
         if (onDeck(at, rect)) shipRiders.set(token, { at, centre, roll });
       }
       shipDeckDraw(tile, roll, strength);
@@ -6438,23 +6485,27 @@ let windowControlRoot = null;
 // As a door's: seen when either side of the wall is.
 const windowControlSeen = (doc) => { if (!canvas.visibility?.tokenVision) return true; const [ax, ay, bx, by] = doc.c, mx = (ax + bx) / 2, my = (ay + by) / 2, dx = -(by - ay), dy = bx - ax, t = 3 / Math.max(1, Math.abs(dx) + Math.abs(dy)); try { return canvas.visibility.testVisibility([{ x: mx + t * dx, y: my + t * dy }, { x: mx - t * dx, y: my - t * dy }], { tolerance: 0 }); } catch { return true; } };
 // How much of its control shows ("Window icons"): whole, faint, or only with one of your creatures near or the pointer over it.
-const lookWindowControl = (control) => {
-  const doc = control.windowDoc, grid = canvas.grid.size, mine = (canvas.tokens?.placeables ?? []).filter((t) => (game.user.isGM ? t.controlled : t.document?.testUserPermission?.(game.user, "OWNER")));
+// The creatures that bring a window's control up (the GM's controlled ones, a player's own), read once per pass over
+// all the controls rather than once per window.
+const windowControlMine = () => (canvas.tokens?.placeables ?? []).filter((t) => (game.user.isGM ? t.controlled : t.document?.testUserPermission?.(game.user, "OWNER")))
+  .map((t) => ({ x: t.center.x, y: t.center.y, radius: Math.max(t.w, t.h) / 2 }));
+const lookWindowControl = (control, near = null) => {
+  const doc = control.windowDoc, grid = canvas.grid.size, mine = near ?? windowControlMine();
   let style = "usual"; try { style = hotSetting("windowIcons"); } catch { /* not registered yet */ }
   // Under the pointer, an outline round it, as a door's control has.
   if (control.windowBorder) control.windowBorder.visible = control.windowHover === true;
-  control.alpha = windowIconAlpha({ style, hovered: control.windowHover === true, near: windowInReach(mine.map((t) => ({ x: t.center.x, y: t.center.y, radius: Math.max(t.w, t.h) / 2 })), doc.c, grid, WINDOW_ICON_NEAR), gm: game.user.isGM });
+  control.alpha = windowIconAlpha({ style, hovered: control.windowHover === true, near: windowInReach(mine, doc.c, grid, WINDOW_ICON_NEAR), gm: game.user.isGM });
 };
 const drawWindowControls = () => {
   try { windowControlRoot?.destroy({ children: true }); } catch { /* gone */ }
   windowControlRoot = null;
   if (!canvas?.ready || !canvas.controls) return;
   const docs = (canvas.walls?.placeables ?? []).map((w) => w.document).filter((d) => closesWindow(d.flags?.[ID]?.window)); if (!docs.length) return;
-  const root = new PIXI.Container(), size = 40 * (canvas.dimensions?.uiScale ?? 1);
+  const root = new PIXI.Container(), size = 40 * (canvas.dimensions?.uiScale ?? 1), near = windowControlMine();
   for (const doc of docs) {
     const control = new PIXI.Container(); control.addChild(drawWindowIcon(PIXI, { kind: doc.flags[ID].window, open: doc.flags[ID].windowOpen === true, slats: doc.flags[ID].windowSlats === true, locked: doc.flags[ID].windowLocked === true, size }));
     const [ax, ay, bx, by] = doc.c; control.position.set((ax + bx) / 2, (ay + by) / 2);
-    control.eventMode = "static"; control.cursor = "pointer"; control.hitArea = new PIXI.Rectangle(-size / 2, -size / 2, size, size); control.windowDoc = doc; control.windowHover = false; control.windowBorder = control.addChild(new PIXI.Graphics().lineStyle(Math.max(1, size * 0.04), 0xff5500, 0.9).drawRoundedRect(-size / 2, -size / 2, size, size, size * 0.12)); lookWindowControl(control);
+    control.eventMode = "static"; control.cursor = "pointer"; control.hitArea = new PIXI.Rectangle(-size / 2, -size / 2, size, size); control.windowDoc = doc; control.windowHover = false; control.windowBorder = control.addChild(new PIXI.Graphics().lineStyle(Math.max(1, size * 0.04), 0xff5500, 0.9).drawRoundedRect(-size / 2, -size / 2, size, size, size * 0.12)); lookWindowControl(control, near);
     control.on("pointerover", () => { control.windowHover = true; lookWindowControl(control); }); control.on("pointerout", () => { control.windowHover = false; lookWindowControl(control); });
     control.on("pointerdown", (event) => { if (event.button !== 0) return; event.stopPropagation(); askWindow(doc); });
     // A right click locks or unlocks it for the GM, as a door's does. For anyone else — and for the GM holding Alt —
@@ -6472,8 +6523,8 @@ const drawWindowControls = () => {
   canvas.controls.addChild(root); windowControlRoot = root;
 };
 for (const hook of ["canvasReady", "createWall", "deleteWall"]) Hooks.on(hook, () => { drawWindowControls(); });
-Hooks.on("sightRefresh", () => { if (windowControlRoot && !windowControlRoot.destroyed) for (const control of windowControlRoot.children) { control.visible = windowControlSeen(control.windowDoc); lookWindowControl(control); } });
-Hooks.on("controlToken", () => { if (windowControlRoot && !windowControlRoot.destroyed) for (const control of windowControlRoot.children) lookWindowControl(control); });
+Hooks.on("sightRefresh", () => { if (windowControlRoot && !windowControlRoot.destroyed && windowControlRoot.children.length) { const near = windowControlMine(); for (const control of windowControlRoot.children) { control.visible = windowControlSeen(control.windowDoc); lookWindowControl(control, near); } } });
+Hooks.on("controlToken", () => { if (windowControlRoot && !windowControlRoot.destroyed && windowControlRoot.children.length) { const near = windowControlMine(); for (const control of windowControlRoot.children) lookWindowControl(control, near); } });
 Hooks.on("updateWall", (doc, change) => {
   if (doc?.parent?.id !== canvas?.scene?.id) return;
   const own = change?.flags?.[ID];
@@ -6495,6 +6546,8 @@ const portraitBloodOf = (actor) => {
 const portraitSheets = new Set();
 const lookPortraitSheet = (app, html) => { const doc = app?.document ?? app?.actor; if (doc?.documentName !== "Actor") return; portraitSheets.add(app); const root = html instanceof HTMLElement ? html : html?.[0] ?? app.element; bloodOnSheet(root instanceof HTMLElement ? root : root?.[0], portraitBloodOf(doc)); };
 for (const hook of ["renderActorSheet", "renderApplicationV2"]) Hooks.on(hook, lookPortraitSheet);
+// A sheet closed is let go at once, not held until the next actor change looks it over.
+for (const hook of ["closeActorSheet", "closeApplicationV2"]) Hooks.on(hook, (app) => { portraitSheets.delete(app); });
 const refreshPortraitBlood = () => { for (const app of [...portraitSheets]) { if (!app.rendered) { portraitSheets.delete(app); continue; } lookPortraitSheet(app, app.element); } };
 Hooks.on("updateActor", () => { refreshPortraitBlood(); });
 Hooks.on("hoverToken", (token, hovered) => { if (!hovered || hotSetting("bloodOnPortraits") !== true || !game.modules.get("image-hover")?.active) return; for (const wait of [80, 400]) setTimeout(() => { const hud = canvas?.hud?.imageHover, element = hud?.element?.[0] ?? hud?.element; if (element instanceof HTMLElement && hud.object === token) showPortraitBlood(element, portraitBloodOf(token.actor)); }, wait); });
@@ -10116,6 +10169,8 @@ const movementFeel = createMovementFeel({
   shadowsOverTokens: () => movementFeelSettingOn("shadowsOverTokens") && movementFeelSettingOn("shadowsOverTokensLocal"),
   // The scene's sun (Scene configuration → Animater → Sun; "The sun follows the time of day").
   sun: () => (shadowsOffHere() ? null : flashSun ?? sunNow),
+  // A still creature's ground shadow rests until this count changes (or the sun, or a shadow setting).
+  lightAge: () => feelLightAge,
   // "Dust when fliers take off and land".
   flightDust: () => movementFeelSettingOn("flightDust"),
   // "Creatures drip out of the water".
@@ -10574,10 +10629,20 @@ Hooks.on("updateToken", (doc, change, options, userId) => {
     if (update) void doc.update(update).catch(() => {});
   } catch { /* never break a move */ }
 });
+// Refresh flags that only change how a token is dressed (hover, selection, bars, nameplate), never where it stands.
+const SINK_COSMETIC_FLAGS = new Set(["refreshState", "refreshBorder", "refreshNameplate", "refreshTooltip", "refreshBars", "refreshEffects", "refreshTarget", "refreshTurnMarker", "refreshRingVisuals"]);
+const sinkCosmeticRefresh = (flags) => {
+  if (!flags || typeof flags !== "object") return false;
+  let any = false;
+  for (const [key, on] of Object.entries(flags)) { if (!on) continue; if (!SINK_COSMETIC_FLAGS.has(key)) return false; any = true; }
+  return any;
+};
 Hooks.on("refreshToken", (token, flags) => {
   try {
     if (!burrowSinkOn()&&!underwaterLooksOn()) return;
-    dirtySink(token.document);
+    // A hover or a selection (refreshState and the like) moves nothing the sink reads: only a refresh that may have
+    // moved, resized or re-shown the token is looked at again next frame.
+    if (!sinkCosmeticRefresh(flags)) dirtySink(token.document);
     if (burrowSink.has(token.document?.id)||waterSink.has(token.document?.id) || sunkHidden.has(token) || sinkPoses.has(token)) applyBurrowSink(token, flags);
   } catch { /* never break a token refresh */ }
 });
@@ -11330,18 +11395,37 @@ let threadList = [], threadListAt = -Infinity;
 const effectOrigin = (item) => {
   try { return item.origin?.uuid ?? item.system?.context?.origin?.actor ?? null; } catch { return null; }
 };
+// Each actor's sustained effect items, kept between reads: walking every item of every creature twice a second is the
+// cost, and which items are sustained effects changes only with an item or effect change (or the actor itself
+// changing), each of which drops that actor's list. Whether each is still active is read fresh every time.
+const sustainedItemsByActor = new WeakMap();
+const sustainedItemsOf = (actor) => {
+  let list = sustainedItemsByActor.get(actor);
+  if (!list) { list = [...actor.items].filter((i) => i.type === "effect" && i.system?.duration?.sustained === true); sustainedItemsByActor.set(actor, list); }
+  return list;
+};
+const forgetSustainedItems = (doc) => {
+  try {
+    for (let d = doc, i = 0; d && typeof d === "object" && i < 3; d = d.parent, i++) {
+      sustainedItemsByActor.delete(d);
+      const a = d.documentName === "Actor" ? null : d.actor;
+      if (a && typeof a === "object") sustainedItemsByActor.delete(a);
+    }
+  } catch { /* nothing held for it */ }
+};
+for (const hook of ["updateActor", "updateToken", "updateActorDelta"]) Hooks.on(hook, (doc) => forgetSustainedItems(doc));
 const listThreads = () => {
   const tokens = (canvas.tokens?.placeables ?? []).filter((t) => t.actor);
   // PF2e and SF2e: an effect marked sustained, cast by someone else.
   const sustained = sustainLinks(tokens.map((t) => ({
     id: t.id, actorId: t.actor.uuid,
-    effects: [...t.actor.items].filter((i) => i.type === "effect" && i.system?.duration?.sustained === true).map((i) => ({
+    effects: sustainedItemsOf(t.actor).map((i) => ({
       id: i.id, sustained: true, active: !(i.isExpired || i.system?.expired), originActorId: effectOrigin(i), hidden: i.system?.unidentified === true && !game.user.isGM })),
   })));
   return game.system.id === "dnd5e" ? [...sustained, ...concentrationLinks(tokens)] : sustained;
 };
 // An effect toggled on or off, added or ended: read who sustains what on the next frame, not half a second on.
-const rereadThreads = () => { threadListAt = -Infinity; };
+const rereadThreads = (doc) => { forgetSustainedItems(doc); threadListAt = -Infinity; };
 for (const hook of ["createActiveEffect", "updateActiveEffect", "deleteActiveEffect", "createItem", "updateItem", "deleteItem"]) Hooks.on(hook, rereadThreads);
 const tickThreads = () => {
   if (!threadsOn()) { if (sustainThreads.size) sustainThreads.clear(); return; }
@@ -11619,6 +11703,17 @@ async function receiveMotion(data, { strict = false } = {}) {
 }
 const recipes = () =>
   clone(hotSetting("recipes")?.recipes ?? starterRecipes());
+// The same list for a caller that only looks (a filter, a match, ids or names copied out) and never changes it or hands
+// a recipe on: one copy kept until the saved setting changes (hotSetting answers a new object then), not a deep copy
+// per ask. Anything that plays, edits or passes a recipe along still takes recipes(), its own copy.
+let recipesSeenFrom, recipesSeenList = null;
+const recipesView = () => {
+  const saved = hotSetting("recipes");
+  if (recipesSeenList && saved === recipesSeenFrom && saved !== undefined) return recipesSeenList;
+  recipesSeenFrom = saved;
+  recipesSeenList = clone(saved?.recipes ?? starterRecipes());
+  return recipesSeenList;
+};
 const playerDecisions = () => hotSetting("playerApprovals") ?? {};
 // The GM's "Player animations" level: "off", "approval" or "free" (core/player-recipes.mjs).
 const playerAccess = () => normalizePlayerAccess(hotSetting("playerAccess"));
@@ -11636,7 +11731,7 @@ const pickFor = (item) => (item ? pickedFinisher(recipes(), { choiceId: choiceOf
 // its item. With no pick, or one no longer given to an owner, every item keeps the GM's Applies-to
 // matching and the default finisher; an NPC item's stray pick flag is ignored.
 const ownerPick = (item) => (item && ownerUsers(item.actor).length > 0 ? pickFor(item) : null);
-const finisherChoices = (item, user = game.user) => playerFinisherChoices(recipes(), { userId: user?.id, ...itemKeys(item) })
+const finisherChoices = (item, user = game.user) => playerFinisherChoices(recipesView(), { userId: user?.id, ...itemKeys(item) })
   .map((r) => ({ id: r.id, name: r.name, description: r.description ?? "", on: r.finisher.on }));
 // Other modules (pf2e-combater's item sheet) read and set an item's pick through api.finishers.
 // Each takes an Item or a strike descriptor { actor, name, slug } (a synthetic strike's pick is
@@ -11654,7 +11749,7 @@ const finishersApi = {
     // owns, any that applies to it); never one that would not play.
     const fits = (r) => r?.id === id && r.finisher && r.enabled !== false && matchFinishers([r], itemKeys(item), r.finisher.on).length > 0;
     const owners = ownerUsers(item.actor), offered = (u) => finisherChoices(item, u).some((c) => c.id === id);
-    const allowed = !user.isGM ? offered(user) : owners.length ? owners.some((u) => offered({ id: u })) : recipes().some(fits);
+    const allowed = !user.isGM ? offered(user) : owners.length ? owners.some((u) => offered({ id: u })) : recipesView().some(fits);
     if (id !== null && !allowed) throw new Error("That finisher isn't available for this item.");
     if (onActor) {
       const key = strikeKey(strikeOf(item));
@@ -12050,7 +12145,7 @@ function catalogEntryFor(item) {
 const PAGE_KINDS = { spells: "spell", weapons: "weapon", conditions: "condition", effects: "effect", feats: "feat", actions: "action", features: "feature", items: "item" };
 function recipeOrigin(recipe, context = {}) {
   if (!recipe?.id) return null;
-  if (recipes().some((r) => r.id === recipe.id)) return { type: "recipe", id: recipe.id };
+  if (recipesView().some((r) => r.id === recipe.id)) return { type: "recipe", id: recipe.id };
   const sys = game.system.id, named = recipe.catalogEntry ?? recipe.stateEntry;
   if (named) {
     // A PF2e world's borrowed SF2e entries are managed on their own pages.
@@ -14510,11 +14605,23 @@ function breakAreaOnPlay(areaId, impactAt) {
 // this client's for an area still on its scene breaks what the roll's damage types (those of the spell) break inside it,
 // at the area's impact when its recipe is still playing, else now. Whichever comes first breaks each thing (claim).
 // Areas break nothing on placement.
+// A new chat message's damage, read once for all the createChatMessage hooks that ask (area props, the damage log).
+// Kept only until the hooks of this one message are through (a microtask), so a message updated later is read afresh.
+const newMessageDamage = new WeakMap();
+const damageOfNewMessage = (message, systemId) => {
+  if (!message || typeof message !== "object") return damageFromMessage(message, systemId);
+  const held = newMessageDamage.get(message);
+  if (held && held.systemId === systemId) return held.damage;
+  const damage = damageFromMessage(message, systemId);
+  newMessageDamage.set(message, { systemId, damage });
+  queueMicrotask(() => newMessageDamage.delete(message));
+  return damage;
+};
 function breakAreaProps(message) {
   if ((message?.author ?? message?.user)?.id !== game.user.id) return;
   // Cheap first: the roller's scene has breakable props.
   if (!areasActOn((message.speaker?.scene ? game.scenes.get(message.speaker.scene) : null) ?? canvas?.scene)) return;
-  const d = damageFromMessage(message, game.system.id);
+  const d = damageOfNewMessage(message, game.system.id);
   if (!d?.type || !d.itemUuid) return;
   let speaker = null;
   try { speaker = ChatMessage.implementation?.getSpeakerActor?.(message.speaker)?.uuid ?? null; } catch { speaker = null; }
@@ -18918,7 +19025,7 @@ Hooks.once("ready", () => {
   initCutsceneQuick();
   // @Cutscene[...] links in journals, and cutscenes dragged from the 🎬 list into a journal (shell/cutscene-journal.mjs).
   initCutsceneJournal();
-  initCutsceneEditor({ ...cutsceneDeps, listRecipes: () => recipes().map((r) => ({ id: r.id, name: r.name, group: r.group })), mediaLoader: mediaLibraryLoader });
+  initCutsceneEditor({ ...cutsceneDeps, listRecipes: () => recipesView().map((r) => ({ id: r.id, name: r.name, group: r.group })), mediaLoader: mediaLibraryLoader });
   game.modules.get(ID).api = {
     // Where the sun (or moon) is over a scene now, as Animater's shadows have it, read-only: null when nothing shines,
     // else frozen { from, toward (compass degrees clockwise from map-north: where it sits, the way its light travels),
@@ -19255,7 +19362,7 @@ Hooks.once("ready", () => {
   };
   // D&D applies damage without naming its attacker; its roll message does (finishers).
   if (game.system.id === "dnd5e") Hooks.on("dnd5e.calculateDamage", (actor, damages) => remember(damageFromParts(damages, actor?.id)));
-  Hooks.on("createChatMessage", (message) => remember(damageFromMessage(message, game.system.id)));
+  Hooks.on("createChatMessage", (message) => remember(damageOfNewMessage(message, game.system.id)));
   // Stages whose artwork is not installed (Free vs Patreon) are left out rather than blocking the rest.
   // Token filter layers play only while Tokenshade is on.
   const installedStages = (recipe) => ({ ...recipe, stages: recipe.stages.filter((s) => ["motion", "sound"].includes(s.kind) || (s.kind === "tokenfx" ? fxCatalog().tokenReady : resolveAsset(s, runtime.getCatalog()))) });
@@ -19366,7 +19473,7 @@ Hooks.once("ready", () => {
     // A critically failed save against this item left its crit finisher's mark on this token: the
     // spell's own (non-critical) damage is that crit's killing blow, so the kill counts as critical.
     const base = { attackerId: by?.sourceTokenId, targetId: token.id, itemUuid: by?.itemUuid ?? "" };
-    const critIds = (pick ? [pick] : critFinishers(recipes(), item)).filter(Boolean).map((r) => r.id);
+    const critIds = (pick ? [pick] : critFinishers(recipesView(), item)).filter(Boolean).map((r) => r.id);
     const saveKey = critIds.map((recipeId) => finishedKey({ ...base, recipeId, save: true })).find((key) => finished.has(key));
     const crit = by?.crit === true || Boolean(saveKey);
     const recipe = pick ? pickPlays(pick, "kill", { outcome: crit ? "criticalSuccess" : "success" })
@@ -19475,6 +19582,8 @@ Hooks.once("ready", () => {
   const lensHp = new Map();
   const lensKeep = (actor) => { const s = actor?.uuid ? hpOf(actor) : null; if (s) lensHp.set(actor.uuid, s); };
   const lensFill = () => { lensHp.clear(); for (const t of canvas.tokens?.placeables ?? []) lensKeep(t.actor); };
+  const lensHpWanted = (actor) => Boolean(actor?.uuid) && (lensHp.has(actor.uuid)
+    || (actor.getActiveTokens?.() ?? []).some((t) => t?.document?.parent?.id === canvas?.scene?.id));
   Hooks.on("canvasReady", () => { lensFill(); });
   if (canvas?.ready) lensFill();
   Hooks.on("createToken", (doc) => lensKeep(doc.actor));
@@ -19789,10 +19898,14 @@ Hooks.once("ready", () => {
     const before = (actor?.uuid && lensHp.get(actor.uuid)) ?? options?.animaterHpBefore ?? null;
     try { creatureVoiceFor(actor, before); } catch (error) { runtime.trace("Blocked", `Creature voice: ${error.message}`); }
     try { floorBloodFor(actor, before); } catch (error) { runtime.trace("Blocked", `Floor blood: ${error.message}`); }
-    lensKeep(actor);
+    // Only creatures with a token on this scene are remembered (the map is refilled on canvasReady), so actors off the
+    // map do not pile up in it.
+    if (lensHpWanted(actor)) lensKeep(actor);
     if (game.user.isGM) return;
     try { lensBloodFor(actor, before); } catch (error) { runtime.trace("Blocked", `Lens blood: ${error.message}`); }
-    lensRefresh();
+    // The wounded view and the lingering heartbeat read only the player's own creature: another's update leaves them
+    // as they were (unless its ownership moved, which can make it the player's own).
+    if (changes?.ownership !== undefined || (actor?.uuid && lensMine()?.actor?.uuid === actor.uuid)) lensRefresh();
   });
   // A character's Hero Point, Mythic Point or Heroic Inspiration gained or spent glows on its tokens here
   // (systems/hero-points.mjs). Every screen sees the update, so nothing is broadcast.
@@ -20035,7 +20148,7 @@ Hooks.once("ready", () => {
       )
         return;
       // Document-linked custom layers belong to the lifecycle reconciler.
-      if (matchRecipe(recipes().filter(r => r.lifecycle === "document"), { type: "effect", systemId:game.system.id, item })) return;
+      if (matchRecipe(recipesView().filter(r => r.lifecycle === "document"), { type: "effect", systemId:game.system.id, item })) return;
       void dispatch({
         id: `effect:${item.uuid}`,
         type: "effect",
@@ -20107,7 +20220,7 @@ Hooks.once("ready", () => {
     });
     const effectApplied = (effect, userId) => {
       if (userId !== game.user.id || effect.disabled || effect.isSuppressed) return;
-      if(matchRecipe(recipes().filter(r=>r.lifecycle==='document'),{type:'effect',systemId:'dnd5e',item:effect}))return;
+      if(matchRecipe(recipesView().filter(r=>r.lifecycle==='document'),{type:'effect',systemId:'dnd5e',item:effect}))return;
       const actor =
         effect.parent?.documentName === "Actor"
           ? effect.parent
@@ -20170,7 +20283,7 @@ Hooks.once("ready", () => {
     // conditions are the persistent layers' (daggerheart-states.mjs).
     Hooks.on("createActiveEffect", (effect, _options, userId) => {
       if (userId !== game.user.id || effect?.disabled || effect?.isSuppressed) return;
-      if (matchRecipe(recipes().filter((r) => r.lifecycle === "document"), { type: "effect", systemId: "daggerheart", item: effect })) return;
+      if (matchRecipe(recipesView().filter((r) => r.lifecycle === "document"), { type: "effect", systemId: "daggerheart", item: effect })) return;
       // Lasting conditions and the defeated set are drawn as layers, not one-shot moments: no Skipped row for them.
       const statuses = Array.from(effect?.statuses ?? []);
       if (statuses.some((statusId) => findDhState({ type: "condition", statusId }) || (DH_DEFEATED_STATUSES.includes(statusId) && statusId !== "deathMove"))) return;
@@ -20199,7 +20312,7 @@ Hooks.once("ready", () => {
     // any other effect plays its own recipe.
     Hooks.on("createActiveEffect", (effect, _options, userId) => {
       if (userId !== game.user.id || effect?.disabled || effect?.isSuppressed) return;
-      if (matchRecipe(recipes().filter((r) => r.lifecycle === "document"), { type: "effect", systemId: "draw-steel", item: effect })) return;
+      if (matchRecipe(recipesView().filter((r) => r.lifecycle === "document"), { type: "effect", systemId: "draw-steel", item: effect })) return;
       if (Array.from(effect?.statuses ?? []).some((statusId) => findDsState({ type: "condition", statusId }) || statusId === defeatedStatusId())) return;
       const actor = effect?.parent?.documentName === "Actor" ? effect.parent : effect?.parent?.actor;
       if (actor) void dispatch({ id: `effect:${effect.uuid}`, type: "effect", systemId: "draw-steel", item: effect, actor });
@@ -20966,10 +21079,12 @@ const bleedRemember = (actor) => {
   const hp = hpState(actor, game.system.id);
   if (hp) bleedSeen.set(actor.uuid, hp.marked ? Number(hp.max) - Number(hp.value) : Number(hp.value));
 };
-Hooks.on("updateActor", (actor) => {
+Hooks.on("updateActor", (actor, changes) => {
   if (!bleedAllowed()) return;
   const mine = bleedMine();
-  if (!mine || mine.actor?.uuid !== actor?.uuid) { bleedPaint(); return; }
+  // Someone else's creature changing does not touch what is painted (only the player's own creature's health is
+  // read), unless its ownership moved, which can make it the player's own.
+  if (!mine || mine.actor?.uuid !== actor?.uuid) { if (changes?.ownership !== undefined) bleedPaint(); return; }
   const hp = hpState(actor, game.system.id);
   const left = hp ? (hp.marked ? Number(hp.max) - Number(hp.value) : Number(hp.value)) : null;
   const before = bleedSeen.get(actor.uuid);

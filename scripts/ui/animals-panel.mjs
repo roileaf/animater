@@ -183,5 +183,7 @@ export function animalsPanel(ApplicationV2, { id, flags, save, count = () => 0, 
     }
     _onRender() { clearInterval(this._countsTimer); this._countsTimer = setInterval(() => this._refreshCounts(), 2000); for (const input of this.element.querySelectorAll('input[data-size-key]')) { const shown = input.parentElement.querySelector('output'); input.addEventListener('input', () => { shown.textContent = `${input.value}%`; shown.classList.toggle('is-changed', input.value !== '100'); }); input.addEventListener('change', () => { void save({ [input.dataset.sizeKey]: Number(input.value) }).then(() => this.render()); }); } }
     async close(options) { clearInterval(this._countsTimer); this._countsTimer = null; this.aiming = ''; stopAim(); return super.close(options); }
+    // Every way the window closes ends here (AppV2), so the two-second refresh never outlives it.
+    _onClose(options) { clearInterval(this._countsTimer); this._countsTimer = null; return super._onClose?.(options); }
   };
 }

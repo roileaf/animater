@@ -5205,14 +5205,43 @@ body.animater-aiming #board {
     radial-gradient(118% 112% at 50% 50%, transparent 38%, rgba(74, 8, 8, 0.3) 68%, rgba(42, 3, 3, 0.74) 100%),
     radial-gradient(150% 60% at 50% 104%, rgba(120, 14, 14, 0.34) 0%, transparent 60%);
 }
-.animater-bleed-edge.animater-beating { animation: animater-bleed-beat var(--an-bleed-beat, 1s) ease-in-out infinite; }
-/* Two thumps and a rest, the shape the canvas heartbeat already has. */
+/* Beating, the edge is two copies of itself, as it is and at brightness(1.5) baked into the colours, cross-faded by
+   opacity alone (plus-lighter in an isolated group sums them exactly, so the mix is the brightness filter's own
+   result), and the whole-window layer is never filtered and repainted every frame. */
+.animater-bleed-edge.animater-beating { background: none; isolation: isolate; }
+.animater-bleed-edge.animater-beating::before,
+.animater-bleed-edge.animater-beating::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  will-change: opacity;
+  animation: animater-bleed-beat var(--an-bleed-beat, 1s) ease-in-out infinite;
+  background:
+    radial-gradient(118% 112% at 50% 50%, transparent 38%, rgba(74, 8, 8, 0.3) 68%, rgba(42, 3, 3, 0.74) 100%),
+    radial-gradient(150% 60% at 50% 104%, rgba(120, 14, 14, 0.34) 0%, transparent 60%);
+}
+.animater-bleed-edge.animater-beating::after {
+  mix-blend-mode: plus-lighter;
+  animation-name: animater-bleed-beat-bright;
+  background:
+    radial-gradient(118% 112% at 50% 50%, transparent 38%, rgba(111, 12, 12, 0.3) 68%, rgba(63, 5, 5, 0.74) 100%),
+    radial-gradient(150% 60% at 50% 104%, rgba(180, 21, 21, 0.34) 0%, transparent 60%);
+}
+/* Two thumps and a rest, the shape the canvas heartbeat already has: brightness 1.5, then 1.28. */
 @keyframes animater-bleed-beat {
-  0% { filter: none; }
-  8% { filter: brightness(1.5); }
-  17% { filter: none; }
-  26% { filter: brightness(1.28); }
-  36%, 100% { filter: none; }
+  0% { opacity: 1; }
+  8% { opacity: 0; }
+  17% { opacity: 1; }
+  26% { opacity: 0.44; }
+  36%, 100% { opacity: 1; }
+}
+@keyframes animater-bleed-beat-bright {
+  0% { opacity: 0; }
+  8% { opacity: 1; }
+  17% { opacity: 0; }
+  26% { opacity: 0.56; }
+  36%, 100% { opacity: 0; }
 }
 .animater-bleed-tunnel {
   inset: 0;
@@ -5264,6 +5293,8 @@ body.animater-aiming #board {
 /* Anyone who asked their browser for less motion gets the stains and none of the movement. */
 @media (prefers-reduced-motion: reduce) {
   .animater-bleed-edge.animater-beating { animation: none; }
+  .animater-bleed-edge.animater-beating::before { animation: none; opacity: 1; }
+  .animater-bleed-edge.animater-beating::after { animation: none; opacity: 0; }
   .animater-bleed-splat { animation: none; opacity: var(--an-splat-op, 1); }
   .animater-bleed-splat > i { animation: none; }
   .animater-handout-light.animater-handout-flicker { animation: none; }

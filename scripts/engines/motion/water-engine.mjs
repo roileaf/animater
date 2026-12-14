@@ -869,6 +869,34 @@ export function waveSheet(size = 512) {
 }
 
 // How far a shape runs along a direction: where it starts and where it ends.
+// A body of water's shapes and those of what stands over it, every number laid flat behind its count (so two different
+// shapes never lay out the same), compared exactly as their JSON would be (a number that is not finite reads as null,
+// as JSON writes it) but with no string built: the water is synced on every region change, and its polygons are long.
+export function waterShapeNumbers(spec) {
+  const out = [];
+  const value = (v) => (v === undefined || (typeof v === 'number' && !Number.isFinite(v)) ? null : v !== null && typeof v === 'object' ? JSON.stringify(v) : v);
+  const list = (p) => { if (!Array.isArray(p)) { out.push('o', JSON.stringify(p ?? null)); return; } out.push(p.length); for (const v of p) out.push(value(v)); };
+  const shapes = (polys) => {
+    out.push(polys.length);
+    for (const p of polys) {
+      list(p);
+      const holes = p.holes ?? null;
+      if (holes === null) out.push(-1);
+      else if (Array.isArray(holes)) { out.push(holes.length); for (const h of holes) list(h); }
+      else out.push('h', JSON.stringify(holes));
+    }
+  };
+  shapes(spec.areas);
+  // What stands over it, by its shapes: changing the dock redraws the water.
+  for (const [areas] of (spec.over ?? []).map((o) => [o.areas, o.kind])) shapes(areas);
+  return out;
+}
+export const sameShapeNumbers = (a, b) => {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+};
 const runOf = (areas, angle) => { const cx = Math.cos(angle), cy = Math.sin(angle); let lo = Infinity, hi = -Infinity; for (const area of areas) for (let i = 0; i + 1 < area.length; i += 2) { const d = area[i] * cx + area[i + 1] * cy; lo = Math.min(lo, d); hi = Math.max(hi, d); } return [lo, hi]; };
 // How much of the light a body of water gives back: `day` the sun's, `lamps` the flames' glint, 0 to 1 each, all of it
 // unless the caller says otherwise. `light` may be one number for both, or { day, lamps } where they differ.
@@ -1139,10 +1167,13 @@ export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => 
       const seen = new Set();
       for (const spec of wanted) {
         seen.add(spec.id);
-        const key = JSON.stringify([spec.areas, spec.areas.map((a) => a.holes ?? null), (spec.over ?? []).map((o) => [o.areas, o.areas.map((a) => a.holes ?? null), o.kind, o.soft, o.dark, !!o.across, !!o.painted, o.cut !== false, o.casts !== false, o.contact !== false]), spec.shade !== false, litParts(spec), !!spec.watery, spec.lift ?? null, spec.angle, spec.current, spec.kind, !!spec.followsWind, spec.waves ?? null, spec.map ?? null, spec.beach !== false, !!spec.sand, spec.edge ?? 1, spec.depth?.hold ?? 1, spec.depth?.dark ?? 0, !!spec.depth?.tint, spec.bed?.key ?? null, spec.bed?.edge ?? null, !!spec.bed?.texture, hullKey(spec.hulls), rocksBreak(spec.kind) && Number.isFinite(spec.angle) ? [rockKey(spec.rocks?.stones), hullKey(spec.rocks?.tiles), spec.rocks?.holes !== false] : null, quality]), had = known.get(spec.id);
-        if (had && had.key === key && !changedLook) { had.roofed = !!spec.roofed; had.seaWaves = spec.seaWaves ?? ''; had.light = litParts(spec); had.keeps = !!spec.keeps; continue; }
+        // The shapes (most of what this compares) as numbers laid flat, checked one by one against the last; only the
+        // rest goes through JSON.
+        const shape = waterShapeNumbers(spec);
+        const key = JSON.stringify([(spec.over ?? []).map((o) => [o.kind, o.soft, o.dark, !!o.across, !!o.painted, o.cut !== false, o.casts !== false, o.contact !== false]), spec.shade !== false, litParts(spec), !!spec.watery, spec.lift ?? null, spec.angle, spec.current, spec.kind, !!spec.followsWind, spec.waves ?? null, spec.map ?? null, spec.beach !== false, !!spec.sand, spec.edge ?? 1, spec.depth?.hold ?? 1, spec.depth?.dark ?? 0, !!spec.depth?.tint, spec.bed?.key ?? null, spec.bed?.edge ?? null, !!spec.bed?.texture, hullKey(spec.hulls), rocksBreak(spec.kind) && Number.isFinite(spec.angle) ? [rockKey(spec.rocks?.stones), hullKey(spec.rocks?.tiles), spec.rocks?.holes !== false] : null, quality]), had = known.get(spec.id);
+        if (had && had.key === key && sameShapeNumbers(had.shape, shape) && !changedLook) { had.roofed = !!spec.roofed; had.seaWaves = spec.seaWaves ?? ''; had.light = litParts(spec); had.keeps = !!spec.keeps; continue; }
         if (had) { drop(had); known.delete(spec.id); }
-        try { const entry = make(spec); if (entry) { entry.key = key; entry.areas = spec.areas; known.set(spec.id, entry); } } catch (error) { console.warn('Animater | moving water', error); }
+        try { const entry = make(spec); if (entry) { entry.key = key; entry.shape = shape; entry.areas = spec.areas; known.set(spec.id, entry); } } catch (error) { console.warn('Animater | moving water', error); }
       }
       for (const [id, entry] of known) if (!seen.has(id)) { drop(entry); known.delete(id); }
     },

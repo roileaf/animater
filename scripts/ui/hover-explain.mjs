@@ -107,10 +107,17 @@ export function createHoverExplain({ document, enabled, isGM, rowsFor, view, toS
     return el;
   };
   const conceal = () => { if (el) el.hidden = true; };
+  // The poll runs only while a token is hovered and the setting is on (the setting's onChange refreshes, which starts it).
+  const poll = (on) => {
+    if (on && timer === null) { timer = every(refresh, interval); timer?.unref?.(); }
+    else if (!on && timer !== null) { stop(timer); timer = null; }
+  };
   const refresh = () => {
     if (!token) return conceal();
     try {
-      if (!enabled() || !canExplain(token, { isGM: isGM() })) return conceal();
+      const on = enabled();
+      poll(on);
+      if (!on || !canExplain(token, { isGM: isGM() })) return conceal();
       const html = hoverHTML(view(rowsFor(token)));
       const at = html ? tooltipPoint(token, toScreen) : null;
       if (!html || !at) return conceal();
@@ -131,8 +138,6 @@ export function createHoverExplain({ document, enabled, isGM, rowsFor, view, toS
       if (!hovered) { if (!token || next === token || (next?.id && next.id === token.id)) hide(); return; }
       token = next;
       refresh();
-      if (timer === null) timer = every(refresh, interval);
-      timer?.unref?.();
     },
     refresh,
     hide,

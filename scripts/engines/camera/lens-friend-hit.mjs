@@ -102,7 +102,15 @@ export function createFriendHitPlayer({ doc = globalThis.document, win = globalT
       try { onHit(); } catch (error) { console.warn('Animater | friendly hit', error); }
     };
     // Stopped (stop()), it goes without landing; otherwise the blow always lands.
-    const finish = (landIt = true) => { if (done) return; done = true; if (current === finish) current = null; if (landIt !== false) land(); video?.remove(); clearTimeout(guard); clearInterval(ticker); resolve(); };
+    const finish = (landIt = true) => { if (done) return; done = true; if (current === finish) current = null; if (landIt !== false) land(); release(); clearTimeout(guard); clearInterval(ticker); resolve(); };
+    // A removed <video> keeps its decoder and buffered frames until its source is let go: paused, emptied, dropped.
+    const release = () => {
+      const v = video; video = null;
+      if (!v) return;
+      try { v.pause?.(); } catch { /* not playing */ }
+      try { v.removeAttribute?.('src'); v.load?.(); } catch { /* gone */ }
+      v.remove?.();
+    };
     if (!clip || !url || !from || !to || doc.hidden) { finish(); return; }
     node();
     const place = friendHitPlacement(clip, { from, to, view });
@@ -131,7 +139,7 @@ export function createFriendHitPlayer({ doc = globalThis.document, win = globalT
     let out = false;
     var ticker; // eslint-disable-line no-var -- finish() may run before this line (a clip that cannot play)
     const watch = () => {
-      if (done || !video.isConnected) return clearInterval(ticker);
+      if (done || !video?.isConnected) return clearInterval(ticker);
       const f = video.duration ? video.currentTime / video.duration : 0;
       if ((f >= clip.hit || video.ended) && !landed) hitAt();
       if ((f >= clip.end || video.ended) && !out) {
@@ -141,8 +149,9 @@ export function createFriendHitPlayer({ doc = globalThis.document, win = globalT
       }
     };
     video.addEventListener('error', finish, { once: true });
-    video.addEventListener('playing', () => { clearTimeout(guard); guard = setTimeout(finish, 4000); video.style.transition = 'opacity 60ms'; video.style.opacity = '1'; ticker = setInterval(watch, 16); }, { once: true });
+    video.addEventListener('playing', () => { if (done) return; clearTimeout(guard); guard = setTimeout(finish, 4000); video.style.transition = 'opacity 60ms'; video.style.opacity = '1'; ticker = setInterval(watch, 16); }, { once: true });
     video.addEventListener('loadedmetadata', () => {
+      if (done) return;
       try { video.currentTime = video.duration * clip.from; } catch { /* plays from the start */ }
       void video.play?.()?.catch?.(finish);
     }, { once: true });

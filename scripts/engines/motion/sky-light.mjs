@@ -1,6 +1,7 @@
 import { weatherDrawn } from './sky-weather.mjs';
 import { CLOUD_DECK } from './cloud-deck.mjs';
 import { SNOW_LOOK } from './snow-look.mjs';
+import { destroyBakeStage } from './bake-stage.mjs';
 // The sky over the map: cloud shadows drifting with the wind, the sun glittering on water and rippling over its banks,
 // snow and ice sparkling, the air shimmering over hot ground at midday, and lightning flashing in a storm. What the
 // weather is and where each surface lies is pure; the light is drawn by one shader over the map (createSurfaceLight),
@@ -1242,24 +1243,32 @@ export function createSurfaceLight({ PIXI, root, render, above = root, renderAt 
     for (const m of meshes) { try { m.parent?.removeChild(m); m.destroy(); } catch { /* gone with the canvas */ } }
     for (const m of masks) { try { m.destroy(true); } catch { /* gone */ } }
     try { roofShown?.destroy(true); } catch { /* gone */ }
-    meshes = []; masks = []; own = []; area = null; roofShown = null; lampMask = null; lampKey = null;
+    try { roofStage?.destroy({ children: true }); } catch { /* gone */ }
+    meshes = []; masks = []; own = []; area = null; roofShown = null; roofStage = null; lampMask = null; lampKey = null;
   };
-  // The roofs as drawn now (each faded as far as Foundry fades it), into a small picture the birds' pass reads.
+  // The roofs as drawn now (each faded as far as Foundry fades it), into a small picture the birds' pass reads. Drawn
+  // again as the roofs fade, so its stage and sprites are kept and re-pointed, not made anew each time.
+  let roofStage = null;
   const drawRoofs = (roofs) => {
     if (!area) return;
     roofShown ??= PIXI.RenderTexture.create({ width: area.w, height: area.h });
-    const stage = new PIXI.Container(), { k, bounds } = area;
+    if (!roofStage || roofStage.destroyed) roofStage = new PIXI.Container();
+    const stage = roofStage, { k, bounds } = area, pool = stage.children;
+    let used = 0;
     for (const t of roofs) {
       if (!t?.texture || !(t.shown > 0.01)) continue;
-      const s = new PIXI.Sprite(t.texture);
+      let s = pool[used];
+      if (s) { s.texture = t.texture; s.visible = true; }
+      else { s = new PIXI.Sprite(t.texture); stage.addChild(s); }
+      used++;
       s.anchor.set(t.anchorX ?? 0.5, t.anchorY ?? 0.5);
       s.position.set((t.x - bounds.x) * k, (t.y - bounds.y) * k);
       s.width = Math.abs(t.width) * k; s.height = Math.abs(t.height) * k;
       s.rotation = t.rotation ?? 0;
       s.alpha = t.shown;
-      stage.addChild(s);
     }
-    try { render(stage, roofShown); } finally { try { stage.destroy({ children: true }); } catch { /* drawn */ } }
+    for (let i = used; i < pool.length; i++) pool[i].visible = false;
+    render(stage, roofShown);
     for (const u of own) u.uRoofShown = roofShown;
   };
   const set = (values) => { for (const u of own) Object.assign(u, values); };
@@ -1300,7 +1309,7 @@ export function createSurfaceLight({ PIXI, root, render, above = root, renderAt 
         stage.addChild(g);
         stage.filters = [new PIXI.BlurFilter(2)];
         const texture = PIXI.RenderTexture.create({ width: w, height: h });
-        try { render(stage, texture); } finally { try { stage.destroy({ children: true }); } catch { /* drawn */ } }
+        try { render(stage, texture); } finally { destroyBakeStage(stage); }
         masks.push(texture);
         return texture;
       };
@@ -1330,7 +1339,7 @@ export function createSurfaceLight({ PIXI, root, render, above = root, renderAt 
         }
         stage.filters = [new PIXI.BlurFilter(blur)];
         const texture = PIXI.RenderTexture.create({ width: w, height: h });
-        try { render(stage, texture); } finally { try { stage.destroy({ children: true }); } catch { /* drawn */ } }
+        try { render(stage, texture); } finally { destroyBakeStage(stage); }
         masks.push(texture);
         return texture;
       };
@@ -1338,7 +1347,7 @@ export function createSurfaceLight({ PIXI, root, render, above = root, renderAt 
         const stage = new PIXI.Container(), spread = (blur, color) => { const g = new PIXI.Graphics(), soft = new PIXI.BlurFilter(blur); for (const p of water) { const at = (q) => q.map((v, i) => (v - (i % 2 ? bounds.y : bounds.x)) * k); g.beginFill(color, 1); g.drawPolygon(at(p)); for (const hole of p.holes ?? []) { g.beginHole(); g.drawPolygon(at(hole)); g.endHole(); } g.endFill(); } g.blendMode = PIXI.BLEND_MODES.ADD; soft.blendMode = PIXI.BLEND_MODES.ADD; g.filters = [soft]; g.filterArea = new PIXI.Rectangle(0, 0, w, h); stage.addChild(g); };
         spread(6 + grid * k * 0.25, 0xff0000); spread(10 + grid * k * 1.5, 0x00ff00);
         const texture = PIXI.RenderTexture.create({ width: w, height: h });
-        try { render(stage, texture); } finally { try { stage.destroy({ children: true }); } catch { /* drawn */ } }
+        try { render(stage, texture); } finally { destroyBakeStage(stage); }
         masks.push(texture);
         return texture;
       };
@@ -1487,7 +1496,7 @@ export function createSurfaceLight({ PIXI, root, render, above = root, renderAt 
       sheet.width = w; sheet.height = h; stage.addChild(sheet);
       stage.filters = [new PIXI.Filter(undefined, SNOW_SHAPE, { uSquares: [bounds.width / gridSize, bounds.height / gridSize] })];
       stage.filterArea = new PIXI.Rectangle(0, 0, w, h);
-      try { render(stage, texture); } finally { try { stage.destroy({ children: true }); } catch { /* drawn */ } }
+      try { render(stage, texture); } finally { destroyBakeStage(stage); }
       masks.push(texture);
       for (const u of own) { u.uSnowRelief = texture; u.uHasSnowGround = 1; }
     },
@@ -1529,7 +1538,7 @@ export function createSurfaceLight({ PIXI, root, render, above = root, renderAt 
         g.endFill(); g.blendMode = PIXI.BLEND_MODES.ADD; stage.addChild(g);
       });
       if (!lampMask) { lampMask = PIXI.RenderTexture.create({ width: w, height: h }); masks.push(lampMask); }
-      try { render(stage, lampMask); } finally { try { stage.destroy({ children: true }); } catch { /* drawn */ } }
+      try { render(stage, lampMask); } finally { destroyBakeStage(stage); }
       for (const u of own) u.uLampReach = lampMask;
     },
     // Where the camera is, for what is seen from straight above: { x, y } the view's middle on the map, `reach` how far its corners are. Only worth doing then.
@@ -1592,7 +1601,7 @@ export function createHeatShimmer({ PIXI, attach, detach, render }) {
       stage.addChild(g);
       stage.filters = [new PIXI.BlurFilter(2)];
       mask = PIXI.RenderTexture.create({ width: Math.max(1, Math.ceil(bounds.width * k)), height: Math.max(1, Math.ceil(bounds.height * k)) });
-      try { render(stage, mask); } finally { try { stage.destroy({ children: true }); } catch { /* drawn */ } }
+      try { render(stage, mask); } finally { destroyBakeStage(stage); }
       filter ??= new PIXI.Filter(undefined, SHIMMER, { uHot: PIXI.Texture.EMPTY, uView: [0, 0, 1], uBounds: [0, 0, 1, 1], uTime: 0, uAmp: 0, uHotAll: 0 });
       Object.assign(filter.uniforms, { uHot: mask, uBounds: [bounds.x, bounds.y, bounds.width, bounds.height], uHotAll: hotAll ? 1 : 0 });
     },
@@ -1681,7 +1690,7 @@ export function createLightningFlash({ PIXI, root, bounds, random = Math.random,
     }
     stage.filters = [new PIXI.BlurFilter(4)];
     const texture = PIXI.RenderTexture.create({ width: w, height: h });
-    try { render(stage, texture); } finally { try { stage.destroy({ children: true }); } catch { /* drawn */ } }
+    try { render(stage, texture); } finally { destroyBakeStage(stage); }
     return { texture, r, u: (r.width * k) / w, v: (r.height * k) / h };
   };
   const ensure = (fresh) => {

@@ -4,6 +4,7 @@
 // so the map always shows through. Each is baked with which way its surface faces, so the sun moves across it, one shader lighting the lot, and it never turns and is never baked again.
 import { cloudSpeed } from './sky-light.mjs';
 import { openingFade } from './wall-shadows.mjs';
+import { destroyBakeStage } from './bake-stage.mjs';
 
 const rng = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 // How far the facing baked in a cloud reaches, either way (its red and green are x and y on the map, its blue up).
@@ -164,7 +165,7 @@ export function createDrawnClouds({ PIXI, root, floor, grid = () => 100, bounds,
     // (Never so soft that its middle loses the shadow: a quarter of its narrower side at most.)
     open.forEach((points, i) => { const hole = shape(points), r = openingFade(points, (Number(openSoft[i]) || 0) * g * 0.5) * k; if (r > 0.5) hole.filters = [new PIXI.BlurFilter(r, 4)]; stage.addChild(hole); });
     const picture = PIXI.RenderTexture.create({ width: Math.max(1, Math.ceil(box.width * k)), height: Math.max(1, Math.ceil(box.height * k)) });
-    try { render(stage, picture); } finally { try { stage.destroy({ children: true }); } catch { /* drawn */ } }
+    try { render(stage, picture); } finally { destroyBakeStage(stage); }
     const was = edge.texture; edge.texture = picture; edge.position.set(box.x, box.y); edge.scale.set(1 / k);
     if (was && was !== PIXI.Texture.EMPTY) { try { was.destroy(true); } catch { /* gone */ } }
   };

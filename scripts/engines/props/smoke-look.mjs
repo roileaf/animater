@@ -730,16 +730,30 @@ export function createSmokeLooks({ PIXI, layer, grid = () => 100, now = () => 0,
   const along = (ms) => (SMOKE_DRIFT_MS > 0 ? clamp01((ms - startedAt) / SMOKE_DRIFT_MS) : 1);
   // The cloud's forms as they stand at `ms`: every form of the new round walked from where it was (or grown from
   // nothing), and every form the round dropped faded away at its old place until there is nothing of it left.
+  // Painted deep mass first, then body, then brush — and WITHIN a class in texture order, so a frame of a thousand
+  // sprites hands the GPU a handful of batches instead of a switch per sprite. The order is a paint order, so it
+  // must not depend on anything but the form itself.
+  const paintOrder = (a, b) => (PAINT_ORDER[a.kind] ?? 9) - (PAINT_ORDER[b.kind] ?? 9)
+    || (a.band ?? 0) - (b.band ?? 0) || (a.variant ?? 0) - (b.variant ?? 0) || a.seed - b.seed;
+  // Every field that order reads comes from the form a blended one is made from (the new one, else the old), so the
+  // pairs are put in paint order once per drift (a new `was`/`next`), not re-sorted every frame.
+  let pairsFor = null, pairsFrom = null, pairs = [];
+  const orderedPairs = () => {
+    if (pairsFor === next && pairsFrom === was) return pairs;
+    const list = [];
+    for (const [seed, f] of next) list.push({ old: was.get(seed) ?? null, now: f, form: f });
+    for (const [seed, f] of was) if (!next.has(seed)) list.push({ old: f, now: null, form: f });
+    pairs = list.sort((a, b) => paintOrder(a.form, b.form));
+    pairsFor = next; pairsFrom = was;
+    return pairs;
+  };
   const blend = (ms) => {
     const k = along(ms), out = [];
-    for (const [seed, f] of next) out.push(smokeBetween(was.get(seed) ?? null, f, k));
-    for (const [seed, f] of was) if (!next.has(seed)) out.push(smokeBetween(f, null, k));
-    // Painted deep mass first, then body, then brush — and WITHIN a class in texture order, so a frame of a thousand
-    // sprites hands the GPU a handful of batches instead of a switch per sprite. The order is a paint order, so it
-    // must not depend on anything but the form itself.
-    return out.filter((f) => f && f.a > 0.004 && f.r > 0.5)
-      .sort((a, b) => (PAINT_ORDER[a.kind] ?? 9) - (PAINT_ORDER[b.kind] ?? 9)
-        || (a.band ?? 0) - (b.band ?? 0) || (a.variant ?? 0) - (b.variant ?? 0) || a.seed - b.seed);
+    for (const p of orderedPairs()) {
+      const f = smokeBetween(p.old, p.now, k);
+      if (f && f.a > 0.004 && f.r > 0.5) out.push(f);
+    }
+    return out;
   };
   // A sprite from the pool, made only the first time it is needed: the pool is the whole of why a frame is cheap.
   const sprite = (i) => {

@@ -475,6 +475,18 @@ export function withCastArea(event, recipe, build) {
   const built = build?.(event);
   return built?.area ? { ...event, area: built.area, template: built.template } : event;
 }
+// A recipe's match names, normalized once per recipe (and again only when its `match` text changes).
+const matchNamesCache = new WeakMap();
+const splitMatch = (match) => match.split(",").filter((n) => n.trim()).map(normalize);
+export function matchNames(recipe) {
+  const match = String(recipe?.match ?? "");
+  if (!recipe || typeof recipe !== "object") return splitMatch(match);
+  const kept = matchNamesCache.get(recipe);
+  if (kept && kept.match === match) return kept.names;
+  const names = splitMatch(match);
+  matchNamesCache.set(recipe, { match, names });
+  return names;
+}
 export function matchRecipe(recipes, event) {
   const sources = effectSources(event.item);
   const names = new Set(
@@ -506,7 +518,7 @@ export function matchRecipe(recipes, event) {
   // the actor's item plays for every token of that actor.
   const synthetic = /^Scene\.[^.]+\.Token\.[^.]+\.(Actor\.[^.]+\.Item\.[^.]+)$/.exec(String(event.item?.uuid ?? event.itemUuid ?? ""));
   if (synthetic) uuids.push(synthetic[1]);
-  const named = (r) => String(r.match ?? "").split(",").some((n) => n.trim() && names.has(normalize(n)));
+  const named = (r) => matchNames(r).some((n) => names.has(n));
   // A recipe bound to one creature's own item (Actor... or a token's) plays for that item only: one hero's look for
   // their spell. Bound to a compendium or world item (the spell as such), it plays for that item first, and for any
   // item of the same name: the same spell from another book's compendium, an importer or a copy has another link.

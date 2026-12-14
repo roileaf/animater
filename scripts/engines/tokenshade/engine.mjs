@@ -203,22 +203,27 @@ export class TokenFxEngine {
     const time = this.now(), world = this.world(), on = this.enabled();
     let view = null;
     try { view = this.view(); } catch { /* drawn wherever it is */ }
-    for (const entry of [...this.entries]) {
-      const token = entry.token;
-      if (!token || token.destroyed) { this.drop(entry); continue; }
-      if (entry.leavingAt && time - entry.leavingAt >= entry.fadeMs) { this.drop(entry); continue; }
-      // A redraw gives the token a new mesh (a drawing a new shape): follow it. And whatever set the mesh's filters
-      // anew without ours gets them back.
-      if (hostMesh(token) !== entry.mesh) { this.detach(entry); this.attach(entry); this.pace(token); }
-      else if (entry.mesh && !entry.mesh.destroyed && !entry.mesh.filters?.includes(entry.filters[0])) this.attach(entry);
-      const mesh = entry.mesh;
-      if (!mesh) continue;
-      const visible = (on || entry.always) && token.visible !== false && mesh.visible !== false && mesh.renderable !== false && mesh.worldAlpha > 0 && this.seen(entry, mesh, view);
-      for (const f of entry.filters) f.enabled = visible;
-      if (!visible) continue;
-      this.advance(entry, time, world);
-      for (const f of entry.filters) f.measure(mesh);
-    }
+    // A snapshot (dropping an entry deletes it from the set mid-walk), in one array kept for every frame.
+    const kept = this.tickList ??= [], list = kept.length ? [] : kept; // (a fresh one should a tick ever run inside a tick)
+    for (const entry of this.entries) list.push(entry);
+    try { for (const entry of list) this.tickEntry(entry, time, world, on, view); }
+    finally { list.length = 0; }
+  }
+  tickEntry(entry, time, world, on, view) {
+    const token = entry.token;
+    if (!token || token.destroyed) { this.drop(entry); return; }
+    if (entry.leavingAt && time - entry.leavingAt >= entry.fadeMs) { this.drop(entry); return; }
+    // A redraw gives the token a new mesh (a drawing a new shape): follow it. And whatever set the mesh's filters
+    // anew without ours gets them back.
+    if (hostMesh(token) !== entry.mesh) { this.detach(entry); this.attach(entry); this.pace(token); }
+    else if (entry.mesh && !entry.mesh.destroyed && !entry.mesh.filters?.includes(entry.filters[0])) this.attach(entry);
+    const mesh = entry.mesh;
+    if (!mesh) return;
+    const visible = (on || entry.always) && token.visible !== false && mesh.visible !== false && mesh.renderable !== false && mesh.worldAlpha > 0 && this.seen(entry, mesh, view);
+    for (const f of entry.filters) f.enabled = visible;
+    if (!visible) return;
+    this.advance(entry, time, world);
+    for (const f of entry.filters) f.measure(mesh);
   }
   // Whether any of the host's picture, with its looks' reach, is on the screen (onScreen). A host whose bounds cannot
   // be read is drawn as before.

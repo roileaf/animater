@@ -12,6 +12,7 @@ import { CAVERN_KINDS, canopyKindOf, decorPlacements, decorRole } from './decor-
 import { SNOW_LOOK } from './snow-look.mjs';
 import { decorKeyed, decorLightOut } from '../props/decor-break.mjs';
 import { aimLit, createLitMesh, litUniforms } from './decor-lit.mjs';
+import { destroyBakeStage } from './bake-stage.mjs';
 
 // Snow on the decorations: the ground's own snow (snow-look.mjs, as sky-light.mjs lays it), on each one's top. A region's
 // standing decorations baked small twice: their pictures (where snow can catch: their lighter parts) and their silhouettes
@@ -314,7 +315,7 @@ export function createDecorations({ PIXI, shadows: shadowsOf, ground: groundOf, 
       for (const { d, pic, scale } of items) { const tex = useShadow ? pic.shadow : pic.art; if (!tex) continue; const s = new PIXI.Sprite(tex); s.anchor.set(0.5); s.position.set((d.x - box.x) * k, (d.y - box.y) * k); s.rotation = turnOf(d); s.scale.set(scale * k * (d.mirror ? -1 : 1), scale * k * (d.squash ?? 1)); stage.addChild(s); }
       if (blur > 0 && PIXI.BlurFilter) { const f = new PIXI.BlurFilter(blur); f.padding = Math.ceil(blur * 3); stage.filters = [f]; stage.filterArea = new PIXI.Rectangle(0, 0, w, h); }
       const rt = PIXI.RenderTexture.create({ width: w, height: h });
-      try { render(stage, rt); } finally { try { stage.destroy({ children: true }); } catch { /* drawn */ } }
+      try { render(stage, rt); } finally { destroyBakeStage(stage); }
       return rt;
     };
     const art = bake(false, 0), dome = bake(true, Math.max(2, (sizes / items.length) * g * 0.16 * k));

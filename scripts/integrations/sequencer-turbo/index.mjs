@@ -32,7 +32,9 @@ export const turboState = {
 // Sequencer's animation engine starts lazily on its first animation, so hooking at import time is early
 // enough. The engine flag is read through a view so switching it off hands frames back to the original.
 // Another Sequencer version keeps its own engine (engine.mjs checks the methods' source first).
-installEngineCapture({ get enabled() { return turboState.enabled && turboState.engine; } },
+// The hook wraps Function.prototype.bind until Sequencer's engine binds its frame function; without Sequencer
+// that never happens, so registerSequencerSpeedups lets it go (by init, the world's active modules are known).
+const releaseEngineCapture = installEngineCapture({ get enabled() { return turboState.enabled && turboState.engine; } },
   () => { turboState.engineCaptured = true; }, {
     onSkipped: () => {
       turboState.engineCaptured = false;
@@ -40,6 +42,15 @@ installEngineCapture({ get enabled() { return turboState.enabled && turboState.e
       console.info('Animater | Sequencer speed-ups: this Sequencer version has an unknown animation engine, left unpatched');
     },
   });
+
+// A scene or region write of flags alone (every module's own notes, Animater's quiet saves among them, written every
+// few seconds while smoke burns or blood is kept) moves no wall, level or shape a positional sound is heard through.
+export function geometryUntouched(hook, changes) {
+  if (hook !== 'updateScene' && hook !== 'updateRegion') return false;
+  if (!changes || typeof changes !== 'object') return false;
+  const keys = Object.keys(changes).filter((k) => k !== '_id' && k !== '_stats');
+  return keys.length > 0 && keys.every((k) => k === 'flags' || k.startsWith('flags.'));
+}
 
 function onEffectCreated(effect) {
   try {
@@ -99,6 +110,9 @@ const benchmark = (options = {}) => runBenchmark({ ...options, state: turboState
 export const sequencerSpeedupsApi = { status, profile, set, benchmark };
 
 export function registerSequencerSpeedups(ID) {
+  // No Sequencer in this world: its engine will never bind, so every bind need not pass through the hook.
+  const modules = globalThis.game?.modules;
+  if (typeof modules?.get === 'function' && modules.get('sequencer')?.active !== true) releaseEngineCapture();
   game.settings.register(ID, 'sequencerSpeedups', {
     name: 'Faster animations (this device)',
     hint: 'Makes animations cheaper for your computer to draw, with no change in how they look. Covers every module that plays animations through Sequencer, not only Animater. In combat it also loads the next creature’s animations ahead of its turn, and it skips tiny details you could not see at your current zoom. Only your screen is affected. Turn this off if an animation from any module looks wrong.',
@@ -127,7 +141,7 @@ export function registerSequencerSpeedups(ID) {
     installSoundPatch(turboState);
     Hooks.on('createSequencerEffect', onEffectCreated);
     for (const hook of ['createWall', 'updateWall', 'deleteWall', 'canvasReady', 'canvasInit', 'updateScene', 'createRegion', 'updateRegion', 'deleteRegion'])
-      Hooks.on(hook, () => { bumpGeometryEpoch(); });
+      Hooks.on(hook, (doc, changes) => { if (!geometryUntouched(hook, changes)) bumpGeometryEpoch(); });
 
     // canvas.app (and its ticker) survives scene changes; count frames once per ticker.
     let counted = null;

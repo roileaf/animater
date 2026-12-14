@@ -5,6 +5,7 @@
 // flaring and dying out, and fine dust turning in the air, seen only where the lights reach (their lit areas, walls and
 // all, baked into a small mask when the lights change). No particles on the CPU: each pixel works out the few sparks
 // near it, so a dungeon of torches costs what one does.
+import { destroyBakeStage } from './bake-stage.mjs';
 
 export const MAX_FIRES = 24;
 
@@ -261,7 +262,7 @@ export function createLampAir({ PIXI, root, render, smokeRoot = null }) {
       }
       stage.filters = [new PIXI.BlurFilter(2 + 4 * (scale > 1))];
       const out = PIXI.RenderTexture.create({ width: w, height: h });
-      try { render(stage, out); } finally { try { stage.destroy({ children: true }); } catch { /* drawn */ } }
+      try { render(stage, out); } finally { destroyBakeStage(stage); }
       return out;
       };
       mask = reach(lights);

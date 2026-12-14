@@ -139,12 +139,23 @@ function pickerWindow(ApplicationV2) {
       root.querySelector('[data-look-search]')?.focus({ preventScroll: true });
       this.redraw(); this.last = performance.now(); this.frame = requestAnimationFrame((now) => this.tick(now));
     }
+    // Every frame while a tile moves or stills are left to draw; otherwise only the four-times-a-second look at the light.
+    next() {
+      if (this.frame || this.idle) return;
+      if (this.over?.tile.isConnected || this.queue.length) this.frame = requestAnimationFrame((at) => this.tick(at));
+      else this.idle = setTimeout(() => this.tick(performance.now()), 250);
+    }
+    wake() {
+      if (!this.idle || !this.tiles) return;
+      clearTimeout(this.idle); this.idle = null; this.last = performance.now(); this.next();
+    }
     list() { this.over = null; this.element.querySelector('.an-look-grid').innerHTML = gridHTML({ text: this.text, kind: this.kind, chosen: this.read().type, heeds: this.heeds, dark: this.dark }); this.redraw(); }
-    redraw() { this.queue = [...this.element.querySelectorAll('.an-look-tile')]; }
+    redraw() { this.queue = [...this.element.querySelectorAll('.an-look-tile')]; this.wake(); }
     point(tile) {
       if (this.over?.tile === (tile ?? undefined)) return;
       if (this.over?.tile.isConnected) this.queue.unshift(this.over.tile);
       this.over = tile ? { tile, run: {} } : null;
+      this.wake();
     }
     // Tells the light's own window, which shows it on the map as it does any choice from its list.
     choose(type) {
@@ -170,8 +181,8 @@ function pickerWindow(ApplicationV2) {
       this.viewed = key; this.tiles.view({ ...view, heeds: this.heeds, photo: view.photo() }); this.redraw();
     }
     tick(now) {
+      this.frame = this.idle = null;
       if (!this.tiles || !this.element?.isConnected || this.state < 0) return;
-      this.frame = requestAnimationFrame((at) => this.tick(at));
       const dt = Math.min(0.05, Math.max(0.001, (now - this.last) / 1000)); this.last = now;
       try {
         this.look(now);
@@ -181,10 +192,11 @@ function pickerWindow(ApplicationV2) {
         // The stills fill in as their shaders are built, two a frame.
         let drawn = 0;
         this.queue = this.queue.filter((t) => { if (drawn >= 2 || t === this.over?.tile) return t !== this.over?.tile; if (!this.tiles.still(tileOf(t.dataset.lookType), t.querySelector('canvas'))) return true; drawn++; return false; });
-      } catch (error) { cancelAnimationFrame(this.frame); console.warn('Animater | the light looks stopped drawing', error); }
+      } catch (error) { console.warn('Animater | the light looks stopped drawing', error); return; }
+      this.next();
     }
     _onClose(options) {
-      cancelAnimationFrame(this.frame); this.tiles?.destroy(); this.tiles = null;
+      cancelAnimationFrame(this.frame); clearTimeout(this.idle); this.frame = this.idle = null; this.tiles?.destroy(); this.tiles = null;
       if (open === this) open = null;
       // Not kept: the light goes back to what it was (its window may be gone already, and its preview with it).
       if (!this.kept && this.light.rendered) {

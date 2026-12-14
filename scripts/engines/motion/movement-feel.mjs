@@ -1295,7 +1295,7 @@ export const FLICKER_HZ = 30;
 // (A little under its interval, in ms: at 60 or 120 frames a second a frame lands right on it, and one that just missed
 // would wait a whole frame more.)
 const FLICKER_SLACK = 2;
-export function createMovementFeel({ groundShadows = () => false, shadowsOverTokens = () => false, flightDust = () => false, drips = () => false, tokens, floorAt: floorOf, enabled, density, grid, distance, now, layer, footstep, cap = 120, printCap = 80, printLifetime = 0, trailLifetime = () => 0, fills = () => 1, burrowDepth = () => -10, holes = () => true, keepHole = null, trails = null, sun = () => DEFAULT_SUN, shadowShapes = () => true, lightShadows = () => true, ripples = null, swimRipples = null, kicks = null, kickAmount = () => 1 }) {
+export function createMovementFeel({ groundShadows = () => false, shadowsOverTokens = () => false, flightDust = () => false, drips = () => false, tokens, floorAt: floorOf, enabled, density, grid, distance, now, layer, footstep, cap = 120, printCap = 80, printLifetime = 0, trailLifetime = () => 0, fills = () => 1, burrowDepth = () => -10, holes = () => true, keepHole = null, trails = null, sun = () => DEFAULT_SUN, shadowShapes = () => true, lightShadows = () => true, ripples = null, swimRipples = null, kicks = null, kickAmount = () => 1, lightAge = null }) {
   // Where a creature's shadows fall now (shadowFalls: the sun's and a lamp's), each eased toward its aim over about a
   // quarter second so it swings round as the light or the sun moves, and fades in and out instead of popping.
   // `lit`: token.light(), { light, darkness }. Returns [sun, lamp], the stronger first.
@@ -1599,6 +1599,12 @@ export function createMovementFeel({ groundShadows = () => false, shadowsOverTok
   const REST_FIELDS = ['x', 'y', 'elevation', 'base', 'action', 'visible', 'shadow', 'prone', 'floor', 'gait', 'width'];
   const restSame = (move, token) => { const k = move.restKey; if (!k || k.statuses !== token.statuses?.size) return false; for (const f of REST_FIELDS) if (k[f] !== token[f]) return false; return true; };
   const restKeyOf = (token) => { const k = { statuses: token.statuses?.size }; for (const f of REST_FIELDS) k[f] = token[f]; return k; };
+  // A still creature casting its ground shadow may rest too (`lightAge`: the caller's count of lighting changes, bumped
+  // whenever a light, the darkness or the lighting as a whole changes), once its shadow is drawn, eased all the way and
+  // under no flickering light: it is looked at again as soon as that count, the sun or the shadow settings change (and,
+  // like any resting token, whenever the caller hands in a new view of it).
+  const restLitNow = () => ({ age: lightAge(), sun: sun(), both: lightShadows(), shapes: shadowShapes() });
+  const restLitSame = (move) => { const was = move.restLit; if (!was || typeof lightAge !== 'function') return false; const now = restLitNow(); return was.age === now.age && was.sun === now.sun && was.both === now.both && was.shapes === now.shapes; };
   const tick = () => {
     const rate = enabled() ? density() : 0;
     if (!(rate > 0)) { if (particles.size || shadows.size || known.size) clear(); return; }
@@ -1624,8 +1630,13 @@ export function createMovementFeel({ groundShadows = () => false, shadowsOverTok
         // At rest, as it was when last looked at in full (the same view handed in again: the caller makes a new one
         // when anything about the token changes, and every half second besides), and casting no shadow: nothing to do.
         const rest = moves.get(id);
-        if (rest && rest.rest === token && restSame(rest, token) && !token.skip && !token.gone && (!rest.restShade || !groundShadows())) {
+        if (rest && rest.rest === token && restSame(rest, token) && !token.skip && !token.gone && (!rest.restShade || (rest.restLit ? groundShadows() && restLitSame(rest) : !groundShadows()))) {
           if (rest.restStanding) standing.push(rest.restStanding);
+          // Resting with its shadow drawn: a big creature's shadows still fall over the smaller ones behind it.
+          if (rest.restLit && rest.lastGround) {
+            const caster = { x: point.x, y: point.y, width: Number(token.width) || size, elevation: Number(token.elevation) || 0, order: orderOf(token) };
+            groundCasts.push(...rest.lastGround.map((f) => ({ ...f, caster })));
+          }
           continue;
         }
         const below=Number(token.elevation)<Number(token.base??0);
@@ -1722,7 +1733,7 @@ export function createMovementFeel({ groundShadows = () => false, shadowsOverTok
           }
           // Off the ground: no marks. Keep the chosen winged/wingless sound; stationary hovering stays silent.
           if (kind !== null) for (const at of tracker.step(id, point)) { const feet = feetOf(token, at); sound(floorOf(feet, token), feet, token, kind); }
-          move.rest = !move.moving && !token.skip && (!token.visible || token.shadow === false) ? token : null; move.restKey = restKeyOf(token); move.restShade = false; move.restStanding = null;
+          move.rest = !move.moving && !token.skip && (!token.visible || token.shadow === false) ? token : null; move.restKey = restKeyOf(token); move.restShade = false; move.restStanding = null; move.restLit = null;
           continue;
         }
         const stands = token.visible && !under ? { id, x: point.x, y: point.y, width: token.width, elevation: Number(token.elevation) || 0, ring: token.ring || false, order: orderOf(token) } : null;
@@ -1730,7 +1741,7 @@ export function createMovementFeel({ groundShadows = () => false, shadowsOverTok
         // Whether it would cast a shadow were "Shadows under every token" on: one that would is looked at every frame
         // while it is (its lights move), one that would not rests until something about it changes.
         const shades = token.visible && token.shadow !== false && !under && !medium.submerged;
-        move.rest = null;
+        move.rest = null; move.restLit = null;
         // Standing on the ground: its shadows when "Shadows under every token" is on. Under the water or the earth it casts
         // none: nothing of it stands in the light.
         if (groundShadows() && token.visible && token.shadow !== false && !under && !medium.submerged) {
@@ -1747,6 +1758,7 @@ export function createMovementFeel({ groundShadows = () => false, shadowsOverTok
           // wolf has shadows").
           const alsoRaw = typeof token.shadowAlso === 'function' ? token.shadowAlso() : null;
           const alsoList = (Array.isArray(alsoRaw) ? alsoRaw : [alsoRaw]).filter((a) => a?.art);
+          move.alsoCount = alsoList.length;
           const key = `${point.x}|${point.y}|${token.width}|${size}|${both}|${lying}|${token.deck ?? ''}|${alsoList.length}`;
           const refs = [lit, sun(), art, ...alsoList.map((a) => a.art?.texture ?? null)];
           if (!handle || !(unchanged(move, key, refs) || flickerHeld(move, key, refs, time))) {
@@ -1814,7 +1826,13 @@ export function createMovementFeel({ groundShadows = () => false, shadowsOverTok
           }
         } else dropShadow(id);
         for (const at of tracker.step(id, point)) emit(token, at, time, size, rate, kind, move);
-        if (!move.moving && !token.skip && (!shades || !groundShadows())) { move.rest = token; move.restKey = restKeyOf(token); move.restShade = shades; move.restStanding = stands; }
+        if (!move.moving && !token.skip && (!shades || !groundShadows())) { move.rest = token; move.restKey = restKeyOf(token); move.restShade = shades; move.restStanding = stands; move.restLit = null; }
+        // Still, its ground shadow drawn and settled (no easing, no flicker, no second body beside it whose picture may
+        // change, not swimming): it rests until the lighting, the sun or a shadow setting changes (restLitSame).
+        else if (typeof lightAge === 'function' && !move.moving && !token.skip && shades && groundShadows() && !medium.swimming
+          && move.shadowDone === true && move.flickerOnly !== true && !(move.alsoCount > 0) && shadows.has(id)) {
+          move.rest = token; move.restKey = restKeyOf(token); move.restShade = shades; move.restStanding = stands; move.restLit = restLitNow();
+        }
       } catch (error) {
         if (id !== undefined) { tracker.forget(id); dropShadow(id); moves.delete(id); }
         // One creature's trouble is not the scene's, so this is swallowed — but swallowed in silence it reads as

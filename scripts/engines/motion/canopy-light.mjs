@@ -3,6 +3,7 @@
 // through their holes. Which tiles do what and where their shade falls is pure; the light is drawn by one shader over
 // the map (createCanopyLight).
 import { sunReach } from './sun.mjs';
+import { destroyBakeStage } from './bake-stage.mjs';
 import { PATTERN_SIZE, TILE_SQUARES, TREE_DARK, isOneTree } from './tree-kinds.mjs';
 
 // Words in a tile's file name that say it is a tree (the big asset packs name their trees so).
@@ -278,7 +279,7 @@ export function createCanopyLight({ PIXI, root, render, above = root, pattern = 
         fill(stage);
         if (blur > 0) stage.filters = [new PIXI.BlurFilter(blur)];
         const texture = PIXI.RenderTexture.create({ width: fine ? wt : w, height: fine ? ht : h });
-        try { render(stage, texture); } finally { try { stage.destroy({ children: true }); } catch { /* drawn */ } }
+        try { render(stage, texture); } finally { destroyBakeStage(stage); }
         masks.push(texture);
         return texture;
       };
