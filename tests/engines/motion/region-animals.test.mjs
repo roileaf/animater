@@ -127,6 +127,23 @@ test('the tick hands a region\'s rats only what the region made for them: nothin
   for (const name of ['inside', 'spots', 'waters', 'areas', 'elevation']) assert.doesNotMatch(tick, new RegExp(`(?<![.\\w])${name}\\(`), `${name} is regionLifeOf's own`);
 });
 
+// Roi: "when setting a region animals, even if the general wildlife toggle is off it should spawn the selected animals".
+// A region's animals are the GM's own choice, kind by kind, so neither switch for the animals that come of themselves
+// hides them: not the scene's Outdoor life, and not Birds, rabbits and fish (wildlifeLocal, the one wildlife box in the
+// settings, which the immersion window's Outdoor life also writes). Only a screen too low in quality to draw animals.
+test('a region\'s own animals show whatever the wildlife switches say; only Low quality keeps them off a screen', () => {
+  const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
+  const rebuild = main.slice(main.indexOf('const rebuildRegionAnimals = '), main.indexOf('const regionTick = '));
+  assert.ok(rebuild.length > 100, 'rebuildRegionAnimals is there');
+  assert.doesNotMatch(rebuild, /bothSettingsOn\("wildlife"\)|outdoorOn\("wildlife"\)|wildlifeLocal|wildHere\(\)|outdoorLifeHere\(\)/, 'no wildlife switch gates them');
+  assert.match(rebuild, /canvas\?\.ready && regionAnimalsDrawn\(\)/);
+  assert.match(main, /const regionAnimalsDrawn = \(\) => \{ try \{ return qualityRank\(localQuality\(\)\) >= 2; \} catch \{ return false; \} \};/, 'Balanced quality or better, as every animal');
+  // What the settings and the Animals panel say about the switch agrees.
+  assert.match(main, /screenOnly\("wildlifeLocal", "Birds, rabbits and fish", "[^"]*A region's own animals \(its right-click panel → Animals\) show anyway\./);
+  const note = main.match(/const wildNote = \(\) => \{([\s\S]*?)\n\};/)?.[1] ?? '';
+  assert.match(note, /a region's own animals still do/);
+});
+
 test('the region\'s animals are given their own day, each region by its own flags', () => {
   const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
   const tick = main.slice(main.indexOf('const regionTick = '), main.indexOf('const regionTick = ') + 6000);
