@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.25.13
+
+- **Every light lights the water and floors.** Water and lit floors lit by only a few lights at a time (6 at Full quality, 3 on Light, 2 on Balanced), so on a map with many lights some glowed on the water and others did not. Now every light whose glow reaches the screen lights them, at every quality that shines (Low still turns this off). Lights standing on screen come first, so a big light standing off screen no longer takes the place of one in the water in front of you.
+- **A region's own animals always show.** Animals you give a region (its right-click panel → Animals) now show even when the scene's Outdoor life or your screen's 'Birds, rabbits and fish' is off; only Low quality hides them.
+
 ## 4.25.12
 
 - **Lights on the water hold steady as you pan.** Water and lit floors light by only a few lights at a time (6 at Full quality, fewer below). With more than that on screen, panning kept trading which ones glowed. Now a lit light keeps its place for as long as it is on screen, and the water counts only lights whose glow reaches it, so torches and token lights on dry land no longer take the places of the lights in the water.
