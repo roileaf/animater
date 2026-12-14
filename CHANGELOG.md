@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.25.12
+
+- **Lights on the water hold steady as you pan.** Water and lit floors light by only a few lights at a time (6 at Full quality, fewer below). With more than that on screen, panning kept trading which ones glowed. Now a lit light keeps its place for as long as it is on screen, and the water counts only lights whose glow reaches it, so torches and token lights on dry land no longer take the places of the lights in the water.
+
 ## 4.25.11
 
 - **Door locks keep what you set.** In Wall Configuration, Lock, Lock DC and Successes to pick went back to Automatic after Update Wall: each was drawn twice, once for doors and once for windows, and the save got both. They are now drawn once. A door set up before this may still read Automatic: set its lock again and save. Thanks 00specter00.
