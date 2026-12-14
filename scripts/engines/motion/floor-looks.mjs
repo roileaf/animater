@@ -975,12 +975,49 @@ export function glareAt(box, sky) {
   return [(box?.x ?? 0) + (box?.w ?? 0) / 2 + ((sky?.half?.[0] ?? 0) / up) * reach, (box?.y ?? 0) + (box?.h ?? 0) / 2 + ((sky?.half?.[1] ?? 0) / up) * reach];
 }
 // The lights a floor answers (pure): lit ones near the view, nearest first, as the shader wants them.
-export function floorLights(sources = [], view = null, most = MOST_FLOOR_LIGHTS) {
+// The lights to light by, best first (pure): those whose glow reaches into the view before those that only lie near its
+// middle, then the nearer its middle.
+const nearLights = (sources, view, most) => {
   const cx = view ? view.x + view.w / 2 : 0, cy = view ? view.y + view.h / 2 : 0, room = view ? Math.hypot(view.w, view.h) / 2 : Infinity;
-  const near = sources.filter((s) => s.radius > 0 && Math.hypot(s.x - cx, s.y - cy) < room + s.radius).sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy)).slice(0, Math.min(most, MOST_FLOOR_LIGHTS));
+  const outside = (s) => (view ? Math.max(0, Math.hypot(Math.max(view.x - s.x, 0, s.x - view.x - view.w), Math.max(view.y - s.y, 0, s.y - view.y - view.h)) - s.radius) : 0);
+  return sources.filter((s) => s.radius > 0 && Math.hypot(s.x - cx, s.y - cy) < room + s.radius)
+    .map((s) => ({ s, out: outside(s), mid: Math.hypot(s.x - cx, s.y - cy) })).sort((a, b) => a.out - b.out || a.mid - b.mid)
+    .slice(0, Math.max(0, Math.min(most, MOST_FLOOR_LIGHTS))).map((n) => n.s);
+};
+export function floorLights(sources = [], view = null, most = MOST_FLOOR_LIGHTS) {
+  const near = nearLights(sources, view, most);
   const lights = new Float32Array(MOST_FLOOR_LIGHTS * 4), colors = new Float32Array(MOST_FLOOR_LIGHTS * 3);
   near.forEach((s, i) => { lights.set([s.x, s.y, s.radius, s.strength ?? 1], i * 4); colors.set(s.color ?? [1, 0.82, 0.58], i * 3); });
   return { count: near.length, lights, colors };
+}
+// Lights that come and go as the view pans, faded rather than switched: `pick(sources, view, most)` says which to light by now
+// (as floorLights), `step(seconds)` gives { count, lights, colors } as floorLights does, each picked light eased up to its
+// strength and each dropped one down to nothing over LIGHT_FADE seconds. While they cross, up to twice `most` are lit. The
+// colours are a new array only when which lights are lit, or their order, changes (water keeps a dimmed copy by it).
+export const LIGHT_FADE = 0.6;
+export function createLightFade() {
+  const held = new Map(), lights = new Float32Array(MOST_FLOOR_LIGHTS * 4);
+  let room = MOST_FLOOR_LIGHTS, colors = new Float32Array(MOST_FLOOR_LIGHTS * 3), order = '';
+  return {
+    pick(sources = [], view = null, most = MOST_FLOOR_LIGHTS) {
+      for (const h of held.values()) h.want = false;
+      for (const s of nearLights(sources, view, most)) {
+        const key = `${Math.round(s.x)},${Math.round(s.y)}`, h = held.get(key);
+        if (h) { h.s = s; h.want = true; } else held.set(key, { key, s, want: true, w: 0 });
+      }
+      room = Math.max(0, Math.min(MOST_FLOOR_LIGHTS, Math.round(most) * 2));
+    },
+    step(seconds = 0) {
+      const by = Math.max(0, seconds) / LIGHT_FADE;
+      for (const [key, h] of held) { h.w = Math.min(1, Math.max(0, h.w + (h.want ? by : -by))); if (!h.want && h.w <= 0) held.delete(key); }
+      const lit = [...held.values()].sort((a, b) => (b.want - a.want) || (b.w - a.w)).slice(0, room);
+      const now = lit.map((h) => h.key).join(';');
+      if (now !== order) { order = now; colors = new Float32Array(MOST_FLOOR_LIGHTS * 3); lit.forEach((h, i) => colors.set(h.s.color ?? [1, 0.82, 0.58], i * 3)); }
+      lights.fill(0);
+      lit.forEach((h, i) => { const k = h.w * h.w * (3 - 2 * h.w); lights.set([h.s.x, h.s.y, h.s.radius, (h.s.strength ?? 1) * k], i * 4); });
+      return { count: lit.length, lights, colors };
+    },
+  };
 }
 const SKY_EVERY = 0.5, LIGHTS_EVERY = 0.2, NO_LIGHT = 0.05, PRESS_EVERY = 1 / 30;
 // How the grass answers what walks through it (pure but for its memory). step(tokens { id, x, y, width }, seconds, grid) gives
@@ -1061,6 +1098,7 @@ export function createFloorTextures({ PIXI, root, render, renderer, pixels, grid
   const lent = new Set();
   let lastList = [];
   let clock = 0, skyAt = 0, pressAt = 0, lightsAt = 0, flashing = false, lightsNow = floorLights();
+  const lightFade = createLightFade();
   const presses = createBladePresses();
   const freeTile = (tile) => { if (tile && tile !== PIXI.Texture?.WHITE) { try { tile.destroy(true); } catch { /* gone */ } } };
   // The tiles, the least lately used first: past `mostTiles`, the oldest that no floor here shows and no other layer
@@ -1213,7 +1251,8 @@ export function createFloorTextures({ PIXI, root, render, renderer, pixels, grid
       const sky_ = lookUp ? (weather() ?? {}) : null;
       const light = lookUp ? (struck ? { ...skyForFloors(struck), color: [0.85, 0.9, 1] } : skyForFloors(sky(), sky_.clouds)) : null;
       if (light) lastLight = light;
-      if (clock >= lightsAt) { lightsAt = clock + LIGHTS_EVERY; lightsNow = floorLights(lights(), view(), mostLights); }
+      if (clock >= lightsAt) { lightsAt = clock + LIGHTS_EVERY; lightFade.pick(lights(), view(), mostLights); }
+      lightsNow = lightFade.step(seconds);
       for (const [id, entry] of known) {
         if (light) for (const mesh of [entry.mesh, entry.old]) { if (!mesh) continue; const w = mesh.shader.uniforms; w.uSun = roofed.has(id) ? 0 : light.shine; w.uToSun = light.toSun; w.uSunColor = light.color; const [x, y, width, h] = w.uBox; w.uGlare = glareAt({ x, y, w: width, h }, light); w.uWet = mesh.animaterWets && !roofed.has(id) ? Math.min(1, Math.max(0, Number(sky_.wet) || 0)) : 0; }
         for (const mesh of [entry.mesh, entry.old]) { if (!mesh) continue; const w = mesh.shader.uniforms; shadeWith(w, shadeNow); w.uTime = clock; w.uWind = roofed.has(id) ? 0 : wind; w.uLights = lightsNow.lights; w.uLightColors = lightsNow.colors; w.uLightCount = lightsNow.count; }
@@ -1307,6 +1346,7 @@ export function createFloorTextures({ PIXI, root, render, renderer, pixels, grid
 export function createFloorLooks({ PIXI, root, render, renderer, pixels, grid = () => 100 }) {
   const known = new Map(), roofed = new Set();
   let clock = 0, skyAt = 0, lightsAt = 0, flashing = false, lightsNow = floorLights();
+  const lightFade = createLightFade();
   const free = (texture) => { if (texture && texture !== PIXI.Texture.EMPTY) { try { texture.destroy(true); } catch { /* gone */ } } };
   const dropSheen = (entry) => { if (entry.sheen) { try { entry.sheen.parent?.removeChild(entry.sheen); entry.sheen.destroy(); } catch { /* gone */ } entry.sheen = null; } };
   const dropSprite = (entry) => { dropSheen(entry); if (entry.sprite) { try { entry.sprite.parent?.removeChild(entry.sprite); entry.sprite.destroy(); } catch { /* gone */ } entry.sprite = null; } };
@@ -1399,7 +1439,8 @@ export function createFloorLooks({ PIXI, root, render, renderer, pixels, grid = 
       if (sheens) {
         const struck = flash(), lookUp = clock >= skyAt || !!struck || flashing; flashing = !!struck;
         if (lookUp) { skyAt = clock + SKY_EVERY; light = struck ? { ...skyForFloors(struck), color: [0.85, 0.9, 1] } : skyForFloors(sky(), weather()?.clouds); }
-        if (clock >= lightsAt) { lightsAt = clock + LIGHTS_EVERY; lightsNow = floorLights(lights(), view(), mostLights); }
+        if (clock >= lightsAt) { lightsAt = clock + LIGHTS_EVERY; lightFade.pick(lights(), view(), mostLights); }
+        lightsNow = lightFade.step(seconds);
       }
       for (const [id, entry] of known) {
         if (entry.pending) start(entry, entry.spec, entry.pending.animate);

@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { floorLights, createLightFade, LIGHT_FADE } from '../../../scripts/engines/motion/floor-looks.mjs';
+
+// Roi: "whats up with the light changing when i pan the canvas??" Water and lit floors take only the few lights nearest the
+// middle of the screen; panning swapped which, and a light's glow on the water went out or came on at once.
+
+const strengthOf = (got, x) => { for (let i = 0; i < got.count; i++) if (got.lights[i * 4] === x) return got.lights[i * 4 + 3]; return 0; };
+
+test('lights whose glow reaches the view come before ones nearer its middle that do not', () => {
+  const view = { x: 0, y: 0, w: 1000, h: 200 }; // the middle is 500, 100
+  const off = { x: 500, y: 400, radius: 100 }, inView = { x: 990, y: 100, radius: 100 };
+  const got = floorLights([off, inView], view, 1);
+  assert.equal(got.count, 1);
+  assert.equal(got.lights[0], 990, 'the one in view, though further from the middle');
+});
+
+test('a light picked fades in, and one dropped fades out while the new one fades in', () => {
+  const fade = createLightFade(), view = { x: 0, y: 0, w: 1000, h: 1000 };
+  const a = { x: 100, y: 500, radius: 300, strength: 1 }, b = { x: 900, y: 500, radius: 300, strength: 0.5 };
+  fade.pick([a, b], { ...view, x: -400 }, 1); // a is nearer the middle
+  assert.equal(strengthOf(fade.step(0), 100), 0, 'starts dark');
+  const part = strengthOf(fade.step(LIGHT_FADE / 2), 100);
+  assert.ok(part > 0.2 && part < 0.8, `halfway: ${part}`);
+  assert.equal(strengthOf(fade.step(LIGHT_FADE), 100), 1, 'then whole');
+  fade.pick([a, b], { ...view, x: 400 }, 1); // panned: now b
+  const mid = fade.step(LIGHT_FADE / 2);
+  assert.equal(mid.count, 2, 'both while one goes and the other comes');
+  assert.ok(strengthOf(mid, 100) > 0 && strengthOf(mid, 100) < 1);
+  assert.ok(strengthOf(mid, 900) > 0 && strengthOf(mid, 900) < 0.5, 'its own strength, scaled');
+  const after = fade.step(LIGHT_FADE);
+  assert.equal(after.count, 1);
+  assert.equal(strengthOf(after, 900), 0.5);
+});
+
+test('the fade never takes more than twice the lights asked for, and none when none are asked', () => {
+  const fade = createLightFade(), view = { x: 0, y: 0, w: 1000, h: 1000 };
+  const row = (y) => Array.from({ length: 6 }, (_, i) => ({ x: 100 + i * 150, y, radius: 300 }));
+  fade.pick(row(100), view, 2); fade.step(LIGHT_FADE);
+  fade.pick(row(900), { ...view, y: 800 }, 2);
+  assert.ok(fade.step(0.01).count <= 4);
+  fade.pick(row(100), view, 0);
+  assert.equal(fade.step(LIGHT_FADE * 2).count, 0);
+});
+
+test('a light\'s colour stays with it as others come and go', () => {
+  const fade = createLightFade(), view = { x: 0, y: 0, w: 1000, h: 1000 };
+  const red = { x: 400, y: 500, radius: 300, color: [1, 0, 0] }, blue = { x: 600, y: 500, radius: 300, color: [0, 0, 1] };
+  fade.pick([red, blue], view, 2); fade.step(LIGHT_FADE);
+  fade.pick([blue], view, 2); const got = fade.step(LIGHT_FADE / 2);
+  for (let i = 0; i < got.count; i++) assert.deepEqual([...got.colors.slice(i * 3, i * 3 + 3)], got.lights[i * 4] === 400 ? [1, 0, 0] : [0, 0, 1]);
+});
+
+test('water and the floors' + "'" + ' looks both light through the fade', () => {
+  const src = (p) => readFileSync(new URL(`../../../scripts/engines/motion/${p}`, import.meta.url), 'utf8');
+  for (const file of ['water-engine.mjs', 'floor-looks.mjs']) {
+    const s = src(file);
+    assert.match(s, /\.pick\((?:sources|lights)\(\), (?:seen|view\(\)), mostLights\)/, file);
+    assert.match(s, /= \w+\.step\(seconds\)/, file);
+  }
+});

@@ -3,7 +3,7 @@
 // and the shadows, the creatures and the darkness all fall on it as on the map. One quad a region, drawn only while it is in view.
 
 import { OVER_SHADOWS as OVER_SHADOW_CODES } from './region-steps.mjs';
-import { floorLights, glareAt, SHORE_LINE, skyForFloors, SUN_REACH, sunUniforms } from './floor-looks.mjs';
+import { createLightFade, floorLights, glareAt, SHORE_LINE, skyForFloors, SUN_REACH, sunUniforms } from './floor-looks.mjs';
 import { FRAME, ROCK_REACH, outlinedApart, rockKey, rockNear, rockRun, rockShapes, rocksBreak, smoothOutline, softEdge } from './river-rocks.mjs';
 // How long the rock foam's clock runs before it goes round, in seconds (see rockFoamFlow).
 const ROCK_LOOP = 600;
@@ -1104,7 +1104,7 @@ export const swellLength = (wind) => 0.6+ 1.7 * Math.min(1, Math.max(0, Number(w
 export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => true }) {
   let shaderWaiting = false;
   const known = new Map(), fishes = new Float32Array(MOST_FISH * 4), swings = new Float32Array(MOST_FISH), rings = new Float32Array(MOST_RINGS * 4).fill(-99), ringKeeps = new Array(MOST_RINGS).fill(false);
-  let sheet = null, clock = 0, skyAt = 0, lightsAt = 0, nextRing = 0, flashing = false, lights = floorLights(), floorNow = null, qualityNow = 'full';
+  let sheet = null, clock = 0, skyAt = 0, lightsAt = 0, nextRing = 0, flashing = false, lights = floorLights(), floorNow = null, lightFade = createLightFade(), qualityNow = 'full';
   let cells = null;
   // A scene with no map picture still has water: deep water's own colour under the waves.
   let plainWater = null;
@@ -1186,7 +1186,8 @@ export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => 
       const struck = flash(), lookUp = clock >= skyAt || !!struck || flashing; flashing = !!struck;
       if (lookUp) skyAt = clock + SKY_EVERY;
       const seen = view(), sky_ = lookUp ? (weather() ?? {}) : null, light = lookUp ? (struck ? { ...skyForFloors(struck), color: [0.85, 0.9, 1] } : skyForFloors(sky(), sky_.clouds)) : null;
-      if (clock >= lightsAt) { lightsAt = clock + LIGHTS_EVERY; lights = floorLights(sources(), seen, mostLights); }
+      if (clock >= lightsAt) { lightsAt = clock + LIGHTS_EVERY; lightFade.pick(sources(), seen, mostLights); }
+      lights = lightFade.step(seconds);
       const dir = [Math.cos(angle), Math.sin(angle)];
       for (const entry of known.values()) {
         const { box } = entry;
