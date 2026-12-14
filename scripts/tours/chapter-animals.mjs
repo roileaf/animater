@@ -115,7 +115,7 @@ const plain = (v) => (v === undefined || v === null || v === "" || v === false |
 const SIZES = Object.freeze(["deerSize", "foxesSize", "animalScale", "birdHeight", "animalPace"]);
 async function sceneLife(ctx, { underground }) {
   const own = ctx.scene?.flags?.[ID] ?? {};
-  const want = { floor: "grass", outdoorLife: "on", underground, placedAnimals: [], ...animalPreset(""), ...Object.fromEntries(SIZES.map((k) => [k, null])) };
+  const want = { floor: "grass", outdoorLife: "on", caveLife: underground ? "on" : null, underground, placedAnimals: [], ...animalPreset(""), ...Object.fromEntries(SIZES.map((k) => [k, null])) };
   const change = Object.fromEntries(Object.entries(want).filter(([k, v]) => plain(own[k]) !== plain(v)).map(([k, v]) => [`flags.${ID}.${k}`, v]));
   if (Object.keys(change).length) await safe("the scene's own life", () => ctx.scene.update(change));
 }

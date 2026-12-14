@@ -323,7 +323,7 @@ import { burstCall, burstAfter, burstOver, burstFeel, BURST_FADE_S } from "./eng
 import { forecastWeather, forecastDays, forecastEdited, forecastKey, climateWeathers, BLOCK_HOURS } from "./engines/motion/weather-forecast.mjs";
 import { stormDarkAsked, stormDarkStep, stormDarkTarget } from "./engines/motion/storm-darkness.mjs";
 import { createSoftShadows, highShadowLook } from "./engines/motion/soft-shadow.mjs";
-import { ANIMAL_KEYS, animalsPanel, birdBodyOf, birdHeightOf, placedChanges, withPlaced, placedList, withOrder, withoutId } from "./ui/animals-panel.mjs";
+import { ANIMAL_KEYS, animalsPanel, birdBodyOf, caveLifeOn, birdHeightOf, placedChanges, withPlaced, placedList, withOrder, withoutId } from "./ui/animals-panel.mjs";
 import { openAnimalHud } from "./ui/animal-hud.mjs";
 import { CLOSING_WINDOWS, WINDOW_ICON_NEAR, applyWindowEdge, closesWindow, drawWindowIcon, mayUseWindow, nextWindowState, windowClick, windowIconAlpha, windowInReach, windowLockState } from "./engines/motion/window-state.mjs";
 import { SEEP_RINGS, airOpenings, seepReach, seepStep } from "./engines/motion/air-seep.mjs";
@@ -2740,6 +2740,8 @@ const weatherReaches = (key) => bothSettingsOn(key) && !weatherOffHere() && (!un
 let outdoorLifePreview = false; // "Choose your immersion" showing it on a scene that has it off, on this screen only.
 // The animals as this level has them, over its scene's.
 const animalFlagsNow = () => overLevel(canvas?.scene?.flags?.[ID], canvas?.level?.flags?.[ID], ANIMAL_KEYS);
+// Cave life likewise (Animals panel → Cave life on this scene): an underground scene's own rats, bats, moths and crawlers.
+const caveLifeHere = () => caveLifeOn(animalFlagsNow());
 const outdoorLifeHere = () => outdoorLifePreview || animalFlagsNow().outdoorLife === "on", wildHere = () => outdoorOn("wildlife") && outdoorLifeHere();
 const canopyOn = () => outdoorOn("canopyLight");
 const roofLightOn = () => outdoorOn("roofLight");
@@ -7368,11 +7370,11 @@ const tickUnderLife = (seconds) => {
     // The scene says how often (Scene configuration → Animater: eyes in the dark).
     const eyeRate = String(canvas.scene?.flags?.[ID]?.eyes ?? "");
     const dark = deep && bothSettingsOn("caveEyes") && eyeRate !== "never" ? underSpots.filter((p) => near(p, -grid) && !keptOut("eyes", p)) : [];
-    const many = sceneCreatures();
+    const many = sceneCreatures(), cave = caveLifeHere();
     underLook = {
       eyes: dark.length ? dark : null, eyeRate, mothCount: 3 * many.moths, crawlCount: 4 * many.crawlers, mothSize: many.mothsSize, crawlSize: many.crawlersSize,
-      moths: bothSettingsOn("caveMoths") && many.moths > 0 ? lampLights.filter((l) => (l.moths ?? (deep && l.fire)) && near(l, grid * 2) && !keptOut("moths", l)).sort((a, b) => Math.hypot(a.x - view.x - view.w / 2, a.y - view.y - view.h / 2) - Math.hypot(b.x - view.x - view.w / 2, b.y - view.y - view.h / 2)) : null,
-      crawl: deep && bothSettingsOn("caveMoths") && many.crawlers > 0 ? underCrawl.filter((c) => near(c.a, grid * 2) && !keptOut("crawlers", { x: (c.a.x + c.b.x) / 2, y: (c.a.y + c.b.y) / 2 })).slice(0, 40) : null,
+      moths: bothSettingsOn("caveMoths") && many.moths > 0 ? lampLights.filter((l) => (l.moths ?? (deep && cave && l.fire)) && near(l, grid * 2) && !keptOut("moths", l)).sort((a, b) => Math.hypot(a.x - view.x - view.w / 2, a.y - view.y - view.h / 2) - Math.hypot(b.x - view.x - view.w / 2, b.y - view.y - view.h / 2)) : null,
+      crawl: deep && cave && bothSettingsOn("caveMoths") && many.crawlers > 0 ? underCrawl.filter((c) => near(c.a, grid * 2) && !keptOut("crawlers", { x: (c.a.x + c.b.x) / 2, y: (c.a.y + c.b.y) / 2 })).slice(0, 40) : null,
     };
     if (underLook.moths && !underLook.moths.length) underLook.moths = null;
     if (underLook.crawl && !underLook.crawl.length) underLook.crawl = null;
@@ -8322,7 +8324,7 @@ const rebuildLife = () => {
     readKeepOut();
     readRivers();
     const grid = canvas.grid.size, b = canvas.dimensions.sceneRect, many = sceneCreatures();
-    const wanted = verminOn() && underCeiling({ x: b.x + b.width / 2, y: b.y + b.height / 2 }) && undergroundScene();
+    const wanted = verminOn() && caveLifeHere() && underCeiling({ x: b.x + b.width / 2, y: b.y + b.height / 2 }) && undergroundScene();
     const key = JSON.stringify([canvas.scene?.id, canvas.level?.id, wanted, kinds(many, "rats", "bats"), keepOut.rats ?? [], keepOut.bats ?? [], lampLightsKey]), changed = key !== verminKey;
     if (changed) { verminKey = key; vermin.clear(); critterCalls.settle(); for (const p of placedList(animalFlagsNow().placedAnimals)) if (PLACED_IN.dark.includes(p.kind)) placedShown.delete(p.id); }
     if (changed && wanted) {
@@ -16467,7 +16469,7 @@ Hooks.once("init", () => {
   };
   skyPair("drafts", "draftsLocal", "Drafts", "In an underground scene (or one with a region marked as open to the outside), the air flows through every open door toward the way out: dust streams with it, sparks are carried along, smoke drains out. Opening a door sends a gust that settles into a steady draft; a sealed room's air stands still.");
   skyPair("roomSmoke", "roomSmokeLocal", "Smoke in the air", "In an underground scene, the fires' smoke gathers in their rooms in slow rolling layers, lit by the fires, never through a wall or a shut door, and streams out through the open doors along the draft toward the way out.");
-  skyPair("vermin", "verminLocal", "Rats and bats", "In an underground scene (Scene configuration → Animater: underground, or cave or hall acoustics), rats scurry along the walls, keeping out of the light and scattering from anyone who comes close, and a few bats flit high overhead. A few walls are gnawed through: a rat that has been in one room a while slips into a hole and comes up out of another, somewhere else on the map.");
+  skyPair("vermin", "verminLocal", "Rats and bats", "In an underground scene (Scene configuration → Animater: underground, or cave or hall acoustics) whose Cave life is turned on (Animals panel, off until you turn it on), rats scurry along the walls, keeping out of the light and scattering from anyone who comes close, and a few bats flit high overhead. A few walls are gnawed through: a rat that has been in one room a while slips into a hole and comes up out of another, somewhere else on the map.");
   skyPair("paintedWalls", "paintedWallsLocal", "Painted walls", "Animater paints the walls you give a material — in a wall's own configuration, or by laying them with the Map painting bar's Walls tab — as dressed stone, fieldstone, brick, timber, palisade, adobe, hewn or living rock — in the same hand as its decorations, with moss along the foot the light misses, snow on the side it comes from, soot, and the tops beginning to go once they are old enough. Walls that meet are painted as one run, so a corner has no seam, and a doorway is the gap the stone leaves. Walls without a material stay as Foundry draws them.", "");
   skyPair("drips", "dripsLocal", "Dripping water", "Where a region is marked as dripping (the region's right-click panel → Drips), water drips into dark, glistening puddles, each drop sending out a ring.");
   skyPair("torchDraft", "torchDraftLocal", "Flames in the draft", "Where the air moves (\"Drafts\"), the flames of fire lights lean with it and flicker harder; when a door opens on their way out they gutter for a few seconds, then settle.");

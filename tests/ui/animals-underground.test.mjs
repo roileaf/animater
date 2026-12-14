@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { undergroundWhy } from '../../scripts/core/underground.mjs';
 import { creatureAmount } from '../../scripts/engines/motion/vermin.mjs';
-import { animalsPanelHtml, darkLife } from '../../scripts/ui/animals-panel.mjs';
+import { animalsPanelHtml, caveLifeOn, ANIMAL_KEYS } from '../../scripts/ui/animals-panel.mjs';
 
 // Launder: the guide shows an Off for a scene's animals, and on an underground scene the panel had none and never said why.
 
@@ -22,11 +22,20 @@ test('why a place is underground', () => {
   assert.equal(undergroundWhy(undefined, undefined), '');
 });
 
-test('the cave animals go off and come back', () => {
-  assert.deepEqual(darkLife({ rats: '5' }, 'off'), { rats: '0', bats: '0', moths: '0', crawlers: '0' });
-  assert.deepEqual(darkLife({ rats: '0', bats: '0', moths: '0', crawlers: '0' }, ''), { rats: '', bats: '', moths: '', crawlers: '' });
-  assert.equal(darkLife({ rats: '5', bats: '0' }, ''), null, 'on already: the numbers set are left alone');
-  assert.equal(darkLife({ rats: 0, bats: 'none', moths: '0', crawlers: '0' }, 'off'), null, 'off already, an old None included');
+test('cave life is off until the GM turns it on for the scene', () => {
+  assert.equal(caveLifeOn({}), false, 'a new underground scene has none');
+  assert.equal(caveLifeOn(undefined), false);
+  assert.equal(caveLifeOn({ rats: '5' }), false, 'numbers alone do not turn it on');
+  assert.equal(caveLifeOn({ caveLife: 'on' }), true);
+  assert.ok(ANIMAL_KEYS.includes('caveLife'), 'a level can have its own');
+});
+
+test('only the automatic cave life waits for the switch; placed animals and lights set to moths do not', () => {
+  const main = readFileSync(new URL('../../scripts/main.mjs', import.meta.url), 'utf8');
+  assert.match(main, /const wanted = verminOn\(\) && caveLifeHere\(\) && /);
+  assert.match(main, /l\.moths \?\? \(deep && cave && l\.fire\)/);
+  assert.match(main, /crawl: deep && cave && /);
+  assert.match(main, /PLACED_IN\.dark\.includes\(p\?\.kind\) \? verminOn\(\)/, 'placed rats and bats still need only the setting');
 });
 
 test('an underground panel says why it has no outdoor animals, and has an Off of its own', () => {
@@ -36,9 +45,9 @@ test('an underground panel says why it has no outdoor animals, and has an Off of
   assert.match(html({}, 'cave'), /Acoustics is set to Cave or dungeon/);
   assert.match(html({}, 'hall'), /Acoustics is set to Hall or temple/);
   assert.match(html({}, 'level'), /this level is set to Underground/);
-  assert.ok(html({}).includes('class="is-active" data-action="setDarkLife" data-value="on"'));
-  assert.ok(html({ rats: '0', bats: '0', moths: '0', crawlers: '0' }).includes('class="is-active" data-action="setDarkLife" data-value="off"'));
-  assert.ok(!animalsPanelHtml({ flags: {} }).includes('setDarkLife'), 'outdoors keeps its own switch');
+  assert.ok(html({}).includes('class="is-active" data-action="setCaveLife" data-value=""'), 'off at first');
+  assert.ok(html({ caveLife: 'on' }).includes('class="is-active" data-action="setCaveLife" data-value="on"'));
+  assert.ok(!animalsPanelHtml({ flags: {} }).includes('setCaveLife'), 'outdoors keeps its own switch');
   const main = readFileSync(new URL('../../scripts/main.mjs', import.meta.url), 'utf8');
   assert.match(main, /undergroundBy: \(\) => undergroundWhy\(canvas\?\.scene\?\.flags\?\.\[ID\], canvas\?\.level\?\.flags\?\.\[ID\]\)/);
 });

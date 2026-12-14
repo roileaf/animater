@@ -105,10 +105,11 @@ const unset = (key) => {
   const Gone = globalThis.foundry?.data?.operators?.ForcedDeletion;
   return Gone ? { [`flags.${ID}.${key}`]: new Gone() } : { [`flags.${ID}.-=${key}`]: null };
 };
-// The practice scene underground, with no global light and no eyes setting of its own (the eyes demo sets it).
+// The practice scene underground, its Cave life on (the moths and crawlers), with no global light and no eyes setting of its own (the eyes demo sets it).
 async function underground(ctx) {
   const own = ctx.scene?.flags?.[ID] ?? {}, change = {};
   if (own.underground !== true) change[`flags.${ID}.underground`] = true;
+  if (own.caveLife !== "on") change[`flags.${ID}.caveLife`] = "on";
   if (ctx.scene?.environment?.globalLight?.enabled !== false) change["environment.globalLight.enabled"] = false;
   if (own.eyes !== undefined) Object.assign(change, unset("eyes"));
   if (Object.keys(change).length) await ctx.scene.update(change);
