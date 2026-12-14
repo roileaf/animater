@@ -1112,6 +1112,9 @@ export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => 
   const cellsOf = () => { if (!cells || cells.baseTexture?.destroyed) cells = textureOf(PIXI, foamCells(512, 26), 512, 512, { wrapMode: PIXI.WRAP_MODES.REPEAT, mipmap: PIXI.MIPMAP_MODES.ON }); return cells; };
   const sheetOf = () => { if (!sheet || sheet.baseTexture?.destroyed) sheet = textureOf(PIXI, waveSheet(512), 512, 512, { wrapMode: PIXI.WRAP_MODES.REPEAT, mipmap: PIXI.MIPMAP_MODES.ON }); return sheet; };
   const drop = (entry) => { try { entry.mesh.parent?.removeChild(entry.mesh); entry.mesh.destroy(); entry.mask.destroy(true); entry.flow.destroy(true); entry.over?.destroy(true); entry.hull?.destroy(true); entry.rock?.destroy(true); entry.stream?.destroy(true); } catch { /* gone with the canvas */ } };
+  // A light counts for the water only where its glow reaches one of the waters (its box): one on dry land would take a place
+  // that a light in the water needs.
+  const reachesWater = (s) => { for (const { box } of known.values()) if (s.x + s.radius > box.x && s.x - s.radius < box.x + box.w && s.y + s.radius > box.y && s.y - s.radius < box.y + box.h) return true; return false; };
   const make = (spec) => {
     const size = grid() || 100, box = boxOf(spec.areas), motion = WATER_MOTION[spec.kind] ?? WATER_MOTION.still, overs = spec.over ?? [];
     // (What stands over it only hides it, sharply: the water, its waves and its shores run on beneath as if nothing were there.)
@@ -1186,7 +1189,7 @@ export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => 
       const struck = flash(), lookUp = clock >= skyAt || !!struck || flashing; flashing = !!struck;
       if (lookUp) skyAt = clock + SKY_EVERY;
       const seen = view(), sky_ = lookUp ? (weather() ?? {}) : null, light = lookUp ? (struck ? { ...skyForFloors(struck), color: [0.85, 0.9, 1] } : skyForFloors(sky(), sky_.clouds)) : null;
-      if (clock >= lightsAt) { lightsAt = clock + LIGHTS_EVERY; lightFade.pick(sources(), seen, mostLights); }
+      if (clock >= lightsAt) { lightsAt = clock + LIGHTS_EVERY; lightFade.pick(sources().filter(reachesWater), seen, mostLights); }
       lights = lightFade.step(seconds);
       const dir = [Math.cos(angle), Math.sin(angle)];
       for (const entry of known.values()) {

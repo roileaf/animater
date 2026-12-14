@@ -24,7 +24,7 @@ test('a light picked fades in, and one dropped fades out while the new one fades
   const part = strengthOf(fade.step(LIGHT_FADE / 2), 100);
   assert.ok(part > 0.2 && part < 0.8, `halfway: ${part}`);
   assert.equal(strengthOf(fade.step(LIGHT_FADE), 100), 1, 'then whole');
-  fade.pick([a, b], { ...view, x: 400 }, 1); // panned: now b
+  fade.pick([a, b], { ...view, x: 800 }, 1); // panned well past a: now b
   const mid = fade.step(LIGHT_FADE / 2);
   assert.equal(mid.count, 2, 'both while one goes and the other comes');
   assert.ok(strengthOf(mid, 100) > 0 && strengthOf(mid, 100) < 1);
@@ -32,6 +32,25 @@ test('a light picked fades in, and one dropped fades out while the new one fades
   const after = fade.step(LIGHT_FADE);
   assert.equal(after.count, 1);
   assert.equal(strengthOf(after, 900), 0.5);
+});
+
+// Roi: "lights still show weird when panning". With more lights on screen than it can take, the nearest the middle won, so
+// panning kept trading them. One that is lit keeps its place while its glow still reaches the view.
+test('a lit light keeps its place while it is still on screen, though another is now nearer the middle', () => {
+  const fade = createLightFade(), view = { x: 0, y: 0, w: 1000, h: 1000 };
+  const a = { x: 300, y: 500, radius: 200 }, b = { x: 700, y: 500, radius: 200 };
+  fade.pick([a, b], { ...view, x: -200 }, 1); fade.step(LIGHT_FADE); // a nearer the middle (300)
+  fade.pick([a, b], { ...view, x: 200 }, 1); // the middle is now 700, on b; a is still in view
+  const got = fade.step(LIGHT_FADE);
+  assert.equal(got.count, 1);
+  assert.equal(got.lights[0], 300, 'a stays');
+  fade.pick([a, b], { ...view, x: 900 }, 1); // a is gone from the view
+  assert.equal(fade.step(LIGHT_FADE * 2).lights[0], 700);
+});
+
+test('water counts only the lights whose glow reaches it', () => {
+  const src = readFileSync(new URL('../../../scripts/engines/motion/water-engine.mjs', import.meta.url), 'utf8');
+  assert.match(src, /lightFade\.pick\(sources\(\)\.filter\(reachesWater\), seen, mostLights\)/);
 });
 
 test('the fade never takes more than twice the lights asked for, and none when none are asked', () => {
@@ -56,7 +75,7 @@ test('water and the floors' + "'" + ' looks both light through the fade', () => 
   const src = (p) => readFileSync(new URL(`../../../scripts/engines/motion/${p}`, import.meta.url), 'utf8');
   for (const file of ['water-engine.mjs', 'floor-looks.mjs']) {
     const s = src(file);
-    assert.match(s, /\.pick\((?:sources|lights)\(\), (?:seen|view\(\)), mostLights\)/, file);
+    assert.match(s, /\.pick\((?:sources\(\)\.filter\(reachesWater\)|lights\(\)), (?:seen|view\(\)), mostLights\)/, file);
     assert.match(s, /= \w+\.step\(seconds\)/, file);
   }
 });

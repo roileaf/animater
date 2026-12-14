@@ -976,12 +976,14 @@ export function glareAt(box, sky) {
 }
 // The lights a floor answers (pure): lit ones near the view, nearest first, as the shader wants them.
 // The lights to light by, best first (pure): those whose glow reaches into the view before those that only lie near its
-// middle, then the nearer its middle.
-const nearLights = (sources, view, most) => {
+// middle, then those in `keep` (lit already: a lit light keeps its place while it is on screen, so panning does not trade
+// one lit light for another), then the nearer its middle.
+const lightKey = (s) => `${Math.round(s.x)},${Math.round(s.y)}`;
+const nearLights = (sources, view, most, keep = null) => {
   const cx = view ? view.x + view.w / 2 : 0, cy = view ? view.y + view.h / 2 : 0, room = view ? Math.hypot(view.w, view.h) / 2 : Infinity;
   const outside = (s) => (view ? Math.max(0, Math.hypot(Math.max(view.x - s.x, 0, s.x - view.x - view.w), Math.max(view.y - s.y, 0, s.y - view.y - view.h)) - s.radius) : 0);
   return sources.filter((s) => s.radius > 0 && Math.hypot(s.x - cx, s.y - cy) < room + s.radius)
-    .map((s) => ({ s, out: outside(s), mid: Math.hypot(s.x - cx, s.y - cy) })).sort((a, b) => a.out - b.out || a.mid - b.mid)
+    .map((s) => ({ s, out: outside(s), kept: keep?.has(lightKey(s)) ? 1 : 0, mid: Math.hypot(s.x - cx, s.y - cy) })).sort((a, b) => a.out - b.out || b.kept - a.kept || a.mid - b.mid)
     .slice(0, Math.max(0, Math.min(most, MOST_FLOOR_LIGHTS))).map((n) => n.s);
 };
 export function floorLights(sources = [], view = null, most = MOST_FLOOR_LIGHTS) {
@@ -1000,9 +1002,10 @@ export function createLightFade() {
   let room = MOST_FLOOR_LIGHTS, colors = new Float32Array(MOST_FLOOR_LIGHTS * 3), order = '';
   return {
     pick(sources = [], view = null, most = MOST_FLOOR_LIGHTS) {
+      const lit = new Set([...held.values()].filter((h) => h.want).map((h) => h.key));
       for (const h of held.values()) h.want = false;
-      for (const s of nearLights(sources, view, most)) {
-        const key = `${Math.round(s.x)},${Math.round(s.y)}`, h = held.get(key);
+      for (const s of nearLights(sources, view, most, lit)) {
+        const key = lightKey(s), h = held.get(key);
         if (h) { h.s = s; h.want = true; } else held.set(key, { key, s, want: true, w: 0 });
       }
       room = Math.max(0, Math.min(MOST_FLOOR_LIGHTS, Math.round(most) * 2));
