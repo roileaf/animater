@@ -6871,9 +6871,10 @@ const replacePlaced = (layer) => { if (!canvas?.ready) return; for (const p of p
 const forgetPlaced = () => { for (const id of placedShown) for (const layer of placedLayers()) layer.removeAdded(id); placedShown.clear(); };
 const syncPlacedAnimals = () => {
   if (!canvas?.ready) return;
-  // Put down by hand (or ordered from the animal HUD, a region's own animal among them), they are there whenever this
-  // screen has Animals in the wild on, as a region's animals are: the scene's Outdoor life is for the ones that come of themselves.
-  const raw = (animalFlagsNow().placedAnimals ?? []).filter((p) => (PLACED_IN.dark.includes(p?.kind) ? verminOn() : bothSettingsOn("wildlife")));
+  // Put down by hand (or ordered from the animal HUD, a region's own animal among them), they are there whatever the
+  // wildlife switches say, as a region's own animals are (regionAnimalsDrawn): only Low quality hides them. The scene's
+  // Outdoor life and each screen's animal switches are for the ones that come of themselves.
+  const raw = regionAnimalsDrawn() ? animalFlagsNow().placedAnimals ?? [] : [];
   if (canvas.grid?.size) vermin.sized(canvas.grid.size);
   placedGround = !wildHere() && placedList(raw).some((p) => !PLACED_IN.dark.includes(p.kind)) ? wildGround(canvas.grid.size, canvas.dimensions.sceneRect) : null;
   const { add, remove } = placedChanges(placedShown, raw);
@@ -7012,7 +7013,7 @@ Hooks.on("canvasTearDown", () => { closeAnimalHud(); });
 const wildNote = () => {
   if (undergroundScene()) return "";
   let quality = 2;
-  try { if (hotSetting("wildlifeLocal") === false) return "Birds, rabbits and fish is off for your screen in the Animater settings, so none of the scene's own will show; a region's own animals still do."; quality = qualityRank(localQuality()); } catch { return ""; }
+  try { if (hotSetting("wildlifeLocal") === false) return "Birds, rabbits and fish is off for your screen in the Animater settings, so none of the scene's own will show; a region's own animals and ones put down by hand still do."; quality = qualityRank(localQuality()); } catch { return ""; }
   if (quality < 2) return "Your Animater quality is Low or Off, so no animals show on this screen. Balanced or higher shows them.";
   if (!outdoorLifeHere() || !wildOpen || wildOpen.spots.length || wildOpen.waters.length) return "";
   const floor = sceneFloorNow();
@@ -16637,7 +16638,7 @@ Hooks.once("init", () => {
   registerSetting("lightReactionsLocal", { name: "Lights react to creatures on my screen", hint: "Turn off to never see a light react to a creature on this screen (the world setting decides for everyone).", scope: "client", config: true, type: Boolean, default: true });
   skyPair("caveWebs", "caveWebsLocal", "Cobwebs", "Where a region is marked as cobwebs (the region's right-click panel → Cave, or Air → Room dressing for any other region), dusty, torn webs hang in the corners of its walls and stir in the draft; now and then a spider lowers itself on a thread and climbs back.");
   skyPair("caveEyes", "caveEyesLocal", "Eyes in the dark", "In an underground scene, now and then a pair of eyes glints back from the dark at the edge of the view, blinks, and is gone when a light or a creature comes near.");
-  screenOnly("wildlifeLocal", "Birds, rabbits and fish", "Hawks, crows, songbirds, rabbits, fish, ducks, herons, gulls, frogs, deer, foxes, butterflies and dragonflies, and at night an owl and bats. Only on scenes with Outdoor life on, out of doors on grass, dirt, sand, mud or snow, and in water. Each scene sets how many in its Animals panel, and regions can keep them out. A region's own animals (its right-click panel → Animals) show anyway.");
+  screenOnly("wildlifeLocal", "Birds, rabbits and fish", "Hawks, crows, songbirds, rabbits, fish, ducks, herons, gulls, frogs, deer, foxes, butterflies and dragonflies, and at night an owl and bats. Only on scenes with Outdoor life on, out of doors on grass, dirt, sand, mud or snow, and in water. Each scene sets how many in its Animals panel, and regions can keep them out. A region's own animals (its right-click panel → Animals) and animals put down by hand show anyway.");
   skyPair("wildlifeSounds", "wildlifeSoundsLocal", "Wildlife sounds", "The hawk's cry, crows passing, songbirds chirping and their wings as they burst up, a rabbit's thump when it bolts, a fish's splash as it darts, ducks quacking, gulls crying, frogs croaking and plopping in, a fox's bark, dragonflies, and by night an owl and a constant bed of crickets. A few at a time, only near enough to be heard. With Birds, rabbits and fish on.", "");
   registerSetting("thunderPanning", { name: "Thunder from the side it struck", hint: "Thunder plays to the left or right of your selected token, or of the middle of your view with none selected, as it struck. Off: in both ears alike. Either way, how far off it struck says how loud it is.", scope: "client", config: true, type: Boolean, default: true });
   skyPair("weatherSounds", "weatherSoundsLocal", "Weather sounds", "Rain, wind and hail you can hear, growing and fading with the weather and the scene's wind and muffled under a roof, and thunder after each lightning flash. Calendaria's own weather sound stands down on this screen for the weathers sounded here; its fantasy weathers keep theirs.", "");

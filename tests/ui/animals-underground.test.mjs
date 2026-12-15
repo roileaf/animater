@@ -35,7 +35,7 @@ test('only the automatic cave life waits for the switch; placed animals and ligh
   assert.match(main, /const wanted = verminOn\(\) && caveLifeHere\(\) && /);
   assert.match(main, /l\.moths \?\? \(deep && cave && l\.fire\)/);
   assert.match(main, /crawl: deep && cave && /);
-  assert.match(main, /PLACED_IN\.dark\.includes\(p\?\.kind\) \? verminOn\(\)/, 'placed rats and bats still need only the setting');
+  assert.match(main, /const raw = regionAnimalsDrawn\(\) \? animalFlagsNow\(\)\.placedAnimals \?\? \[\] : \[\];/, 'placed rats and bats wait for no switch, as every placed animal');
 });
 
 test('an underground panel says why it has no outdoor animals, and has an Off of its own', () => {

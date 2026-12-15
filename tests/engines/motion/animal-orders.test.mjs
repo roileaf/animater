@@ -133,9 +133,9 @@ test('main: GM-only right-click on an animal opens its HUD; orders saved on the 
   assert.match(main, /globalThis\.window\?\.addEventListener\?\.\("pointerdown", \(e\) => \{\s*if \(!game\.user\?\.isGM \|\| !canvas\?\.ready \|\| e\.target !== canvas\.app\?\.view \|\| animalAim \|\| animalPick\) return;/);
   assert.match(main, /const placedLayers = \(\) => \[wildlife, fieldLife, pondLife, townLife, sceneFarm, vermin\];/);
   // Found on a GM's server: a region's gull told to circle vanished, the scene's Outdoor life being off. Animals put down by
-  // hand show with Animals in the wild on, as a region's do, with ground of their own when the scene has none worked out.
-  // The rats and bats go by their own setting, not Animals in the wild: they are the dark places' own.
-  assert.match(main, /const raw = \(animalFlagsNow\(\)\.placedAnimals \?\? \[\]\)\.filter\(\(p\) => \(PLACED_IN\.dark\.includes\(p\?\.kind\) \? verminOn\(\) : bothSettingsOn\("wildlife"\)\)\);/);
+  // hand show whatever the animal switches say, as a region's do (Roi: "Animals placed by hand should show too, like
+  // regions"), with ground of their own when the scene has none worked out. Only Low quality hides them.
+  assert.match(main, /const raw = regionAnimalsDrawn\(\) \? animalFlagsNow\(\)\.placedAnimals \?\? \[\] : \[\];/);
   assert.match(main, /placedGround = !wildHere\(\) && placedList\(raw\)\.some\(\(p\) => !PLACED_IN\.dark\.includes\(p\.kind\)\) \? wildGround\(/);
   assert.match(main, /const wildOk = \(kind, x, y\) => okOn\(wildOpen \?\? placedGround, kind, x, y\);/);
   // Found on a player's screen: the placed gull twice, one on top of the other, after the pond was put back.

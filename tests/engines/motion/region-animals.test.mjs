@@ -139,9 +139,19 @@ test('a region\'s own animals show whatever the wildlife switches say; only Low 
   assert.match(rebuild, /canvas\?\.ready && regionAnimalsDrawn\(\)/);
   assert.match(main, /const regionAnimalsDrawn = \(\) => \{ try \{ return qualityRank\(localQuality\(\)\) >= 2; \} catch \{ return false; \} \};/, 'Balanced quality or better, as every animal');
   // What the settings and the Animals panel say about the switch agrees.
-  assert.match(main, /screenOnly\("wildlifeLocal", "Birds, rabbits and fish", "[^"]*A region's own animals \(its right-click panel → Animals\) show anyway\./);
+  assert.match(main, /screenOnly\("wildlifeLocal", "Birds, rabbits and fish", "[^"]*A region's own animals \(its right-click panel → Animals\) and animals put down by hand show anyway\./);
   const note = main.match(/const wildNote = \(\) => \{([\s\S]*?)\n\};/)?.[1] ?? '';
-  assert.match(note, /a region's own animals still do/);
+  assert.match(note, /a region's own animals and ones put down by hand still do/);
+});
+
+// Roi: "Animals placed by hand should show too, like regions". Put down from the Animals panel (or ordered from the animal
+// HUD), they are the GM's own choice as a region's are: no wildlife or vermin switch hides them, only Low quality.
+test('animals put down by hand show whatever the wildlife and vermin switches say', () => {
+  const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
+  const sync = main.slice(main.indexOf('const syncPlacedAnimals = '), main.indexOf('Hooks.on("canvasTearDown", () => { placedShown.clear();'));
+  assert.ok(sync.length > 100, 'syncPlacedAnimals is there');
+  assert.match(sync, /const raw = regionAnimalsDrawn\(\) \? animalFlagsNow\(\)\.placedAnimals \?\? \[\] : \[\];/);
+  assert.doesNotMatch(sync, /bothSettingsOn\(|verminOn\(\)|outdoorOn\(/, 'no switch for the animals that come of themselves gates them');
 });
 
 test('the region\'s animals are given their own day, each region by its own flags', () => {
