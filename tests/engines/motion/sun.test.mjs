@@ -110,6 +110,29 @@ test('clouds hide the sun and the moon: fainter under clouds, none under a storm
   assert.ok(sunGlow({ day: 0.74, sunrise: 0.25, sunset: 0.75, sky: 0.35 }).amount < sunGlow({ day: 0.74, sunrise: 0.25, sunset: 0.75 }).amount, 'a greyer dusk');
 });
 
+test('night colour: a deep blue every night, even under a new moon or cloud, that the moon brightens to silver', () => {
+  const at = (day, night, more = {}) => sunGlow({ day, sunrise: 0.25, sunset: 0.75, ...more }, night);
+  assert.equal(at(0, 0), null, 'off: nothing at a new-moon midnight, as before');
+  const deep = at(0, 1);
+  assert.ok(deep, 'on: a new-moon midnight is coloured');
+  assert.ok(deep.color[2] > 0.8 && deep.color[0] < 0.5 && deep.color[1] < 0.55, 'a deep blue');
+  assert.ok(at(0, 0.5).amount < deep.amount, 'by its strength');
+  const moonlit = at(0, 1, { moon: 1 });
+  assert.ok(moonlit.amount >= deep.amount, 'the moon adds to it');
+  assert.ok(moonlit.color[0] > deep.color[0] && moonlit.color[1] > deep.color[1], 'and pales it toward silver');
+  assert.ok(Math.abs(at(0, 1, { sky: 0 }).amount - deep.amount) < 1e-9, 'night under a storm is still night: only the moon hides');
+  assert.equal(at(0.5, 1), null, 'never by day');
+  // The afterglow eases into it: rose meeting the night's blue is a purple, at dusk and again at dawn.
+  for (const day of [0.766, 0.234]) {
+    const without = at(day, 0), with_ = at(day, 1);
+    assert.ok(with_.color[2] > with_.color[1] && with_.color[0] > with_.color[1], `purple in the afterglow (${day})`);
+    assert.ok(with_.color[1] < without.color[1] && with_.color[0] < without.color[0], `deeper than without (${day})`);
+  }
+  // Just after sunset it is still the sun's red: the night does not reach back into it.
+  const just = at(0.751, 1);
+  assert.ok(just.color[0] > 0.85 && just.color[2] < 0.3, 'still red as the sun goes');
+});
+
 test('the air takes the glow by the world\'s strength, and a scene has the last word', async () => {
   const { skyAir } = await import('../../../scripts/engines/motion/sun.mjs');
   const glow = { color: [1, 0.58, 0.36], amount: 1 };

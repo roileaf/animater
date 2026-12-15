@@ -236,6 +236,8 @@ const OPTIONS = [
   opt("sunMenu", null, (hand, ctx) => sunMenu(hand, ctx, () => hand.pause(2400))),
   opt("sunColor", null, flip("sunColor"), { clock: { hour: 18.8 } }),
   opt("sunColor", "sunColorStrength", (hand, ctx) => through("sunColorStrength", ends("sunColorStrength", [0.1, 1]))(hand, ctx), { clock: { hour: 18.8 } }),
+  // A moonless hour, so the night's own blue is all there is: none, then deepest.
+  opt("sunColor", "nightColor", (hand, ctx) => through("nightColor", ends("nightColor", [0, 1]))(hand, ctx), { clock: { hour: 23 } }),
   // Late afternoon into night: the map coloured as the day goes.
   opt("sunColor", "timeOfDayColor", async (hand, ctx) => {
     await point(hand, control("timeOfDayColor"));

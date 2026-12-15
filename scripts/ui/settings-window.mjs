@@ -130,7 +130,7 @@ export const SETTINGS_TABS = Object.freeze([
     { world: "lightReactions", local: "lightReactionsLocal" },
     { world: "windFlames", local: "windFlamesLocal" },
     { menu: "sunMenu" },
-    { world: "sunColor", local: "sunColorLocal", extras: ["sunColorStrength", "timeOfDayColor", "darknessBySun", "moonLight", "moonDimLight"] },
+    { world: "sunColor", local: "sunColorLocal", extras: ["sunColorStrength", "nightColor", "timeOfDayColor", "darknessBySun", "moonLight", "moonDimLight"] },
   ] },
   { id: "weather", group: "The map", label: "Weather & seasons", icon: "fa-solid fa-cloud-sun-rain", rows: [
     { world: "weatherOnMap", local: "weatherOnMapLocal", extras: ["weatherFallsDown", "weatherFade", "weatherBurstPlayers"] },

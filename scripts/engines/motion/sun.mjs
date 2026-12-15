@@ -102,9 +102,10 @@ export function sunColorByHeight(height) {
   return [...SUN_COLOURS[SUN_COLOURS.length - 1][1]];
 }
 // Under clouds (`clock.sky`) the colour fades with what shows of the sky: a grey dusk under an overcast one.
-export function sunGlow(clock) {
-  const glow = clearGlow(clock), sky = clamp01(clock?.sky ?? 1);
-  return glow && glow.amount * sky > 0.01 ? { ...glow, amount: glow.amount * sky } : null;
+// `night` (0–1, the world's Night colour): how deep a blue the night itself takes, moon or none, cloud or none.
+export function sunGlow(clock, night = 0) {
+  const glow = clearGlow(clock, clamp01(clock?.sky ?? 1), clamp01(Number(night) || 0));
+  return glow && glow.amount > 0.01 ? glow : null;
 }
 // That glow as the open air's colour, to multiply into what is under it (pure): [r, g, b, how much], or null for nothing. `strength` the world's colour strength, `scene` this scene's own say: '' as the world, 'off', 'soft' or 'full'.
 export function skyAir(glow, strength = 0.6, scene = '') {
@@ -112,28 +113,35 @@ export function skyAir(glow, strength = 0.6, scene = '') {
   const by = scene === 'soft' ? 0.4 : scene === 'full' ? 1 : clamp01(Number(strength) || 0), much = clamp01(Number(glow.amount) || 0) * by * 0.9;
   return much > 0.002 ? [...glow.color, +much.toFixed(3)] : null;
 }
-function clearGlow(clock) {
+function clearGlow(clock, sky = 1, night = 0) {
   if (!clock) return null;
   const f = ((Number(clock.day) % 1) + 1) % 1, { sunrise = 0.25, sunset = 0.75 } = clock;
   if (!(sunset > sunrise) || !Number.isFinite(f)) return null;
   const sun = sunFromClock({ day: f, sunrise, sunset });
   if (sun) {
     const low = clamp01(1 - sun.height / GOLDEN);
-    return low > 0 ? { color: mix([1, 0.82, 0.56], [1, 0.58, 0.36], low * low), amount: low } : null;
+    return low > 0 ? { color: mix([1, 0.82, 0.56], [1, 0.58, 0.36], low * low), amount: low * sky } : null;
   }
   // How far through dusk (or dawn) the sun is by how deep it has sunk: red as it sets, the pink afterglow, then the blue
   // hour, over by BLUE_HOUR degrees under. A long summer dusk lingers in its colours, as it does in the sky.
   const depth = -sunElevation({ day: f, sunrise, sunset });
   const dim = clamp01(1 - (depth - SUNSET_DEPTH) / (BLUE_HOUR - SUNSET_DEPTH));
-  // Night: silver-blue by how much of the moon is lit (`clock.moon` 0–1), the afterglow giving way to it.
-  const moon = clamp01(Number(clock.moon) || 0) * MOON_TINT;
-  if (!(dim > 0) && !(moon > 0.02)) return null;
+  // Night: the night's own deep blue (`night`, which no cloud hides), and over it silver-blue by how much of the moon is
+  // lit (`clock.moon` 0–1) and shows through the cloud, the afterglow giving way to both.
+  const deep = night * NIGHT_TINT, moon = clamp01(Number(clock.moon) || 0) * MOON_TINT * sky * (1 - deep), dark = deep + moon;
+  if (!(dim * sky > 0.01) && !(dark > 0.02)) return null;
+  const nightColour = dark > 0 ? mix(NIGHT_BLUE, MOON_SILVER, moon / dark) : MOON_SILVER;
   // The afterglow begins where the sun's own colour ended, at its strength (the setting sun's red, full), and cools as
   // it fades: crimson, rose, then the night's blue (and the other way before sunrise). It began pale lilac at 0.7, so
-  // the scene jumped from red to near white the moment the sun set.
-  return { color: afterglowColour(1 - dim), amount: Math.max(dim, moon * (1 - dim)) };
+  // the scene jumped from red to near white the moment the sun set. The night's colour comes in as the afterglow goes
+  // (by the square, so the red is left alone): rose meeting a deep night is the purple of late dusk and early dawn.
+  const into = deep > 0 ? (1 - dim) * (1 - dim) : 0;
+  return { color: mix(afterglowColour(1 - dim), nightColour, into), amount: Math.max(dim * sky, dark * (1 - dim)) };
 }
 const MOON_TINT = 0.6;
+// The night's own colour at full strength (a deep indigo blue) and how much of the map it takes; the moon's silver
+// (the afterglow's last blue).
+const NIGHT_BLUE = [0.26, 0.3, 1], NIGHT_TINT = 0.85, MOON_SILVER = [0.72, 0.8, 1];
 // Through the afterglow (0 the sun just under, 1 its last), in even steps between these.
 const AFTERGLOW = [[0, sunColorByHeight(0)], [0.35, [0.86, 0.42, 0.42]], [0.65, [0.84, 0.6, 0.78]], [1, [0.72, 0.8, 1]]];
 function afterglowColour(p) {

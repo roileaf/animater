@@ -1875,7 +1875,7 @@ const refreshSunWash = () => {
     const on = canvas?.ready && hotSetting("sunColor") !== false && hotSetting("sunColorLocal") !== false && mode !== "none" && !undergroundScene() && !calendariaColoursScene(canvas.scene);
     // The open ground takes the sun's own colour by its height, as the windows and openings do (a fixed sun set low too);
     // the clock's afterglow carries on once it is under the horizon.
-    const glow = on ? outdoorGlow(sunNow, mode === "time" ? sunGlow(clockNow()) : null) : null, air = skyAir(glow, hotSetting("sunColorStrength"), canvas?.scene?.flags?.[ID]?.skyColour ?? ""), through = !!air && surfaceLight.built;
+    const glow = on ? outdoorGlow(sunNow, mode === "time" ? sunGlow(clockNow(), hotSetting("nightColor")) : null) : null, air = skyAir(glow, hotSetting("sunColorStrength"), canvas?.scene?.flags?.[ID]?.skyColour ?? ""), through = !!air && surfaceLight.built;
     surfaceLight.tint(through ? air : null, through ? weatherRoofs() : []);
     const amount = air && !through ? air[3] * 0.6 : 0;
     if (!(amount > 0.005)) { if (sunWash && !sunWash.destroyed) sunWash.visible = false; return; }
@@ -16770,6 +16770,9 @@ Hooks.once("init", () => {
   registerSetting("sunColorStrength", { name: "Colour strength",
     hint: "How strongly dawn and dusk colour the map.",
     scope: "world", config: true, type: Number, range: { min: 0.1, max: 1, step: 0.05 }, default: 0.6 });
+  registerSetting("nightColor", { name: "Night colour",
+    hint: "How deep a blue the map takes by night, moon or no moon, under a clear sky or cloud: 0 none (only the moon's silver), 1 deepest. The rose afterglow runs into it, so late dusk and early dawn turn purple. A bright moon pales it toward silver (with Moonlight on). Drawn on each screen, like the sunset colour, and as strong as Colour strength allows; a scene can turn it off with its sunrise and sunset colour.",
+    scope: "world", config: true, type: Number, range: { min: 0, max: 1, step: 0.05 }, default: 0.5, onChange: () => { try { refreshSunWash(); } catch { /* not drawn */ } } });
   // The sun for creatures' shadows (Animater settings → Sun): the world's default, and which calendar tells the time.
   registerSetting(SUN_SETTING, { name: "Default sun", scope: "world", config: false, type: Object, default: { ...DEFAULT_SUN_SETTING } });
   registerSetting(CLOCK_SETTING, { name: "Time of day from", scope: "world", config: false, type: String, default: "auto" });

@@ -17,7 +17,7 @@ test('sunlight warms gradually as the sun goes down, white high up, orange-red a
 test('the open ground takes the sun\'s colour by its height, a fixed sun too', () => {
   const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
   assert.match(main, /mode !== "none" && !undergroundScene\(\)/);
-  assert.match(main, /const glow = on \? outdoorGlow\(sunNow, mode === "time" \? sunGlow\(clockNow\(\)\) : null\) : null/);
+  assert.match(main, /const glow = on \? outdoorGlow\(sunNow, mode === "time" \? sunGlow\(clockNow\(\), hotSetting\("nightColor"\)\) : null\) : null/);
   assert.match(main, /color: sunColorByHeight\(h\), amount: t \* t \* \(3 - 2 \* t\) \* sky/);
 });
 
