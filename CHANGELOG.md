@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.25.15
+
+- **Animals you put down by hand always show.** Animals placed from the Animals panel now show even when your screen's 'Birds, rabbits and fish' or its rats and bats are off, as a region's own animals do; only Low quality hides them.
+
 ## 4.25.14
 
 - **Water fills in along the current.** Switching a water region from a step that isn't water (like Drained to mud) back to water drew all the water at once, and only the mud faded along the current. Now the water itself runs in from the upstream end (or from where you clicked, or fades in, as the step is set to), over the step's seconds. Turning the water off drains it away the same way. Thanks BurningBagel.
