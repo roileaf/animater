@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.25.14
+
+- **Water fills in along the current.** Switching a water region from a step that isn't water (like Drained to mud) back to water drew all the water at once, and only the mud faded along the current. Now the water itself runs in from the upstream end (or from where you clicked, or fades in, as the step is set to), over the step's seconds. Turning the water off drains it away the same way. Thanks BurningBagel.
+- **A Dry step for water.** Water regions have a new step, Dry (map as painted): nothing is drawn over the map and it walks as the scene's floor, so a river can start hidden and be revealed by switching it to Clear.
+
 ## 4.25.13
 
 - **Every light lights the water and floors.** Water and lit floors lit by only a few lights at a time (6 at Full quality, 3 on Light, 2 on Balanced), so on a map with many lights some glowed on the water and others did not. Now every light whose glow reaches the screen lights them, at every quality that shines (Low still turns this off). Lights standing on screen come first, so a big light standing off screen no longer takes the place of one in the water in front of you.
