@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.25.16
+
+- **A night colour.** By night the map took a colour only from the moon, so a new-moon night had none. A new setting, Night colour (Animater settings, beside Colour strength), gives every night a deep blue, moon or no moon, cloud or clear. A bright moon pales it toward silver, and the rose afterglow runs into it, so the end of sunset and the start of sunrise turn purple. 0 turns it off. It shows in scenes whose sun follows the time of day. For the darkness itself, turn on Darkness follows the sun. Thanks Sherp.
+
 ## 4.25.15
 
 - **Animals you put down by hand always show.** Animals placed from the Animals panel now show even when your screen's 'Birds, rabbits and fish' or its rats and bats are off, as a region's own animals do; only Low quality hides them.
