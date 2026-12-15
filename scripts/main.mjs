@@ -364,7 +364,7 @@ import { THUNDER, weatherLevels, weatherIsOurs, thunderOnTopOf, thunderShape, th
 import { createDoorBursts, doorSends, doorPlace, burstTarget, flockPaths, flockSize } from "./engines/motion/door-burst.mjs";
 import { createFloorBlood, hitMarks, bleedStep, standingDrip, splatMarks, scaleMarks, packMark, unpackMark } from "./engines/motion/floor-blood.mjs";
 import { bakeBlood } from "./engines/motion/blood-bake.mjs";
-import { WATER_KINDS, fallWindAngle, stepScale, textureOpacity, waterDepthLook, noLifeOnWater, unfitForLife, waterFlows, waterKindOf, activeStep, floodedByStep, paintsOverWater, showsTexture, stepEdge, stepFlags, stepLook, takesSeason, textureFloor, textureStyleOf, castsShadow, overShadowOf, dockStyleOf, showsPosts, caveLook, indoorEdgeOf } from "./engines/motion/region-steps.mjs";
+import { WATER_KINDS, fallWindAngle, stepScale, textureOpacity, waterDepthLook, noLifeOnWater, unfitForLife, waterFlows, waterKindOf, activeStep, floodedByStep, paintsOverWater, showsTexture, stepEdge, stepFlags, stepLook, takesSeason, textureFloor, textureStyleOf, castsShadow, overShadowOf, dockStyleOf, showsPosts, caveLook, indoorEdgeOf, spreadFrom, waterTurn } from "./engines/motion/region-steps.mjs";
 import { createFloorLooks, createFloorTextures, skyForFloors, OWN_TILE_PER_SQUARE } from "./engines/motion/floor-looks.mjs";
 import { floorStack } from "./engines/motion/floor-stack.mjs";
 import { createFloorMotion } from "./engines/motion/floor-motion.mjs";
@@ -4190,7 +4190,7 @@ const syncFloorLooks = () => {
       const own = region.flags?.[ID] ?? {}, bound = planeOfRegion(region);
       if (notOnFloor(own, bound)) continue;
       const floor = plainFloorOf(region);
-      if (floor && showsTexture(own, sceneChoice) && !movingIds.has(region.id)) {
+      if (floor && textureFloor(own, floor) && showsTexture(own, sceneChoice) && !movingIds.has(region.id)) {
         const spec = { id: region.id, areas: iceAreas(region), over: own.overWater === true, floor: textureFloor(own, floor), style: textureStyleOf(own, textureFloor(own, floor)), seconds: stepLook(own, floor).seconds, edge: stepEdge(own), scale: stepScale(own), opacity: textureOpacity(own), blades: floorLevel.blades, shine: floorLevel.shine, roofed: roofedRegion(regionAreas(region)),
           // (A picture of ground the GM owns, laid in place of the tile painted for this floor: floor-looks.mjs.)
           image: typeof own.textureImage === "string" ? own.textureImage : "" };
@@ -4350,6 +4350,15 @@ const startRockCheck = async (doc) => {
   const level = Number.isFinite(doc.elevation?.bottom) ? doc.elevation.bottom : Number.isFinite(doc.elevation?.top) ? doc.elevation.top : 0;
   rockMarking.start({ doc, saved, found, grid, inside: (x, y) => { try { return doc.testPoint({ x, y, elevation: level }); } catch { return false; } }, save: (list) => void doc.update({ [`flags.${ID}.rocks`]: list, [`flags.${ID}.rocksOn`]: true }) });
 };
+// Which water regions were water when last seen on this scene, and since when (region-steps.mjs waterTurn); and, once a fill or
+// a drain has run its course, one more look so the drained water goes and the floor painted under it shows.
+const waterTurns = new Map(), waterTurnTimers = new Set();
+const waterTurnSoon = (fill) => {
+  const key = `${fill.since}`; if (waterTurnTimers.has(key)) return;
+  waterTurnTimers.add(key);
+  setTimeout(() => { waterTurnTimers.delete(key); floorLooksSoon(); }, Math.max(0, fill.since + fill.seconds - performance.now() / 1000) * 1000 + 100);
+};
+Hooks.on("canvasTearDown", () => waterTurns.clear());
 const movingWaterList = () => {
   const list = [], sceneChoice = canvas.scene?.flags?.[ID]?.floorTextures;
   const on = movingWaterOn();
@@ -4359,20 +4368,24 @@ const movingWaterList = () => {
   const over = on ? drawnRegions().filter((r) => r.flags?.[ID]?.overWater === true || castsShadow(r.flags?.[ID])) : [];
   if (on) for (const region of drawnRegions()) {
     try {
-      const own = region.flags?.[ID] ?? {};
-      if (regionFloor({ name: region.name, flag: floorFlagOf(region) }) !== "water") continue;
+      const own = region.flags?.[ID] ?? {}, plain = plainFloorOf(region), wet = regionFloor({ name: region.name, flag: floorFlagOf(region) }) === "water";
+      // Water a step turns on fills along the step's front, and water it turns off drains away along it, kept here until it has.
+      const turn = plain === "water" ? waterTurn(waterTurns, region.id, wet, performance.now() / 1000, stepLook(own, plain).seconds) : null;
+      if (!wet && !turn?.out) continue;
       const kind = waterKindOf(stepFlags(own) ?? own);
       // "This is a waterfall" has its own drawing (engines/motion/waterfall.mjs): the two together fight.
       if (own.waterfall && bothSettingsOn("waterfalls")) continue;
-      const areas = regionAreasKept(region), toward = waterFlows(kind) ? own.flowTo || "s" : "", plain = plainFloorOf(region);
-      const under = plain && floorLevel.show && regionStepsOn() && showsTexture(own, sceneChoice) ? { floor: textureFloor(own, plain), edge: stepEdge(own) } : null;
+      const areas = regionAreasKept(region), toward = waterFlows(kind) ? own.flowTo || "s" : "", bedFloor = plain ? textureFloor(own, plain) : null;
+      const under = bedFloor && floorLevel.show && regionStepsOn() && showsTexture(own, sceneChoice) ? { floor: bedFloor, edge: stepEdge(own) } : null;
+      const from = turn ? spreadFrom(regionAreas(region), own.stepAt, own.flowTo) : null, fill = from ? { out: turn.out, since: turn.since, seconds: stepLook(own, plain).seconds, fade: own.stepHow === "fade", x: from.x, y: from.y, reach: from.reach } : undefined;
+      if (fill) waterTurnSoon(fill);
       // (A picture the GM owns for this water — Build a map deals them — is its bed, seen whole through the waves.)
       const pic = under && typeof own.textureImage === "string" && own.textureImage ? floorTextures.own?.(own.textureImage) : null;
       const bed = pic ? { texture: pic, key: `own/${own.textureImage}`, edge: under.edge, colourOnly: false, squares: pic.width / OWN_TILE_PER_SQUARE }
         : under ? { texture: floorTextures.tile(under.floor, textureStyleOf(own, under.floor)), key: `${under.floor}/${textureStyleOf(own, under.floor)}`, edge: under.edge, colourOnly: under.floor === "water" } : null;
       // (Its shadow by how far above this water it stands; with several, the highest that reaches it.)
       const above = over.filter((r) => r.id !== region.id && boxesMeet(regionAreasKept(r), areas));
-      list.push({ id: region.id, areas, watery: true, over: above.map((r) => { const shape = regionAreasKept(r); return { areas: shape, ...overShadowOf(r.flags?.[ID], plainFloorOf(r) ?? ""), contact: false, cut: r.flags?.[ID]?.overWater === true, casts: castsShadow(r.flags?.[ID]), painted: !!plainFloorOf(r) && regionStepsOn() && !!floorLevel.show && showsTexture(r.flags?.[ID] ?? {}, sceneChoice), across: acrossOf(shape) }; }), lift: Math.max(0, ...above.filter((r) => castsShadow(r.flags?.[ID])).map((r) => overLiftOf({ above: r.elevation?.bottom, water: region.elevation?.bottom, distance: canvas.dimensions?.distance, grid: canvas.grid.size }))) || undefined, bed, kind, followsWind: toward === "wind", edge: stepEdge(own), depth: waterDepthLook(own.waterDepth), beach: own.seaBeach !== "off", sand: kind === "sea" && own.seaBeach !== "off" ? floorTextures.tile("sand", "beach") : null, map: mapRect, seaWaves: kind === "sea" ? own.seaWaves ?? "" : "", waves: kind === "sea" && own.waveTo in WIND_FROM ? ((WIND_FROM[own.waveTo] - 90) * Math.PI) / 180 : null, angle: toward in WIND_FROM ? ((WIND_FROM[toward] - 90) * Math.PI) / 180 : kind === "falls" ? fallWindAngle(skyWindAngle) : null, current: riverCurrent(stepFlags(own)?.current), keeps: !!own.noFreeze, roofed: roofedRegion(areas), hulls: kind === "sea" ? hullsOver(areas) : undefined, rocks: rocksBreak(kind) ? { stones: keptRocks(own), tiles: hullsOver(areas), holes: true } : undefined });
+      list.push({ id: region.id, fill, areas, watery: true, over: above.map((r) => { const shape = regionAreasKept(r); return { areas: shape, ...overShadowOf(r.flags?.[ID], plainFloorOf(r) ?? ""), contact: false, cut: r.flags?.[ID]?.overWater === true, casts: castsShadow(r.flags?.[ID]), painted: !!plainFloorOf(r) && regionStepsOn() && !!floorLevel.show && showsTexture(r.flags?.[ID] ?? {}, sceneChoice), across: acrossOf(shape) }; }), lift: Math.max(0, ...above.filter((r) => castsShadow(r.flags?.[ID])).map((r) => overLiftOf({ above: r.elevation?.bottom, water: region.elevation?.bottom, distance: canvas.dimensions?.distance, grid: canvas.grid.size }))) || undefined, bed, kind, followsWind: toward === "wind", edge: stepEdge(own), depth: waterDepthLook(own.waterDepth), beach: own.seaBeach !== "off", sand: kind === "sea" && own.seaBeach !== "off" ? floorTextures.tile("sand", "beach") : null, map: mapRect, seaWaves: kind === "sea" ? own.seaWaves ?? "" : "", waves: kind === "sea" && own.waveTo in WIND_FROM ? ((WIND_FROM[own.waveTo] - 90) * Math.PI) / 180 : null, angle: toward in WIND_FROM ? ((WIND_FROM[toward] - 90) * Math.PI) / 180 : kind === "falls" ? fallWindAngle(skyWindAngle) : null, current: riverCurrent(stepFlags(own)?.current), keeps: !!own.noFreeze, roofed: roofedRegion(areas), hulls: kind === "sea" ? hullsOver(areas) : undefined, rocks: rocksBreak(kind) ? { stones: keptRocks(own), tiles: hullsOver(areas), holes: true } : undefined });
     } catch (err) { runtime?.trace?.("moving water", `${region?.id ?? "?"}: ${err?.message ?? err}`); /* a broken region never breaks the rest */ }
   }
   // The decorations' puddles and cave pools: still water in the outline their painted rim goes round, deep, the colour of a painted water floor.

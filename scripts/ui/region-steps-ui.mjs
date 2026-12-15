@@ -1,7 +1,7 @@
 // The steps list the GM edits in its own window (engines/motion/region-steps.mjs), and the helpers the region panel shares.
 // It saves to the region's flags, which reach every screen.
 
-import { FLOORS } from '../engines/motion/movement-feel.mjs';
+import { FLOORS, MAP_FLOOR } from '../engines/motion/movement-feel.mjs';
 import { STEP_EDGE, STEP_SCALE, stepScale, STEP_STRENGTH, STEP_EFFECTS, STEP_LOOK_NAMES, TEXTURE_STYLES, textureFloor, textureStyleOf, STEP_SECONDS, defaultSteps, setStepStrength, stepEdge, stepStrength, stepIndexOf, stepListOf, stepMenu } from '../engines/motion/region-steps.mjs';
 
 // (Nothing to capitalise gives nothing.)
@@ -66,7 +66,7 @@ export function stepsEditor({ doc, floor, flagsOf, save, season = () => false })
   const box = element('div', 'an-step-editor');
   const listNow = () => stepListOf(flagsOf(doc) ?? {}, floor).map((s) => ({ ...s }));
   const keep = (steps, more = {}) => Promise.resolve(save(doc, { steps, stepsFloor: floor, stepsEdited: true, ...more })).then(draw, draw);
-  const floors = FLOORS.map((f) => [f, titled(f)]);
+  const floors = [...FLOORS.map((f) => [f, titled(f)]), [MAP_FLOOR, "The map's own floor"]];
   function draw() {
     const own = flagsOf(doc) ?? {}, list = listNow(), current = stepIndexOf(own, floor), rows = element('div', 'an-step-rows');
     list.forEach((step, i) => {

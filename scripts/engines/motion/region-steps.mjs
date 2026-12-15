@@ -4,6 +4,7 @@
 // stays when the scene is loaded again: `steps` the list, `stepsFloor` the floor it was made for, `step` the current one, `stepAt` where it was clicked,
 // `stepHidden`, `stepHow` ('spread' or 'fade') and `stepSeconds`.
 import { thinIceOn } from '../regions/thin-ice.mjs';
+import { MAP_FLOOR } from './movement-feel.mjs';
 
 // Each look: its key, its number in floor-looks.mjs, its name in the list, and its group there.
 const LOOKS = Object.freeze([
@@ -41,7 +42,7 @@ const LISTS = Object.freeze({
   mud: [['Mud', 'none'], ['Waterlogged', 'wet'], ['Bloodied', 'blood'], ['Baked hard', 'cracks', 'dirt'], ['Quicksand', 'quicksand'], ['Bubbling swamp', 'acid'], ['Frozen ruts', 'frost', 'ice'], ['Scorched', 'burnt', 'dirt']],
   sand: [['Dry', 'none'], ['Tide-wet', 'wet'], ['Bloodied', 'blood'], ['Scorched', 'burnt'], ['Blown in drifts', 'drifts'], ['Fused to glass', 'glaze', 'glass'], ['Tide pools', 'flooded', 'water'], ['Bone-strewn', 'bones']],
   snow: [['Fresh', 'none'], ['Churned to slush', 'slush', 'mud'], ['Bloodied', 'blood'], ['Ash-fallen', 'ash'], ['Melted', 'wet', 'water'], ['Blizzard-drifted', 'drifts'], ['Crusted ice', 'frost', 'ice'], ['Scorched', 'burnt', 'dirt']],
-  water: [['Clear', 'none'], ['Murky', 'murky'], ['Bloody', 'blood'], ['Choked with algae', 'moss'], ['Frozen over', 'frozen', 'ice'], ['Oil slick', 'oil'], ['Burning oil', 'burning'], ['Boiling', 'boiling'], ['Glowing', 'arcane'], ['Acid', 'acid'], ['Poisoned', 'poison'], ['Drained to mud', 'drained', 'mud'], ['Misty', 'misty', '', 'mist'], ['Steaming', 'steam', '', 'steam']],
+  water: [['Clear', 'none'], ['Murky', 'murky'], ['Bloody', 'blood'], ['Choked with algae', 'moss'], ['Frozen over', 'frozen', 'ice'], ['Oil slick', 'oil'], ['Burning oil', 'burning'], ['Boiling', 'boiling'], ['Glowing', 'arcane'], ['Acid', 'acid'], ['Poisoned', 'poison'], ['Drained to mud', 'drained', 'mud'], ['Dry (map as painted)', 'none', MAP_FLOOR], ['Misty', 'misty', '', 'mist'], ['Steaming', 'steam', '', 'steam']],
   ice: [['Clear', 'none'], ['Frosted', 'frost'], ['Cracking', 'cracks'], ['Blood under the ice', 'blood'], ['Thawed', 'wet', 'water'], ['Black ice', 'blackice'], ['Snow-dusted', 'drifts', 'snow'], ['Breaking up', 'cracks', 'water']],
   pebbles: [['Dry', 'none'], ['Wet', 'wet'], ['Bloodied', 'blood'], ['Mossy', 'moss'], ['Bone-strewn', 'bones'], ['Rubble', 'rubble'], ['Flooded', 'flooded', 'water'], ['Scorched', 'burnt']],
   stone: [['Dry', 'none'], ['Rain-wet', 'wet'], ['Dripping', 'wet', '', 'drips'], ['Steam vents', 'steam', '', 'steam'], ['Lava', 'lavacracks', '', 'lava'], ['Bloodied', 'blood'], ['Overgrown', 'vines'], ['Mossy', 'moss'], ['Glowing fungus', 'none', '', 'fungus-green'], ['Crystals', 'none', '', 'crystals-amethyst'], ['Webbed', 'none', '', 'webs'], ['Slime-covered', 'acid'], ['Flooded', 'flooded', 'water'], ['Crumbling', 'cracks'], ['Rubble', 'rubble'], ['Runes glowing', 'arcane'], ['Consecrated', 'holy'], ['Cursed', 'cursed'], ['Dead magic', 'deadmagic'], ['Misty', 'misty', '', 'mist'], ['Bad air', 'none', '', 'foul'], ['Scorched', 'burnt']],
@@ -177,6 +178,17 @@ export function waterKindFlags(own, kind) {
   return { waterKind: kind, flowTo: flows ? own?.flowTo || 's' : '', ...(kind === 'falls' ? { current: 'swift' } : !flows ? { current: '' } : {}) };
 }
 
+// Water a step turns on or off fills or drains along the same front as the step's look: from where the GM clicked, a river's
+// upstream end, else the middle, over the step's seconds. `memory` (id -> { wet, since }) is the caller's, kept for the scene:
+// a region seen for the first time is as it is, with nothing to fill. Returns { out, since } while it is still turning, else null.
+export function waterTurn(memory, id, wet, now, seconds) {
+  const last = memory.get(id);
+  if (!last) { memory.set(id, { wet, since: -Infinity }); return null; }
+  if (last.wet !== wet) memory.set(id, { wet, since: now });
+  const turn = memory.get(id);
+  return seconds > 0 && now - turn.since < seconds ? { out: !turn.wet, since: turn.since } : null;
+}
+
 // The flags to save to move to a step (it goes round at either end). `at`: where the GM clicked.
 export function changeStep(own, floor, index, at = null) {
   const steps = stepListOf(own, floor), size = Math.max(1, steps.length);
@@ -306,8 +318,8 @@ export const showsTexture = (own, sceneChoice) => (own?.floor === 'lava' || own?
 // Whether the season colours it (grass, in Scene and sky settings): the GM's tick, else only if it paints its floor, since on a
 // painted map a tinted region shows as a patch.
 export const takesSeason = (own, sceneChoice) => (own?.season === 'on' ? true : own?.season === 'off' ? false : showsTexture(own, sceneChoice));
-// The floor it paints: the one its step walks as, so frozen water paints ice.
-export const textureFloor = (own, floor) => activeStep(own)?.walks || floor;
+// The floor it paints: the one its step walks as, so frozen water paints ice. null: the step gives the ground back to the map, which shows as painted.
+export const textureFloor = (own, floor) => { const walks = activeStep(own)?.walks; return walks === MAP_FLOOR ? null : walks || floor; };
 
 // Where a change starts and how far it has to go: the clicked spot, a river's upstream end, else the middle. null: no shape.
 export function spreadFrom(areas, at, flowTo) {

@@ -90,6 +90,8 @@ uniform vec2 uWindDir, uSwellDir, uToSun, uGlare, uDown, uRun; // uRun: where a 
 uniform vec3 uSunColor;
 uniform vec4 uLights[${MOST_LIGHTS}];
 uniform vec3 uLightColors[${MOST_LIGHTS}];
+uniform float uFillOn, uFill, uFillReach, uFillFade; // water a step turns on (1) or off (-1), uFill of the way along its front (waterFill)
+uniform vec2 uFillSrc;
 #if FULL
 uniform vec4 uRings[${MOST_RINGS}];
 #endif
@@ -305,10 +307,18 @@ void breaker(vec2 w, float from, vec2 dir, float gap, float clock, float seed, f
   dark = max(dark, (0.3 + 0.7 * near) * max(exp(-toCome / 0.75), exp(-since / 0.3)) * (0.3 + 0.7 * uSeaState));
   milk = max(milk, breaks * head * exp(-behind / (reach * 2.8)));
 }
+// How much of the water is here while a step turns it on or off: the same front as the step's look (floor-looks.mjs SPREAD_FRAG),
+// from where it starts out over the region, its edge ragged; or all of it at once for a step that fades.
+float filled(){
+  if (uFillOn == 0.0) return 1.0;
+  float front = uFillFade > 0.5 ? uFill : smoothstep(0.0, 0.1, uFill * (uFillReach + 0.35) - (distance(vWorld, uFillSrc) / (uGrid * 5.0) + (noise(vWorld / (uGrid * 5.0) * 7.0) * 0.6 + noise(vWorld / (uGrid * 5.0) * 19.0) * 0.4 - 0.5) * 0.22));
+  return uFillOn > 0.0 ? front : 1.0 - front;
+}
 void main(){
   vec2 uv = (vWorld - uBox.xy) / uBox.zw;
   vec4 mask = texture2D(uMask, uv);
-  if (mask.r < 0.004) { gl_FragColor = vec4(0.0); return; }
+  float fill = filled();
+  if (mask.r < 0.004 || fill < 0.004) { gl_FragColor = vec4(0.0); return; }
   float deep = min(1.0, mask.g * uDepthHold), calm = 1.0 - uFrozen;
   vec3 flowed = texture2D(uFlow, uv).rgb;
   // Along the current, before the wind. A river slower than its usual slows everything on it.
@@ -782,7 +792,7 @@ void main(){
   // On a rock the map's own rock shows, not water over it.
   // and a thin darker wet band on it where the water strikes.
   a *= 1.0 - rockSolid;
-  gl_FragColor = vec4(col * a, a + rockBand * (1.0 - a));
+  gl_FragColor = vec4(col * a, a + rockBand * (1.0 - a)) * fill;
 }`;
 
 export const WATER_SHADERS = Object.freeze({ VERT, full: fragOf(true), simple: fragOf(false) });
@@ -1099,9 +1109,25 @@ export const seaWindOf = (seaWaves, wind) => SEA_WINDS[seaWaves] ?? wind;
 // The least a sea ever swells, wind or none (pure): a sea set Calm lies flatter than that.
 export const seaCalmFloor = (seaWaves) => (seaWaves === 'calm' ? 0.12 : 0.45);
 export const swellLength = (wind) => 0.6+ 1.7 * Math.min(1, Math.max(0, Number(wind) || 0));
+// Where a fill or a drain stands at `now` (seconds, pure): `on` 1 filling, -1 draining, 0 neither; `mix` how far along its front, 0 to 1;
+// `gone` drained away, nothing left to draw. `fill`: { out, since, seconds } as a spec carries it, or none.
+export function waterFill(fill, now) {
+  if (!fill || !(fill.seconds > 0)) return { on: 0, mix: 1, gone: false };
+  const mix = Math.min(1, Math.max(0, (now - fill.since) / fill.seconds));
+  if (mix >= 1) return { on: 0, mix: 1, gone: !!fill.out };
+  return { on: fill.out ? -1 : 1, mix, gone: false };
+}
 // `ready(program)`: whether its shader can be drawn without holding the frame to compile it (tokenshade/warmup.mjs drawableNow):
 // until then the map's painted water shows. Full quality's took ~8 s to link on a cold shader cache on Windows, as the game loaded.
-export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => true }) {
+export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => true, now = () => performance.now() / 1000 }) {
+  // A fill or drain, into its uniforms: where it stands now, and whether the water is all gone.
+  const fillInto = (entry) => {
+    const w = entry.mesh.shader.uniforms, f = entry.fill, at = waterFill(f, now());
+    w.uFillOn = at.on; w.uFill = at.mix;
+    if (f) { w.uFillSrc = [f.x ?? 0, f.y ?? 0]; w.uFillReach = (f.reach ?? 0) / ((grid() || 100) * 5); w.uFillFade = f.fade ? 1 : 0; }
+    entry.gone = at.gone;
+    if (!at.on && !at.gone) entry.fill = null;
+  };
   let shaderWaiting = false;
   const known = new Map(), fishes = new Float32Array(MOST_FISH * 4), swings = new Float32Array(MOST_FISH), rings = new Float32Array(MOST_RINGS * 4).fill(-99), ringKeeps = new Array(MOST_RINGS).fill(false);
   let sheet = null, clock = 0, skyAt = 0, lightsAt = 0, nextRing = 0, flashing = false, lights = floorLights(), floorNow = null, lightFade = createLightFade(), qualityNow = 'full';
@@ -1156,7 +1182,7 @@ export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => 
       }
       over = textureOf(PIXI, overPixels, w, h);
     }
-    const uniforms = { uOverWatery: spec.watery ? 1 : 0, uOverSoft: Math.max(0, ...overs.map((o) => o.soft ?? 0)) * 0.3, uOver: over ?? PIXI.Texture.WHITE, uOverOn: over ? 1 : 0, uHull: hull ?? PIXI.Texture.WHITE, uHullOn: hull ? 1 : 0, uRock: rock ?? PIXI.Texture.WHITE, uRockOn: rock ? 1 : 0, uRockRun: rockRun(spec.kind, spec.current), uOverLift: spec.lift ?? size * 0.45, uPeak: held.peak, uAimed: blurs && (Number.isFinite(spec.waves) || blurs.deep < size * 3.5) ? 1 : 0, uWaveClock: 0, uWaveGap: WAVE_SPEED * wavePeriod(0), uSeaState: 0, uSwellLong: swellLength(0), uSwellClock: 0, uBreakSize: 1, uCells: cellsOf(), uMap: floorNow.texture, uMask: mask, uFlow: flow, uWaves: sheetOf(), uBed: spec.bed?.texture ?? PIXI.Texture.WHITE, uSand: spec.sand ?? PIXI.Texture.WHITE, uSandSize: spec.sand ? size * 4 : 0, uBedSize: spec.bed?.texture ? size * (spec.bed.squares ?? 4) : 0, uBedColour: spec.bed?.colourOnly ? 1 : 0, uMapRect: [floorNow.rect.x, floorNow.rect.y, floorNow.rect.width, floorNow.rect.height], uBox: [box.x, box.y, box.w, box.h], uTime: clock, uWind: 0.2, uSeaFloor: seaCalmFloor(spec.seaWaves), uGrid: size, uCurrent: Number.isFinite(spec.angle) ? (spec.current ?? 0.4) * 1.4 * motion.pace : 0, ...sunUniforms(PIXI), uPix: size, uFish: fishes, uFishSwing: swings, uFishCount: 0, uFishDim: 1, uFishLook: PIXI.Texture.EMPTY, uFishLookOn: 0, uStill: motion.streak ? 0 : spec.followsWind ? 0.35 + 1.3 * (spec.current ?? 0.4) : Number.isFinite(spec.angle) ? 0.12 : 1, uRough: motion.rough, uFoam: waterFoam(spec.kind, spec.current), uStrength: Math.min(1, Math.max(0, spec.current ?? 0.4)), uSwell: motion.swell, uStreak: motion.streak, uSea: motion.sea ? 1 : 0, uRapids: motion.rapids ? 1 : 0, uStream: stream ?? PIXI.Texture.WHITE, uStreamSize: [soft.w, soft.h], uStreamRange: lie ? lie.range : [0, 0, 1, 1], uBeach: motion.sea && spec.beach !== false ? 1 : 0, uSoft: spec.edge ?? 1, uDepthHold: spec.depth?.hold ?? 1, uDepthDark: spec.depth?.dark ?? 0, uDepthTint: spec.depth?.tint ? 1 : 0, uSwellDir: [0.8, 0.6], uDown: [Math.cos(spec.angle ?? 0), Math.sin(spec.angle ?? 0)], uRun: runOf(spec.areas, spec.angle ?? 0), uSun: 0, uFrozen: 0, uLightCount: 0, uWindDir: [0.8, 0.6], uToSun: [1, 0], uGlare: [box.x, box.y], uSunColor: [1, 1, 1], uLights: lights.lights, uLightColors: lights.colors, uRings: rings };
+    const uniforms = { uOverWatery: spec.watery ? 1 : 0, uOverSoft: Math.max(0, ...overs.map((o) => o.soft ?? 0)) * 0.3, uOver: over ?? PIXI.Texture.WHITE, uOverOn: over ? 1 : 0, uHull: hull ?? PIXI.Texture.WHITE, uHullOn: hull ? 1 : 0, uRock: rock ?? PIXI.Texture.WHITE, uRockOn: rock ? 1 : 0, uRockRun: rockRun(spec.kind, spec.current), uOverLift: spec.lift ?? size * 0.45, uPeak: held.peak, uAimed: blurs && (Number.isFinite(spec.waves) || blurs.deep < size * 3.5) ? 1 : 0, uWaveClock: 0, uWaveGap: WAVE_SPEED * wavePeriod(0), uSeaState: 0, uSwellLong: swellLength(0), uSwellClock: 0, uBreakSize: 1, uCells: cellsOf(), uMap: floorNow.texture, uMask: mask, uFlow: flow, uWaves: sheetOf(), uBed: spec.bed?.texture ?? PIXI.Texture.WHITE, uSand: spec.sand ?? PIXI.Texture.WHITE, uSandSize: spec.sand ? size * 4 : 0, uBedSize: spec.bed?.texture ? size * (spec.bed.squares ?? 4) : 0, uBedColour: spec.bed?.colourOnly ? 1 : 0, uMapRect: [floorNow.rect.x, floorNow.rect.y, floorNow.rect.width, floorNow.rect.height], uBox: [box.x, box.y, box.w, box.h], uTime: clock, uWind: 0.2, uSeaFloor: seaCalmFloor(spec.seaWaves), uGrid: size, uCurrent: Number.isFinite(spec.angle) ? (spec.current ?? 0.4) * 1.4 * motion.pace : 0, ...sunUniforms(PIXI), uPix: size, uFish: fishes, uFishSwing: swings, uFishCount: 0, uFishDim: 1, uFishLook: PIXI.Texture.EMPTY, uFishLookOn: 0, uStill: motion.streak ? 0 : spec.followsWind ? 0.35 + 1.3 * (spec.current ?? 0.4) : Number.isFinite(spec.angle) ? 0.12 : 1, uRough: motion.rough, uFoam: waterFoam(spec.kind, spec.current), uStrength: Math.min(1, Math.max(0, spec.current ?? 0.4)), uSwell: motion.swell, uStreak: motion.streak, uSea: motion.sea ? 1 : 0, uRapids: motion.rapids ? 1 : 0, uStream: stream ?? PIXI.Texture.WHITE, uStreamSize: [soft.w, soft.h], uStreamRange: lie ? lie.range : [0, 0, 1, 1], uBeach: motion.sea && spec.beach !== false ? 1 : 0, uSoft: spec.edge ?? 1, uDepthHold: spec.depth?.hold ?? 1, uDepthDark: spec.depth?.dark ?? 0, uDepthTint: spec.depth?.tint ? 1 : 0, uSwellDir: [0.8, 0.6], uDown: [Math.cos(spec.angle ?? 0), Math.sin(spec.angle ?? 0)], uRun: runOf(spec.areas, spec.angle ?? 0), uSun: 0, uFrozen: 0, uLightCount: 0, uWindDir: [0.8, 0.6], uToSun: [1, 0], uGlare: [box.x, box.y], uSunColor: [1, 1, 1], uLights: lights.lights, uLightColors: lights.colors, uRings: rings, uFillOn: 0, uFill: 1, uFillReach: 0, uFillFade: 0, uFillSrc: [0, 0] };
     const mesh = new PIXI.Mesh(geometry, PIXI.Shader.from(VERT, fragOf(qualityNow === 'full'), uniforms));
     mesh.eventMode = 'none'; root().addChild(mesh);
     mesh.renderable = ready(mesh.shader.program); if (!mesh.renderable) shaderWaiting = true;
@@ -1174,9 +1200,9 @@ export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => 
         // rest goes through JSON.
         const shape = waterShapeNumbers(spec);
         const key = JSON.stringify([(spec.over ?? []).map((o) => [o.kind, o.soft, o.dark, !!o.across, !!o.painted, o.cut !== false, o.casts !== false, o.contact !== false]), spec.shade !== false, litParts(spec), !!spec.watery, spec.lift ?? null, spec.angle, spec.current, spec.kind, !!spec.followsWind, spec.waves ?? null, spec.map ?? null, spec.beach !== false, !!spec.sand, spec.edge ?? 1, spec.depth?.hold ?? 1, spec.depth?.dark ?? 0, !!spec.depth?.tint, spec.bed?.key ?? null, spec.bed?.edge ?? null, !!spec.bed?.texture, hullKey(spec.hulls), rocksBreak(spec.kind) && Number.isFinite(spec.angle) ? [rockKey(spec.rocks?.stones), hullKey(spec.rocks?.tiles), spec.rocks?.holes !== false] : null, quality]), had = known.get(spec.id);
-        if (had && had.key === key && sameShapeNumbers(had.shape, shape) && !changedLook) { had.roofed = !!spec.roofed; had.seaWaves = spec.seaWaves ?? ''; had.light = litParts(spec); had.keeps = !!spec.keeps; continue; }
+        if (had && had.key === key && sameShapeNumbers(had.shape, shape) && !changedLook) { had.roofed = !!spec.roofed; had.seaWaves = spec.seaWaves ?? ''; had.light = litParts(spec); had.keeps = !!spec.keeps; if (spec.fill) had.fill = spec.fill; fillInto(had); continue; }
         if (had) { drop(had); known.delete(spec.id); }
-        try { const entry = make(spec); if (entry) { entry.key = key; entry.shape = shape; entry.areas = spec.areas; known.set(spec.id, entry); } } catch (error) { console.warn('Animater | moving water', error); }
+        try { const entry = make(spec); if (entry) { entry.key = key; entry.shape = shape; entry.areas = spec.areas; entry.fill = spec.fill ?? null; fillInto(entry); known.set(spec.id, entry); } } catch (error) { console.warn('Animater | moving water', error); }
       }
       for (const [id, entry] of known) if (!seen.has(id)) { drop(entry); known.delete(id); }
     },
@@ -1194,8 +1220,9 @@ export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => 
       const dir = [Math.cos(angle), Math.sin(angle)];
       for (const entry of known.values()) {
         const { box } = entry;
-        // Off the view: not drawn at all.
-        entry.mesh.visible = !seen || (box.x < seen.x + seen.w && box.x + box.w > seen.x && box.y < seen.y + seen.h && box.y + box.h > seen.y);
+        if (entry.fill) fillInto(entry);
+        // Off the view, or drained away: not drawn at all.
+        entry.mesh.visible = !entry.gone && (!seen || (box.x < seen.x + seen.w && box.x + box.w > seen.x && box.y < seen.y + seen.h && box.y + box.h > seen.y));
         const w = entry.mesh.shader.uniforms;
         if (light) { w.uSun = entry.roofed ? 0 : light.shine * entry.light.day; w.uToSun = light.toSun; w.uSunColor = light.color; w.uGlare = glareAt(box, light); w.uFrozen = entry.keeps ? 0 : Math.min(1, Math.max(0, (Number(sky_.ice) || 0) * 2 - 0.2)); }
         if (!entry.mesh.visible) continue;
@@ -1213,7 +1240,7 @@ export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => 
     // Whether this draws the water at a point, so that what swims there is drawn in it, under the surface, rather than on top.
     holds(x, y) {
       const within = (p) => { let on = false; for (let i = 0, j = p.length - 2; i + 1 < p.length; j = i, i += 2) if ((p[i + 1] > y) !== (p[j + 1] > y) && x < ((p[j] - p[i]) * (y - p[i + 1])) / (p[j + 1] - p[i + 1]) + p[i]) on = !on; return on; };
-      for (const { box, areas } of known.values()) { if (x < box.x || y < box.y || x > box.x + box.w || y > box.y + box.h) continue; if (areas?.some((a) => within(a) && !(a.holes ?? []).some(within))) return true; }
+      for (const { box, areas, fill } of known.values()) { if (fill?.out) continue; if (x < box.x || y < box.y || x > box.x + box.w || y > box.y + box.h) continue; if (areas?.some((a) => within(a) && !(a.holes ?? []).some(within))) return true; }
       return false;
     },
     get busy() { return known.size > 0; },

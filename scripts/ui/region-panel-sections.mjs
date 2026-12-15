@@ -3,7 +3,7 @@
 // weathers, close, edit }) and returns the elements of that section's body. They save the same flags the region window's
 // Animater tab and the old right-click step menu saved.
 
-import { FLOOR_CHOICES } from '../engines/motion/movement-feel.mjs';
+import { FLOOR_CHOICES, MAP_FLOOR } from '../engines/motion/movement-feel.mjs';
 import { floorBody } from '../engines/motion/floor-shadows.mjs';
 import { WATER_DEPTHS, WATER_TOWARD, SEA_WAVES, waterFlows, waterKindFlags, waterKindOf, pickedWaterKind, pickedCurrent, waterCurrentFlags, DOCK_STYLES, OVER_DARK, OVER_SOFT, castsShadow, dockStyleOf, overShadowChoices, overShadowOf, showsPosts, STEP_EDGE, STEP_SCALE, STEP_STRENGTH, STEP_SPEEDS, TEXTURE_STYLES, textureFloor, textureStyleOf, activeStep, changeStep, setStepSpeed, setStepStrength, stepEdge, stepMenu, stepScale, TEXTURE_OPACITY, textureOpacity, CAVE_AMOUNT, CAVE_CHOICES, caveKindFlags, caveMenu, INDOOR_EDGE, indoorEdgeOf } from '../engines/motion/region-steps.mjs';
 import { REGION_ANIMAL_GROUPS, ANIMAL_SIZE, animalSizeOf, MOST_HAWKS, MOST_COUNT, regionAnimalCounts, outAtAllHours, ANIMAL_PACE, animalPaceOf } from '../engines/motion/region-animals.mjs';
@@ -310,7 +310,7 @@ export const SECTIONS = {
     if (thinIceOn(own)) return [element('div', 'an-rp-note', 'Thin ice sets this region\'s step: it is frozen over whatever the weather. Turn Thin ice off under Water to pick steps here.')];
     const menu = stepMenu(own, floor), chips = element('div', 'an-rp-steps');
     menu.steps.forEach((name, i) => { const chip = button(name, i === menu.current ? 'an-rp-on' : '', () => act(changeStep(own, floor, i, c.at))); chip.setAttribute('data-step', String(i)); chips.append(chip); });
-    const parts = [tip(chips, menu.walks ? `This step walks as ${menu.walks}: its footsteps, sounds and prints.` : '')];
+    const parts = [tip(chips, menu.walks === MAP_FLOOR ? 'This step gives the ground back to the map: nothing drawn, and it walks as the scene\'s floor.' : menu.walks ? `This step walks as ${menu.walks}: its footsteps, sounds and prints.` : '')];
     // The water's current while this step shows (not how fast the steps change): the river's, or its own.
     if (menu.ownSpeed !== null) parts.push(row('Current here', seg(STEP_SPEEDS, menu.ownSpeed, (v) => act(setStepSpeed(own, floor, v)), 'Current here'), 'How fast the water runs while this step shows. As the river: the Current set under Water.', true));
     if (menu.strength !== null) parts.push(range('Strength', STEP_STRENGTH, menu.strength, percent, (v) => act(setStepStrength(own, floor, v)), 0.1, 'How much of its look this step puts down.', 'Look strength'));

@@ -21,7 +21,8 @@ test('main has no per-scene moving water choice', () => {
 test('a water region that once said movingWater off still moves', () => {
   const list = defOf('movingWaterList');
   assert.doesNotMatch(list, /movingWater === "off"/);
-  assert.match(list, /!== "water"\) continue;/);
+  assert.match(list, /=== "water";/);
+  assert.match(list, /if \(!wet && !turn\?\.out\) continue;/);
   assert.doesNotMatch(main, /movingWater !== "off"/);
 });
 

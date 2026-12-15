@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FLOORS } from '../../../scripts/engines/motion/movement-feel.mjs';
+import { FLOORS, MAP_FLOOR, regionFloor, floorAt } from '../../../scripts/engines/motion/movement-feel.mjs';
+import { waterFill } from '../../../scripts/engines/motion/water-engine.mjs';
+import * as steps from '../../../scripts/engines/motion/region-steps.mjs';
 import { STEP_EFFECTS, STEP_LOOKS, TEXTURE_STYLES, textureStyleOf, activeStep, frozenStepOf, changeStep, defaultSteps, STEP_SCALE, stepScale, fallWindAngle, flowChoices, noLifeOnWater, WATER_KINDS, waterFlows, waterKindFlags, waterKindOf, pickedWaterKind, pickedCurrent, waterCurrentFlags, fastCurrent, floodedByStep, unfitForLife, paintsOverWater, setStepSpeed, STEP_SPEEDS, setStepStrength, stepStrength, STEP_STRENGTH, showsTexture, spreadFrom, stepEdge, stepFlags, takesSeason, stepLook, stepMenu, textureFloor } from '../../../scripts/engines/motion/region-steps.mjs';
 
 test('a step\'s look strength is kept to its range, as painted when unset or nonsense', () => {
@@ -101,7 +103,7 @@ test('every floor starts with steps of its own, the first leaving it as painted'
     for (const step of list) {
       assert.ok(step.name, `${floor}: a step has a name`);
       assert.ok(step.look in STEP_LOOKS, `${floor}/${step.name}: a look that is drawn`);
-      assert.ok(FLOORS.includes(step.walks), `${floor}/${step.name}: walks on a real floor`);
+      assert.ok(FLOORS.includes(step.walks) || step.walks === MAP_FLOOR, `${floor}/${step.name}: walks on a real floor, or gives the ground back to the map`);
       assert.ok(STEP_EFFECTS.some(([v]) => v === step.effect), `${floor}/${step.name}: an effect Animater has`);
     }
     assert.ok(list.some((s) => s.look === 'blood'), `${floor} can be bloodied`);
@@ -415,4 +417,38 @@ test('a floor list with no frozen step fails loudly: thin ice never quietly stop
   assert.throws(() => frozenStepOf(defaultSteps('ice')), /Frozen over/, 'a real list with no frozen step in it: ice is already frozen');
   assert.throws(() => frozenStepOf([{ name: 'Frozen over', look: 'frozen' }]), /Frozen over/, 'a step with no floor to walk as');
   assert.throws(() => frozenStepOf(undefined), /Frozen over/);
+});
+
+test('water can go dry: a step that draws nothing and walks as the map floor, whatever the region is called', () => {
+  const list = steps.defaultSteps('water'), at = list.findIndex((s) => s.walks === MAP_FLOOR);
+  assert.ok(at > 0, 'the water list has a Dry step');
+  assert.equal(list[at].look, 'none');
+  const own = { floor: 'water', steps: list, stepsFloor: 'water', step: at };
+  assert.equal(steps.stepLook(own, 'water').look, 'none', 'nothing drawn over it');
+  assert.equal(steps.textureFloor(own, 'water'), null, 'no floor painted over the map');
+  assert.equal(regionFloor({ name: 'River', flag: steps.stepFlags(own).floor }), null, 'not water, even named River');
+  assert.equal(floorAt({ x: 0, y: 0 }, { sceneFloor: 'dirt', regions: [{ name: 'River', flag: MAP_FLOOR }], testPoint: () => true }), 'dirt', 'walks as the scene floor');
+  // A list saved before it existed takes it up too.
+  const old = list.filter((s) => s.walks !== MAP_FLOOR);
+  assert.ok(steps.stepListOf({ floor: 'water', steps: old, stepsFloor: 'water' }, 'water').some((s) => s.walks === MAP_FLOOR));
+});
+
+test('water a step turns on fills along its front, and water it turns off drains, only once seen', () => {
+  const memory = new Map();
+  assert.equal(steps.waterTurn(memory, 'r', false, 10, 6), null, 'first seen dry: nothing to fill');
+  assert.equal(steps.waterTurn(memory, 'r', false, 11, 6), null);
+  assert.deepEqual(steps.waterTurn(memory, 'r', true, 12, 6), { out: false, since: 12 }, 'turned to water: fills');
+  assert.deepEqual(steps.waterTurn(memory, 'r', true, 15, 6), { out: false, since: 12 }, 'asked again mid-way: the same fill');
+  assert.equal(steps.waterTurn(memory, 'r', true, 18, 6), null, 'done after its seconds');
+  assert.deepEqual(steps.waterTurn(memory, 'r', false, 20, 6), { out: true, since: 20 }, 'turned off: drains');
+  assert.equal(steps.waterTurn(memory, 'r', true, 21, 0), null, 'a step set to change at once neither fills nor drains');
+  assert.equal(steps.waterTurn(new Map([['s', { wet: true, since: -Infinity }]]), 's', true, 5, 6), null, 'water as it was: nothing');
+});
+
+test('a fill runs 0 to 1 over its seconds; a drain ends with the water gone', () => {
+  assert.deepEqual(waterFill(null, 5), { on: 0, mix: 1, gone: false });
+  assert.deepEqual(waterFill({ out: false, since: 10, seconds: 4 }, 11), { on: 1, mix: 0.25, gone: false });
+  assert.deepEqual(waterFill({ out: false, since: 10, seconds: 4 }, 20), { on: 0, mix: 1, gone: false });
+  assert.deepEqual(waterFill({ out: true, since: 10, seconds: 4 }, 12), { on: -1, mix: 0.5, gone: false });
+  assert.deepEqual(waterFill({ out: true, since: 10, seconds: 4 }, 14), { on: 0, mix: 1, gone: true });
 });

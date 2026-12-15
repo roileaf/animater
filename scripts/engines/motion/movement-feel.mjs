@@ -125,8 +125,12 @@ export function autoFloor({ globalLight = false, name = '', background = '' } = 
 export const sceneFloor = ({ flag, ...scene } = {}) => (isFloor(flag) ? flag : autoFloor(scene));
 
 const WATERY = /water|river|lake|pond|sea|stream|swamp/i;
+// What a region's step walks as when it gives the ground back to the map (a river's "Dry" step): no floor of its own, whatever
+// its name says, so the scene's floor shows through.
+export const MAP_FLOOR = 'map';
 // A Region's own floor: its flag, else water when its name says so, else none (the scene floor shows through).
 export function regionFloor({ name = '', flag } = {}) {
+  if (flag === MAP_FLOOR) return null;
   if (isFloor(flag)) return flag;
   return WATERY.test(name ?? '') ? 'water' : null;
 }
