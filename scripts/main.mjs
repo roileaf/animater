@@ -365,7 +365,7 @@ import { createDoorBursts, doorSends, doorPlace, burstTarget, flockPaths, flockS
 import { createFloorBlood, hitMarks, bleedStep, standingDrip, splatMarks, scaleMarks, packMark, unpackMark } from "./engines/motion/floor-blood.mjs";
 import { bakeBlood } from "./engines/motion/blood-bake.mjs";
 import { WATER_KINDS, fallWindAngle, stepScale, textureOpacity, waterDepthLook, noLifeOnWater, unfitForLife, waterFlows, waterKindOf, activeStep, floodedByStep, paintsOverWater, showsTexture, stepEdge, stepFlags, stepLook, takesSeason, textureFloor, textureStyleOf, castsShadow, overShadowOf, dockStyleOf, showsPosts, caveLook, indoorEdgeOf, spreadFrom, waterTurn } from "./engines/motion/region-steps.mjs";
-import { createFloorLooks, createFloorTextures, skyForFloors, OWN_TILE_PER_SQUARE } from "./engines/motion/floor-looks.mjs";
+import { createFloorLooks, createFloorTextures, createSteadyLights, skyForFloors, OWN_TILE_PER_SQUARE } from "./engines/motion/floor-looks.mjs";
 import { floorStack } from "./engines/motion/floor-stack.mjs";
 import { createFloorMotion } from "./engines/motion/floor-motion.mjs";
 import { openStepsWindow, refreshStepsWindow } from "./ui/region-steps-ui.mjs";
@@ -1931,7 +1931,9 @@ const animalLook = (group, set, prefix) => restyleAnimals(globalThis.PIXI, group
 // Their sprites lit where they are (animal-art.mjs litPIXI): by the sun or moon from where it stands, and by the lamps near.
 const animalPIXI = litPIXI(globalThis.PIXI);
 let animalLampsAt = -1, animalLamps = [];
-const lightAnimals = () => { try { const now = performance.now(); if (now - animalLampsAt > 300) { animalLampsAt = now; animalLamps = floorLightSources(); } const v = viewNow(); setAnimalLight({ sun: shadowsOffHere() ? null : sunNow, lamps: animalLamps, at: v ? { x: v.x + v.w / 2, y: v.y + v.h / 2 } : null }); } catch { /* lit as before */ } };
+// The lamps the animals are shaded by: six about the view, kept while on screen.
+const animalLampsPick = createSteadyLights();
+const lightAnimals = () => { try { const now = performance.now(); if (now - animalLampsAt > 300) { animalLampsAt = now; animalLamps = floorLightSources(); } const v = viewNow(); setAnimalLight({ sun: shadowsOffHere() ? null : sunNow, lamps: animalLampsPick.pick(animalLamps, v, 6), at: null }); } catch { /* lit as before */ } };
 Hooks.once("init", () => { void loadAnimalArt().then(() => { if (game.ready && canvas?.ready) void canvas.draw(); }); });
 Hooks.once("init", () => {
   try {
@@ -8012,13 +8014,13 @@ const wildVoice = (kind, at, urgent) => {
 };
 // How much it is night out there: dark, and no storm to keep the small things in.
 const wildNight = () => (skyStorm ? 0 : sunNow?.moon ? 1 : Math.max(0, Math.min(1, ((Number(canvas.environment?.darknessLevel) || 0) - 0.5) / 0.2)));
-// The lamps out of doors, for the bats: the two nearest the middle of the view.
+// The lamps out of doors, for the bats: two about the view, kept while on screen (each bat flies round its own one of them).
 let wildLampsKey = null, wildLampsOut = [];
+const wildLampsPick = createSteadyLights();
 const wildLamps = () => {
   if (wildLampsKey !== lampLightsKey) { wildLampsKey = lampLightsKey; wildLampsOut = batLamps(lampLights, (l) => { try { return !underCeiling({ x: l.x, y: l.y }) && !wildOpen?.closed(l.x, l.y); } catch { return false; } }); }
   if (wildLampsOut.length <= 2) return wildLampsOut;
-  const v = viewNow(), cx = v.x + v.w / 2, cy = v.y + v.h / 2;
-  return [...wildLampsOut].sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy)).slice(0, 2);
+  return wildLampsPick.pick(wildLampsOut, viewNow(), 2);
 };
 // A walled room with no region: no shape to cut, so a flier over it fades, unless a roof is drawn there.
 // Whether something is drawn over a place now: a tree or roof tile or the map's foreground, by its own picture (a gap in the leaves is open).
@@ -9835,6 +9837,8 @@ const weatherRoofs = () => { try { return sunlitTiles().roof.map((t) => ({ ...t,
 // The leaves, water, dust, heat and storm move each frame: only while something of them shows.
 Hooks.on("canvasReady", () => { canvas.app.ticker.add(skyTick); });
 let snowLightsAt = 0;
+// The lights the snow on tiles catches, kept while on screen so panning does not trade one for another.
+const tileSnowPick = createSteadyLights();
 // Fog and mist come indoors through what stands open (engines/motion/air-seep.mjs). Nothing is looked at unless the weather has some, or some is still inside.
 let airOpen = null, airKnown = new Map(), airAmounts = new Map(), airShapes = new Map(), seepAt = 0, airWanted = false;
 const airSoon = () => { airOpen = null; airShapes.clear(); airWanted = true; surfaceLight.lampsMoved(); };
@@ -9894,7 +9898,7 @@ function skyTick() {
   skyMark("light and air");
   lightAnimals();
   { const stage = canvas.stage, screen = canvas.app.renderer.screen; surfaceLight.eye({ x: stage.pivot.x, y: stage.pivot.y, reach: Math.hypot(screen.width, screen.height) / 2 / (stage.scale.x || 1) });
-    const now = performance.now(); tickBlastMelts(now); if (now - snowLightsAt > 250) { snowLightsAt = now; surfaceLight.snowLights(floorLightSources, stage.pivot, floorLevel.lights ?? 3, lampReach); if (tileSnow.showing) { try { tileSnow.lights(nearestLights(floorLightSources().filter((l) => !underCeiling(l)), stage.pivot, Math.min(4, floorLevel.lights ?? 4))); } catch { /* no lights yet */ } } }
+    const now = performance.now(); tickBlastMelts(now); if (now - snowLightsAt > 250) { snowLightsAt = now; surfaceLight.snowLights(floorLightSources, viewNow(), floorLevel.lights ?? 3, lampReach); if (tileSnow.showing) { try { tileSnow.lights(tileSnowPick.pick(floorLightSources().filter((l) => !underCeiling(l)), viewNow(), Math.min(4, floorLevel.lights ?? 4))); } catch { /* no lights yet */ } } }
     if (tileSnow.showing) tileSnow.tick(seconds);
     try { tickAir(now); } catch { /* not built yet */ } }
   skyMark("canopy, trees, clouds");

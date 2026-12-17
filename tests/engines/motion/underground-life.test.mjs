@@ -1,6 +1,7 @@
 import { test } from 'node:test';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import { sootSpots, ventsIn, wetRuns, rubbleStones, mothHome, keepInside, mothShadow } from '../../../scripts/engines/motion/underground-life.mjs';
+import { sootSpots, ventsIn, wetRuns, rubbleStones, mothHome, keepInside, mothShadow, mothPlaces } from '../../../scripts/engines/motion/underground-life.mjs';
 
 test('moths round a torch on a wall loop on the room side, never through the wall', () => {
   // A torch just below a wall at y 0: its light reaches only y > 0.
@@ -91,4 +92,49 @@ test('moths loop round a big flame, not through it; small flames keep the usual 
   assert.equal(mothLoopScale(0.4), 1);
   assert.equal(mothLoopScale(4), 4);
   assert.equal(mothLoopScale('nonsense'), 1);
+});
+
+// shakespar: "as i pan the camera, the moths jump to a different position." Moths were handed out by place in a list sorted
+// by distance from the middle of the screen, so panning gave a light's moths to another light.
+test('each moth belongs to its own light, whatever order the lights come in', () => {
+  const a = { x: 100, y: 100 }, b = { x: 900, y: 100 };
+  const first = mothPlaces([a, b], 2), turned = mothPlaces([b, a], 2);
+  assert.deepEqual([...turned.keys()].sort(), [...first.keys()].sort(), 'the same moths');
+  for (const [key, l] of first) assert.equal(turned.get(key), l, 'each at the same light');
+  assert.equal(first.size, 4);
+});
+
+test('every fire on screen has its moths, not only the first five', () => {
+  const many = Array.from({ length: 9 }, (_, i) => ({ x: i * 200, y: 0 }));
+  assert.equal(mothPlaces(many, 3).size, 27);
+  assert.equal(mothPlaces(many, 0).size, 0);
+});
+
+test('the moths keep their light by name in the engine, not by their place in the list', () => {
+  const src = fs.readFileSync(new URL('../../../scripts/engines/motion/underground-life.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /want\[n\]/);
+  assert.doesNotMatch(src, /mothLights\.slice\(0, 5\)/);
+  assert.match(src, /mothPlaces\(mothLights/);
+});
+
+// The engine itself, drawn into stand-ins: the same two fires handed over in the other order move no moth.
+test('handing the fires over in another order moves no moth', async () => {
+  const ctx = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true });
+  globalThis.document ??= { createElement: () => ({ getContext: () => ctx }) };
+  class Box { constructor() { this.children = []; } addChild(c) { this.children.push(c); c.parent = this; return c; } }
+  class Sprite { constructor(t) { this.texture = t; this.anchor = { set() {} }; this.position = { set: (x, y) => { this.x = x; this.y = y; } }; this.scale = { set() {} }; }
+    destroy() { const p = this.parent; if (p) p.children.splice(p.children.indexOf(this), 1); } }
+  const PIXI = { Container: Box, Sprite, Texture: { from: () => ({}) }, BLEND_MODES: { ADD: 1 } };
+  const { createUndergroundLife } = await import('../../../scripts/engines/motion/underground-life.mjs');
+  const floor = new Box(), above = new Box(), glow = new Box();
+  const life = createUndergroundLife({ PIXI, floor: () => floor, above: () => above, glow: () => glow });
+  const a = { x: 1000, y: 1000, radius: 600, fire: true }, b = { x: 3000, y: 1000, radius: 600, fire: true }, view = { x: 0, y: 0, w: 4000, h: 2000 };
+  life.tick(0.001, { view, moths: [a, b], mothCount: 3 });
+  const before = above.children.map((s) => [s.x, s.y]);
+  life.tick(0.001, { view, moths: [b, a], mothCount: 3 });
+  const after = above.children.map((s) => [s.x, s.y]);
+  assert.equal(before.length, 6);
+  before.forEach((p, i) => assert.ok(Math.hypot(p[0] - after[i][0], p[1] - after[i][1]) < 20, `moth ${i} stays by its fire`));
+  life.tick(0.001, { view, moths: Array.from({ length: 7 }, (_, i) => ({ x: 300 + i * 500, y: 1000, radius: 400, fire: true })), mothCount: 3 });
+  assert.equal(above.children.length, 21, 'seven fires, three moths each');
 });

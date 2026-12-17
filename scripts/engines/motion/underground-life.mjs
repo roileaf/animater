@@ -74,6 +74,13 @@ export function mothHome(light, { grid = 100 } = {}) {
 }
 // How much wider moths loop round a fire whose flame is drawn bigger than its light makes it (pure): `flame` its Flame
 // size (light-flames.mjs flameScaleOf). Round the flame, not through it; a smaller flame keeps the usual loop.
+// Which moths fly where (pure): `count` round each light, each by a name of its own (where its light stands and which of
+// its moths), so a light's moths stay its own however the lights are ordered. Map name → light.
+export function mothPlaces(lights = [], count = 3) {
+  const out = new Map(), n = Math.max(0, Math.round(count));
+  for (const l of lights) for (let i = 0; i < n; i++) out.set(`${Math.round(l.x)},${Math.round(l.y)}#${i}`, l);
+  return out;
+}
 export const mothLoopScale = (flame = 1) => Math.max(1, Number(flame) || 1);
 // A point pulled back toward `home` until it is inside `shape` (or at home).
 export function keepInside(p, home, shape) {
@@ -183,7 +190,7 @@ export function createUndergroundLife({ PIXI, floor, above, glow, shadowFloor = 
   const tex = {};
   const T = (key, make) => (tex[key] ??= PIXI.Texture.from(make()));
   const sprite = (texture, parent, anchor = 0.5) => { const s = new PIXI.Sprite(texture); s.anchor.set(anchor); s.eventMode = 'none'; parent.addChild(s); return s; };
-  let grid = 100, time = 0, lasting = [], glints = [], vents = [], puffs = [], stones = [], eyes = [], moths = [], crawlers = [], dust = [], falling = [], haze = [];
+  let grid = 100, time = 0, lasting = [], glints = [], vents = [], puffs = [], stones = [], eyes = [], moths = new Map(), crawlers = [], dust = [], falling = [], haze = [];
   // The stones of each cave-in seen falling here, once they have settled (by its seed): laid again by build() only when
   // this screen did not see it come down.
   const fallen = new Map();
@@ -193,7 +200,7 @@ export function createUndergroundLife({ PIXI, floor, above, glow, shadowFloor = 
   let eyeWait = null;
   const kill = (list) => { for (const s of list) { try { (s.sprite ?? s.s ?? s).destroy?.(); s.shadow?.destroy?.(); s.a?.destroy?.(); s.b?.destroy?.(); } catch { /* gone */ } } };
   const clearLasting = () => { kill(lasting); kill(glints); kill(vents.map((v) => v.glow).filter(Boolean)); kill(puffs); kill(haze); for (const k of Object.keys(tex)) if (k.startsWith('foul:')) { tex[k].destroy(true); delete tex[k]; } lasting = []; glints = []; vents = []; puffs = []; haze = []; };
-  const clearLiving = () => { kill(eyes); kill(moths); kill(crawlers); kill(stones); kill(dust); kill(falling); eyes = []; moths = []; crawlers = []; stones = []; dust = []; falling = []; };
+  const clearLiving = () => { kill(eyes); kill([...moths.values()]); kill(crawlers); kill(stones); kill(dust); kill(falling); eyes = []; moths = new Map(); crawlers = []; stones = []; dust = []; falling = []; };
   // A stone of the heap: boulders with faces, gravel plain rounded stones (faces would be lost at that size).
   const rubbleSprite = (r, parent) => { const small = r.size < grid * 0.05, s = sprite(small ? T(`pebble:${r.seed % 6}`, () => kickArt('pebble', r.seed)) : T(`boulder:${r.seed % 16}`, () => boulderArt(r.seed % 16)), parent); s.width = s.height = r.size * 2; s.rotation = 0; return s; };
   // Its shadow on the floor, away from the light from above: close and dark as it lies, far off and faint while it falls.
@@ -316,11 +323,12 @@ export function createUndergroundLife({ PIXI, floor, above, glow, shadowFloor = 
       // Moths round the fires near the view: loops, flutter, their shadows thrown away from the flame.
       if (mothLights) {
         // How many a fire and how big: the scene's choice (mothCount a fire, mothSize times the usual).
-        const want = mothLights.slice(0, 5).flatMap((l) => Array.from({ length: Math.max(0, Math.round(mothCount)) }, (_, i) => ({ l, i })));
-        while (moths.length > want.length) { const m = moths.pop(); m.s.destroy(); m.shadow.destroy(); }
-        while (moths.length < want.length) { const s = sprite(T('moth:3', () => mothCanvas(1)), above()), shadow = sprite(T('moth:3', () => mothCanvas(1)), (shadowFloor ?? floor)()); shadow.tint = 0x000000; moths.push({ s, shadow, a: Math.random() * TAU, rad: 0.5 + Math.random() * 0.45, sp: 2.5 + Math.random() * 3, p: Math.random() * TAU, z: 0.3 + Math.random() * 0.7 }); }
-        moths.forEach((m, n) => {
-          const { l } = want[n]; m.a += dt * m.sp * (0.7 + 0.6 * Math.sin(time * 1.3 + m.p)); const rr = grid * m.rad * (0.7 + 0.5 * Math.sin(time * 0.9 + m.p * 2)) * mothLoopScale(l.flame);
+        // Each moth is its light's own (mothPlaces), so panning never hands it to another light.
+        const want = mothPlaces(mothLights, mothCount);
+        for (const [key, m] of moths) if (!want.has(key)) { m.s.destroy(); m.shadow.destroy(); moths.delete(key); }
+        for (const key of want.keys()) if (!moths.has(key)) { const s = sprite(T('moth:3', () => mothCanvas(1)), above()), shadow = sprite(T('moth:3', () => mothCanvas(1)), (shadowFloor ?? floor)()); shadow.tint = 0x000000; moths.set(key, { s, shadow, a: Math.random() * TAU, rad: 0.5 + Math.random() * 0.45, sp: 2.5 + Math.random() * 3, p: Math.random() * TAU, z: 0.3 + Math.random() * 0.7 }); }
+        for (const [key, m] of moths) {
+          const l = want.get(key); m.a += dt * m.sp * (0.7 + 0.6 * Math.sin(time * 1.3 + m.p)); const rr = grid * m.rad * (0.7 + 0.5 * Math.sin(time * 0.9 + m.p * 2)) * mothLoopScale(l.flame);
           // Round the light's open side, never through a wall (kept inside where the light reaches).
           const home = homes.get(l) ?? homes.set(l, mothHome(l, { grid })).get(l);
           const { x, y } = keepInside({ x: home.x + Math.cos(m.a) * rr + Math.sin(time * 7 + m.p) * grid * 0.03, y: home.y + Math.sin(m.a) * rr * 0.8 + Math.cos(time * 6 + m.p) * grid * 0.03 }, home, home.shape);
@@ -329,8 +337,8 @@ export function createUndergroundLife({ PIXI, floor, above, glow, shadowFloor = 
           const dx = x - l.x, dy = y - l.y, d = Math.hypot(dx, dy) + 1, thrown = mothShadow(d, { grid });
           const fall = keepInside({ x: l.x + (dx / d) * (d + thrown.far * m.z), y: l.y + (dy / d) * (d + thrown.far * m.z) }, { x, y }, home.shape);
           m.shadow.texture = frame; m.shadow.position.set(fall.x, fall.y); m.shadow.rotation = m.s.rotation; m.shadow.width = m.shadow.height = thrown.size * mothSize; m.shadow.alpha = thrown.alpha;
-        });
-      } else if (moths.length) { kill(moths.map((m) => m.s)); kill(moths.map((m) => m.shadow)); moths = []; }
+        }
+      } else if (moths.size) { kill([...moths.values()]); moths = new Map(); }
       // Crawlers along the foot of the walls, in the dark: run, freeze, run.
       if (crawl) {
         const most = Math.min(Math.max(0, Math.round(crawlCount)), crawl.length);
@@ -354,7 +362,7 @@ export function createUndergroundLife({ PIXI, floor, above, glow, shadowFloor = 
     // The next eyes show at once (a preview), not after their quiet wait.
     rouse() { eyeWait = 0; },
     clear() { clearLasting(); clearLiving(); for (const list of fallen.values()) kill(list); fallen.clear(); },
-    get busy() { return fallen.size + haze.length + lasting.length + glints.length + vents.length + puffs.length + stones.length + eyes.length + moths.length + crawlers.length + dust.length + falling.length > 0; },
+    get busy() { return fallen.size + haze.length + lasting.length + glints.length + vents.length + puffs.length + stones.length + eyes.length + moths.size + crawlers.length + dust.length + falling.length > 0; },
   };
 }
 

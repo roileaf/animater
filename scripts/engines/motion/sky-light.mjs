@@ -2,6 +2,7 @@ import { weatherDrawn } from './sky-weather.mjs';
 import { CLOUD_DECK } from './cloud-deck.mjs';
 import { SNOW_LOOK } from './snow-look.mjs';
 import { destroyBakeStage } from './bake-stage.mjs';
+import { createSteadyLights } from './floor-looks.mjs';
 // The sky over the map: cloud shadows drifting with the wind, the sun glittering on water and rippling over its banks,
 // snow and ice sparkling, the air shimmering over hot ground at midday, and lightning flashing in a storm. What the
 // weather is and where each surface lies is pure; the light is drawn by one shader over the map (createSurfaceLight),
@@ -1225,6 +1226,8 @@ export function createSurfaceLight({ PIXI, root, render, above = root, renderAt 
     if (!ready(shader.program)) return;
     mesh.shader = shader; mesh.fallKey = key;
   };
+  // The lights the snow catches, kept while on screen (createSteadyLights).
+  const snowPick = createSteadyLights();
   let fallSpeed = 1, gridSize = 100, bakeMarks = null, seeping = false, lampMask = null, lampKey = null, gloomy = false;
   let movingWater = false, masks = [], meshes = [], own = [], hasGlints = false, hasWater = false, origin = { x: 0, y: 0 }, area = null, roofShown = null;
   // The rainbow comes and goes over some seconds, never at once: `bow` where it is now, `bowTo` where look wants it.
@@ -1518,9 +1521,9 @@ export function createSurfaceLight({ PIXI, root, render, above = root, renderAt 
     melt(spots = []) {
       for (const u of own) { const where = u.uMelt; if (!where) continue; for (let i = 0; i < 4; i++) { const s = spots[i]; where[i * 4] = s ? s.x - origin.x : 0; where[i * 4 + 1] = s ? s.y - origin.y : 0; where[i * 4 + 2] = s?.radius ?? 0; where[i * 4 + 3] = s?.strength ?? 0; } }
     },
-    snowLights(lights, at, most = 3, reachOf = null) {
+    snowLights(lights, view, most = 3, reachOf = null) {
       if (!own.length || !(own[0].uSnow > 0.01 || own[0].uIce > 0.01 || own[0].uWet > 0.05 || own[0].uGloom > 0.005)) return;
-      const near = nearestLights(lights(), at, Math.min(3, most)), where = own[0].uSnowLights, colors = own[0].uSnowLightColor;
+      const near = snowPick.pick(lights(), view, Math.min(3, most)), where = own[0].uSnowLights, colors = own[0].uSnowLightColor;
       for (let i = 0; i < 4; i++) {
         const l = near[i], c = l?.color ?? [1, 0.82, 0.6];
         where[i * 4] = l ? l.x - origin.x : 0; where[i * 4 + 1] = l ? l.y - origin.y : 0; where[i * 4 + 2] = l?.radius ?? 0;

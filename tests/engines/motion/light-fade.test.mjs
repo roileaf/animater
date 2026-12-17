@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { floorLights, createLightFade, LIGHT_FADE } from '../../../scripts/engines/motion/floor-looks.mjs';
+import { floorLights, createLightFade, createSteadyLights, LIGHT_FADE } from '../../../scripts/engines/motion/floor-looks.mjs';
 
 // Roi: "whats up with the light changing when i pan the canvas??" Water and lit floors take only the few lights nearest the
 // middle of the screen; panning swapped which, and a light's glow on the water went out or came on at once.
@@ -93,4 +93,34 @@ test('water and the floors' + "'" + ' looks both light through the fade', () => 
     assert.match(s, /\.pick\((?:sources\(\)\.filter\(reachesWater\)|lights\(\)), (?:seen|view\(\)), mostLights\)/, file);
     assert.match(s, /= \w+\.step\(seconds\)/, file);
   }
+});
+
+// Snow on the ground catches only a few lights (each needs its own wall mask): it picked the nearest to the middle of the
+// screen each look, so panning traded one lit light for another, as the water did.
+test('snow keeps the lights it lights by while they are on screen, in their places', () => {
+  const pick = createSteadyLights(), view = (x) => ({ x, y: 0, w: 1000, h: 1000 });
+  const ls = [100, 400, 700, 950].map((x) => ({ x, y: 500, radius: 200 }));
+  const first = pick.pick(ls, view(0), 3).map((l) => l.x);
+  assert.deepEqual(first, [400, 700, 100], 'nearest the middle first');
+  const panned = pick.pick(ls, view(60), 3).map((l) => l.x);
+  assert.deepEqual(panned, first, 'a little pan: the same three, each in its own place');
+  const off = pick.pick(ls, view(250), 3).map((l) => l.x);
+  assert.deepEqual(off.slice(0, 2), [400, 700], 'the two still lit keep their places');
+  assert.equal(off[2], 950, 'and the one that went off screen gives its place to one in it');
+});
+
+test('snow and snowy tiles pick through the steady picker, by the view', () => {
+  const sky = readFileSync(new URL('../../../scripts/engines/motion/sky-light.mjs', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
+  assert.match(sky, /snowPick\.pick\(lights\(\), view/);
+  assert.doesNotMatch(main, /nearestLights\([^)]*stage\.pivot/);
+  assert.doesNotMatch(main, /snowLights\(floorLightSources, stage\.pivot/);
+});
+
+// The same for the bats (each flies round "lamp 0" or "lamp 1" of the list) and the lamps the animals are shaded by: both
+// took those nearest the middle of the screen, so panning sent bats to another lamp and changed animals' lamp shading.
+test('bats and the animals\' lamps pick through the steady picker, by the view', () => {
+  const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
+  assert.match(main, /wildLampsPick\.pick\(wildLampsOut, viewNow\(\), 2\)/);
+  assert.match(main, /lamps: animalLampsPick\.pick\(animalLamps, v, 6\), at: null/);
 });

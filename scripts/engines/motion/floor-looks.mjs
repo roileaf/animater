@@ -998,6 +998,21 @@ export function floorLights(sources = [], view = null, most = MOST_FLOOR_LIGHTS)
 // (as floorLights), `step(seconds)` gives { count, lights, colors } as floorLights does, each picked light eased up to its
 // strength and each dropped one down to nothing over LIGHT_FADE seconds. While they cross, up to twice `most` are lit. The
 // colours are a new array only when which lights are lit, or their order, changes (water keeps a dimmed copy by it).
+// The few lights something can afford, kept steady (snow on the ground has room for three: each takes its own wall mask).
+// `pick(sources, view, most)` says which, as floorLights picks them (those standing in the view first, a lit one keeping its
+// place while it is on screen), and each lit light keeps its place in the list, so panning neither trades one for another
+// nor moves one to another slot.
+export function createSteadyLights() {
+  let last = [];
+  return {
+    pick(sources = [], view = null, most = 3) {
+      const near = nearLights(sources, view, most, new Set(last)), keys = near.map(lightKey);
+      const kept = last.filter((k) => keys.includes(k)), slots = [...kept, ...keys.filter((k) => !kept.includes(k))];
+      last = slots;
+      return slots.map((k) => near[keys.indexOf(k)]);
+    },
+  };
+}
 export const LIGHT_FADE = 0.6;
 export function createLightFade() {
   const held = new Map(), lights = new Float32Array(MOST_FLOOR_LIGHTS * 4);
