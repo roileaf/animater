@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.25.17
+
+- **Moths, bats and lit snow stay put as you pan.** Moths jumped to another fire, bats to another lamp, and the snow traded which lights it caught whenever the camera moved: each was handed out by its place in a list of lights sorted by distance from the middle of the screen. Now each fire keeps its own moths (and every fire near the screen has them, not only five), and the snow, bats and the lamp shading on animals keep the lights they have for as long as those are on screen. Thanks shakespar.
+
 ## 4.25.16
 
 - **A night colour.** By night the map took a colour only from the moon, so a new-moon night had none. A new setting, Night colour (Animater settings, beside Colour strength), gives every night a deep blue, moon or no moon, cloud or clear. A bright moon pales it toward silver, and the rose afterglow runs into it, so the end of sunset and the start of sunrise turn purple. 0 turns it off. It shows in scenes whose sun follows the time of day. For the darkness itself, turn on Darkness follows the sun. Thanks Sherp.
