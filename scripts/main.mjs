@@ -416,7 +416,7 @@ import { createFloorCover } from "./engines/motion/floor-cover-draw.mjs";
 import { coverPieces, floorColourOf, coverWeather, coverAmountOf, coverColour } from "./engines/motion/floor-cover.mjs";
 import { inAreas as inCoverAreas } from "./engines/motion/decor-regions.mjs";
 import { shapeKey as coverShapeKey } from "./engines/motion/floor-looks.mjs";
-import { seasonOf, mistOf, firefliesOf, leavesOf, createGroundWeather, fallingOf, settlingTemperature, seasonGround, groundInputs, groundStep, groundMoved, iceHours } from "./engines/motion/ambient-life.mjs";
+import { seasonOf, mistOf, firefliesOf, leavesOf, createGroundWeather, fallingOf, settlingTemperature, seasonGround, groundInputs, groundStep, groundMoved, iceHours, groundSun } from "./engines/motion/ambient-life.mjs";
 import { isFireLight, hazesLight, sparksLight, smokesLight, fireFlagsOf, fireHazeTag, hazeAbove } from "./engines/distortion/fire-haze.mjs";
 import { createFireSmoke, fireSize, SMOKE_FIRES, chimneyOf, chimneyPlume, SMOKE_COLOURS } from "./engines/motion/fire-smoke.mjs";
 import { createHeldTorches, torchPose, torchSide } from "./engines/motion/held-torch.mjs";
@@ -8926,7 +8926,7 @@ const lookSky = () => {
     // Rain and snow on the ground carry on by the game clock, whether drawn or not, so turning them on finds them right.
     // A blizzard set on the scene settles even when the calendar says it is warm.
     // The ice goes by the air's own temperature (falling snow from the scene's weather means freezing, as for the snow).
-    const groundIn = noneHere ? { rain: 0, snow: 0, temperature: 15, air: 15, sun: fall?.light ?? 0 } : tuneFalling(groundInputs({ calendaria, scene: weatherWordOf(canvas?.scene) ?? "", temperature: weather.temperature, sun: fall?.light ?? 0 }), tune);
+    const groundIn = noneHere ? { rain: 0, snow: 0, temperature: 15, air: 15, sun: groundSun(sunNow) } : tuneFalling(groundInputs({ calendaria, scene: weatherWordOf(canvas?.scene) ?? "", temperature: weather.temperature, sun: groundSun(sunNow) }), tune);
     const groundNow = groundOf().update({ now: Number(game.time?.worldTime) || 0, ...groundIn });
     if (blastMelts.length) { blastMelts = meltsFilled(blastMelts, Number(game.time?.worldTime) || 0, groundOf().snowRate(groundIn)); blastMeltsAt = 0; if (!blastMelts.length) surfaceLight.melt([]); }
     // (A tour shows wet ground or lying snow at once, on this screen: shell/tour-clock.mjs.)

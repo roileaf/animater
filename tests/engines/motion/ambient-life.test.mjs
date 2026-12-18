@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { seasonOf, mistOf, firefliesOf, leavesOf, createGroundWeather, fallingOf, settlingTemperature, nextFlockMs, flockPath, dryingRate, meltRate, DRY_SUNNY_HOURS, MELT_THAW_HOURS } from '../../../scripts/engines/motion/ambient-life.mjs';
+import { readFileSync } from 'node:fs';
+import { seasonOf, mistOf, firefliesOf, leavesOf, createGroundWeather, fallingOf, settlingTemperature, nextFlockMs, flockPath, dryingRate, meltRate, DRY_SUNNY_HOURS, MELT_THAW_HOURS, groundSun } from '../../../scripts/engines/motion/ambient-life.mjs';
 
 test('seasonOf reads Calendaria’s season type and Simple Calendar Reborn’s icon', () => {
   assert.equal(seasonOf({ name: 'Summer', seasonalType: 'summer' }), 'summer');
@@ -264,4 +265,21 @@ test('the GM says how fast rain soaks the ground, lighter rain taking longer', (
   assert.equal(after(15, 1, null), 1, 'none given: a quarter of an hour, as ever');
   assert.ok(after(10, 1, null) < 1);
   assert.equal(after(60, 0, 5), 0, 'no rain, no wet');
+});
+
+// A user's snow never went on a dim map with no temperature known: the ground's sun was the leaves' light, which the
+// scene's darkness slider cuts (0.6 darkness: full sun 0.28, under the 0.3 the thaw needs). The ground goes by the sun.
+test('groundSun is the sun on the open ground, whatever the darkness slider', () => {
+  assert.equal(groundSun(null), 0);
+  assert.equal(groundSun({ angle: 0, height: 55, strength: 1 }), 1);
+  assert.equal(groundSun({ angle: 0, height: 55, strength: 0.5 }), 0.5);
+  assert.equal(groundSun({ angle: 0, height: 55, strength: 0.08, moon: true }), 0.08);
+  const ground = createGroundWeather({ load: () => ({ wet: 0, snow: 1, ice: 0, at: 0 }), pace: () => 30, thawHours: () => 34 });
+  assert.ok(ground.update({ now: 4 * 3600, rain: 0, snow: 0, temperature: null, sun: groundSun({ strength: 1 }) }).snow < 0.7);
+});
+test('the ground weather takes groundSun, not the darkness-dimmed leaf light', () => {
+  const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(main, /sun: fall\?\.light \?\? 0 \}/);
+  assert.match(main, /const groundIn = noneHere \? \{ rain: 0, snow: 0, temperature: 15, air: 15, sun: groundSun\(sunNow\) \}/);
+  assert.match(main, /temperature: weather\.temperature, sun: groundSun\(sunNow\) \}\), tune\);/);
 });

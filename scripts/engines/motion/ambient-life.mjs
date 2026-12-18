@@ -79,6 +79,11 @@ function plainDryingRate({ sun = 0, temperature = null, rain = 0, snow = 0 } = {
   return DRY_BASE + DRY_SUN * clamp01(sun) + DRY_WARM * (warm !== null ? clamp01((warm - 5) / 25) : 0.35);
 }
 
+// The sun on the open ground (pure, 0-1) for the ground's weather: the sun's own strength (a moon's faint one by night, none
+// with no sun), never the scene's darkness slider, which is the map's mood: a dim map with no temperature known kept its
+// snow for ever, the thaw waiting on a sun its darkness held under 0.3.
+export const groundSun = (sun) => (sun ? clamp01(Number(sun.strength) || 0) : 0);
+
 // How fast lying snow goes, as a share of a full cover per hour. Snowmelt has a standard measure, the degree-day
 // factor: millimetres of water melted per degree above freezing per day, typically 2-6, about 3.5 in the open and
 // 2.4 under trees. Taking a full cover here as a hand's depth of snow, that is about a fortieth of it per degree
