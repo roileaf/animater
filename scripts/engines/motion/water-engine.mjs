@@ -978,24 +978,42 @@ export const pictureHull = (frame, texW, texH) => {
   const round = (n) => Math.round(n * 1000) / 1000;
   return { x: round(cx - w / 2), y: round(cy - h / 2), width: round(w), height: round(h), rotation: flat.rotation, scaleX: flat.scaleX, scaleY: flat.scaleY };
 };
+// How far one hull's nearness spreads (pure, in the water's own pixels): `blur`, but never more than about a third of the hull's own
+// drawn size. Roi's 1-square token (scale 0.8) on a wide sea was blurred by more than itself and came out as nothing at all.
+export const hullBlur = (blur, hull, k) => {
+  if (!(blur > 0)) return 0;
+  const side = Math.min(Math.abs(hull.width * (Number(hull.scaleX) || 1)), Math.abs(hull.height * (Number(hull.scaleY) || 1))) * k;
+  return Math.min(blur, Math.max(1, 0.35 * side));
+};
 export const hullField = (hulls, box, k, blur, w, h) => {
   const room = Math.ceil(blur * 3), canvas = document.createElement('canvas'); canvas.width = w + room * 2; canvas.height = h + room * 2;
-  const x = canvas.getContext('2d', { willReadFrequently: true }); x.filter = blur > 0 ? `blur(${blur}px)` : 'none';
+  const x = canvas.getContext('2d', { willReadFrequently: true });
+  // Each hull alone first, solid wherever its picture is not see-through (a round portrait's corners, a soft edge), then
+  // laid on blurred by its own amount (hullBlur): the strongest of them wherever they meet.
+  const one = document.createElement('canvas'), o = one.getContext('2d', { willReadFrequently: true });
+  x.globalCompositeOperation = 'lighten';
   let drawn = 0;
   for (const hull of hulls) {
     if (!hull?.source) continue;
-    const sx = Number(hull.scaleX) || 1, sy = Number(hull.scaleY) || 1;
+    const sx = Number(hull.scaleX) || 1, sy = Number(hull.scaleY) || 1, own = hullBlur(blur, hull, k);
+    const reach = Math.ceil(Math.hypot(hull.width * Math.abs(sx), hull.height * Math.abs(sy)) * k / 2) + 2, size = reach * 2;
     try {
-      x.save(); x.translate((hull.x + hull.width / 2 - box.x) * k + room, (hull.y + hull.height / 2 - box.y) * k + room); x.rotate(((Number(hull.rotation) || 0) * Math.PI) / 180); x.scale(sx, sy);
-      x.drawImage(hull.source, (-hull.width / 2) * k, (-hull.height / 2) * k, hull.width * k, hull.height * k); drawn++;
-    } catch { /* not a picture */ } finally { x.restore(); }
+      one.width = size; one.height = size; o.clearRect(0, 0, size, size);
+      o.save(); o.translate(reach, reach); o.rotate(((Number(hull.rotation) || 0) * Math.PI) / 180); o.scale(sx, sy);
+      o.drawImage(hull.source, (-hull.width / 2) * k, (-hull.height / 2) * k, hull.width * k, hull.height * k); o.restore();
+      const px = o.getImageData(0, 0, size, size);
+      for (let i = 3; i < px.data.length; i += 4) { const a = px.data[i] > 24 ? 255 : 0; px.data[i - 3] = px.data[i - 2] = px.data[i - 1] = 0; px.data[i] = a; }
+      o.putImageData(px, 0, 0);
+      x.filter = own > 0 ? `blur(${own}px)` : 'none';
+      x.drawImage(one, (hull.x + hull.width / 2 - box.x) * k + room - reach, (hull.y + hull.height / 2 - box.y) * k + room - reach); drawn++;
+    } catch { /* not a picture */ }
   }
   if (!drawn) return null;
   let data;
   try { data = x.getImageData(room, room, w, h).data; } catch { return null; }
-  const one = new Uint8Array(w * h);
-  for (let i = 0; i < one.length; i++) one[i] = data[i * 4 + 3];
-  return one;
+  const near = new Uint8Array(w * h);
+  for (let i = 0; i < near.length; i++) near[i] = data[i * 4 + 3];
+  return near;
 };
 // What running water breaks on, as a picture of the water's box (river-rocks.mjs), two high: the top half red how near a rock is,
 // green the V its flanks leave, blue the rock; the bottom half red the slack pocket behind it, green its eddies, blue the bulge
@@ -1141,6 +1159,25 @@ export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => 
   // A light counts for the water only where its glow reaches one of the waters (its box): one on dry land would take a place
   // that a light in the water needs.
   const reachesWater = (s) => { for (const { box } of known.values()) if (s.x + s.radius > box.x && s.x - s.radius < box.x + box.w && s.y + s.radius > box.y && s.y - s.radius < box.y + box.h) return true; return false; };
+  // Where a sea's waves break (its hulls: ships, tokens), as a picture over its box at the water's own scale (`at`: { k, w, h, size }), or none.
+  const hullPicture = (hulls, box, at) => {
+    const near = at && hulls?.length ? hullField(hulls, box, at.k, at.size * at.k * 0.9, at.w, at.h) : null;
+    if (!near) return null;
+    const hullPixels = new Uint8ClampedArray(at.w * at.h * 4);
+    for (let i = 0; i < near.length; i++) { hullPixels[i * 4] = near[i]; hullPixels[i * 4 + 3] = 255; }
+    return textureOf(PIXI, hullPixels, at.w, at.h);
+  };
+  // A hull moved (a token stepping through the sea): only that picture again, on the sea already drawn. It used to be part of
+  // the water's key, and every step built the whole sea again (Roi: "The waves rerender on every movement").
+  const swapHull = (entry, hulls) => {
+    const key = JSON.stringify(hullKey(hulls));
+    if (entry.hullKey === key) return;
+    entry.hullKey = key;
+    const hull = hullPicture(hulls, entry.box, entry.hullAt), w = entry.mesh.shader.uniforms;
+    w.uHull = hull ?? PIXI.Texture.WHITE; w.uHullOn = hull ? 1 : 0;
+    try { entry.hull?.destroy(true); } catch { /* gone with the canvas */ }
+    entry.hull = hull;
+  };
   const make = (spec) => {
     const size = grid() || 100, box = boxOf(spec.areas), motion = WATER_MOTION[spec.kind] ?? WATER_MOTION.still, overs = spec.over ?? [];
     // (What stands over it only hides it, sharply: the water, its waves and its shores run on beneath as if nothing were there.)
@@ -1154,9 +1191,7 @@ export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => 
     for (let i = 0; i < crisp.data.length; i++) { pixels[i * 4] = held.data[i]; pixels[i * 4 + 1] = (wide.data[i] - 128) * 2; pixels[i * 4 + 2] = shore ? (shore.data[i] - 128) * 2 : 255; pixels[i * 4 + 3] = 255; }
     const mask = textureOf(PIXI, pixels, crisp.w, crisp.h);
     // A sea's waves break on the tiles told to take them (a ship): how near one is, for the shader.
-    const near = motion.sea && spec.hulls?.length ? hullField(spec.hulls, box, k, size * k * 0.9, crisp.w, crisp.h) : null;
-    let hull = null;
-    if (near) { const hullPixels = new Uint8ClampedArray(crisp.w * crisp.h * 4); for (let i = 0; i < near.length; i++) { hullPixels[i * 4] = near[i]; hullPixels[i * 4 + 3] = 255; } hull = textureOf(PIXI, hullPixels, crisp.w, crisp.h); }
+    const hullAt = motion.sea ? { k, w: crisp.w, h: crisp.h, size } : null, hull = hullPicture(spec.hulls, box, hullAt);
     const f = Math.min(0.05, 256 / Math.max(box.w, box.h)), soft = shapeOf(spec.areas, box, f, size * f * 0.9), flowPixels = flowField(motion.streak ? soft.data.fill(255) : soft.data, soft.w, soft.h, spec.angle);
     // A sea keeps in its red how deep it is: how far from a real shore, up to some squares out.
     if (motion.sea) { const deep = shapeOf(spec.areas, box, f, f * blurs.deep, spec.map); for (let i = 0; i < deep.data.length; i++) flowPixels[i * 4] = (deep.data[i] - 128) * 2; }
@@ -1187,7 +1222,7 @@ export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => 
     mesh.eventMode = 'none'; root().addChild(mesh);
     mesh.renderable = ready(mesh.shader.program); if (!mesh.renderable) shaderWaiting = true;
     skyAt = 0;
-    return { over, hull, rock, stream, mesh, mask, flow, box, roofed: !!spec.roofed, light: litParts(spec), keeps: !!spec.keeps, seaWaves: spec.seaWaves ?? '', waves: Number.isFinite(spec.waves) ? [Math.cos(spec.waves), Math.sin(spec.waves)] : null };
+    return { over, hull, hullAt, hullKey: JSON.stringify(hullKey(spec.hulls)), rock, stream, mesh, mask, flow, box, roofed: !!spec.roofed, light: litParts(spec), keeps: !!spec.keeps, seaWaves: spec.seaWaves ?? '', waves: Number.isFinite(spec.waves) ? [Math.cos(spec.waves), Math.sin(spec.waves)] : null };
   };
   return {
     sync(list = [], { floor = null, quality = 'full' } = {}) {
@@ -1199,8 +1234,8 @@ export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => 
         // The shapes (most of what this compares) as numbers laid flat, checked one by one against the last; only the
         // rest goes through JSON.
         const shape = waterShapeNumbers(spec);
-        const key = JSON.stringify([(spec.over ?? []).map((o) => [o.kind, o.soft, o.dark, !!o.across, !!o.painted, o.cut !== false, o.casts !== false, o.contact !== false]), spec.shade !== false, litParts(spec), !!spec.watery, spec.lift ?? null, spec.angle, spec.current, spec.kind, !!spec.followsWind, spec.waves ?? null, spec.map ?? null, spec.beach !== false, !!spec.sand, spec.edge ?? 1, spec.depth?.hold ?? 1, spec.depth?.dark ?? 0, !!spec.depth?.tint, spec.bed?.key ?? null, spec.bed?.edge ?? null, !!spec.bed?.texture, hullKey(spec.hulls), rocksBreak(spec.kind) && Number.isFinite(spec.angle) ? [rockKey(spec.rocks?.stones), hullKey(spec.rocks?.tiles), spec.rocks?.holes !== false] : null, quality]), had = known.get(spec.id);
-        if (had && had.key === key && sameShapeNumbers(had.shape, shape) && !changedLook) { had.roofed = !!spec.roofed; had.seaWaves = spec.seaWaves ?? ''; had.light = litParts(spec); had.keeps = !!spec.keeps; if (spec.fill) had.fill = spec.fill; fillInto(had); continue; }
+        const key = JSON.stringify([(spec.over ?? []).map((o) => [o.kind, o.soft, o.dark, !!o.across, !!o.painted, o.cut !== false, o.casts !== false, o.contact !== false]), spec.shade !== false, litParts(spec), !!spec.watery, spec.lift ?? null, spec.angle, spec.current, spec.kind, !!spec.followsWind, spec.waves ?? null, spec.map ?? null, spec.beach !== false, !!spec.sand, spec.edge ?? 1, spec.depth?.hold ?? 1, spec.depth?.dark ?? 0, !!spec.depth?.tint, spec.bed?.key ?? null, spec.bed?.edge ?? null, !!spec.bed?.texture, rocksBreak(spec.kind) && Number.isFinite(spec.angle) ? [rockKey(spec.rocks?.stones), hullKey(spec.rocks?.tiles), spec.rocks?.holes !== false] : null, quality]), had = known.get(spec.id);
+        if (had && had.key === key && sameShapeNumbers(had.shape, shape) && !changedLook) { had.roofed = !!spec.roofed; had.seaWaves = spec.seaWaves ?? ''; had.light = litParts(spec); had.keeps = !!spec.keeps; if (spec.fill) had.fill = spec.fill; fillInto(had); swapHull(had, spec.hulls); continue; }
         if (had) { drop(had); known.delete(spec.id); }
         try { const entry = make(spec); if (entry) { entry.key = key; entry.shape = shape; entry.areas = spec.areas; entry.fill = spec.fill ?? null; fillInto(entry); known.set(spec.id, entry); } } catch (error) { console.warn('Animater | moving water', error); }
       }
