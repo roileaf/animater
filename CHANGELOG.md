@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.25.18
+
+- **Waves break on tokens, sea by sea.** Each sea region has a new switch, *Waves break on tokens* (off by default). On, the waves crash white against every token standing in or at the edge of that sea, on the side they come from; a token's foam comes back once it stops moving. Tokens and tiles ticked *Waves break on it* still break the waves in every sea.
+- **Paint floors on a level with no map.** The floor brush used to refuse a level with no background image. It now paints there too, in whole dabs (there are no edges in the picture to follow).
+
 ## 4.25.17
 
 - **Moths, bats and lit snow stay put as you pan.** Moths jumped to another fire, bats to another lamp, and the snow traded which lights it caught whenever the camera moved: each was handed out by its place in a list of lights sorted by distance from the middle of the screen. Now each fire keeps its own moths (and every fire near the screen has them, not only five), and the snow, bats and the lamp shading on animals keep the lights they have for as long as those are on screen. Thanks shakespar.
