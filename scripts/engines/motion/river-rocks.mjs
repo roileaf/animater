@@ -7,6 +7,9 @@
 export const ROCK_REACH = 0.9;
 // Which water breaks on rocks: what runs. A still pool, the sea (it has its own breakers) and a fall do not.
 export const rocksBreak = (kind) => kind === 'river' || kind === 'rapids';
+// Whether the sea's waves break on a token (pure): one ticked "Waves break on it" always (a ship), any token in a sea switched to
+// "Waves break on tokens" (flags.animater.tokensBreak), off unless switched on: a party wading the surf rebuilds the sea at every step.
+export const tokenBreaksWaves = (tokenFlags, seaFlags) => tokenFlags?.wavesBreak === true || seaFlags?.tokensBreak === true;
 // How hard it breaks, 0 to 1 (pure): by its current (0.1 slower to 1 swift); rapids always hard.
 export function rockRun(kind, current = 0.4) {
   const c = Math.min(1, Math.max(0, Number.isFinite(Number(current)) ? Number(current) : 0.4));

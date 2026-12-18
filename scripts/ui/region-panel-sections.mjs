@@ -222,6 +222,7 @@ export const SECTIONS = {
     if (kind === 'river' || kind === 'rapids') parts.push(...rockParts(c));
     if (kind === 'sea') parts.push(row('Waves toward', compass('Waves toward', own.waveTo ?? '', (v) => act({ waveTo: v }), ['', 'With the wind'])),
       row('Waves', seg(SEA_WAVES, own.seaWaves ?? '', (v) => act({ seaWaves: v }), 'Waves'), 'With the wind: as rough as the weather\'s wind. Any other: this sea stays that rough, whatever the weather.'),
+      toggle('Waves break on tokens', own.tokensBreak === true, (on) => act({ tokensBreak: on }), 'The waves crash white against every token standing in this sea, on the side they come from. Off: only tokens and tiles ticked "Waves break on it" in their configuration. A token\'s foam waits until it stops moving.'),
       toggle('Beach along the shore', own.seaBeach !== 'off', (on) => act({ seaBeach: on ? '' : 'off' })));
     if (kind !== 'falls') parts.push(row('Depth', choice(WATER_DEPTHS, own.waterDepth ?? '', 'How deep the water is', (v) => act({ waterDepth: v }))));
     parts.push(toggle('Reflections', own.reflections !== 'off', (on) => act({ reflections: on ? '' : 'off' }), 'Still water mirrors creatures, tiles, fires and the moon. Off in Scene configuration turns them off everywhere.'),

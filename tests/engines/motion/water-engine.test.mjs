@@ -323,7 +323,7 @@ test('the sea breaks on a tile ticked to take its waves, on the side they come f
     assert.match(frag, /\(1\.0 - min\(hullHit, 1\.0\)\)/);
   }
   const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
-  assert.match(main, /hulls: kind === "sea" \? hullsOver\(areas\) : undefined/, 'only a sea');
+  assert.match(main, /hulls: kind === "sea" \? hullsOver\(areas, own\) : undefined/, 'only a sea');
   assert.match(main, /flags\?\.\[ID\]\?\.wavesBreak !== true \|\| doc\.hidden/, 'off unless ticked, and not while hidden');
   assert.match(main, /name="flags\.\$\{ID\}\.wavesBreak"/, 'the tick in the tile configuration');
   assert.match(main, /\["createTile", "updateTile", "deleteTile"\]\) Hooks\.on\(hook, \(doc, change\) => \{ if \(doc\?\.flags\?\.\[ID\]\?\.wavesBreak === true/);
@@ -377,9 +377,9 @@ test('the hull is the picture where Foundry draws it: fit, scale, mirror and anc
 
 test('tokens ticked "waves break on it" break the sea too, and a sailing one waits until it stops', () => {
   const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
-  const hulls = main.slice(main.indexOf('const hullsOver = (areas) => {'), main.indexOf('// Checking a river\'s rocks on the map'));
+  const hulls = main.slice(main.indexOf('const hullsOver = (areas, sea = null) => {'), main.indexOf('// Checking a river\'s rocks on the map'));
   assert.match(hulls, /for \(const token of canvas\?\.tokens\?\.placeables \?\? \[\]\)/);
-  assert.match(hulls, /if \(doc\?\.flags\?\.\[ID\]\?\.wavesBreak !== true \|\| doc\.hidden \|\| hullSailing\.has\(doc\.id\)\) continue;/);
+  assert.match(hulls, /if \(!tokenBreaksWaves\(doc\?\.flags\?\.\[ID\], sea\) \|\| doc\.hidden \|\| hullSailing\.has\(doc\.id\)\) continue;/);
   assert.match(hulls, /pictureHull\(\{ x: src\.x, y: src\.y, width: src\.width \* grid, height: src\.height \* grid/, 'a token\'s frame is in squares, read from its source');
   assert.match(hulls, /pictureHull\(\{ x: doc\.x, y: doc\.y, width: doc\.width, height: doc\.height/, 'a tile placed by its fit as well');
   // Moving: out of the sea while it sails (a rebuild every frame is far too slow), back where it stops.

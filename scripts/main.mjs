@@ -371,7 +371,7 @@ import { createFloorMotion } from "./engines/motion/floor-motion.mjs";
 import { openStepsWindow, refreshStepsWindow } from "./ui/region-steps-ui.mjs";
 import { createRegionPanel } from "./ui/region-panel.mjs";
 import { shownFloorOf, movedShapes } from "./ui/region-panel-model.mjs";
-import { cleanRocks, keptRocks, rocksBreak } from "./engines/motion/river-rocks.mjs";
+import { cleanRocks, keptRocks, rocksBreak, tokenBreaksWaves } from "./engines/motion/river-rocks.mjs";
 import { createRockMarking, rocksInPicture } from "./ui/rock-marking.mjs";
 import { strokeRing, strokeLength, ringMask, ringAsk, fittedHole, clickedHole, maskRing, ringToImage, ringToScene, holedShapes } from "./engines/regions/region-hole.mjs";
 import { createFarmLife } from "./engines/motion/farm-life.mjs";
@@ -4308,7 +4308,7 @@ const movingWaterOn = () => { try { return !!floorLevel.water && hotSetting("mov
 // slow to follow a ship frame by frame, and a break left where it set out, or already waiting where it is going, is worse than none.
 const hullSailing = new Set();
 const pictureSize = (source) => [Number(source?.naturalWidth ?? source?.videoWidth ?? source?.width) || 0, Number(source?.naturalHeight ?? source?.videoHeight ?? source?.height) || 0];
-const hullsOver = (areas) => {
+const hullsOver = (areas, sea = null) => {
   const out = [];
   const near = (h) => {
     const reach = Math.hypot(h.width, h.height) / 2, cx = h.x + h.width / 2, cy = h.y + h.height / 2;
@@ -4325,7 +4325,7 @@ const hullsOver = (areas) => {
   const grid = canvas?.grid?.size ?? 100;
   for (const token of canvas?.tokens?.placeables ?? []) {
     const doc = token.document;
-    if (doc?.flags?.[ID]?.wavesBreak !== true || doc.hidden || hullSailing.has(doc.id)) continue;
+    if (!tokenBreaksWaves(doc?.flags?.[ID], sea) || doc.hidden || hullSailing.has(doc.id)) continue;
     const source = (token.mesh?.texture ?? token.texture)?.baseTexture?.resource?.source;
     if (!source) continue;
     // (From its source: on Foundry 14 the document's own x and y follow the drawn token through its animation.)
@@ -4387,7 +4387,7 @@ const movingWaterList = () => {
         : under ? { texture: floorTextures.tile(under.floor, textureStyleOf(own, under.floor)), key: `${under.floor}/${textureStyleOf(own, under.floor)}`, edge: under.edge, colourOnly: under.floor === "water" } : null;
       // (Its shadow by how far above this water it stands; with several, the highest that reaches it.)
       const above = over.filter((r) => r.id !== region.id && boxesMeet(regionAreasKept(r), areas));
-      list.push({ id: region.id, fill, areas, watery: true, over: above.map((r) => { const shape = regionAreasKept(r); return { areas: shape, ...overShadowOf(r.flags?.[ID], plainFloorOf(r) ?? ""), contact: false, cut: r.flags?.[ID]?.overWater === true, casts: castsShadow(r.flags?.[ID]), painted: !!plainFloorOf(r) && regionStepsOn() && !!floorLevel.show && showsTexture(r.flags?.[ID] ?? {}, sceneChoice), across: acrossOf(shape) }; }), lift: Math.max(0, ...above.filter((r) => castsShadow(r.flags?.[ID])).map((r) => overLiftOf({ above: r.elevation?.bottom, water: region.elevation?.bottom, distance: canvas.dimensions?.distance, grid: canvas.grid.size }))) || undefined, bed, kind, followsWind: toward === "wind", edge: stepEdge(own), depth: waterDepthLook(own.waterDepth), beach: own.seaBeach !== "off", sand: kind === "sea" && own.seaBeach !== "off" ? floorTextures.tile("sand", "beach") : null, map: mapRect, seaWaves: kind === "sea" ? own.seaWaves ?? "" : "", waves: kind === "sea" && own.waveTo in WIND_FROM ? ((WIND_FROM[own.waveTo] - 90) * Math.PI) / 180 : null, angle: toward in WIND_FROM ? ((WIND_FROM[toward] - 90) * Math.PI) / 180 : kind === "falls" ? fallWindAngle(skyWindAngle) : null, current: riverCurrent(stepFlags(own)?.current), keeps: !!own.noFreeze, roofed: roofedRegion(areas), hulls: kind === "sea" ? hullsOver(areas) : undefined, rocks: rocksBreak(kind) ? { stones: keptRocks(own), tiles: hullsOver(areas), holes: true } : undefined });
+      list.push({ id: region.id, fill, areas, watery: true, over: above.map((r) => { const shape = regionAreasKept(r); return { areas: shape, ...overShadowOf(r.flags?.[ID], plainFloorOf(r) ?? ""), contact: false, cut: r.flags?.[ID]?.overWater === true, casts: castsShadow(r.flags?.[ID]), painted: !!plainFloorOf(r) && regionStepsOn() && !!floorLevel.show && showsTexture(r.flags?.[ID] ?? {}, sceneChoice), across: acrossOf(shape) }; }), lift: Math.max(0, ...above.filter((r) => castsShadow(r.flags?.[ID])).map((r) => overLiftOf({ above: r.elevation?.bottom, water: region.elevation?.bottom, distance: canvas.dimensions?.distance, grid: canvas.grid.size }))) || undefined, bed, kind, followsWind: toward === "wind", edge: stepEdge(own), depth: waterDepthLook(own.waterDepth), beach: own.seaBeach !== "off", sand: kind === "sea" && own.seaBeach !== "off" ? floorTextures.tile("sand", "beach") : null, map: mapRect, seaWaves: kind === "sea" ? own.seaWaves ?? "" : "", waves: kind === "sea" && own.waveTo in WIND_FROM ? ((WIND_FROM[own.waveTo] - 90) * Math.PI) / 180 : null, angle: toward in WIND_FROM ? ((WIND_FROM[toward] - 90) * Math.PI) / 180 : kind === "falls" ? fallWindAngle(skyWindAngle) : null, current: riverCurrent(stepFlags(own)?.current), keeps: !!own.noFreeze, roofed: roofedRegion(areas), hulls: kind === "sea" ? hullsOver(areas, own) : undefined, rocks: rocksBreak(kind) ? { stones: keptRocks(own), tiles: hullsOver(areas), holes: true } : undefined });
     } catch (err) { runtime?.trace?.("moving water", `${region?.id ?? "?"}: ${err?.message ?? err}`); /* a broken region never breaks the rest */ }
   }
   // The decorations' puddles and cave pools: still water in the outline their painted rim goes round, deep, the colour of a painted water floor.
@@ -4489,9 +4489,11 @@ Hooks.on("deleteTile", (doc) => {
 for (const hook of ["createTile", "updateTile", "deleteTile"]) Hooks.on(hook, (doc, change) => { if (doc?.flags?.[ID]?.wavesBreak === true || change?.flags?.[ID]?.wavesBreak !== undefined) floorLooksSoon(); });
 // The same for a token: placed or gone, ticked or unticked, turned, resized or given another picture, the sea again at once. Moved,
 // it leaves the sea while it sails and the waves break on it again where its move ends (hullSailing, above).
-for (const hook of ["createToken", "deleteToken"]) Hooks.on(hook, (doc) => { if (doc?.flags?.[ID]?.wavesBreak === true) { hullSailing.delete(doc.id); floorLooksSoon(); } });
+// (Any token at all on a scene with a sea switched to "Waves break on tokens".)
+const tokensBreakHere = () => (canvas?.scene?.regions ?? []).some((r) => r.flags?.[ID]?.tokensBreak === true && r.flags?.[ID]?.waterKind === "sea");
+for (const hook of ["createToken", "deleteToken"]) Hooks.on(hook, (doc) => { if (doc?.flags?.[ID]?.wavesBreak === true || tokensBreakHere()) { hullSailing.delete(doc.id); floorLooksSoon(); } });
 Hooks.on("updateToken", (doc, change) => {
-  const ticked = doc?.flags?.[ID]?.wavesBreak === true, toggled = change?.flags?.[ID]?.wavesBreak !== undefined || change?.flags?.[ID]?.["-=wavesBreak"] !== undefined;
+  const ticked = doc?.flags?.[ID]?.wavesBreak === true || tokensBreakHere(), toggled = change?.flags?.[ID]?.wavesBreak !== undefined || change?.flags?.[ID]?.["-=wavesBreak"] !== undefined;
   if (!ticked && !toggled) return;
   const moved = "x" in change || "y" in change || "elevation" in change;
   if (moved && ticked) {

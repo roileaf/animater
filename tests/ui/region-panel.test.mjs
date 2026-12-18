@@ -353,6 +353,8 @@ test('water: the sea has its waves and beach, and drips, coast and waterfall fol
   assert.deepEqual(t.saves.at(-1), { waveTo: 'e' });
   await t.click(t.button('Stormy', t.byLabel('Waves')));
   assert.deepEqual(t.saves.at(-1), { seaWaves: 'stormy' });
+  await t.click(t.byLabel('Waves break on tokens'));
+  assert.deepEqual(t.saves.at(-1), { tokensBreak: true }, 'off until switched on');
   assert.ok(t.button('With the wind', t.byLabel('Waves')), 'the weather\'s wind is the first choice');
   await t.click(t.byLabel('Beach along the shore'));
   assert.deepEqual(t.saves.at(-1), { seaBeach: 'off' });
