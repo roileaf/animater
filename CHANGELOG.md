@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.25.19
+
+- **Snow melts on dark maps.** With no calendar temperature (no Calendaria, temperature on automatic), lying snow melts in the sun, but the sun it went by was dimmed by the scene's Darkness slider, so on a dim map it never thawed, even under a clear sky at noon. It now goes by the sun itself: a full cover clears over about eight hours of daylight, and still not at night.
+
 ## 4.25.18
 
 - **Waves break on tokens, sea by sea.** Each sea region has a new switch, *Waves break on tokens* (off by default). On, the waves crash white against every token standing in or at the edge of that sea, on the side they come from; a token's foam comes back once it stops moving. Tokens and tiles ticked *Waves break on it* still break the waves in every sea.
