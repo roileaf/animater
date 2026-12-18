@@ -34,6 +34,13 @@ export function colourAt(rgba, width, height, x, y) {
 // Whether pixel `i` looks like `c`: a weighted colour distance (green counts most, as the eye sees it) under `tolerance`.
 const alike = (rgba, i, c, tolerance) => { const dr = rgba[i * 4] - c[0], dg = rgba[i * 4 + 1] - c[1], db = rgba[i * 4 + 2] - c[2]; return dr * dr * 0.3 + dg * dg * 0.59 + db * db * 0.11 < tolerance * tolerance; };
 
+// A map picture for a level that has none (pure): one even grey, `width` × `height`, so the brush paints whole dabs on it.
+export function blankMap(width, height) {
+  const w = Math.max(1, Math.round(Number(width) || 0)), h = Math.max(1, Math.round(Number(height) || 0)), rgba = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < rgba.length; i += 4) { rgba[i] = rgba[i + 1] = rgba[i + 2] = 128; rgba[i + 3] = 255; }
+  return { rgba, width: w, height: h, blank: true };
+}
+
 /**
  * The pixels one dab covers (pure), as indices: inside the ring of `radius` about (x, y), and allowed (`allowed(i)`, e.g.
  * not another floor's region). With `smart`, only those like `seed` (within `tolerance`) reached from the ring's centre

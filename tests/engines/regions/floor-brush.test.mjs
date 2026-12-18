@@ -25,6 +25,19 @@ const map = () => { const rgba = new Uint8ClampedArray(W * H * 4); for (let y = 
 const count = (cells) => cells.length;
 const xs = (cells) => cells.map((i) => i % W);
 
+// Roi, of "This level has no map image to paint floors on" on a bare grid: "why do we see this error when we're not on model?"
+test('a level with no map picture paints on a plain one the size of the scene: whole dabs, the model left out', async () => {
+  const { blankMap } = await import('../../../scripts/engines/regions/floor-brush.mjs');
+  const m = blankMap(30, 20);
+  assert.equal(m.width, 30); assert.equal(m.height, 20); assert.equal(m.rgba.length, 30 * 20 * 4); assert.equal(m.blank, true);
+  const seed = colourAt(m.rgba, 30, 20, 10, 10), full = dabCells({ ...m, x: 10, y: 10, radius: 4, seed, smart: false });
+  assert.equal(dabCells({ ...m, x: 10, y: 10, radius: 4, seed, smart: true }).length, full.length, 'Colour edges have nothing to stop at: a whole dab');
+  const paint = readFileSync(new URL('../../../scripts/shell/map-painting.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(paint, /This level has no map image to paint floors on/);
+  assert.match(paint, /blankMap\(/);
+  assert.match(paint, /const modelOn = \(\) => brushChoices\(\)\.edges === "model" && !fl\.map\?\.blank;/, 'no picture, no model: the brush paints plain');
+});
+
 test('the colour where a stroke begins is read from a small patch round it', () => {
   const c = colourAt(map(), W, H, 5, 5);
   assert.deepEqual(c.map(Math.round), [40, 120, 170]);

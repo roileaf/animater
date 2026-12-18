@@ -22,7 +22,7 @@ import { WINDOW_ART, windowFor } from "../engines/motion/window-paint.mjs";
 import { alongStretch } from "../engines/motion/wall-looks.mjs";
 import { WALL_MATERIAL_CHOICES, WALL_MATERIAL_IDS, WALL_THICK, WALL_LIFT, smoothRun } from "../engines/motion/wall-paint.mjs";
 import { WATER_KINDS } from "../engines/motion/region-steps.mjs";
-import { colourAt as floorColourAt, dabCells as floorDabCells, planFloorStroke, floorRegionName, modelMaskFor, hoverLine as floorHoverLine } from "../engines/regions/floor-brush.mjs";
+import { colourAt as floorColourAt, dabCells as floorDabCells, planFloorStroke, floorRegionName, modelMaskFor, hoverLine as floorHoverLine, blankMap } from "../engines/regions/floor-brush.mjs";
 import { toRegionData as floorRegionData, floorColour as floorTint, fitSize as floorFitSize, areaPixels as floorAreaPixels, toCaveRegionData, caveName, caveColour, floorName } from "../engines/regions/floor-detect.mjs";
 import { nearbyClicks as smartNearbyClicks, cleanSelection } from "../engines/regions/smart-select.mjs";
 import { decorSettings, strokeShapes, decorPlacements, trunkWalls, carryDecor, shapesBox } from "../engines/motion/decor-regions.mjs";
@@ -517,8 +517,16 @@ export function createMapPainting(ctx) {
     const heightsHover = (p) => { const text = heightsHoverLine({ field: heightsHere().field, at: p, mode: brushChoices().heightMode, units: heightUnits() }); if (hz.hoverText !== text) { hz.hoverText = text; refreshStatus(); } };
     const readMap = () => fl.reading ??= (async () => {
       const level = canvas.level, src = level?.background?.src, rect = canvas.dimensions?.sceneRect;
-      if (!src || !(rect?.width > 0) || !(rect?.height > 0)) { fl.why = "This level has no map image to paint floors on."; return; }
+      if (!(rect?.width > 0) || !(rect?.height > 0)) { fl.why = "This scene has no size to paint floors on."; return; }
       const ui = await import("../ui/floor-regions-ui.mjs");
+      // No map picture (a bare grid): a plain one the size of the scene, so the brush paints whole dabs (no edges to follow,
+      // and no smart model: modelOn).
+      if (!src) {
+        if (decorBrushing !== state) return;
+        const fit = floorFitSize(rect.width, rect.height);
+        fl.map = { ...blankMap(fit.width, fit.height), rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }, levelId: level?.id, ui };
+        refreshFloors(); return;
+      }
       if (!ui.levelMapIsPlain(level?.textures)) { fl.why = "This level's map is moved, scaled or rotated in its configuration, so floors painted on it would land in the wrong place."; return; }
       const loaded = await ui.loadMapRgba(src, floorFitSize(rect.width, rect.height));
       if (!loaded?.ok) { fl.why = "The map image could not be read."; return; }
@@ -559,7 +567,7 @@ export function createMapPainting(ctx) {
       // (The bar's list of parts is drawn afresh when the parts have changed: laid, named, taken away, by anyone.)
       if (selectOn()) { const key = partsList().map((p) => `${p.id}:${p.name}:${p.count}`).join("|"); if (key !== sl.partsKey) { sl.partsKey = key; state.bar?.refresh?.(); } }
       const selectText = () => { if (sl.placing) return `Click where "${sl.placing.name}" goes · Shift: on the grid · Esc: not now`; const held = selectedNow(); if (!held.length) return sl.all.length ? "Click a decoration to pick it up" : "Nothing laid by hand here yet"; const kinds = [...new Set(held.map((it) => DECOR_KINDS[it.d.kind].label))]; return `${held.length} picked: ${kinds.slice(0, 3).join(", ")}${kinds.length > 3 ? "…" : ""} · drag to move`; };
-      const text = selectOn() ? selectText() : pathsOn() ? pathText() : heightsOn() ? (hz.busy || (modelOn() && brushChoices().heightMode === "raise" && sam.status) || hz.hoverText || heightsSummary()) : floorsOn() && !fl.map ? (fl.why || "Reading the map…") : floorsOn() && modelOn() && sam.status ? sam.status : floorsOn() && fl.hoverText ? fl.hoverText : parts.length ? `On this level: ${parts.join(" · ")}` : "Nothing painted yet";
+      const text = selectOn() ? selectText() : pathsOn() ? pathText() : heightsOn() ? (hz.busy || (modelOn() && brushChoices().heightMode === "raise" && sam.status) || hz.hoverText || heightsSummary()) : floorsOn() && !fl.map ? (fl.why || "Reading the map…") : floorsOn() && fl.map.blank && brushChoices().edges !== "off" && !fl.hoverText ? "No map image here: the brush paints whole circles (Edges need a picture to follow)" : floorsOn() && modelOn() && sam.status ? sam.status : floorsOn() && fl.hoverText ? fl.hoverText : parts.length ? `On this level: ${parts.join(" · ")}` : "Nothing painted yet";
       state.bar?.setStatus(text, { undo: decorSteps.undo.length > 0, redo: decorSteps.redo.length > 0 });
     };
     const toImage = (p) => ({ x: ((p.x - fl.map.rect.x) * fl.map.width) / fl.map.rect.width, y: ((p.y - fl.map.rect.y) * fl.map.height) / fl.map.rect.height });
@@ -664,7 +672,7 @@ export function createMapPainting(ctx) {
     // Edges: Model (ui/smart-model.mjs): SAM 2.1, after the GM agrees once to its download (as Floor regions asks, and remembered
     // with it), reads the map once (about 2 s on WebGPU) and then says in about 0.2 s what outline lies under a point.
     const sam = fl.sam = { ready: null, loading: null, status: "" };
-    const modelOn = () => brushChoices().edges === "model";
+    const modelOn = () => brushChoices().edges === "model" && !fl.map?.blank;
     const SAM_PREFS = "animater.floorRegions";
     const samPrefs = () => { try { return JSON.parse(globalThis.localStorage?.getItem(SAM_PREFS) ?? "{}") ?? {}; } catch { return {}; } };
     const samStatus = (text) => { sam.status = text ?? ""; refreshStatus(); };
@@ -672,6 +680,7 @@ export function createMapPainting(ctx) {
     // brush: Foundry keeps drawing while it loads, reads and answers. Without WebGPU it is slow, never frozen.)
     const loadSam = () => sam.loading ??= (async () => {
       await readMap(); if (!fl.map) throw new Error(fl.why || "no map");
+      if (fl.map.blank) { sam.loading = null; return null; }
       const { smartModelShared, isSmartModelCached, SMART_MODEL } = await import("../ui/smart-model.mjs");
       // (transformers.js reports progress while it reads a cached model back too: that is loading, not downloading.)
       const cached = await isSmartModelCached();
