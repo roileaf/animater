@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.25.20
+
+- **Waves break on small tokens too.** With a sea's *Waves break on tokens* on, a token smaller than a grid square, or a round portrait with see-through corners, got no foam at all: its outline was softened away to nothing. Each token now keeps a firm edge for the waves to break on, and big ships keep their wide foam.
+- **Moving a token no longer redraws the sea.** With the switch on, every token move rebuilt the whole sea's waves. Now only that token's foam changes.
+
 ## 4.25.19
 
 - **Snow melts on dark maps.** With no calendar temperature (no Calendaria, temperature on automatic), lying snow melts in the sun, but the sun it went by was dimmed by the scene's Darkness slider, so on a dim map it never thawed, even under a clear sky at noon. It now goes by the sun itself: a full cover clears over about eight hours of daylight, and still not at night.
