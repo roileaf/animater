@@ -211,7 +211,6 @@
   background: linear-gradient(135deg, #d3bdff, #8060cf);
   color: #1e1239;
   border-radius: 11px;
-  transform: rotate(-5deg);
   font-family: Georgia, serif;
 }
 .animater .an-brand small {
@@ -4458,7 +4457,6 @@ body.an-scrubbing, body.an-scrubbing * { cursor: ew-resize !important; user-sele
   content: "A";
   display: inline-block;
   font: 700 1.2em/1 Georgia, serif;
-  transform: rotate(-5deg);
 }
 
 /* A player's library: catalog pages read-only (the GM's switches and hints are not theirs). */
