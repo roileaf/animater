@@ -429,6 +429,8 @@ const OPTIONS = [
       if (mine() && tab && tabNow() !== tab) { try { globalThis.ui?.sidebar?.changeTab?.(tab, "primary"); } catch { /* as it is */ } }
     }
   }),
+  // Off, this GM's own screen skips a player character's "Your Turn"; there is nothing to watch, so it is pointed at.
+  explain("flashTrackerMenus", "flashPlayerTurnsForGM"),
   explain("waitForDice"),
   explain("daggerheartDualityAccent"),
 ];

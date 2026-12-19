@@ -74,7 +74,7 @@ export const SETTINGS_TABS = Object.freeze([
     { world: "lensEffects", local: "lensEffectsLocal" },
     { world: "interfaceBleed", local: "interfaceBleedLocal", extras: ["interfaceBleedStrength", "bleedChatReadable", "bleedEdge", "bleedGlass", "bleedDrain", "bleedBeat", "bleedTunnel", "bleedShudder"] },
     { world: "hidePrivateResults" },
-    { local: "flashTrackerMenus", gmOnly: true },
+    { local: "flashTrackerMenus", gmOnly: true, extras: ["flashPlayerTurnsForGM"] },
     { local: "waitForDice", when: MODULE("dice-so-nice") },
     { world: "daggerheartDualityAccent", when: (env) => env.systemId === "daggerheart" },
   ] },

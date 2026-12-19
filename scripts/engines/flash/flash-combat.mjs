@@ -3,7 +3,7 @@
 // combat's own pick from the Combat Tracker, else the world default) and sends it
 // to everyone, so all clients show the same screen once. Any client may notice a
 // moment (a crit it rolled, a creature it dropped) and ask the active GM to play it.
-import { STARTER_FLASHES, MOMENT_EVENTS, flashesOn, validateFlashes, validateFlash, dedupeFlashes, remapFlashDefaults, chooseFlash, FLASH_EVENTS, manualPrompts, flashSounds, pickFlashSound, TURN_EVENTS, turnFits, turnAudience, TURN_STARTER_IDS, addStarters } from "./flash-model.mjs";
+import { STARTER_FLASHES, MOMENT_EVENTS, flashesOn, validateFlashes, validateFlash, dedupeFlashes, remapFlashDefaults, chooseFlash, FLASH_EVENTS, manualPrompts, flashSounds, pickFlashSound, TURN_EVENTS, turnFits, turnAudience, gmSkipsTurn, TURN_STARTER_IDS, addStarters } from "./flash-model.mjs";
 import { createFlash } from "./flash-render.mjs";
 import { pickFlash } from "./flash-picker.mjs";
 import { diceLanded } from "./dice-wait.mjs";
@@ -14,7 +14,7 @@ import { isForeignPractice } from "../../shell/tour-session.mjs";
 import { realSetting } from "../../shell/tour-settings.mjs";
 import { aloud } from "../../shell/tour-local.mjs";
 
-export const FLASH_SETTING = "flashScreens", FLASH_DEFAULTS = "flashDefaults", FLASH_TRACKER = "flashTrackerMenus", FLASH_TURN_STARTERS = "flashTurnStarters";
+export const FLASH_SETTING = "flashScreens", FLASH_DEFAULTS = "flashDefaults", FLASH_TRACKER = "flashTrackerMenus", FLASH_TURN_STARTERS = "flashTurnStarters", FLASH_GM_TURNS = "flashPlayerTurnsForGM";
 const FRIENDLY = 1, HOSTILE = -1;
 const sideOf = (actor, token) => (actor?.hasPlayerOwner || token?.disposition === FRIENDLY ? "party" : token?.disposition === HOSTILE ? "enemies" : "other");
 const levelOf = (actor) => Number(actor?.level ?? actor?.system?.details?.level?.value ?? actor?.system?.details?.cr ?? 0) || 0;
@@ -74,6 +74,10 @@ export function registerFlashSettings(ID) {
   game.settings.register(ID, FLASH_TRACKER, { name: "Show flash screen menus in the Combat Tracker",
     hint: "The ⚡ Opening and Ending menus in the Encounter tab, its popout and PF2e HUD's tracker. Hidden, combats still play the default flash screens.",
     scope: "client", config: true, type: Boolean, default: true, onChange: () => { ui.combat?.render(); for (const app of foundry.applications.instances?.values?.() ?? []) if (app.id === "pf2e-hud-tracker") app.render(); } });
+  // Each GM may skip the turn-start screen ("Your Turn") of a player's character; their own NPCs' turns still show.
+  game.settings.register(ID, FLASH_GM_TURNS, { name: "Show players' turn screens to me (GM)",
+    hint: "For GMs: the turn-start flash screen (\"Your Turn\") when a player's character begins its turn. Off, you skip it and the players still see theirs.",
+    scope: "client", config: true, type: Boolean, default: true });
 }
 
 // host: { ID, clientId, quietHere(), silent(), resolveMedia(src), trace(status, detail) }
@@ -164,13 +168,15 @@ export function flashScreens(host) {
       .catch((error) => host.trace("Blocked", `Flash screen: ${error.message}`));
   }
   // here: false when this client is not in the audience (a turn screen for another player's character).
-  function send(screen, { everyone = false, combat, extra, audience, here = true } = {}, manual = null) {
+  const skipHere = (playerTurn) => gmSkipsTurn(playerTurn, { isGM: game.user?.isGM, showGM: game.settings.get(ID, FLASH_GM_TURNS) });
+  function send(screen, { everyone = false, combat, extra, audience, here = true, playerTurn = false } = {}, manual = null) {
+    if (skipHere(playerTurn)) here = false;
     // The sound is picked here, once, so every client hears the same one.
     screen = soundPicked(screen);
     const v ={ ...vars(combat, extra), ...(manual ? { manual } : {}) };
     if (everyone) busyUntil = Math.max(busyUntil, Date.now() + validateFlash(screen).duration);
     // A player's private roll: only its audience (main.mjs drops the message elsewhere).
-    if (everyone) out(combat, () => game.socket.emit(`module.${ID}`, { type: "flash", sender: host.clientId, screen, vars: v, ...(Array.isArray(audience) ? { audience } : {}) }));
+    if (everyone) out(combat, () => game.socket.emit(`module.${ID}`, { type: "flash", sender: host.clientId, screen, vars: v, ...(Array.isArray(audience) ? { audience } : {}), ...(playerTurn ? { playerTurn: true } : {}) }));
     if (here) void show(screen, v).catch((error) => host.trace("Blocked", `Flash screen: ${error.message}`));
   }
   // When the last screen sent to the table ends (turn screens wait for it rather than being dropped).
@@ -215,7 +221,7 @@ export function flashScreens(host) {
     return screen ? validateFlash(screen).duration : 0;
   }
   function receive(data) {
-    if (data?.type === "flash" && data.screen) void show(data.screen, data.vars ?? {}).catch(() => {});
+    if (data?.type === "flash" && data.screen && !skipHere(data.playerTurn)) void show(data.screen, data.vars ?? {}).catch(() => {});
     if (data?.type === "flash-moment" && MOMENT_EVENTS.includes(data.event) && data.event !== "initiated" && !TURN_EVENTS.includes(data.event) && activeGM(game.combats?.get(data.combatId))) moment(data.event, { name: String(data.extra?.name ?? "").slice(0, 80) }, game.combats?.get(data.combatId) ?? runningCombat());
   }
   // The opening plays when the GM begins combat. Once per combat.
@@ -280,13 +286,14 @@ export function flashScreens(host) {
       if (!screen || !c || !turnFits(validateFlash(screen), who)) continue;
       const audience = turnAudience(validateFlash(screen), { owners: ownersOf(c), gms: gmIds(), hidden: Boolean(c.hidden || c.token?.hidden) });
       if (audience && !audience.length) continue;
-      const turnId = current?.id, round = combat.round;
+      const turnId = current?.id, round = combat.round, gms = gmIds();
+      const playerTurn = event === "turn" && ownersOf(c).some((id) => !gms.includes(id));
       turnQueue = turnQueue.then(async () => {
         await opening;
         const wait = busyUntil - Date.now();
         if (wait > 0) await new Promise((r) => setTimeout(r, wait));
         if (combat.combatant?.id !== turnId || combat.round !== round || !combat.started) return;
-        play(screen, { everyone: true, combat, extra: { name: who.name, actor: who, ...shared }, ...(audience ? { audience, here: audience.includes(game.user.id) } : {}) });
+        play(screen, { everyone: true, combat, extra: { name: who.name, actor: who, ...shared }, playerTurn, ...(audience ? { audience, here: audience.includes(game.user.id) } : {}) });
       }).catch((error) => host.trace("Blocked", `Flash screen: ${error.message}`));
     }
   }

@@ -252,6 +252,9 @@ export function turnAudience(screen, { owners = [], gms = [], hidden = false } =
   return null;
 }
 
+// A GM who switched off "Show players' turn screens to me" skips a player character's turn-start screen.
+export const gmSkipsTurn = (playerTurn, { isGM = false, showGM = true } = {}) => playerTurn === true && isGM && showGM === false;
+
 export const STARTER_FLASHES = [
   { id: "start-initiative", name: "Roll for Initiative!", event: "start", duration: 3400, backdrop: { color: "#140303", opacity: 0.65, bars: true, barSize: 11 },
     layers: [

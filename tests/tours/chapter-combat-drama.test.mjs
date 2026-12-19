@@ -12,7 +12,7 @@ const TAB = SETTINGS_TABS.find((t) => t.id === 'combat');
 const rowKey = (row) => row.world ?? row.local ?? row.menu ?? row.id;
 const OPTIONS = () => COMBAT_DRAMA_STEPS.filter((s) => s.kind === 'option');
 const keyOf = (s) => s.field ?? s.row;
-const EXPLAIN = ['lensWho', 'lensWhoLocal', 'lensReach', 'waitForDice', 'daggerheartDualityAccent'];
+const EXPLAIN = ['lensWho', 'lensWhoLocal', 'lensReach', 'flashPlayerTurnsForGM', 'waitForDice', 'daggerheartDualityAccent'];
 
 test('the combat-drama chapter claims and covers every Combat row and extra', () => {
   const chapter = chapterById('combat-drama');
