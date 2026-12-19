@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.25.21
+
+- **Skip players' "Your Turn" as the GM.** A new setting, *Show players' turn screens to me (GM)* (Combat drama, on by default). Off, your screen skips the turn-start flash screen when a player's character begins its turn; the players still see theirs, and your own creatures' turns still show to you. Each GM chooses for themselves.
+
 ## 4.25.20
 
 - **Waves break on small tokens too.** With a sea's *Waves break on tokens* on, a token smaller than a grid square, or a round portrait with see-through corners, got no foam at all: its outline was softened away to nothing. Each token now keeps a firm edge for the waves to break on, and big ships keep their wide foam.
