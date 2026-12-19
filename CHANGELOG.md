@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.25.22
+
+- **The A stands straight.** The Animater button's A and the logo in the Animater window were tilted, which looked off-centre inside the square button. Both now stand upright. Thanks Octowl and Paulomat.
+
 ## 4.25.21
 
 - **Skip players' "Your Turn" as the GM.** A new setting, *Show players' turn screens to me (GM)* (Combat drama, on by default). Off, your screen skips the turn-start flash screen when a player's character begins its turn; the players still see theirs, and your own creatures' turns still show to you. Each GM chooses for themselves.
