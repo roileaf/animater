@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.25.23
+
+- **Tree shade keeps to what you can see.** The dappled sun and shade under trees showed past walls, on ground your token had explored but could not see now. It now shows only where your token sees, as the light through windows already did. A GM with no token selected still sees it everywhere.
+
 ## 4.25.22
 
 - **The A stands straight.** The Animater button's A and the logo in the Animater window were tilted, which looked off-centre inside the square button. Both now stand upright. Thanks Octowl and Paulomat.
