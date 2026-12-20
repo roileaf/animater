@@ -2453,7 +2453,7 @@ const rebuildGlows = () => {
 const glowsSoon = (lightsOnly = false) => { if (lightsOnly !== true) glowsInputVersion++; if (!glowTimer) glowTimer = setTimeout(rebuildGlows, 300); };
 for (const hook of ["canvasReady", "createWall", "updateWall", "deleteWall", "updateScene", "createLevel", "updateLevel", "deleteLevel", "updateSceneLevel"]) Hooks.on(hook, () => { glowsInputVersion++; });
 // Light through a window shows only where this screen's vision reaches, as Foundry's own lights do; a token selected or let go changes that.
-Hooks.on("sightRefresh", () => { keepToSight(glowRoot, canvas); keepToSight(shaftRoot, canvas); keepToSight(shaftLitRoot, canvas); });
+Hooks.on("sightRefresh", () => { keepToSight(glowRoot, canvas); keepToSight(shaftRoot, canvas); keepToSight(shaftLitRoot, canvas); keepToSight(canopyRoot, canvas); });
 // A light lit, moved or put out in a room (a lamp, a hearth, a creature carrying a torch indoors).
 for (const hook of ["createAmbientLight", "updateAmbientLight", "deleteAmbientLight", "createToken", "deleteToken", "lightingRefresh"]) Hooks.on(hook, () => { glowsSoon(true); });
 // The air around the lamps (engines/motion/lamp-air.mjs): sparks off the fires and dust turning in the light, drawn over
@@ -2782,6 +2782,8 @@ const canopyRootOf = () => {
     canopyRoot.elevation = canvas.level?.elevation?.base ?? 0;
     canopyRoot.sortLayer = 642;
     canvas.primary.addChild(canopyRoot);
+    // Only where this screen's vision reaches, as the window light: no dappled shade past a wall or on ground only explored.
+    keepToSight(canopyRoot, canvas);
   }
   return canopyRoot;
 };
