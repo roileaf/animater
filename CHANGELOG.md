@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.25.24
+
+- **Birds fly over terrain walls.** A bird or a flock crossing a ring of terrain walls (round a tree or a bush) vanished while it was over it, as if it had flown into a room. Only walls that block sight outright make a room now; terrain and see-through walls are flown over, and still stop what walks. Thanks Sherp.
+- **Flies can wait for the game's clock.** A new world setting, *Flies and crows wait (game minutes)* (Life, under Bodies draw flies and crows), holds them off until that much world time has passed since the creature fell, through reloads and scene changes. 0, the default, keeps them coming after half a minute of real time.
+- **Less work while a token moves.** Each frame a creature with sight walked, every other creature on the map was looked at afresh and had its shadows drawn again, though nothing about them had changed. They now keep what they have until their light, the walls or what you can see of them changes.
+
 ## 4.25.23
 
 - **Tree shade keeps to what you can see.** The dappled sun and shade under trees showed past walls, on ground your token had explored but could not see now. It now shows only where your token sees, as the light through windows already did. A GM with no token selected still sees it everywhere.
