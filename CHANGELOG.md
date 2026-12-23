@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.25.25
+
+- **Undead Fortitude is waited for (D&D 5e).** A zombie dropped to 0 HP played its death at once, before its save, and was left Defeated or hidden even when it stood back up at 1 HP. The finisher, death, kill-cam and Finish Him! now wait for the save, rolled by a module or by hand: made, nothing plays; failed, they play then. Critical hits and radiant damage still kill at once, and with no save rolled the kill plays after ten seconds. Thanks doubledunkindonuts.
+- **Finishers leave the living alone.** In every system, a creature back above 0 HP before its finisher ends is no longer marked Defeated or hidden by it, and one that gets up within two minutes after has that undone.
+- **A weapon's own finisher plays on dnd5e 6.** The system moved where a roll names its weapon and target, so a finisher given to one weapon or spell never played on its kills, and creatures did not cry out as they attacked. Both read the new place now.
+
 ## 4.25.24
 
 - **Birds fly over terrain walls.** A bird or a flock crossing a ring of terrain walls (round a tree or a bush) vanished while it was over it, as if it had flown into a room. Only walls that block sight outright make a room now; terrain and see-through walls are flown over, and still stop what walks. Thanks Sherp.
