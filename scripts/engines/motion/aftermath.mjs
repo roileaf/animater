@@ -56,6 +56,12 @@ export function bodyStage(age, { outdoors = false, day = 1, cold = false, rain =
   return { flies, crows };
 }
 
+// Whether a body has still to lie a while by the game's clock before anything comes to it (pure): `diedAt` and `now` in seconds of
+// world time, `minutes` how long the world asks for (0 not at all). Turned back past its end, the clock holds them off again.
+export const bodyWaits = ({ diedAt, now, minutes = 0 } = {}) => Number(minutes) > 0 && Number.isFinite(diedAt) && Number.isFinite(now) && now - diedAt < Number(minutes) * 60;
+// How old a body is taken for once its wait is over, in seconds: the flies all there, the crows a minute off.
+export const RIPE_AGE = 90;
+
 // How many specks a cloud of flies shows (pure): none, or 2 to 9.
 export const speckCount = (flies) => (flies > 0 ? 2 + Math.round(7 * clamp01(flies)) : 0);
 
@@ -263,8 +269,10 @@ export function createAftermath({ PIXI, floor, sky, grid: startGrid = 100, cap =
       const was = bodies.get(id);
       if (was) { Object.assign(was, { x, y, size, outdoors, leaving: false, big: size >= VULTURE_FROM }); for (const q of was.crows) { q.tx = x; q.ty = y; q.ring = ring; } return; }
       const random = seedRandom(id);
-      bodies.set(id, { id, x, y, size, outdoors, big: size >= VULTURE_FROM, age: 0, level: 0, lift: 0, wasClose: false, leaving: false, random, paths: Array.from({ length: 9 }, () => speckPath(random)), specks: [], crows: [] });
+      bodies.set(id, { id, x, y, size, outdoors, big: size >= VULTURE_FROM, age: 0, drawing: 0, held: false, level: 0, lift: 0, wasClose: false, leaving: false, random, paths: Array.from({ length: 9 }, () => speckPath(random)), specks: [], crows: [] });
     },
+    // Held, it draws nothing yet (bodyWaits); let go, what it draws comes at once, for the wait was the game's clock's.
+    hold(id, held) { const o = bodies.get(id); if (o && o.held !== held) { o.held = held; o.drawing = held ? 0 : RIPE_AGE; } },
     // It got up or was taken away: the flies thin out and the birds leave.
     bodyGone(id) { const o = bodies.get(id); if (o) o.leaving = true; },
     noise({ x, y, radius }) { if (this.busy) noises.push({ x, y, r: radius, t: 0 }); },
@@ -304,8 +312,8 @@ export function createAftermath({ PIXI, floor, sky, grid: startGrid = 100, cap =
       for (const o of bodies.values()) birds += o.crows.length;
       specksShown = 0;
       for (const o of [...bodies.values()]) {
-        o.age += seconds;
-        const stage = bodyStage(o.age, { outdoors: o.outdoors, day, cold, rain });
+        o.age += seconds; if (!o.held) o.drawing += seconds;
+        const stage = bodyStage(o.held ? 0 : o.drawing, { outdoors: o.outdoors, day, cold, rain });
         // Flies: a crowd thins and gathers gently. Somebody coming up, or a noise, lifts them once.
         const close = !!scaredBy(o.x, o.y, { grid, near: living }), startled = !!heard(o.x, o.y) || (close && !o.wasClose); o.wasClose = close;
         o.lift = fliesLift(o.lift, { dt, startled });

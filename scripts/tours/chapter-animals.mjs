@@ -340,7 +340,8 @@ const above = builder({}), below = builder({ underground: true, room: true }), w
 // `mark(hand, ctx, mine)`: where a GM marks it, when the caption names a window or the region panel, shown first. The
 // demo then plays with every window out of the way (the settings window too, peeking for a press in it), the camera on
 // `view` (the field unless said) across the whole map.
-const opt = (make, row, demo, { view, mark = null, focus } = {}) => make(row, null, async (hand, ctx) => {
+// `field`: the extra under the row the step is about.
+const opt = (make, row, demo, { view, mark = null, focus, field = null } = {}) => make(row, field, async (hand, ctx) => {
   if (!onPractice(ctx)) return hand.pause(2500);
   if (view) await frame(ctx, ...view);
   if (mark) await mark(hand, ctx, kit.mine(ctx));
@@ -595,6 +596,11 @@ const OPTIONS = [
     await bodyOnField(hand, ctx);
     await onlyOn(hand, ctx, "carrionLocal", "aftermath");
   }),
+  // The same body: with an hour to wait nothing comes to him, with none they are there.
+  opt(above, "carrionLocal", async (hand, ctx) => {
+    await bodyOnField(hand, ctx);
+    await kit.each(hand, ctx, "carrionWaitMinutes", [60, 0], (minutes) => (minutes ? hand.pause(2500) : immersion(hand, ctx, "aftermath")));
+  }, { field: "carrionWaitMinutes" }),
   // Brute grown huge walks past a deer: on, it runs (a noise near him makes sure it does); off, it stays.
   opt(above, "giantsScare", async (hand, ctx, mine) => {
     await putDown(ctx, "tour-shy-deer", "deer", SHY_DEER);

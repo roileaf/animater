@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bodyStage, speckCount, speckPath, speckAt, fliesLift, scaredBy, newCrow, crowStep, capShots, shotFade, shotQuiver, seedRandom, createAftermath, CROW_BACK, MOST_SPECKS, MOST_BIRDS } from '../../scripts/engines/motion/aftermath.mjs';
+import { bodyStage, bodyWaits, speckCount, speckPath, speckAt, fliesLift, scaredBy, newCrow, crowStep, capShots, shotFade, shotQuiver, seedRandom, createAftermath, CROW_BACK, MOST_SPECKS, MOST_BIRDS } from '../../scripts/engines/motion/aftermath.mjs';
 
 const fixed = (v = 0.5) => () => v;
 const crow = (over = {}) => ({ ...newCrow({ tx: 0, ty: 0, ring: 85, at: 0, back: 0 }), ...over });
@@ -322,4 +322,27 @@ test('no crows indoors, however long it lies', () => {
   a.tick(1000); tickFor(a, 5);
   assert.equal(a.counts.crows + a.counts.away, 0);
   assert.ok(a.counts.specks > 0);
+});
+
+test('a body waits by the game\'s clock, not at all with no wait asked for', () => {
+  assert.equal(bodyWaits({ diedAt: 1000, now: 1000, minutes: 0 }), false);
+  assert.equal(bodyWaits({ diedAt: 1000, now: 1000, minutes: 10 }), true);
+  assert.equal(bodyWaits({ diedAt: 1000, now: 1599, minutes: 10 }), true);
+  assert.equal(bodyWaits({ diedAt: 1000, now: 1600, minutes: 10 }), false);
+  assert.equal(bodyWaits({ diedAt: undefined, now: 1600, minutes: 10 }), false);
+});
+
+test('a held body draws nothing however long it lies, and all its flies once let go', () => {
+  const { a } = layer();
+  a.body({ id: 'b', x: 0, y: 0, outdoors: true });
+  a.hold('b', true);
+  tickFor(a, 400);
+  assert.equal(a.counts.specks, 0);
+  assert.equal(a.counts.crows, 0);
+  a.hold('b', false);
+  tickFor(a, 5);
+  assert.equal(a.counts.specks, 9);
+  a.hold('b', true);
+  tickFor(a, 5);
+  assert.equal(a.counts.specks, 0, 'the clock turned back');
 });

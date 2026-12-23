@@ -192,7 +192,7 @@ export const SETTINGS_TABS = Object.freeze([
     { world: "wildlifeSounds", local: "wildlifeSoundsLocal" },
     { local: "firefliesLocal" },
     { local: "dawnChorusLocal" },
-    { local: "carrionLocal" },
+    { local: "carrionLocal", extras: ["carrionWaitMinutes"] },
     { world: "giantsScare" },
     { world: "townLife", local: "townLifeLocal" },
     { world: "tavernMurmur", local: "tavernMurmurLocal" },

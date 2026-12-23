@@ -93,6 +93,10 @@ export const shadowKeeper = (cast, now, budget = 6) => (o, x, y, opts) => {
 // region are cut out of the fliers' layer (main.mjs), as the weather is.
 export const overOpen = (was, closed, dt) => Math.max(0, Math.min(1, (was ?? 1) + (closed ? -dt : dt) * 8));
 
+// Whether a wall can shut in a room (pure), for what flies over it: one that blocks sight outright (Normal, Proximity, Distance).
+// Terrain (Limited) is a bush, a tree or a boulder, and a see-through wall a fence or a ledge: they stop what walks, and are flown over.
+export const shutsRoom = (wall) => Number(wall?.sight) >= 20;
+
 // Which way to the nearest good ground from where it stands, looking further and further round; null if none is near.
 export function wayOut(from, grid, ok) {
   for (const reach of [0.5, 1, 2, 4, 8]) for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; if (ok(from.x + Math.sin(a) * grid * reach, from.y - Math.cos(a) * grid * reach)) return a; }

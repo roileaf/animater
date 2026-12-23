@@ -174,7 +174,8 @@ import { beachKeepOff, createCoast, shoreAt, shoreField, tideLevel } from "./eng
 import { PLACE_VOLUME, THROUGH_WALL, calmSeaShare, placeHeard, placeHeardLouds, fallLoudness, spotsHeard, placeFile } from "./engines/motion/place-sounds.mjs";
 import { createWaterfalls } from "./engines/motion/waterfall.mjs";
 import { createWaterMirror, waterStillness, tokenTurn as mirrorTokenTurn, createRingPictures, mirrorSize, surfaceShare, flatArea, areasKey } from "./engines/motion/water-mirror.mjs";
-import { createAftermath, bodyStage } from "./engines/motion/aftermath.mjs";
+import { createAftermath, bodyStage, bodyWaits, RIPE_AGE } from "./engines/motion/aftermath.mjs";
+import { sameLight } from "./engines/motion/same-light.mjs";
 import { createTownLife, lightsOutAt } from "./engines/motion/town-life.mjs";
 import { dayShift, chorusGap, chorusSpot } from "./engines/motion/day-shift.mjs";
 import { flameWind } from "./engines/motion/flame-wind.mjs";
@@ -354,7 +355,7 @@ import { wallRuns, wallLook, wallDoors, wallWindows, alongStretch } from "./engi
 import { WALL_MATERIAL_CHOICES, WALL_MATERIAL_IDS, WALL_THICK, WALL_LIFT, smoothRun, litFrom } from "./engines/motion/wall-paint.mjs";
 import { undergroundSound, heardFrom, earsFor, critterVoices } from "./engines/motion/underground-sounds.mjs";
 import { perchesFrom } from "./engines/motion/perch-hops.mjs";
-import { weatherShelter, crossesWall, takeCover, createWildlife, wildSound, WILD_GAPS, closedGround, balancedLife, keepsOut } from "./engines/motion/wildlife.mjs";
+import { weatherShelter, crossesWall, takeCover, createWildlife, wildSound, WILD_GAPS, closedGround, shutsRoom, balancedLife, keepsOut } from "./engines/motion/wildlife.mjs";
 import { appendWallSection } from "./ui/wall-config-sections.mjs";
 import { createPondLife, gullsOver, freshWaterFor } from "./engines/motion/pond-life.mjs";
 import { createFieldLife, batLamps } from "./engines/motion/field-life.mjs";
@@ -1617,6 +1618,10 @@ const movementFeelBlood = (d) => {
 // Native document/perception hooks invalidate immediately, with a half-second fallback
 // lifetime for integrations that change actor data without emitting a hook.
 const movementViews = new Map();
+// Sight refreshes on every frame a creature with eyes walks, and changes nothing about the others but whether they are
+// perceived: a view older than the last refresh has just that asked again, and is kept if the answer is the same.
+let sightAge = 0;
+Hooks.on("sightRefresh", () => { sightAge++; });
 // The lights a creature's shadows are cast by (engines/motion/movement-feel.mjs shadowFalls): every light reaching it
 // (engines/playback/surrounding-light.mjs; its own held torch, lantern or Light orb included), each casting its own
 // shadow (the brightest few), all of them as one, and the darkness where it is. Looked up about
@@ -1627,6 +1632,18 @@ const flierLights = new Map();
 // on open ground. A lamp's: the floor it lights (Foundry's own polygon); the sun's: the floor open from the creature,
 // swept by Foundry's wall test as a light would be. Walls that let light through (a window up close) let shadows
 // through as they let the light.
+// (The sweep hangs on where the creature stands and on the walls, not on the light: one standing still keeps its own until a
+// wall changes, or two seconds for an edge nothing announced. It was most of what a creature walking cost the others.)
+const sunSweeps = new Map();
+for (const hook of ["createWall", "updateWall", "deleteWall", "initializeEdges", "canvasReady", "canvasTearDown"]) Hooks.on(hook, () => { sunSweeps.clear(); });
+Hooks.on("deleteToken", (doc) => { sunSweeps.delete(doc.id); });
+const sunSweep = (t, c, reach) => {
+  const elevation = t.document?.elevation ?? 0, now = performance.now(), had = sunSweeps.get(t.id);
+  if (had && had.x === c.x && had.y === c.y && had.elevation === elevation && had.reach === reach && now - had.at < 2000) return had.points;
+  const points = CONFIG.Canvas.polygonBackends?.light?.create?.({ x: c.x, y: c.y, elevation }, { type: "light", radius: reach })?.points ?? null;
+  sunSweeps.set(t.id, { x: c.x, y: c.y, elevation, reach, at: now, points });
+  return points;
+};
 const shadowClips = (t, reaching) => {
   try {
     const c = t.center, grid = canvas.grid?.size ?? 100, reach = 6 * Math.max(grid, t.w ?? grid) + (t.w ?? grid);
@@ -1636,8 +1653,8 @@ const shadowClips = (t, reaching) => {
     const clips = {};
     for (const l of reaching) if (l.key != null && l.shape?.length >= 6) clips[l.key] = l.shape;
     if (sunNow) {
-      const open = CONFIG.Canvas.polygonBackends?.light?.create?.({ x: c.x, y: c.y, elevation: t.document?.elevation ?? 0 }, { type: "light", radius: reach });
-      if (open?.points?.length >= 6) clips.sun = open.points;
+      const open = sunSweep(t, c, reach);
+      if (open?.length >= 6) clips.sun = open;
     }
     return { clips };
   } catch { return {}; }
@@ -1684,6 +1701,8 @@ const flierLight = (t, at = null, key = null) => {
     // Lit through a window: its shadow lies only on that patch of light (the floor round it is the room's, out of the sun).
     if (sky && open <= 0 && shaft.points) { value.clips = { ...(value.clips ?? {}), sun: shaft.points }; value.window = true; }
   } catch { value = null; }
+  // (The same light is handed on as the same object: a still creature's shadow is drawn again only for a new one.)
+  if (had && had.x === c.x && had.y === c.y && sameLight(had.value, value)) value = had.value;
   flierLights.set(key ?? t.id, { at: now, value, age: lightingAge, x: c.x, y: c.y });
   return value;
 };
@@ -5788,16 +5807,29 @@ const shotsHeard = (data) => { if (data.sceneId === canvas?.scene?.id && Array.i
 // Who lies dead here, looked at every couple of seconds: an NPC at no HP, or anyone marked Defeated, left on the map; not the bloodless, and not one the GM hid.
 let bodiesAt = 0;
 const bodiesKnown = new Map();
+// When each fell, by the game's clock: kept on the token (the GM's screen writes it, once), so a wait goes on through a reload
+// or a night's sleep on another scene. Only while the world asks for a wait ("Flies and crows wait").
+const carrionWait = () => { try { return Math.max(0, Number(hotSetting("carrionWaitMinutes")) || 0); } catch { return 0; } };
+const noteFallen = (d, dead) => {
+  const kept = d.flags?.[ID]?.fellAt !== undefined;
+  if (dead === kept || (dead && !(carrionWait() > 0)) || !actingGM(d)) return;
+  void d.update(dead ? { [`flags.${ID}.fellAt`]: Number(game.time?.worldTime) || 0 } : withDeletes({ [`flags.${ID}.-=fellAt`]: null }, propDel())).catch(() => { /* gone meanwhile */ });
+};
 const lookForBodies = () => {
   const now = performance.now(); if (now - bodiesAt < 2000) return; bodiesAt = now;
   const here = new Set();
   if (bothSettingsOn("carrion") && !undergroundScene()) for (const t of canvas.tokens?.placeables ?? []) {
     try {
-      const actor = t.actor; if (!actor || t.document.hidden || !t.visible) continue;
+      const actor = t.actor; if (!actor) continue;
       const hp = hpState(actor, game.system.id), dead = actor.statuses?.has?.(defeatedStatusId()) || (isNpcActor(actor) && hp && (hp.down === true || (Number(hp.max) > 0 && Number(hp.value) <= 0)));
-      if (!dead || !tokenBlood(t).bleeds) continue;
+      const draws = dead && tokenBlood(t).bleeds;
+      noteFallen(t.document, draws);
+      if (!draws || t.document.hidden || !t.visible) continue;
       here.add(t.id);
-      if (!bodiesKnown.has(t.id)) { const x = t.x + t.w / 2, y = t.y + t.h / 2, outdoors = !underCeiling({ x, y }) && !wildOpen?.closed?.(x, y); bodiesKnown.set(t.id, { x, y, outdoors, since: now }); aftermath.body({ id: t.id, x, y, size: Number(t.document.width) || 1, outdoors }); }
+      if (!bodiesKnown.has(t.id)) { const x = t.x + t.w / 2, y = t.y + t.h / 2, outdoors = !underCeiling({ x, y }) && !wildOpen?.closed?.(x, y); bodiesKnown.set(t.id, { x, y, outdoors, since: now, fell: Number(game.time?.worldTime) || 0, held: null }); aftermath.body({ id: t.id, x, y, size: Number(t.document.width) || 1, outdoors }); }
+      const body = bodiesKnown.get(t.id), minutes = carrionWait(), held = bodyWaits({ diedAt: t.document.flags?.[ID]?.fellAt ?? body.fell, now: Number(game.time?.worldTime) || 0, minutes });
+      // (Its wait over, or long over as the scene opens: the flies are there. With no wait asked for, they gather as they always did.)
+      if (held !== body.held) { if (minutes > 0 || body.held) { body.since = now - (held ? 0 : RIPE_AGE * 1000); aftermath.hold(t.id, true); aftermath.hold(t.id, held); } body.held = held; }
     } catch { /* a token mid-change */ }
   }
   for (const id of [...bodiesKnown.keys()]) if (!here.has(id)) { bodiesKnown.delete(id); aftermath.bodyGone(id); }
@@ -7771,10 +7803,9 @@ let wildOpen = null;
 let placedGround = null;
 const groundWalls = () => {
   const walls = [];
-  for (const w of canvas.walls?.placeables ?? []) { const d = w.document; if (!(Number(d?.move) > 0) || (Number(d?.door) > 0 && Number(d?.ds) === 1) || d.flags?.[ID]?.wildlifePasses === true) continue; const [x1, y1, x2, y2] = d.c; walls.push({ x1, y1, x2, y2 }); }
+  for (const w of canvas.walls?.placeables ?? []) { const d = w.document; if (!(Number(d?.move) > 0) || (Number(d?.door) > 0 && Number(d?.ds) === 1) || d.flags?.[ID]?.wildlifePasses === true) continue; const [x1, y1, x2, y2] = d.c; walls.push({ x1, y1, x2, y2, sight: Number(d.sight) }); }
   return walls;
 };
-const closedOf = (cols, rows, cell, area, roofed) => closedGround({ cols, rows, cell, area, walls: groundWalls(), roofed });
 const waterFrozenNow = () => frozenWaterOn() && groundOf().now.ice > 0.5;
 // The pond's creatures only ripple open water: not a bank they fly over, nor water frozen over, by the cold or by a step.
 // A paddling duck drives its wake every frame (the wake is a lasting one, moved along, not a ring a frame), and this
@@ -7821,12 +7852,15 @@ const wildGround = (grid, area, { own = false } = {}) => {
   // divide it, is the open air.
   const fine = Math.max(grid / 2, Math.ceil(Math.max(area.width, area.height) / 240)), fineCols = Math.ceil(area.width / fine), fineRows = Math.ceil(area.height / fine), inside = new Uint8Array(fineCols * fineRows);
   if (!own) for (let j = 0; j < fineRows; j++) for (let i = 0; i < fineCols; i++) { try { if (underCeiling({ x: area.x + (i + 0.5) * fine, y: area.y + (j + 0.5) * fine })) inside[j * fineCols + i] = 1; } catch { /* not there */ } }
-  const walledOff = closedOf(fineCols, fineRows, fine, area, inside);
+  const rooms = inside.slice(), closedBy = (walls, roofed) => closedGround({ cols: fineCols, rows: fineRows, cell: fine, area, walls, roofed }), walledOff = closedBy(groundWalls(), inside);
   for (const c of walledOff.cells) inside[c] = 2;
+  // For what flies over, only walls that block sight make a room: terrain walls round a tree or a bush do not (Sherp: birds vanished over them).
+  const roomsOff = closedBy(groundWalls().filter(shutsRoom), rooms);
+  for (const c of roomsOff.cells) rooms[c] = 2;
   // The square a point really goes with, not just the one it is in: a wall may cut across that, with its middle on the far side.
   const onMap = (x, y) => x >= area.x && y >= area.y && x < area.x + fineCols * fine && y < area.y + fineRows * fine;
   const closed = (x, y) => { if (own || !onMap(x, y)) return false; const c = walledOff.cellAt(x, y); return c < 0 || inside[c] > 0; };
-  const walled = (x, y) => { if (!onMap(x, y)) return false; const c = walledOff.cellAt(x, y); return c < 0 || inside[c] === 2; };
+  const walled = (x, y) => { if (!onMap(x, y)) return false; const c = roomsOff.cellAt(x, y); return c < 0 || rooms[c] === 2; };
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const p = middle(i, j); if (closed(p.x, p.y)) roofed[j * cols + i] = 1; }
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const c = j * cols + i; if (roofed[c]) continue; if (kind[c] === 1) { const p = middle(i, j); if (!onCliffFaceHere(p.x, p.y)) spots.push(p); } else if (kind[c] === 2) { const p = middle(i, j); if (!onBeach(p.x, p.y, keepOff * 1.4)) waters.push(p); } }
   // Where they may go is the exact floor under that very point, not its square: a square of bank is part river.
@@ -7868,7 +7902,7 @@ const wildKeyOf = () => {
   // the map somewhere new (Roi, laying walls on an outdoor map: "everytime i paint a wall all the animals
   // re-generate why?"). In the walls' key it takes the gentle path below instead: the ones that have been walled in
   // are set down on open ground, and nobody else is touched.
-  return { all: JSON.stringify([canvas.scene?.id, canvas.level?.id, wildHere(), sceneFloorNow(), canvas.scene?.flags?.[ID]?.acoustics ?? "", kinds(many, "rabbits", "wildBirds", "fish", "waterBirds", "frogs", "deer", "foxes", "insects", "owls", "wolves", "squirrels", "snakes", "crows", "hawks", "herons", "gulls"), many.chosen, many.exact]), regions: JSON.stringify([["rabbits", "songbirds", "crows", "hawk", "owl", "fish", "frogs", "ducks", "herons", "gulls", "deer", "foxes", "wolves", "squirrels", "snakes", "butterflies", "dragonflies", "fireflies"].map((k) => keepOut[k] ?? []), floors, waterFrozenNow()]), walls: JSON.stringify([indoorPolygons().length, groundWalls().map((w) => [w.x1, w.y1, w.x2, w.y2])]) };
+  return { all: JSON.stringify([canvas.scene?.id, canvas.level?.id, wildHere(), sceneFloorNow(), canvas.scene?.flags?.[ID]?.acoustics ?? "", kinds(many, "rabbits", "wildBirds", "fish", "waterBirds", "frogs", "deer", "foxes", "insects", "owls", "wolves", "squirrels", "snakes", "crows", "hawks", "herons", "gulls"), many.chosen, many.exact]), regions: JSON.stringify([["rabbits", "songbirds", "crows", "hawk", "owl", "fish", "frogs", "ducks", "herons", "gulls", "deer", "foxes", "wolves", "squirrels", "snakes", "butterflies", "dragonflies", "fireflies"].map((k) => keepOut[k] ?? []), floors, waterFrozenNow()]), walls: JSON.stringify([indoorPolygons().length, groundWalls().map((w) => [w.x1, w.y1, w.x2, w.y2, shutsRoom(w)])]) };
 };
 // A region redrawn: the ones out there stay and make their own way to where they may now be, unless it changes how much ground
 // or water the map has by a good part.
@@ -8111,7 +8145,7 @@ const tickPlaces = () => {
   let ears = canvas.sounds?.getListenerPositions?.() ?? [];
   if (!ears.length && game.user?.isGM) { const v = viewNow(); ears = [{ x: v.x + v.w / 2, y: v.y + v.h / 2 }]; }
   const grid = canvas.grid.size, water = bothSettingsOn("riverSounds"), frozen = frozenWaterOn() && groundOf().now.ice > 0.5, day = wildDay(), cold = groundOf().now.snow > 0 ? 1 : 0, rain = skyFalling.rain;
-  const flies = bothSettingsOn("carrion") ? [...bodiesKnown.values()].map((b) => ({ x: b.x, y: b.y, strength: bodyStage((now - b.since) / 1000, { outdoors: b.outdoors, day, cold, rain }).flies })) : [];
+  const flies = bothSettingsOn("carrion") ? [...bodiesKnown.values()].map((b) => ({ x: b.x, y: b.y, strength: bodyStage(b.held ? 0 : (now - b.since) / 1000, { outdoors: b.outdoors, day, cold, rain }).flies })) : [];
   const heard = {
     surf: water && !frozen ? placeHeard("surf", placeAreas.surf, ears, { grid }) : null,
     calmSea: water && !frozen ? placeHeard("calmSea", placeAreas.surf, ears, { grid }) : null,
@@ -10108,7 +10142,7 @@ const tokenArt = (t) => {
   if (ring?.enabled && ring.subject?.texture) { try { texture = ringArt.get(ring.subject.texture) ?? texture; } catch { /* the mesh's own */ } }
   return { texture, width: Math.abs(mesh.width), height: Math.abs(mesh.height), flipX: mesh.scale.x < 0, flipY: mesh.scale.y < 0, rotation: mesh.rotation ?? 0 };
 };
-for (const hook of ['canvasReady', 'canvasTearDown', 'updateActor', 'createItem', 'updateItem', 'deleteItem', 'sightRefresh', 'controlToken', 'clientSettingChanged', 'updateSetting','updateScene','createRegion','updateRegion','deleteRegion','updateSceneLevel'])
+for (const hook of ['canvasReady', 'canvasTearDown', 'updateActor', 'createItem', 'updateItem', 'deleteItem', 'controlToken', 'clientSettingChanged', 'updateSetting','updateScene','createRegion','updateRegion','deleteRegion','updateSceneLevel'])
   Hooks.on(hook, (first, changes, options) => { if (!quietSave(first, changes, options)) movementViews.clear(); });
 for (const hook of ['updateToken', 'deleteToken']) Hooks.on(hook, doc => movementViews.delete(doc.id));
 const FOOTPRINT_LIFETIME_KEYS = {
@@ -10175,8 +10209,9 @@ const movementFeel = createMovementFeel({
       // catches is a change nothing announced, and on a creature nobody but the GM sees it can wait.)
       if (cached && cached.token === t && time - cached.at < (d.hidden === true ? 2000 : 500) && was[0] === cx && was[1] === cy && was[2] === size.w && was[3] === d.elevation && was[4] === base && was[5] === level && was[6] === action
         && was[7] === t.visible && was[8] === d.hidden && was[9] === t.controlled && was[10] === t.isOwner && was[11] === t.isPreview && was[12] === noShadow) {
-        cached.view.skip = skip; cached.view.gone = gone;
-        return cached.view;
+        let same = cached.sight === sightAge;
+        if (!same) { const now = movementPerception(t, d, level); same = now.visible === cached.view.visible && now.audible === cached.view.audible; if (same) cached.sight = sightAge; }
+        if (same) { cached.view.skip = skip; cached.view.gone = gone; return cached.view; }
       }
       const c = { x: cx, y: cy }, signature = [cx, cy, size.w, d.elevation, base, level, action, t.visible, d.hidden, t.controlled, t.isOwner, t.isPreview, noShadow];
       const sound = movementSoundMix(d.flags?.[ID]?.movementSound);
@@ -10219,7 +10254,7 @@ const movementFeel = createMovementFeel({
         // (Looked up four times a second: each look finds the actor again.)
         lying: () => { const at = performance.now(); if (at - (view.lyingAt ?? -Infinity) > 250) { view.lyingAt = at; try { view.lyingNow = d.hasStatusEffect?.("prone") === true; } catch { view.lyingNow = false; } } return view.lyingNow; },
       };
-      movementViews.set(d.id, {token: t, signature, at: time, view});
+      movementViews.set(d.id, {token: t, signature, at: time, sight: sightAge, view});
       return view;
     });
   },
@@ -16743,6 +16778,7 @@ Hooks.once("init", () => {
   skyPair("oldTracks", "oldTracksLocal", "Old tracks", "Where a scene asks for it (Scene configuration → Animater → Old tracks; off otherwise), prints stay and age by the game's clock, softer and fainter the older they are, so you can read who passed and how long ago. Mud and dirt keep them longest, stone hardly at all. The GM chooses for each scene whether only the GM or everyone sees them, and how long they last.");
   skyPair("stuckShots", "stuckShotsLocal", "Shots stick where they land", "Arrows and bolts that hit a wall stay stuck in it, and those that miss stay in the floor, until the scene changes. Never saved.");
   screenOnly("carrionLocal", "Bodies draw flies and crows", "After a while a body on the map draws flies, and out of doors by day crows come down to it (a vulture for a big one). They scatter when anyone comes near. Not for bloodless creatures. Never saved.");
+  registerSetting("carrionWaitMinutes", { name: "Flies and crows wait (game minutes)", hint: "How long a body lies, by the game clock, before it draws flies and crows. They come once that much world time has passed since it fell, through reloads and scene changes, and not before, however long the fight takes at the table. 0: no wait, the flies gather after half a minute of real time.", scope: "world", config: true, type: Number, range: { min: 0, max: 1440, step: 10 }, default: 0 });
   skyPair("townLife", "townLifeLocal", "Town life", "Where a scene asks for them (Animals panel → Town; none otherwise): pigeons, chickens, a cat on the walls and a stray dog, who run from noise and from your creatures.");
   skyPair("tavernMurmur", "tavernMurmurLocal", "Tavern murmur", "A region marked as a tavern (the region's right-click panel → Air → Tavern murmur) is full of voices: loud inside, a far-off murmur through its walls, spilling out when a door opens.", "Played at Balanced quality or better.");
   skyPair("coast", "coastLocal", "The coast", "A water region marked as the sea (the region's right-click panel → Water) gets waves washing in and drawing back, wet sand that moves with the tide over the game's day, and crabs on the shore.");

@@ -126,7 +126,7 @@ test('animals claims its rows, tool, section and surfaces, and covers every row 
   assert.deepEqual([...chapter.claims.regionSections], ['animals']);
   assert.ok(chapter.claims.surfaces.includes('wall.burst'), 'the door burst is this chapter\'s');
   assert.deepEqual(OPTIONS().map((s) => [s.row, s.field]), expectedOptions(chapter.claims.rows));
-  assert.deepEqual(ANIMALS_STEPS.map((s) => s.kind), ['show', ...Array(6).fill('setup'), ...Array(11).fill('option')]);
+  assert.deepEqual(ANIMALS_STEPS.map((s) => s.kind), ['show', ...Array(6).fill('setup'), ...Array(12).fill('option')]);
   assert.ok(Object.isFrozen(ANIMALS_STEPS) && ANIMALS_STEPS.every(Object.isFrozen));
   assertCaptions(ANIMALS_STEPS);
 });
@@ -143,7 +143,7 @@ test('its steps run twice writing only through ctx and the practice scene', asyn
   const w = lifeWorld();
   try {
     const steps = chapterSteps(chapterById('animals'), new Map(), w.ctx);
-    assert.equal(steps.length, 18);
+    assert.equal(steps.length, 19);
     for (const step of steps) for (let i = 0; i < 2; i++) await step.show(w.hand);
     assert.deepEqual(w.world, [], 'no real document is written');
     assert.deepEqual(w.flagWrites, [], "the GM's user flags are never written");
