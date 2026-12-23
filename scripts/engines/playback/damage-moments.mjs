@@ -4,6 +4,7 @@
 import { isSyntheticItem, strikeItemOf, strikeLostItem, strikeSlugFromOptions, syntheticUuid } from "../finishers/strike-finishers.mjs";
 import { daggerheartAttackKind, daggerheartDamage } from "../../systems/daggerheart.mjs";
 import { drawSteelDamage } from "../../systems/draw-steel.mjs";
+import { dndMessage } from "../../systems/dnd5e-message.mjs";
 
 // Every system's names folded onto one set of looks.
 const ALIASES = {
@@ -58,7 +59,7 @@ const filterStage = (stageId, type, extra, { knockout = false } = {}) => {
 export function attackKindOf(message, systemId) {
   // Daggerheart: a weapon's range (melee / very close are melee), a spellcast roll is a spell.
   if (systemId === "daggerheart") return daggerheartAttackKind(message);
-  const flags = message?.flags?.[systemId], dnd = message?.flags?.dnd5e;
+  const flags = message?.flags?.[systemId], dnd = systemId === "dnd5e" ? dndMessage(message) : null;
   const itemType = flags?.origin?.type ?? dnd?.item?.type;
   if (itemType === "spell") return "spell";
   const marks = new Set([...(flags?.context?.domains ?? []), ...(flags?.context?.options ?? [])].map(String));
@@ -75,7 +76,7 @@ export function damageFromMessage(message, systemId) {
   // Draw Steel rolls each tier's damage into the ability's own message (system.parts).
   if (systemId === "draw-steel") return drawSteelDamage(message);
   const rolls = Array.from(message?.rolls ?? []);
-  const pf = message?.flags?.[systemId]?.context, dnd = message?.flags?.dnd5e;
+  const pf = message?.flags?.[systemId]?.context, dnd = systemId === "dnd5e" ? dndMessage(message) : null;
   const isDamage = pf?.type === "damage-roll" || dnd?.roll?.type === "damage" || rolls.some((r) => /DamageRoll/.test(r?.constructor?.name ?? ""));
   if (!isDamage) return null;
   const parts = rolls.flatMap((r) =>
@@ -104,7 +105,7 @@ export function damageFromMessage(message, systemId) {
   // wallDamageResult): a structure has one Hardness and one pool of HP, not one of each per damage type.
   const total = parts.reduce((n, p) => n + (Number(p.total) || 0), 0);
   return { type: normalizeDamageType(best.type), types, total, tokenIds, actorIds, sourceTokenId: message?.speaker?.token ?? null, attackKind: attackKindOf(message, systemId), crit,
-    itemUuid, itemName: item?.name ?? null, itemSlug: item?.slug ?? item?.system?.slug ?? strikeSlugFromOptions(pf?.options) ?? null,
+    itemUuid, itemName: item?.name ?? dnd?.item?.name ?? null, itemSlug: item?.slug ?? item?.system?.slug ?? strikeSlugFromOptions(pf?.options) ?? null,
     actorUuid: origin?.actor ?? null, synthetic: isSyntheticItem(item) || syntheticUuid(itemUuid) || strikeLostItem(message, systemId) };
 }
 

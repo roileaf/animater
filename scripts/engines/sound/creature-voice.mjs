@@ -6,6 +6,7 @@
 // PF2e, PF2e Creature Sounds voices creatures itself when it is active, and this steps aside.
 // Pure: main.mjs reads Foundry and plays it.
 import { describeTarget, sizeOf } from './surface-sounds.mjs';
+import { dndMessage } from '../../systems/dnd5e-message.mjs';
 import { seeded } from './creature-idle.mjs';
 import { CREATURE_VOICES } from '../../../data/creature-voices.mjs';
 
@@ -284,12 +285,12 @@ export function voiceEvent({ dropped = false, attack = false, seed = '', chance 
 /**
  * The attacker of an attack roll's chat message, which every screen receives: { tokenId, sceneId, actorId }, or null
  * for any other message. PF2e and SF2e mark Strikes and spell attacks in flags.<system>.context.type; D&D 5e in
- * flags.dnd5e.roll.type.
+ * flags.dnd5e.roll.type, or the message itself (dndMessage).
  */
 export function attackSpeaker(message, systemId) {
   const flags = message?.flags ?? {};
   const attack = ['pf2e', 'sf2e'].includes(systemId) ? /attack-roll/.test(String(flags[systemId]?.context?.type ?? flags.pf2e?.context?.type ?? ''))
-    : systemId === 'dnd5e' ? flags.dnd5e?.roll?.type === 'attack' : false;
+    : systemId === 'dnd5e' ? dndMessage(message).roll?.type === 'attack' : false;
   const s = message?.speaker ?? {};
   return attack && s.token ? { tokenId: s.token, sceneId: s.scene ?? null, actorId: s.actor ?? null } : null;
 }

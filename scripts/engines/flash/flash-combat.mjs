@@ -302,6 +302,12 @@ export function flashScreens(host) {
   // changed its HP. main.mjs's preUpdateActor leaves the hp-state before the change in options.
   Hooks.on("updateActor", (actor, changes, options, userId) => {
     if (userId !== game.user.id || !isKillTransition(options.animaterHpBefore, hpState(actor, game.system.id))) return;
+    // One that may yet stand up again (Undead Fortitude): no screen until it is known to be dead.
+    const settled = host.deathSettled?.(actor, options);
+    if (settled) void settled.then((died) => { if (died) fell(actor); }).catch((error) => host.trace("Blocked", `Flash screen: ${error.message}`));
+    else fell(actor);
+  });
+  const fell = (actor) => {
     const combat = runningCombat(actor), event = downMoment(combat, actor);
     if (!event) return;
     const play = () => moment(event, { name: actor.name }, combat);
@@ -317,7 +323,7 @@ export function flashScreens(host) {
       if (finishing) void Promise.resolve(finishing).catch(() => {}).then(play);
       else play();
     }, 0);
-  });
+  };
   // A creature marked defeated (dead) without dropping to 0 HP first: told by the client that marked it.
   Hooks.on("updateCombatant", (combatant, changes, options, userId) => {
     if (userId !== game.user.id || changes.defeated !== true || !standingUp(combatant.actor)) return;

@@ -209,6 +209,23 @@ test("a kill finisher on the last enemy waits for Finish Him!: as long as the sc
   assert.equal(w.api.finaleLength(orc.actor), 0, "screen off: no wait");
 });
 
+// Undead Fortitude: Finish Him! is for a creature known to be dead (engines/playback/death-hold.mjs).
+test("no screen for a creature that may yet stand up again, until it is known to be dead", async () => {
+  for (const died of [true, false]) {
+    let settle;
+    const settled = new Promise((r) => { settle = r; });
+    const w = world({ defaults: { finalEnemy: "duel" }, host: { deathSettled: () => settled } });
+    const zombie = { actor: { id: "zombie", name: "zombie", hasPlayerOwner: false, system: { attributes: { hp: { value: 0, max: 10 } } } }, token: { disposition: -1 }, defeated: false };
+    game.combats = [{ id: `u${died}`, started: true, combatants: [zombie], scene: { id: "s" } }];
+    w.fire("updateActor", zombie.actor, {}, { animaterHpBefore: { value: 4, max: 10, down: false } }, "gm");
+    await wait(30);
+    assert.deepEqual(w.played(), [], "its save is not settled");
+    settle(died);
+    await wait(30);
+    assert.deepEqual(w.played(), died ? ["duel"] : []);
+  }
+});
+
 // Last One Standing (and any other drop's screen) comes after the kill's finisher, never over it.
 test("a drop's screen waits for the kill finisher playing on that creature", async () => {
   let finished;

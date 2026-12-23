@@ -427,6 +427,7 @@ import { sunColorByHeight, sceneSun, sunGlow, skyAir, moonLit, phaseLit, skyClea
 import { sunSettingsMenu, SUN_SETTING, CLOCK_SETTING } from "./ui/sun-settings.mjs";
 import { sunConfigElement } from "./ui/scene-sun-config.mjs";
 import { createSustainThreads, sustainLinks, concentrationLinks } from "./engines/motion/sustain-threads.mjs";
+import { clingsOn, readSave, createDeathHold, createEndings } from "./engines/playback/death-hold.mjs";
 import { DEFEATED_LOOK, registerDefeatedLook, installDefeatedLook, markDefeated, defeatedStates, defeatedStatusId, isDefeated } from "./engines/playback/defeated-look.mjs";
 import { DND_KINDS,DND5E_SOURCE,dndEntries,dndEntry,dndRecipe,normalizeDndCatalogState,resolveDndAutomaticRecipe, addDndBookEntries } from './catalogs/dnd5e/dnd5e-catalog.mjs';
 import { saveReaction, twoeSaveOutcome, dnd5eSaveOutcome } from './systems/outcome.mjs';
@@ -12432,14 +12433,18 @@ async function receiveMovePick(data, senderId) {
 }
 // A finisher ends in at most three writes: the move where its travel landed, then hidden
 // or Defeated. A player's request goes to the active GM.
+const finisherEndings = createEndings();
 async function applyDisplace(doc, { x, y, hidden, defeated, fromX, fromY, finisher }) {
+  // Back above 0 HP while the finisher played (a save made, a quick heal): it does not end as dead.
+  if ((hidden === true || defeated === true) && displaceHp(doc.actor, game.system.id) > 0) throw new Error(`${doc.name ?? "the creature"} is back above 0 HP, so it stays`);
   const update = {};
   // The GM writes this flag from a player's request: only finite numbers and a short name.
   const origin = Number.isFinite(fromX) && Number.isFinite(fromY) ? { fromX, fromY } : {};
   if (Number.isFinite(x) && Number.isFinite(y)) Object.assign(update, { x, y, [`flags.${ID}.displaced`]: { ...origin, finisher: (typeof finisher === "string" ? finisher : "").slice(0, 80) } });
   if (hidden === true) update.hidden = true;
   if (Object.keys(update).length) await doc.update(update, { animate: false, animater: { displace: true } });
-  if (defeated === true) await markDefeated(doc.actor, hotSetting(DEFEATED_LOOK));
+  const marked = defeated === true ? await markDefeated(doc.actor, hotSetting(DEFEATED_LOOK)) : null;
+  finisherEndings.keep(doc.actor?.uuid, { doc, hidden: hidden === true, effect: typeof marked?.delete === "function" ? marked : null });
 }
 async function commitDisplace(token, data, attacker = null) {
   if (game.user.isGM) return applyDisplace(token.document, data);
@@ -19371,6 +19376,7 @@ Hooks.once("ready", () => {
     silent: () => !soundsOn(),
     killCamLength: (actor) => killCamWait(actor),
     killFinishing: (actor) => killsPlaying.get(actor?.uuid) ?? null,
+    deathSettled: (actor, options) => deathSettled(actor, options),
     resolveMedia: (src) => (!src || /\.(webm|mp4|png|jpe?g|webp|gif|svg)(?:[?#].*)?$/i.test(src) ? src : runtime.getCatalog().find((i) => i.key === src || i.key.startsWith(`${src}.`))?.file ?? ""),
     trace: (status, detail) => runtime.trace(status, detail),
   });
@@ -19553,15 +19559,40 @@ Hooks.once("ready", () => {
     // Nothing played and nothing was written: the old collapse stands in.
     if ((await runFinisher(kill.recipe, { mover: token, attacker: kill.attacker })) === null) playDamageMoment(actor, token, true);
   };
+  // Undead Fortitude (engines/playback/death-hold.mjs): a creature that may yet stand up again holds its kill back. Asked by the
+  // flash screens and by the kill below for the same change (its `options`), and answered once: null when there is nothing
+  // to wait for, else a promise of whether it died.
+  const deathHold = createDeathHold({ up: (actor) => hpOf(actor)?.down === false }), settling = new WeakMap();
+  const deathSettled = (actor, options) => {
+    if (!settling.has(options)) {
+      const ids = { actorId: actor.id, tokenId: actor.token?.id }, damage = recallDamage(damageLog, ids);
+      const crit = damage?.crit === true || recallAttribution(damageLog, ids)?.crit === true;
+      settling.set(options, clingsOn(actor, game.system.id, { types: damage?.types, crit }) ? deathHold.settle(actor, { before: options.animaterHpBefore }) : null);
+    }
+    return settling.get(options);
+  };
+  if (game.system.id === "dnd5e") Hooks.on("createChatMessage", (message) => {
+    const actor = message.speakerActor ?? ChatMessage.implementation.getSpeakerActor(message.speaker ?? {}), held = deathHold.holding(actor);
+    if (held) deathHold.saved(actor, readSave(message, held.hpLost));
+  });
+  Hooks.on("updateActor", (actor) => {
+    if (hpOf(actor)?.down === false) void finisherEndings.revive(actor.uuid).catch((error) => runtime.trace("Blocked", `Finisher ending: ${error.message}`));
+  });
   Hooks.on("updateActor", (actor, changes, options, userId) => {
     const change = hpChange(options.animaterHpBefore, hpOf(actor));
     if (userId !== game.user.id || !change) return;
     // A boss's defeat answers to its own setting, not to "Play my own recipes automatically": with that off, only it runs.
     const events = acceptsEvents();
     if (!events && !(change.dropped && hotSetting("bossPresence"))) return;
-    const dropped = change.dropped;
     const tokens = (actor.getActiveTokens?.() ?? []).filter((token) => token.document?.parent?.id === canvas.scene?.id);
     if (events && options.animaterBlood) for (const token of tokens) splatBlood(actor, token, options.animaterHpBefore);
+    const settled = change.dropped ? deathSettled(actor, options) : null;
+    // (It stood up again: a hit like any other.)
+    if (settled) void settled.then((died) => { if (died || events) playDrop(actor, tokens.filter((token) => !token.destroyed), died, events); }).catch((error) => runtime.trace("Blocked", error.message));
+    else playDrop(actor, tokens, change.dropped, events);
+  });
+  // What a loss of HP plays on its tokens: the kill when it dropped them, else the hit.
+  const playDrop = (actor, tokens, dropped, events) => {
     if (!dropped && !hotSetting(DAMAGE_REACTIONS)) return;
     // An NPC's killing blow: the slow-motion kill-cam here and on every screen that sees it, finisher or not.
     const camMs = dropped && events ? killCamWait(actor) : 0;
@@ -19598,7 +19629,7 @@ Hooks.once("ready", () => {
       }
       else playDamageMoment(actor, token, dropped);
     }
-  });
+  };
   // Blood on the lens (engines/camera/lens-blood.mjs), decided on each player's screen from the damage it heard
   // about (damageLog) and the HP it last saw: preUpdateActor's animaterHpBefore exists only on the updating screen,
   // so the HP before each change is kept here, filled when the canvas is drawn and when tokens are made.
