@@ -266,5 +266,6 @@ export function drawSteelAbilityEvent(message, userId, { sceneId = null, resolve
     ...base,
     ...(results.length ? { targetOutcomes: Object.fromEntries(results.map((t) => [t.id, outcomeOf(t.crit)])), targetTiers: Object.fromEntries(results.map((t) => [t.id, t.tier])) } : {}),
     outcome: outcomeOf(crit), tier, crit,
+    ...(privacy === "gm" ? { quiet: true } : {}), // it plays, but no text spells the result out (float-attacks.mjs)
   };
 }

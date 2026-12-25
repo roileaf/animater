@@ -226,6 +226,7 @@ export function daggerheartRollEvent(message, userId, { sceneId = null } = {}) {
     targetUuids: tokenUuids(outcomes.map((o) => o.id), scene),
     ...(outcomes.length ? { targetOutcomes: Object.fromEntries(outcomes.map((o) => [o.id, o.outcome])) } : {}),
     outcome: outcomes.length ? bestOutcome(outcomes) : rollIsCritical(roll) ? "criticalSuccess" : null,
+    ...(privacy === "gm" ? { quiet: true } : {}), // it plays, but no text spells the result out (float-attacks.mjs)
     rollType, duality: message?.type === "dualityRoll" ? dualityOf(roll) : null, actionId: message?.system?.source?.action || actionIdOf(action),
     ...weaponModeOf(item, action), ...damageKindFields(action), ...cardFields(item), ...featureFields(item, action),
   };
