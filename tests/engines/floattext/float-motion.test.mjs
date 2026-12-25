@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { defaultStyle, lookOf } from "../../../scripts/engines/floattext/float-styles.mjs";
-import { blowDirection, createPlacer, poseOf } from "../../../scripts/engines/floattext/float-motion.mjs";
+import { blowDirection, createPlacer, layoutOf, poseOf } from "../../../scripts/engines/floattext/float-motion.mjs";
 
 const view = (styleId, over) => ({ tokenId: "t", styleId, look: lookOf(styleId), text: "12", caption: "", power: 1, list: false, event: "gain", from: null, to: null, style: defaultStyle(styleId), ...over });
 const at = { x: 0, y: 0, radius: 50, grid: 100 };
@@ -58,4 +58,28 @@ test("distances follow the grid; a dropped creature takes its texts with it", ()
   const p = createPlacer(), i = p.add(view("fire"), 0, { dir: [1, 0] });
   assert.ok(Math.abs(poseOf(i, 1000, { ...at, radius: 100, grid: 200 }).x - 2 * poseOf(i, 1000, at).x) < 1e-6);
   p.drop("t"); assert.equal(p.live(10).length, 0);
+});
+
+/* What is drawn for one text: which strings, in which look, where. Letters are 40 wide here. */
+const width = (s) => s.length * 40;
+const parts = (over, now, styleId = "fire") => { const i = createPlacer().add(view(styleId, over), 0, { dir: [1, 0] }); return layoutOf(i, poseOf(i, now, at), width, 1); };
+test("a critical has its stroke behind the number and the word under it", () => {
+  const p = parts({ caption: "Critical", power: 2 }, 900);
+  assert.deepEqual(p.map((x) => [x.look, x.text]), [["brush", "12"], ["fire", "12"], ["miss", "Critical"]]);
+  assert.ok(p[2].y > p[1].y && p[0].grow === 1);
+  assert.deepEqual(parts({ caption: "Critical", power: 2 }, 80).map((x) => x.alpha > 0), [false, true, false], "the number lands first");
+});
+test("a condition's value stands beside its name, and the pair is centred", () => {
+  const p = parts({ list: true, text: "Slowed", to: 2 }, 900, "slowed");
+  assert.deepEqual(p.map((x) => x.text), ["Slowed", "2"]);
+  const half = (x) => (width(x.text) * x.scale) / 2;
+  assert.ok(Math.abs((p[0].x - half(p[0])) + (p[1].x + half(p[1]))) < 1e-6 && p[1].x - half(p[1]) > p[0].x + half(p[0]));
+});
+test("a changed value shows both digits in one place; an ended one goes hollow and says so", () => {
+  const change = (now) => parts({ list: true, text: "Slowed", event: "up", from: 1, to: 2 }, now, "slowed");
+  assert.deepEqual(change(300).map((x) => [x.text, x.alpha > 0]), [["Slowed", true], ["1", true], ["2", false]]);
+  assert.deepEqual(change(1300).map((x) => [x.text, x.alpha > 0]), [["Slowed", true], ["1", false], ["2", true]]);
+  assert.equal(change(1300)[1].x, change(1300)[2].x);
+  const end = parts({ list: true, text: "Slowed", event: "end", to: 1 }, 900, "slowed");
+  assert.deepEqual(end.map((x) => x.text), ["Slowed", "ended"]); assert.ok(end[0].hollow > 0.8);
 });

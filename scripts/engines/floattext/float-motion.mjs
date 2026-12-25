@@ -94,3 +94,35 @@ export function poseOf(item, now, { x, y, radius, grid, calm = false }) {
     end: clamp((life - from) / (1 - from)), oldValueEnd: clamp((t - SWAP) / 0.35), newValue: clamp((t - SWAP - 0.12) / 0.2),
   };
 }
+
+// The strings one text is made of at one moment, back to front, each with its own look and place. `width` gives a
+// string's ink width in letter pixels. Always the same strings in the same order for one item, so whoever draws
+// them can keep its meshes.
+const CAPTION = "#f7ebd1", ENDED = "#e6ded1";
+export function layoutOf(item, pose, width, unit) {
+  const { view } = item, { x, y, scale, rotation, alpha, t } = pose, size = view.style.size / 100;
+  const base = { look: view.look, color: view.style.color, x, y, scale, rotation, alpha, end: pose.end, grow: 0, hollow: 0, effect: view.style.effect / 100, seed: item.seed };
+  if (!view.list) {
+    const word = { ...base, text: view.text };
+    if (!item.crit) return [word];
+    const still = scale / pose.pop, caption = 0.235 * item.big * size * unit;
+    return [
+      { ...base, text: view.text, look: "brush", y: y + 3 * unit, scale: still * 1.02, rotation: rotation - 0.07, alpha: t > 0.1 ? alpha : 0, grow: easeOut(clamp((t - 0.1) / 0.3)) },
+      word,
+      { ...base, text: view.caption, look: "miss", color: CAPTION, y: y + 44 * item.big * size * unit, scale: caption, rotation: rotation - 0.07, alpha: clamp((t - 0.2) / 0.15) },
+    ];
+  }
+  const ended = view.event === "end", changed = view.from != null && view.to != null, side = [];
+  if (ended) side.push({ text: "ended", look: "miss", color: ENDED, scale: scale * 0.68, down: 3 });
+  else if (changed) {
+    const up = view.to > view.from, land = 1 - pose.newValue;
+    side.push({ text: String(view.from), end: pose.oldValueEnd, alpha: alpha * (1 - clamp((t - SWAP - 0.15) / 0.2)), down: (up ? 16 : -16) * pose.oldValueEnd });
+    side.push({ text: String(view.to), scale: scale * (1 + land * land * (up ? 1.5 : 0.5)), alpha: pose.newValue, seed: item.seed + 9 });
+  } else if (view.to != null) side.push({ text: String(view.to) });
+  const name = width(view.text) * scale, beside = Math.max(0, ...side.map((s) => width(s.text) * (ended ? s.scale : scale))), total = name + (beside ? 9 * size * unit + beside : 0);
+  const cos = Math.cos(rotation), sin = Math.sin(rotation), at = (dx, dy) => ({ x: x + dx * cos - dy * sin, y: y + dx * sin + dy * cos });
+  return [
+    { ...base, text: view.text, ...at((name - total) / 2, 0), hollow: ended ? 0.85 * clamp(t / 0.35) : 0, effect: base.effect * (ended ? 0.45 : 1) },
+    ...side.map(({ down = 0, ...s }) => ({ ...base, ...s, ...at((total - beside) / 2, down * unit) })),
+  ];
+}
