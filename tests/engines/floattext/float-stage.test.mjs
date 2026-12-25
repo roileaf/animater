@@ -82,3 +82,11 @@ test("a damage number is not moved by the HUD", () => {
   const at = (covered) => { const r = rig({ covered }); r.stage.show(view("t", "fire")); r.tick(500); return r.meshes()[0].y; };
   assert.equal(at(() => ({ below: 50, above: 50 })), at(() => null));
 });
+test("the list's place is asked for with each text", () => {
+  let place = "above"; const r = rig({ conditionsAt: () => place }), line = (id) => view(id, "frightened", { list: true, text: "Frightened" });
+  r.stage.show(line("t")); r.tick(400); assert.ok(r.meshes()[0].y < 50);
+  place = "on"; r.stage.show(line("a")); r.tick(400); assert.equal(Math.round(r.meshes()[1].y), 100);
+});
+test("lines on the creature are not moved by the HUD", () => {
+  const r = rig({ conditionsAt: () => "on", covered: () => ({ below: 50, above: 50 }) }); r.stage.show(view("t", "frightened", { list: true, text: "Frightened" })); r.tick(400); assert.equal(Math.round(r.meshes()[0].y), 100);
+});

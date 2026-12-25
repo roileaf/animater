@@ -109,7 +109,7 @@ export function createFloatingText({
   return {
     install() {
       if (stage) return;
-      ({ stage, letters = null } = asStage(makeStage({ tokenOf, visible, canvas, quality, game: table() })));
+      ({ stage, letters = null } = asStage(makeStage({ tokenOf, visible, canvas, quality, game: table(), conditionsAt: () => read("floatingTextConditionsAt", "above") })));
       installFloatSource({
         systemId: table().system.id, CONFIG: givenConfig ?? globalThis.CONFIG, hooks, localize: (key) => table().i18n.localize(key), isGM: () => table().user.isGM === true,
         takesNumbers: () => (on() || keepsNumbers()) && !numbersElsewhere(), takesConditions: () => on() || keepsConditions(), hitOf: (_actor, options) => options?.animaterFloat ?? null, emit,
@@ -151,11 +151,11 @@ export function createFloatingText({
 }
 
 const asStage = (made) => (made.stage ? made : { stage: made });
-function defaultStage({ tokenOf, visible, canvas, quality, game }) {
+function defaultStage({ tokenOf, visible, canvas, quality, game, conditionsAt }) {
   const PIXI = globalThis.PIXI, letters = createLetters({ PIXI, document: globalThis.document });
   const stage = createFloatStage({
     PIXI, letters, canvas, tokenOf, visible, drawable: (program) => drawableNow(canvas()?.app?.renderer, program),
-    covered: (token) => hudCover(canvas()?.hud?.token, token),
+    covered: (token) => hudCover(canvas()?.hud?.token, token), conditionsAt,
     calm: () => { try { return game.settings.get("core", "photosensitiveMode") === true; } catch { return false; } },
     plain: () => quality() === "low",
   });

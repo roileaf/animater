@@ -83,3 +83,26 @@ test("a changed value shows both digits in one place; an ended one goes hollow a
   const end = parts({ list: true, text: "Slowed", event: "end", to: 1 }, 900, "slowed");
   assert.deepEqual(end.map((x) => x.text), ["Slowed", "ended"]); assert.ok(end[0].hollow > 0.8);
 });
+test("the condition list stands where the GM wants it: under, above or on the creature", () => {
+  const y = (place) => { const p = createPlacer(); return poseOf(p.add(view("prone", { list: true }), 0, { place }), 600, at).y; };
+  assert.ok(y("under") > 50 && y("above") < -50 && Math.abs(y("on")) < 1);
+});
+test("above, the list still gives way to damage already flying there, and later damage gives way to it", () => {
+  for (const dir of [[0, -1], null]) { const p = createPlacer(); p.add(view("fire"), 0, { dir }); assert.ok(poseOf(p.add(view("prone", { list: true }), 0, { place: "above" }), 600, at).y > 0, JSON.stringify(dir)); }
+  const p = createPlacer(); p.add(view("fire"), 0, { dir: [0, 1] }); assert.ok(poseOf(p.add(view("prone", { list: true }), 0, { place: "above" }), 600, at).y < 0);
+  const q = createPlacer(); q.add(view("prone", { list: true }), 0, { place: "above" }); assert.ok(poseOf(q.add(view("fire"), 100, { dir: [0, -1] }), 900, at).y > 0);
+  const o = createPlacer(); o.add(view("prone", { list: true }), 0, { place: "on" }); assert.ok(Math.abs(poseOf(o.add(view("fire"), 100, { dir: null }), 1500, at).x) > 50, "a rising number steps aside from lines on the creature");
+});
+test("lines on the creature are centred on it together", () => {
+  const p = createPlacer(), a = p.add(view("prone", { list: true, text: "A" }), 0, { place: "on" }), b = p.add(view("prone", { list: true, text: "B" }), 0, { place: "on" });
+  p.settle(5000 / 60); for (let t = 0; t < 1500; t += 16) p.settle(t);
+  const A = poseOf(a, 1500, at).y, B = poseOf(b, 1500, at).y; assert.ok(Math.abs(A + B) < 1 && Math.abs(B - A) > 40);
+});
+test("the lines left close up when one is done, smoothly, and a new one takes the end", () => {
+  const p = createPlacer(), short = { ...defaultStyle("prone"), seconds: 1 }, line = (text, over) => view("prone", { list: true, text, ...over });
+  p.add(line("A", { style: short }), 0, {}); const b = p.add(line("B"), 0, {}); p.settle(0);
+  const y = (now) => { p.live(now); p.settle(now); return poseOf(b, now, at).y; }, before = y(900); let last = before, step = 0;
+  for (let t = 916; t < 2400; t += 16) { const now = y(t); step = Math.max(step, Math.abs(now - last)); last = now; }
+  assert.ok(before - last > 40, "it moved up into the empty line"); assert.ok(step < 15, "without a jump");
+  const c = p.add(line("C"), 2400, {}); p.settle(2400); assert.ok(poseOf(c, 2410, at).y - poseOf(b, 2410, at).y > 40);
+});

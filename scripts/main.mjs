@@ -17381,6 +17381,11 @@ Hooks.once("init", () => {
     hint: "Players see the name of a condition as a monster gains or loses it. Conditions the system keeps secret stay secret either way.",
     scope: "world", config: true, type: Boolean, default: true,
   });
+  registerSetting("floatingTextConditionsAt", {
+    name: "Conditions show",
+    hint: "Where a creature's conditions are listed as they change, on every screen. Above it they keep clear of its name, its bars and the token HUD. They go to the other side while damage is flying there. A condition given another movement in Floating text styles follows that instead.",
+    scope: "world", config: true, type: String, default: "above", choices: { above: "Above the creature", under: "Under the creature", on: "On the creature" },
+  });
   registerSetting("floatingTextMisses", {
     name: "Show misses",
     hint: "An attack that misses says so over its target (in Draw Steel, the power roll's tier). A GM's private roll never does, and players see none while the game system hides attack results from them (D&D 5e does, unless you change its Attack Result Visibility).",

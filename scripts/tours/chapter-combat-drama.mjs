@@ -269,6 +269,10 @@ const OPTIONS = [
     float(ctx, { kind: "condition", slug: "prone", name: "Prone", event: "gain" }, { asPlayer: true });
     await hand.pause(2400);
   }))),
+  opt("floatingText", "floatingTextConditionsAt", (hand, ctx) => each(hand, ctx, "floatingTextConditionsAt", ["above", "under", "on"], () => onField(async () => {
+    float(ctx, { kind: "condition", slug: "frightened", name: "Frightened", event: "gain", to: 2 });
+    await hand.pause(3400);
+  }))),
   opt("floatingText", "floatingTextMisses", (hand, ctx) => offOn(hand, ctx, "floatingTextMisses", () => onField(async () => {
     float(ctx, { kind: "miss" }, { asPlayer: true });
     await hand.pause(2400);

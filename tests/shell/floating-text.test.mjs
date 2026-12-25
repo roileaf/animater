@@ -5,15 +5,15 @@ import { createFloatingText, hitNote, hudCover, isHarm } from "../../scripts/she
 const settle = () => new Promise((r) => setTimeout(r, 5));
 function table({ settings = {}, core = true, modules = [], isGM = true, quality = "full", playerOwned = false, systemId = "pf2e", system = {}, drawable = true } = {}) {
   const values = { floatingText: true, floatingTextLocal: true, floatingTextMonsterDamage: "number", floatingTextMonsterConditions: true, floatingTextMisses: true, floatingTextStyles: {}, ...settings };
-  const native = [], shown = [], sent = [], handlers = {};
+  const made = [], native = [], shown = [], sent = [], handlers = {};
   class Token { constructor() { Object.assign(this, { id: "t", document: { id: "t", isSecret: false, hidden: false }, isVisible: true, visible: true, actor: { hasPlayerOwner: playerOwned, system: { attributes: { hp: { value: 5, max: 40 } } } } }); } showFloatyText(arg) { native.push(arg); } }
   const token = new Token(), canvas = { ready: true, scene: { id: "s" }, interface: {}, tokens: { get: (id) => (id === "t" ? token : null) }, app: { renderer: {} } };
   const game = { system: { id: systemId }, user: { id: "me", isGM }, modules: { get: (id) => ({ active: modules.includes(id) }) }, settings: { get: (ns, k) => { if (k === "scrollingStatusText") return core; if (ns === systemId && k in system) return system[k]; throw new Error(`no setting ${k}`); } }, i18n: { localize: (k) => k }, socket: { emit: (...a) => sent.push(a) } };
   const hooks = { on: (n, f) => { (handlers[n] ??= []).push(f); return f; }, off() {} };
   const stage = { show: (v) => { if (drawable === "throws") throw new Error("lost"); if (drawable) shown.push(v); return drawable; }, dropToken: (id) => shown.push(`drop ${id}`), clear: () => shown.push("clear"), programs: () => [], count: () => 0 };
-  const text = createFloatingText({ id: "animater", setting: (k) => values[k], quality: () => quality, game, hooks, CONFIG: { Token: { objectClass: Token } }, canvas: () => canvas, makeStage: () => stage, warm: () => {} });
+  const text = createFloatingText({ id: "animater", setting: (k) => values[k], quality: () => quality, game, hooks, CONFIG: { Token: { objectClass: Token } }, canvas: () => canvas, makeStage: (host) => { made.push(host); return stage; }, warm: () => {} });
   text.install();
-  return { text, token, values, native, shown, sent, handlers, canvas };
+  return { made, text, token, values, native, shown, sent, handlers, canvas };
 }
 const hit = async (t) => { t.token.showFloatyText(-7); await settle(); };
 
@@ -159,4 +159,8 @@ test("what the token HUD covers is measured from its bars, whatever the zoom", (
   assert.equal(hudCover(hud, {}), null); assert.equal(hudCover({ ...hud, rendered: false }, token), null); assert.equal(hudCover(undefined, token), null);
   element.offsetWidth = 100; assert.deepEqual(hudCover(hud, token), { below: 70, above: 30 }, "on a small creature a line reaches under the buttons beside it"); element.offsetWidth = 200;
   bars.bar1 = bars.bar2 = null; assert.deepEqual(hudCover(hud, token), { below: 0, above: 0 }, "a token without bars");
+});
+test("the stage is told where the GM wants conditions, as it stands at that moment", () => {
+  const t = table(), at = t.made[0].conditionsAt; assert.equal(at(), "above");
+  t.values.floatingTextConditionsAt = "on"; assert.equal(at(), "on");
 });

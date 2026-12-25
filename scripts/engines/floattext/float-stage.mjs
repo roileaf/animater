@@ -9,8 +9,9 @@ const CALM_EFFECT = 0.3;
 const LETTER = { painted: 0, metal: 1, plain: 2 };
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 
-// letters: createLetters(). covered(token): { below, above }, what the token HUD takes past its edges. visible(token): may this viewer see it. drawable(program): false while it still compiles.
-export function createFloatStage({ PIXI, letters, canvas, tokenOf, visible, drawable, covered = () => null, calm = () => false, plain = () => false, now = () => performance.now() }) {
+// letters: createLetters(). covered(token): { below, above }, what the token HUD takes past its edges.
+// conditionsAt(): "under", "above" or "on", where a creature's conditions are listed. visible(token): may this viewer see it. drawable(program): false while it still compiles.
+export function createFloatStage({ PIXI, letters, canvas, tokenOf, visible, drawable, covered = () => null, conditionsAt = () => "under", calm = () => false, plain = () => false, now = () => performance.now() }) {
   const placer = createPlacer(), programs = new Map();
   let texts = [], root = null, host = null, ticker = null, geometry = null;
 
@@ -53,7 +54,7 @@ export function createFloatStage({ PIXI, letters, canvas, tokenOf, visible, draw
     const { item } = text, { view } = item, token = tokenOf(view.tokenId);
     if (!token) return false;
     const unit = canvas()?.dimensions?.uiScale ?? 1, quiet = calm();
-    const pose = poseOf(item, time, { clear: view.list ? clearOf(item, token) : 0, x: token.center.x, y: token.center.y, radius: Math.max(token.w, token.h) / 2, grid: 100 * unit, calm: quiet });
+    const pose = poseOf(item, time, { clear: view.list && !item.on ? clearOf(item, token) : 0, x: token.center.x, y: token.center.y, radius: Math.max(token.w, token.h) / 2, grid: 100 * unit, calm: quiet });
     if (!pose) return false;
     const shown = visible(token), strength = plain() ? 0 : quiet && FLASHING.has(view.styleId) ? CALM_EFFECT : 1;
     const layout = layoutOf(item, pose, (s) => letters.get(s, view.style.font).inkWidth, unit);
@@ -81,6 +82,7 @@ export function createFloatStage({ PIXI, letters, canvas, tokenOf, visible, draw
   function frame() {
     if (!canvas()?.interface || !root || root.destroyed || host !== canvas().interface) return clear();
     const time = now(), live = new Set(placer.live(time));
+    placer.settle(time);
     texts = texts.filter((text) => { if (live.has(text.item) && draw(text, time)) return true; drop(text); text.box.destroy(); return false; });
     if (!texts.length) rest();
   }
@@ -97,7 +99,7 @@ export function createFloatStage({ PIXI, letters, canvas, tokenOf, visible, draw
       const token = tokenOf(view.tokenId);
       if (!token || !visible(token) || !canvas()?.interface || !drawable(programOf(view.look)) || !place()) return false;
       const source = view.sourceTokenId && view.sourceTokenId !== view.tokenId ? tokenOf(view.sourceTokenId) : null, time = now();
-      const item = placer.add(view, time, { dir: blowDirection(source?.center, token.center, Boolean(source && visible(source))) });
+      const item = placer.add(view, time, { dir: blowDirection(source?.center, token.center, Boolean(source && visible(source))), place: conditionsAt() });
       const box = new PIXI.Container(); root.addChild(box);
       const text = { item, parts: [], box };
       texts.push(text);

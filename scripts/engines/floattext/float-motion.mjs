@@ -2,7 +2,7 @@
 // distance is written for a 100 pixel square and scaled by the scene's grid. No canvas here.
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const easeOut = (x) => 1 - (1 - x) ** 3;
-const BETWEEN_HITS = 220, BETWEEN_LINES = 200, SWAP = 0.6;
+const BETWEEN_HITS = 220, BETWEEN_LINES = 200, SWAP = 0.6, SETTLE = 90;
 export const LIST_LONGEST = 5;
 
 // Which way the blow throws the number: away from the attacker. Null when there is no attacker, or when this viewer
@@ -17,13 +17,20 @@ const ends = (item) => item.born + item.time;
 const firstFree = (items) => { const used = new Set(items.map((i) => i.slot)); let slot = 0; while (used.has(slot)) slot++; return slot; };
 
 export function createPlacer() {
-  let items = [];
+  let items = [], settled = null;
   const live = (now) => (items = items.filter((i) => ends(i) > now));
   const of = (tokenId, list) => items.filter((i) => i.view.tokenId === tokenId && i.view.list === list);
   return {
     live, drop(tokenId) { items = items.filter((i) => i.view.tokenId !== tokenId); }, clear() { items = []; },
     remove(item) { items = items.filter((i) => i !== item); },
-    add(view, now, { dir = null } = {}) {
+    // Lines keep their order, and close up when one is done. On the creature they are centred on it together.
+    settle(now) {
+      const step = settled == null ? 0 : 1 - Math.exp(-Math.max(0, now - settled) / SETTLE); settled = now;
+      const lists = new Map(); for (const i of items) if (i.view.list) lists.set(i.view.tokenId, [...(lists.get(i.view.tokenId) ?? []), i]);
+      for (const lines of lists.values()) lines.sort((a, b) => a.slot - b.slot).forEach((i, n) => { const row = i.on ? n - (lines.length - 1) / 2 : n; i.row = i.row == null ? row : i.row + (row - i.row) * step; });
+    },
+    // place: where the GM wants conditions listed: "under", "above" or "on" the creature.
+    add(view, now, { dir = null, place = "under" } = {}) {
       live(now);
       const item = { view, dir, seed: Math.random() * 50, side: 1, dodge: false }, seconds = view.style.seconds * 1000;
       const lines = of(view.tokenId, true), hits = of(view.tokenId, false);
@@ -33,9 +40,9 @@ export function createPlacer() {
         if (gone) { items = items.filter((i) => i !== gone); lines.splice(lines.indexOf(gone), 1); }
         const last = Math.max(now, ...lines.map((i) => i.born + BETWEEN_LINES));
         Object.assign(item, {
-          move: view.style.move, slot: gone ? gone.slot : firstFree(lines), big: 0.74, gap: 0.74, time: seconds * (view.event === "gain" ? 1.15 : 1),
+          move: view.style.move, slot: gone ? gone.slot : Math.max(-1, ...lines.map((i) => i.slot)) + 1, row: gone?.row, on: (lines[0] ?? gone)?.on ?? place === "on", big: 0.74, gap: 0.74, time: seconds * (view.event === "gain" ? 1.15 : 1),
           // The list keeps clear of where damage is flying.
-          side: (lines[0] ?? gone)?.side ?? (hits.some((i) => i.move === "knock" && i.dir[1] > 0.05) ? -1 : 1),
+          side: (lines[0] ?? gone)?.side ?? (place === "above" ? (hits.some((i) => (i.move === "knock" ? i.dir[1] < -0.05 : i.move === "rise" || i.move === "drop")) ? 1 : -1) : hits.some((i) => i.move === "knock" && i.dir[1] > 0.05) ? -1 : 1),
           // A line that never got its turn hands it on, so many at once do not queue for seconds.
           born: gone && gone.born > now ? gone.born : last,
         });
@@ -48,9 +55,9 @@ export function createPlacer() {
           move, big, crit, slot: firstFree(hits), time: seconds * (crit ? 1.25 : 1), born: Math.max(now, ...hits.map((i) => i.born + BETWEEN_HITS)),
           gap: Math.max(big, ...hits.map((i) => i.big + (i.crit ? 0.45 : 0))) + (crit ? 0.45 : 0),
         });
-        const side = lines[0]?.side;
-        if (side && move === "knock" && dir[1] * side > 0.05) item.dir = [dir[0], -dir[1]];
-        else if (side < 0 && move !== "knock") item.dodge = true;
+        const side = lines[0]?.side, on = lines[0]?.on;
+        if (side && !on && move === "knock" && dir[1] * side > 0.05) item.dir = [dir[0], -dir[1]];
+        else if ((side < 0 || on) && move !== "knock") item.dodge = true;
       }
       items.push(item);
       return item;
@@ -71,7 +78,8 @@ export function poseOf(item, now, { x, y, radius, grid, clear = 0, calm = false 
     rotation = dx * 0.2 * (1 - e);
   } else if (move === "list") {
     // Lines clear the creature's own edge: the mock's 76 pixels are a one square creature's.
-    py = side * (r + 26 + clear + item.slot * 49 * size) + (view.event === "end" ? side * 14 * life * life : 0);
+    const row = item.row ?? (item.on ? 0 : item.slot);
+    py = (item.on ? row * 49 * size : side * (r + 26 + clear + row * 49 * size)) + (view.event === "end" ? side * 14 * life * life : 0);
     if (view.styleId === "prone" && view.event !== "end") { const b = clamp(t / 0.3); rotation = 0.1 * b * b + Math.sin(clamp((t - 0.3) / 0.35) * Math.PI * 2) * 0.02; }
   } else if (move === "rise") {
     px = across + (item.dodge ? r + 44 : 0); py = -(r * 0.35 + (r * 0.55 + 46) * easeOut(life));
