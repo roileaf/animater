@@ -29,7 +29,9 @@ export function hitNote(log, ids, isHidden) {
   const damage = recallDamage(fresh, ids), rolled = recallAttribution(fresh, ids);
   // D&D 5e: a roll of other damage than what landed is not the one behind it.
   const by = rolled && (rolled === damage || !damage?.type || !rolled.types || rolled.types.includes(damage.type)) ? rolled : null;
-  for (const d of [damage, by]) if (d) told.set(d, (told.get(d) ?? new Set()).add(who));
+  // D&D 5e works out one blow's damage several times (for its card, then for real): those copies name no attacker.
+  const copies = damage && !damage.sourceTokenId ? fresh.filter((d) => !d.sourceTokenId && d.actorIds.has(ids.actorId)) : [];
+  for (const d of new Set([damage, by, ...copies])) if (d) told.set(d, (told.get(d) ?? new Set()).add(who));
   if (!damage && !by) return null;
   const crit = [damage, by].some((d) => d?.crit === true && !d.quiet), source = by?.sourceTokenId ?? null;
   return { type: damage?.type ?? by?.type ?? null, crit, sourceTokenId: source && !isHidden(source) ? source : null };

@@ -94,3 +94,11 @@ test("only a change that hurts uses up a roll", () => {
   const dh = { type: "character", system: { resources: { hitPoints: { value: 2, max: 6 } } } };
   assert.deepEqual([3, 1].map((value) => isHarm(dh, { system: { resources: { hitPoints: { value } } } }, "daggerheart")), [true, false]);
 });
+test("D&D 5e works the same damage out more than once: a hand edit after it borrows none of the copies", () => {
+  const now = Date.now(), copy = (at) => ({ at, type: "slashing", types: ["slashing"], tokenIds: new Set(), actorIds: new Set(["x"]) }), ids = { actorId: "x", tokenId: "t" }, no = () => false;
+  const log = [copy(now - 2), copy(now - 1), copy(now)];
+  assert.equal(hitNote(log, ids, no).type, "slashing"); assert.equal(hitNote(log, ids, no), null);
+  // Two real rolls waiting for the same creature are two hits.
+  const roll = (at, type) => ({ at, type, types: [type], sourceTokenId: "a", tokenIds: new Set(["t"]), actorIds: new Set(["x"]) }), two = [roll(now - 1, "fire"), roll(now, "cold")];
+  assert.deepEqual([hitNote(two, ids, no).type, hitNote(two, ids, no).type], ["cold", "fire"]);
+});
