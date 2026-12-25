@@ -21,7 +21,7 @@ import { rollPrivacy, setHidePrivateResults } from "./core/privacy.mjs";
 import { ID, validateRecipe, clone, matchRecipe, resolveAsset, FINISHER_ENDINGS } from "./core/model.mjs";
 import { registerFlashSettings, flashScreens } from "./engines/flash/flash-combat.mjs";
 import { floatingTextMenu } from "./ui/floating-text-window.mjs";
-import { createFloatingText, hitNote, FLOAT_MESSAGE } from "./shell/floating-text.mjs";
+import { createFloatingText, hitNote, isHarm, FLOAT_MESSAGE } from "./shell/floating-text.mjs";
 import { damageFromMessage, damageFromParts, recallDamage, recallAttribution, hitRecipe, deathRecipe, DAMAGE_LOOK_PRESETS } from "./engines/playback/damage-moments.mjs";
 import { displaceAllowed, landingSpot, wallDistance, withinKnockback } from "./engines/motion/displacement.mjs";
 import { hpPath, hpState, hpChange, isNpcActor, displaceHp } from "./systems/hp-state.mjs";
@@ -19448,13 +19448,12 @@ Hooks.once("ready", () => {
   // called off (it reads the HP it left in options.oldHpVal, registered before this hook), and Animater splats instead.
   const bloodSync = () => splatterReady() && acceptsEvents() && hotSetting(SPLATTER_SYNC);
   Hooks.on("preUpdateActor", (actor, changes, options) => {
-    const hpField = hpPath(actor, game.system.id);
-    // What the floating text on every screen needs to know of the hit. The whole track: temporary HP can take it all.
-    if (foundry.utils.hasProperty(changes, hpField.replace(/\.value$/, ""))) {
+    // What the floating text on every screen needs to know of the hit.
+    if (isHarm(actor, changes, game.system.id)) {
       const note = hitNote(damageLog, { actorId: actor.id, tokenId: actor.token?.id ?? actor.getActiveTokens?.()[0]?.id }, (id) => canvas?.tokens?.get(id)?.document.hidden === true);
       if (note) options.animaterFloat = note;
     }
-    if (!foundry.utils.hasProperty(changes, hpField)) return;
+    if (!foundry.utils.hasProperty(changes, hpPath(actor, game.system.id))) return;
     options.animaterHpBefore = hpOf(actor);
     if (bloodSync()) { delete options.oldHpVal; options.animaterBlood = true; }
   });

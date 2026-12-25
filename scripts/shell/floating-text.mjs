@@ -6,16 +6,30 @@ import { createFloatPreview } from "../engines/floattext/float-preview.mjs";
 import { createFloatStage } from "../engines/floattext/float-stage.mjs";
 import { createLetters } from "../engines/floattext/float-letters.mjs";
 import { buildWhenIdle, drawableNow, parallelCompile, warmPrograms } from "../engines/tokenshade/warmup.mjs";
+import { hpPath } from "../systems/hp-state.mjs";
 import { installFloatSource } from "../systems/float-source.mjs";
 import { packAttack, receiveAttack } from "../systems/float-attacks.mjs";
 
 export { FLOAT_MESSAGE } from "../systems/float-attacks.mjs";
+// Whether an HP update hurts: a lower value (Daggerheart marks upwards), or less temporary HP.
+export function isHarm(actor, changes, systemId) {
+  const path = hpPath(actor, systemId).replace(/\.value$/, "").split("."), at = (from) => path.reduce((o, k) => o?.[k], from);
+  const now = at(actor), next = at(changes), up = systemId === "daggerheart";
+  if (next?.value != null && Number(next.value) !== Number(now?.value)) return up ? next.value > now?.value : next.value < now?.value;
+  return next?.temp != null && Number(next.temp) < (Number(now?.temp) || 0);
+}
 const LETTERS_AHEAD = [..."0123456789+", ...new Set("MissCriticalendedTier")];
 
 // What an HP update tells every screen about the hit behind it. A critical from a roll the table may not read is left
 // out, and so is an attacker who is hidden: both would give something away.
+// Rolls are remembered for half a minute, so each is told once for each creature: the next hit is not its critical.
+const told = new WeakMap();
 export function hitNote(log, ids, isHidden) {
-  const damage = recallDamage(log, ids), by = recallAttribution(log, ids);
+  const who = ids.tokenId ?? ids.actorId, fresh = log.filter((d) => !told.get(d)?.has(who));
+  const damage = recallDamage(fresh, ids), rolled = recallAttribution(fresh, ids);
+  // D&D 5e: a roll of other damage than what landed is not the one behind it.
+  const by = rolled && (rolled === damage || !damage?.type || !rolled.types || rolled.types.includes(damage.type)) ? rolled : null;
+  for (const d of [damage, by]) if (d) told.set(d, (told.get(d) ?? new Set()).add(who));
   if (!damage && !by) return null;
   const crit = [damage, by].some((d) => d?.crit === true && !d.quiet), source = by?.sourceTokenId ?? null;
   return { type: damage?.type ?? by?.type ?? null, crit, sourceTokenId: source && !isHidden(source) ? source : null };

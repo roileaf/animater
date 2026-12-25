@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createFloatingText, hitNote } from "../../scripts/shell/floating-text.mjs";
+import { createFloatingText, hitNote, isHarm } from "../../scripts/shell/floating-text.mjs";
 
 const settle = () => new Promise((r) => setTimeout(r, 5));
 function table({ settings = {}, core = true, modules = [], isGM = true, quality = "full", playerOwned = false } = {}) {
@@ -79,4 +79,18 @@ test("made while the module loads, before Foundry has its game: it is read when 
   const token = new Token(), was = { game: globalThis.game, CONFIG: globalThis.CONFIG };
   Object.assign(globalThis, { CONFIG: { Token: { objectClass: Token } }, game: { system: { id: "pf2e" }, user: { id: "me", isGM: true }, modules: { get() {} }, settings: { get: () => true }, i18n: { localize: (k) => k } } });
   try { text.install(); token.showFloatyText(-7); await settle(); assert.deepEqual(shown, ["7"]); } finally { Object.assign(globalThis, was); }
+});
+test("one roll is told once for each creature: a later hit is not called critical because of it", () => {
+  const now = Date.now(), crit = { at: now, type: "slashing", types: ["slashing"], crit: true, sourceTokenId: "a", tokenIds: new Set(["t", "u"]), actorIds: new Set() }, ids = { actorId: "x", tokenId: "t" }, no = () => false;
+  const log = [crit]; assert.equal(hitNote(log, ids, no).crit, true); assert.equal(hitNote(log, ids, no), null);
+  assert.equal(hitNote(log, { actorId: "y", tokenId: "u" }, no).crit, true, "the other creature it hit still hears of it");
+  // D&D 5e: cold from somewhere else, just after a slashing critical was rolled and not yet applied.
+  const cold = { at: now + 1, type: "cold", types: ["cold"], tokenIds: new Set(), actorIds: new Set(["x"]) };
+  assert.deepEqual(hitNote([{ ...crit }, cold], ids, no), { type: "cold", crit: false, sourceTokenId: null });
+});
+test("only a change that hurts uses up a roll", () => {
+  const actor = { system: { attributes: { hp: { value: 10, temp: 4 } } } }, hp = (o) => ({ system: { attributes: { hp: o } } });
+  assert.deepEqual([{ value: 5 }, { value: 10, temp: 0 }, { temp: 1 }, { value: 12 }, { value: 10, temp: 8 }, { temp: 8 }, { max: 50 }].map((o) => isHarm(actor, hp(o), "dnd5e")), [true, true, true, false, false, false, false]);
+  const dh = { type: "character", system: { resources: { hitPoints: { value: 2, max: 6 } } } };
+  assert.deepEqual([3, 1].map((value) => isHarm(dh, { system: { resources: { hitPoints: { value } } } }, "daggerheart")), [true, false]);
 });

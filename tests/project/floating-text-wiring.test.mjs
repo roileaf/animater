@@ -24,7 +24,7 @@ test("an attack is told of before the check that automatic playback is on, and a
   assert.ok(s.indexOf("floatingText.attack(event)") > 0 && s.indexOf("floatingText.attack(event)") < s.indexOf("acceptsEvents()"));
   assert.match(s, /afterDice\(event\)\.then\(\(\) => floatingText\.attack\(event\)\)/);
 });
-test("an HP update carries the hit, temporary HP too, before the check on the HP value", () => {
+test("an HP update carries the hit, temporary HP too (isHarm), before the check on the HP value", () => {
   const s = block('Hooks.on("preUpdateActor", (actor, changes, options) => {', "\n  });");
   assert.ok(s.indexOf("options.animaterFloat") > 0 && s.indexOf("options.animaterFloat") < s.indexOf("options.animaterHpBefore"));
   assert.ok(main.includes('remember(damageOfNewMessage(message, game.system.id), rollPrivacy(message) !== "public")'));
