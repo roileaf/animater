@@ -26,3 +26,12 @@ test("stopping, or the window going away, ends the drawing", () => {
   const r = rig(); r.p.show({ kind: "miss" }, {}); r.p.stop(); assert.equal(r.timers.size, 0); assert.doesNotThrow(() => r.p.stop());
   const gone = rig(); gone.p.show({ kind: "miss" }, {}); gone.element.isConnected = false; gone.tick(); assert.equal(gone.timers.size, 0);
 });
+test("a preview shown before its window is in the page waits for it, then draws", () => {
+  const r = rig(); r.element.isConnected = false; r.p.show({ kind: "miss" }, {}); r.tick();
+  assert.equal(r.renderer.count ?? 0, 0); assert.equal(r.timers.size, 1);
+  r.element.isConnected = true; r.tick(); assert.equal(r.renderer.count, 1); assert.equal(r.shown.length, 1);
+});
+test("one that has been stopped draws nothing more", () => {
+  const r = rig(); r.p.show({ kind: "miss" }, {}); r.p.stop(); const { count } = r.renderer;
+  r.p.show({ kind: "miss" }, {}); assert.equal(r.timers.size, 0); assert.equal(r.renderer.count, count);
+});

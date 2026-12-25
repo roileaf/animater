@@ -8,7 +8,7 @@ export function createFloatPreview({ PIXI, element, renderer, makeStage, ImageDa
   const token = { id: "preview", center: { x: 0, y: 0 }, w: 10, h: 10, visible: true };
   layer.scale?.set(SCALE); scene.addChild(ground); scene.addChild(layer);
   const stage = makeStage({ canvas: () => ({ interface: layer, dimensions: { uiScale: 1 }, app: { ticker: { add: (f) => ticks.add(f), remove: (f) => ticks.delete(f) } } }), tokenOf: () => token, visible: () => true });
-  let picture = null, timer = null, now = null;
+  let picture = null, timer = null, now = null, seen = false, over = false;
 
   const play = () => { const view = describeFloat({ ...now.fact, tokenId: token.id }, { isGM: true, misses: true, styles: now.styles }); if (!view) return; token.center = { x: element.width / 2 / SCALE, y: (HEIGHT * (view.list ? 0.2 : 0.72)) / SCALE }; stage.show(view); };
   function sized() {
@@ -19,7 +19,9 @@ export function createFloatPreview({ PIXI, element, renderer, makeStage, ImageDa
     ground.clear(); ground.beginFill(0x4b4a35); ground.drawRect(0, 0, width, HEIGHT); ground.endFill();
   }
   function frame() {
-    if (!element.isConnected) return stop();
+    // Foundry fills a window before putting it in the page: until then wait, and only once it has been there is it gone.
+    if (!element.isConnected) return seen ? stop() : undefined;
+    seen = true;
     const draw = renderer();
     if (!draw) return undefined;
     sized();
@@ -30,12 +32,14 @@ export function createFloatPreview({ PIXI, element, renderer, makeStage, ImageDa
     return undefined;
   }
   function stop() {
-    if (timer == null) return;
-    cancel(timer); timer = null; stage.clear(); picture?.destroy(true); picture = null;
+    if (over) return;
+    over = true;
+    if (timer != null) cancel(timer);
+    timer = null; stage.clear(); picture?.destroy(true); picture = null;
     scene.destroy({ children: true });
   }
   return {
-    show(fact, styles) { now = { fact, styles: normalizeStyles(styles) }; stage.clear(); timer ??= every(frame, EVERY); frame(); },
+    show(fact, styles) { if (over) return; now = { fact, styles: normalizeStyles(styles) }; stage.clear(); timer ??= every(frame, EVERY); frame(); },
     stop,
   };
 }
