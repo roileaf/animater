@@ -19,6 +19,19 @@ export function isHarm(actor, changes, systemId) {
   if (next?.value != null && Number(next.value) !== Number(now?.value)) return up ? next.value > now?.value : next.value < now?.value;
   return [(hp) => hp?.temp, (hp) => hp?.temporary, (hp) => hp?.sp?.value].some((of) => of(next) != null && Number(of(next)) < (Number(of(now)) || 0));
 }
+const LINE_WIDTH = 190; // about "Frightened 2": on a creature narrower than this, a line reaches under the HUD's buttons
+// How far the open token HUD (its bars, and beside a small creature its buttons) reaches past this token's edges, in
+// the HUD's own pixels (one is the scene's UI scale), or null when it is not open on it. Measured, as systems and
+// modules restyle it.
+export function hudCover(hud, token) {
+  const element = hud?.rendered && hud.object === token ? hud.element : null;
+  if (!element?.offsetHeight) return null;
+  const edge = element.getBoundingClientRect(), scale = edge.height / element.offsetHeight || 1;
+  const bars = ["bar1", "bar2"].map((name) => element.querySelector(`[name="${name}"]`)).filter(Boolean).map((bar) => bar.closest(".attribute") ?? bar);
+  const buttons = element.offsetWidth < LINE_WIDTH ? [...element.querySelectorAll(".control-icon")] : [];
+  const boxes = [...bars, ...buttons].map((part) => part.getBoundingClientRect()).filter((b) => b.height > 0);
+  return { below: Math.max(0, ...boxes.map((b) => (b.bottom - edge.bottom) / scale)), above: Math.max(0, ...boxes.map((b) => (edge.top - b.top) / scale)) };
+}
 const LETTERS_AHEAD = [..."0123456789+", ...new Set("MissCriticalendedTier")];
 
 // What an HP update tells every screen about the hit behind it. A critical from a roll the table may not read is left
@@ -142,6 +155,7 @@ function defaultStage({ tokenOf, visible, canvas, quality, game }) {
   const PIXI = globalThis.PIXI, letters = createLetters({ PIXI, document: globalThis.document });
   const stage = createFloatStage({
     PIXI, letters, canvas, tokenOf, visible, drawable: (program) => drawableNow(canvas()?.app?.renderer, program),
+    covered: (token) => hudCover(canvas()?.hud?.token, token),
     calm: () => { try { return game.settings.get("core", "photosensitiveMode") === true; } catch { return false; } },
     plain: () => quality() === "low",
   });

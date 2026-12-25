@@ -59,7 +59,7 @@ export function createPlacer() {
 }
 
 // One text at one moment, or null once it is over. scale turns letter pixels (float-letters.mjs) into scene pixels.
-export function poseOf(item, now, { x, y, radius, grid, calm = false }) {
+export function poseOf(item, now, { x, y, radius, grid, clear = 0, calm = false }) {
   const { view, move, side } = item;
   if (now >= ends(item)) return null;
   const t = Math.max(0, now - item.born) / 1000, life = Math.max(0, now - item.born) / item.time, unit = grid / 100, r = radius / unit, size = view.style.size / 100;
@@ -71,7 +71,7 @@ export function poseOf(item, now, { x, y, radius, grid, calm = false }) {
     rotation = dx * 0.2 * (1 - e);
   } else if (move === "list") {
     // Lines clear the creature's own edge: the mock's 76 pixels are a one square creature's.
-    py = side * (r + 26 + item.slot * 49 * size) + (view.event === "end" ? side * 14 * life * life : 0);
+    py = side * (r + 26 + clear + item.slot * 49 * size) + (view.event === "end" ? side * 14 * life * life : 0);
     if (view.styleId === "prone" && view.event !== "end") { const b = clamp(t / 0.3); rotation = 0.1 * b * b + Math.sin(clamp((t - 0.3) / 0.35) * Math.PI * 2) * 0.02; }
   } else if (move === "rise") {
     px = across + (item.dodge ? r + 44 : 0); py = -(r * 0.35 + (r * 0.55 + 46) * easeOut(life));

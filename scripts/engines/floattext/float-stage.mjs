@@ -9,8 +9,8 @@ const CALM_EFFECT = 0.3;
 const LETTER = { painted: 0, metal: 1, plain: 2 };
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 
-// letters: createLetters(). visible(token): may this viewer see it. drawable(program): false while it still compiles.
-export function createFloatStage({ PIXI, letters, canvas, tokenOf, visible, drawable, calm = () => false, plain = () => false, now = () => performance.now() }) {
+// letters: createLetters(). covered(token): { below, above }, what the token HUD takes past its edges. visible(token): may this viewer see it. drawable(program): false while it still compiles.
+export function createFloatStage({ PIXI, letters, canvas, tokenOf, visible, drawable, covered = () => null, calm = () => false, plain = () => false, now = () => performance.now() }) {
   const placer = createPlacer(), programs = new Map();
   let texts = [], root = null, host = null, ticker = null, geometry = null;
 
@@ -43,11 +43,17 @@ export function createFloatStage({ PIXI, letters, canvas, tokenOf, visible, draw
     mesh.eventMode = "none"; mesh.visible = false;
     return mesh;
   }
+  // Conditions are given from the HUD itself, whose HP box stands where their list starts: the whole list moves past it,
+  // and stays there until its lines are done, so closing the HUD does not make it jump.
+  function clearOf(item, token) {
+    const list = texts.map((t) => t.item).filter((i) => i.view.list && i.view.tokenId === item.view.tokenId), over = covered(token);
+    return (item.clear = Math.max(item.clear ?? 0, (item.side > 0 ? over?.below : over?.above) ?? 0, ...list.map((i) => i.clear ?? 0)));
+  }
   function draw(text, time) {
     const { item } = text, { view } = item, token = tokenOf(view.tokenId);
     if (!token) return false;
     const unit = canvas()?.dimensions?.uiScale ?? 1, quiet = calm();
-    const pose = poseOf(item, time, { x: token.center.x, y: token.center.y, radius: Math.max(token.w, token.h) / 2, grid: 100 * unit, calm: quiet });
+    const pose = poseOf(item, time, { clear: view.list ? clearOf(item, token) : 0, x: token.center.x, y: token.center.y, radius: Math.max(token.w, token.h) / 2, grid: 100 * unit, calm: quiet });
     if (!pose) return false;
     const shown = visible(token), strength = plain() ? 0 : quiet && FLASHING.has(view.styleId) ? CALM_EFFECT : 1;
     const layout = layoutOf(item, pose, (s) => letters.get(s, view.style.font).inkWidth, unit);

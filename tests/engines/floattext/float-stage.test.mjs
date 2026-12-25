@@ -70,3 +70,15 @@ test("the calm mode holds the flashing looks down; plain quality draws no effect
   const amount = (over, styleId) => { const r = rig(over); r.stage.show(view("t", styleId)); r.tick(300); return r.meshes()[0].shader.uniforms.uAmt; };
   assert.deepEqual([amount({}, "electricity"), amount({ calm: () => true }, "electricity"), amount({ calm: () => true }, "cold"), amount({ plain: () => true }, "cold")], [1, 0.3, 1, 0]);
 });
+test("conditions stand clear of the token HUD's bars, together, and stay there once it closes", () => {
+  const line = (text) => view("t", "frightened", { list: true, text }), hud = { below: 0, above: 0 }, r = rig({ covered: (t) => (t.id === "t" ? hud : null) });
+  r.stage.show(line("Frightened")); r.tick(400); const [first] = r.meshes(), free = first.y;
+  hud.below = 50; r.tick(20); assert.equal(Math.round(first.y - free), 50);
+  hud.below = 0; r.stage.show(line("Prone")); r.tick(400);
+  assert.equal(Math.round(first.y - free), 50, "no jump as the HUD closes"); assert.equal(Math.round(r.meshes()[1].y - first.y), 49, "a later line keeps its place in the list");
+  r.tick(9000); r.stage.show(line("Frightened")); r.tick(400); assert.equal(Math.round(r.meshes()[0].y), Math.round(free), "the next list starts where it always did");
+});
+test("a damage number is not moved by the HUD", () => {
+  const at = (covered) => { const r = rig({ covered }); r.stage.show(view("t", "fire")); r.tick(500); return r.meshes()[0].y; };
+  assert.equal(at(() => ({ below: 50, above: 50 })), at(() => null));
+});

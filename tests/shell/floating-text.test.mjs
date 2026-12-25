@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createFloatingText, hitNote, isHarm } from "../../scripts/shell/floating-text.mjs";
+import { createFloatingText, hitNote, hudCover, isHarm } from "../../scripts/shell/floating-text.mjs";
 
 const settle = () => new Promise((r) => setTimeout(r, 5));
 function table({ settings = {}, core = true, modules = [], isGM = true, quality = "full", playerOwned = false, systemId = "pf2e", system = {}, drawable = true } = {}) {
@@ -148,4 +148,15 @@ test("harm that only Stamina points or temporary Stamina take is harm", () => {
   assert.deepEqual([isHarm(pf, sp(2), "sf2e"), isHarm(pf, sp(6), "sf2e"), isHarm(pf, sp(9), "pf2e")], [true, false, false]);
   const ds = { system: { stamina: { value: 10, temporary: 5 } } }, tmp = (temporary) => ({ system: { stamina: { temporary } } });
   assert.deepEqual([isHarm(ds, tmp(1), "draw-steel"), isHarm(ds, tmp(8), "draw-steel")], [true, false]);
+});
+test("what the token HUD covers is measured from its bars, whatever the zoom", () => {
+  const box = (top, bottom) => ({ getBoundingClientRect: () => ({ top, bottom, height: bottom - top }), closest: () => null });
+  const token = {}, bars = { bar1: box(330, 400), bar2: box(40, 90) };
+  const buttons = [box(60, 90), box(420, 440), box(0, 0)];
+  const element = { ...box(100, 300), offsetHeight: 100, offsetWidth: 200, querySelectorAll: () => buttons, querySelector: (q) => bars[q.match(/bar\d/)[0]] ?? null };
+  const hud = { rendered: true, object: token, element };
+  assert.deepEqual(hudCover(hud, token), { below: 50, above: 30 }); // drawn at twice its size
+  assert.equal(hudCover(hud, {}), null); assert.equal(hudCover({ ...hud, rendered: false }, token), null); assert.equal(hudCover(undefined, token), null);
+  element.offsetWidth = 100; assert.deepEqual(hudCover(hud, token), { below: 70, above: 30 }, "on a small creature a line reaches under the buttons beside it"); element.offsetWidth = 200;
+  bars.bar1 = bars.bar2 = null; assert.deepEqual(hudCover(hud, token), { below: 0, above: 0 }, "a token without bars");
 });
