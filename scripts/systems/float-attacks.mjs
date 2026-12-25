@@ -5,6 +5,8 @@ import { MISS } from "./outcome.mjs";
 export const FLOAT_MESSAGE = "float-text";
 const MOST = 20;
 
+// PF2e and SF2e name the one target; the other systems list them.
+const targetsOf = (event) => event?.targetUuids ?? (event?.targetUuid ? [event.targetUuid] : []);
 export function attackFacts(event) {
   // private, quiet: a GM's private roll. skipped: a roll that stays hidden.
   if (!event || event.type !== "attack" || event.private || event.quiet || event.skipped) return [];
@@ -12,14 +14,14 @@ export function attackFacts(event) {
     return Object.entries(event.targetTiers ?? {}).filter(([, tier]) => [1, 2, 3].includes(tier)).slice(0, MOST).map(([tokenId, tier]) => ({ tokenId, kind: "tier", tier }));
   }
   // One outcome for the whole roll belongs to its one target; with several, nobody knows whose it is.
-  const only = event.targetUuids?.length === 1 ? String(event.targetUuids[0]).split(".").at(-1) : null;
+  const targets = targetsOf(event), only = targets.length === 1 ? String(targets[0]).split(".").at(-1) : null;
   const outcomes = event.targetOutcomes ?? (only ? { [only]: event.outcome } : {});
   return Object.entries(outcomes).filter(([, outcome]) => MISS.has(outcome)).slice(0, MOST).map(([tokenId]) => ({ tokenId, kind: "miss" }));
 }
 
 const sceneOf = (uuid) => String(uuid ?? "").match(/^Scene\.([^.]+)\./)?.[1] ?? null;
 export function packAttack(event, userId) {
-  const facts = attackFacts(event), sceneId = event?.sceneId ?? sceneOf(event?.targetUuids?.[0]);
+  const facts = attackFacts(event), sceneId = event?.sceneId ?? sceneOf(targetsOf(event)[0]);
   if (!facts.length || !event.id || !sceneId) return null;
   return { type: FLOAT_MESSAGE, id: String(event.id), userId, sceneId, facts, ...(Array.isArray(event.audience) ? { audience: event.audience } : {}) };
 }

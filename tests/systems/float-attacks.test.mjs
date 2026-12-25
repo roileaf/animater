@@ -50,3 +50,11 @@ test("a GM's private roll is quiet in Daggerheart and Draw Steel too, though its
     assert.deepEqual(attackFacts({ ...secret, targetOutcomes: { a: "failure" }, targetTiers: { a: 1 } }), []);
   }
 });
+test("a PF2e and an SF2e Strike, read from its chat message, tells its miss", async () => {
+  const { pf2eEvent, sf2eEvent } = await import("../../scripts/systems/adapters.mjs");
+  for (const [sys, read] of [["pf2e", pf2eEvent], ["sf2e", sf2eEvent]]) {
+    const message = (over = {}) => ({ id: "m1", author: { id: "u1", isGM: false }, isRoll: true, whisper: [], blind: false, speaker: { token: "g", scene: "s" }, item: { type: "melee", name: "Claw", system: {} },
+      flags: { [sys]: { origin: { uuid: "x" }, context: { type: "attack-roll", outcome: "failure", target: { token: "Scene.s.Token.o" }, options: [] } } }, ...over });
+    assert.deepEqual(packAttack(read(message(), "u1"), "u1")?.facts, [{ tokenId: "o", kind: "miss" }], sys);
+  }
+});
