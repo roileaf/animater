@@ -83,7 +83,7 @@ test("D&D: the original flashes the ring itself when it takes over again", async
 test("D&D: exhaustion rising from 1 to 2 is a rise", async () => {
   const w = world("dnd5e", dnd); Object.assign(w.effect, { name: "Exhaustion 2", statuses: new Set(["exhaustion"]), system: { level: 2, changes: [] } });
   w.effect._displayScrollingStatus(true); w.call("updateActiveEffect", w.effect, {}, { dnd5e: { originalLevel: 1 } }); await settle();
-  assert.deepEqual(clean(w.facts[0]), { tokenId: "t", kind: "condition", slug: "exhaustion", name: "Exhaustion 2", event: "up", from: 1, to: 2 });
+  assert.deepEqual(clean(w.facts[0]), { tokenId: "t", kind: "condition", slug: "exhaustion", name: "Exhaustion", event: "up", from: 1, to: 2 });
 });
 test("an effect that is secret, concealed, out of sight or empty emits nothing", async () => {
   const w = world("dnd5e", dnd), tell = async () => { w.effect._displayScrollingStatus(true); w.call("createActiveEffect", w.effect, {}); await settle(); };
@@ -148,3 +148,17 @@ test("uninstalling puts every original back", () => {
   }
 });
 test("a system we do not support is left alone", () => { const w = world("crucible", () => ({})); assert.equal(Object.keys(w.handlers).length, 0); w.stop(); });
+test("D&D 5e on the screen that applied the damage: the text comes after the hook, and still knows its type", async () => {
+  const w = world("dnd5e", dnd), hit = { hit: { type: "fire", crit: true, sourceTokenId: "a" } }, hurt = () => w.actor._displayTokenEffect({ hp: -5, temp: 0, total: -5 });
+  const hp = { system: { attributes: { hp: { value: 1 } } } };
+  w.call("updateActor", w.actor, hp, hit); await settle(); hurt(); await settle();
+  assert.equal(w.facts.at(-1).type, "fire"); assert.equal(w.facts.at(-1).crit, true);
+  // An HP change nobody rolled for forgets it; one that is not about HP does not.
+  w.call("updateActor", w.actor, hp, hit); w.call("updateActor", w.actor, { name: "x" }, {}); hurt(); await settle(); assert.equal(w.facts.at(-1).type, "fire");
+  w.call("updateActor", w.actor, hp, hit); w.call("updateActor", w.actor, hp, {}); hurt(); await settle(); assert.equal(w.facts.at(-1).type, null);
+});
+test("D&D 5e writes the level into the name: it is not said twice, and an ended one has none", async () => {
+  const w = world("dnd5e", dnd); w.effect.name = "Exhaustion (2)"; w.effect._displayScrollingStatus(true); await settle();
+  assert.equal(w.facts.at(-1).name, "Exhaustion"); assert.equal(w.facts.at(-1).to, 2);
+  w.effect._displayScrollingStatus(false); await settle(); assert.equal(w.facts.at(-1).to, null);
+});
