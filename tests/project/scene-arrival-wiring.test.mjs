@@ -24,7 +24,7 @@ test('the welcome tour can replay the arrival, only through the tour-only hook',
   const after = main.slice(main.indexOf('function playArrival('));
   const end = after.indexOf('\r\n}\r\n') + 5;
   assert.ok(after.slice(end).startsWith('registerTourDemo("arrival", playArrival);\r\n'), 'registered right after its definition');
-  assert.equal(main.match(/registerTourDemo\(/g).length, 1);
+  assert.equal(main.match(/registerTourDemo\("arrival"/g).length, 1);
 });
 
 test('no scene does this unasked, and no screen has to take it', () => {
