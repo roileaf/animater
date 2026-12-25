@@ -22,23 +22,25 @@ export function hitNote(log, ids, isHidden) {
 }
 
 export function createFloatingText({
-  id, setting, quality = () => "full", hooks = globalThis.Hooks, game = globalThis.game, CONFIG = globalThis.CONFIG, canvas = () => globalThis.canvas,
+  id, setting, quality = () => "full", hooks = globalThis.Hooks, game: givenGame, CONFIG: givenConfig, canvas = () => globalThis.canvas,
   makeStage = defaultStage, warm = warmAhead,
 }) {
+  // Made as the module loads, when Foundry has no game yet: both are read when used.
+  const table = () => givenGame ?? globalThis.game;
   let stage = null, letters = null, stylesFrom = null, styles = null, warming = null;
   const seen = new Set();
 
   const read = (key, fallback) => { try { return setting(key) ?? fallback; } catch { return fallback; } }; // not registered yet
-  const foundryAllows = () => { try { return game.settings.get("core", "scrollingStatusText") !== false; } catch { return true; } };
+  const foundryAllows = () => { try { return table().settings.get("core", "scrollingStatusText") !== false; } catch { return true; } };
   const on = () => Boolean(stage && read("floatingText", false) && read("floatingTextLocal", false) && quality() !== "off" && foundryAllows());
-  const numbersElsewhere = () => game.modules.get("pf2e-rpg-numbers")?.active === true;
+  const numbersElsewhere = () => table().modules.get("pf2e-rpg-numbers")?.active === true;
   const stylesNow = () => { const raw = read("floatingTextStyles", {}); if (!styles || raw !== stylesFrom) { stylesFrom = raw; styles = normalizeStyles(raw); } return styles; };
   const tokenOf = (tokenId) => canvas()?.tokens?.get(tokenId) ?? null;
   const visible = (token) => Boolean(token?.visible) && !token.document?.isSecret;
 
   // False only when it could not be drawn. A text this viewer is not to read counts as dealt with: letting the
   // system's own text show instead would tell them.
-  const viewer = (token, isGM = game.user.isGM === true) => ({
+  const viewer = (token, isGM = table().user.isGM === true) => ({
     isGM, playerOwned: token.actor?.hasPlayerOwner === true, misses: read("floatingTextMisses", true) !== false,
     monsterDamage: read("floatingTextMonsterDamage", "number"), monsterConditions: read("floatingTextMonsterConditions", true) !== false, styles: stylesNow(),
   });
@@ -49,14 +51,14 @@ export function createFloatingText({
     return view ? stage.show(view) : true;
   }
   const play = (fact) => { if (on()) emit(fact); };
-  const here = () => ({ sceneId: canvas()?.scene?.id ?? null, userId: game.user.id, play, seen });
+  const here = () => ({ sceneId: canvas()?.scene?.id ?? null, userId: table().user.id, play, seen });
 
   return {
     install() {
       if (stage) return;
-      ({ stage, letters = null } = asStage(makeStage({ tokenOf, visible, canvas, quality, game })));
+      ({ stage, letters = null } = asStage(makeStage({ tokenOf, visible, canvas, quality, game: table() })));
       installFloatSource({
-        systemId: game.system.id, CONFIG, hooks, localize: (key) => game.i18n.localize(key), isGM: () => game.user.isGM === true,
+        systemId: table().system.id, CONFIG: givenConfig ?? globalThis.CONFIG, hooks, localize: (key) => table().i18n.localize(key), isGM: () => table().user.isGM === true,
         takesNumbers: () => on() && !numbersElsewhere(), takesConditions: on, hitOf: (_actor, options) => options?.animaterFloat ?? null, emit,
       });
       hooks.on("canvasTearDown", () => { warming?.stop?.(); warming = null; stage.clear(); });
@@ -68,12 +70,12 @@ export function createFloatingText({
     // This user's own attack: a miss (or a tier) here and on every other screen.
     attack(event) {
       if (!stage || !read("floatingText", false) || read("floatingTextMisses", true) === false) return;
-      const packet = packAttack(event, game.user.id);
+      const packet = packAttack(event, table().user.id);
       if (!packet || seen.has(`sent|${packet.id}`)) return;
       seen.add(`sent|${packet.id}`);
       if (seen.size > 200) seen.delete(seen.values().next().value);
-      receiveAttack(packet, game.user.id, here());
-      game.socket?.emit(`module.${id}`, packet);
+      receiveAttack(packet, table().user.id, here());
+      table().socket?.emit(`module.${id}`, packet);
     },
     heard(data, senderId) { if (stage) receiveAttack(data, senderId, here()); },
     // The style window's "Try it" and the tour's demos: on this screen only, whatever players may read, or (asPlayer)

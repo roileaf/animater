@@ -73,3 +73,10 @@ test("what the update carries: type, critical and attacker, but never a private 
   assert.deepEqual(hitNote([roll({ type: "cold" }), roll({ type: "fire", crit: false, sourceTokenId: null, at: now + 1, tokenIds: new Set(), actorIds: new Set(["x"]) })], ids, () => false), { type: "fire", crit: true, sourceTokenId: "a" });
   assert.equal(hitNote([], ids, () => false), null);
 });
+test("made while the module loads, before Foundry has its game: it is read when installed", async () => {
+  const shown = [], handlers = {}, text = createFloatingText({ id: "animater", setting: (k) => ({ floatingText: true, floatingTextLocal: true, floatingTextStyles: {} })[k], hooks: { on: (n, f) => { (handlers[n] ??= []).push(f); return f; }, off() {} }, canvas: () => ({ ready: true, tokens: { get: () => token } }), makeStage: () => ({ show: (v) => shown.push(v.text), clear() {} }), warm: () => {} });
+  class Token { constructor() { Object.assign(this, { id: "t", document: { id: "t" }, visible: true, actor: {} }); } showFloatyText() { shown.push("system"); } }
+  const token = new Token(), was = { game: globalThis.game, CONFIG: globalThis.CONFIG };
+  Object.assign(globalThis, { CONFIG: { Token: { objectClass: Token } }, game: { system: { id: "pf2e" }, user: { id: "me", isGM: true }, modules: { get() {} }, settings: { get: () => true }, i18n: { localize: (k) => k } } });
+  try { text.install(); token.showFloatyText(-7); await settle(); assert.deepEqual(shown, ["7"]); } finally { Object.assign(globalThis, was); }
+});
