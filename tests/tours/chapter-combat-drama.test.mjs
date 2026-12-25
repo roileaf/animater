@@ -36,7 +36,7 @@ test('its steps run twice on a fake world with no direct writes', async () => {
     const set = new Set(w.sets.map(([k]) => k));
     for (const step of OPTIONS()) {
       if (step.explainOnly) assert.ok(!set.has(keyOf(step)), `${keyOf(step)} is explained, not set`);
-      else assert.ok(set.has(keyOf(step)), `the ${keyOf(step)} step sets it through ctx.set`);
+      else if (step.row !== 'floatingTextMenu') assert.ok(set.has(keyOf(step)), `the ${keyOf(step)} step sets it through ctx.set`);
     }
     assert.ok(set.has('automatic'), 'the stage turns on automatic play, so a real HP drop plays');
     const types = w.made.map(([type]) => type).sort();

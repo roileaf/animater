@@ -57,6 +57,8 @@ export const SETTINGS_TABS = Object.freeze([
   ] },
   // Everything a fight does to the creatures in it and to the players' screens, which used to be in three tabs.
   { id: "combat", group: "Creatures", label: "Combat", icon: "fa-solid fa-bolt", rows: [
+    { world: "floatingText", local: "floatingTextLocal", extras: ["floatingTextMonsterDamage", "floatingTextMonsterConditions", "floatingTextMisses"] },
+    { menu: "floatingTextMenu" },
     { world: "damageReactions" },
     { world: "saveReactions" },
     { world: "dramaticDeaths" },

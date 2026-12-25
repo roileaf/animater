@@ -17,9 +17,11 @@ import { createLightOverride } from "./engines/showcase/boss-lights.mjs";
 import { createBossPresence } from "./engines/showcase/boss-presence.mjs";
 import { BOSS_SOUND_FILES } from "./engines/showcase/boss-sounds.mjs";
 import { creatureModes, creatureEnergy } from "./systems/creature-moves.mjs";
-import { setHidePrivateResults } from "./core/privacy.mjs";
+import { rollPrivacy, setHidePrivateResults } from "./core/privacy.mjs";
 import { ID, validateRecipe, clone, matchRecipe, resolveAsset, FINISHER_ENDINGS } from "./core/model.mjs";
 import { registerFlashSettings, flashScreens } from "./engines/flash/flash-combat.mjs";
+import { floatingTextMenu } from "./ui/floating-text-window.mjs";
+import { createFloatingText, hitNote, FLOAT_MESSAGE } from "./shell/floating-text.mjs";
 import { damageFromMessage, damageFromParts, recallDamage, recallAttribution, hitRecipe, deathRecipe, DAMAGE_LOOK_PRESETS } from "./engines/playback/damage-moments.mjs";
 import { displaceAllowed, landingSpot, wallDistance, withinKnockback } from "./engines/motion/displacement.mjs";
 import { hpPath, hpState, hpChange, isNpcActor, displaceHp } from "./systems/hp-state.mjs";
@@ -9765,6 +9767,7 @@ function playArrival(scene) {
   requestAnimationFrame(step);
 }
 registerTourDemo("arrival", playArrival);
+registerTourDemo("floatingText", (tokenId, fact, how) => floatingText.test(tokenId, fact, undefined, how));
 // Only on arriving: a scene drawn again under the party's feet (a wall edited, a light moved) is not an arrival.
 Hooks.on("canvasReady", () => {
   const id = canvas?.scene?.id ?? null;
@@ -12014,6 +12017,9 @@ const WAIT_FOR_DICE = "waitForDice", DICE_WAIT_LIMIT = 8000;
 const SAVE_REACTIONS_SETTING = "saveReactions";
 const SUBTLE_LASTING = "subtleLasting", DAMAGE_REACTIONS = "damageReactions",DRAMATIC_DEATHS = "dramaticDeaths", TELEPORT_TOKENS = "teleportTokens", DEFAULT_FINISHER = "defaultFinisher", DEFAULT_FINISHER_ENDING = "defaultFinisherEnding", DUALITY_ACCENT = "daggerheartDualityAccent";
 const COLLAPSE = { id: "animater-collapse", name: "Dropped to 0 HP", trigger: "manual", stages: [{ stageId: "collapse", kind: "motion", motion: "collapse", subject: "source", duration: 1800, distance: 0.25, intensity: 0.8, assets: [] }] };
+// Styled text over creatures in place of the system's own (shell/floating-text.mjs).
+const floatingText = createFloatingText({ id: ID, setting: hotSetting, quality: localQuality });
+Hooks.once("ready", () => { try { floatingText.install(); } catch (error) { console.warn("Animater | floating text is off", error); } });
 async function afterDice(event) {
   const dice = globalThis.game?.dice3d;
   if (!event.messageId || !dice?.waitFor3DAnimationByMessageID || !(["attack", "damage", "save", "check"].includes(event.type) || event.skillCheck)) return;
@@ -12052,6 +12058,8 @@ async function dispatch(event) {
 }
 async function dispatchNow(event) {
   if (!event) return;
+  // A miss is told whether or not anything plays for it, once its dice have landed.
+  if (event.type === "attack") void afterDice(event).then(() => floatingText.attack(event)).catch((error) => console.warn("Animater | floating text", error));
   if (!(acceptsEvents() || hasOwnApproved())) {
     const name = event.item?.name, now = Date.now();
     if (name && game.user.isGM && now - (offNoted.get(name) ?? 0) > 60000) {
@@ -16278,6 +16286,10 @@ Hooks.once("init", () => {
   game.settings.registerMenu(ID,'bloodColorsMenu',{name:'Blood colours',label:'Blood colours',icon:'fa-solid fa-droplet',
     hint:'What each creature type bleeds on the lens, on the ground and in the damage showcase: its colour, or no blood at all. A token can have its own (Token configuration). With Splatter active, its Blood Sheet decides instead.',
     type:bloodColorsMenu(ApplicationV2,{id:ID}),restricted:true});
+  // How floating text is lettered (ui/floating-text-window.mjs; engines/floattext/).
+  game.settings.registerMenu(ID,'floatingTextMenu',{name:'Floating text styles',label:'Floating text styles',icon:'fa-solid fa-text-height',
+    hint:'The lettering, font, movement, colour, size and time of each kind of damage and each condition, with a live preview. The same for everyone at the table.',
+    type:floatingTextMenu(ApplicationV2,{id:ID,preview:(element)=>floatingText.preview(element),tryOn:(...args)=>floatingText.test(...args)}),restricted:true});
   registerSetting(BLOOD_SETTING,{name:'Blood colours',scope:'world',config:false,type:Object,default:{},
     onChange:()=>{ for (const key of [...feelGaits.keys()]) if (key.startsWith('blood|')) feelGaits.delete(key); }});
   registerSetting(SURFACE_SETTING,{name:'Weapon surface sounds',scope:'world',config:false,type:Boolean,default:true,onChange:()=>app?.workspace?.render()});
@@ -17346,6 +17358,37 @@ Hooks.once("init", () => {
     name: "Saving throw reactions",
     hint: "A creature reacts to its own saving throw against a spell or effect: it shrugs it off, resists, or staggers as it takes the brunt (Activity shows it as \"Saving throw: ...\"). Off: nothing moves for a save. One lying on the floor takes it lying down either way.",
     scope: "world", config: true, type: Boolean, default: true,
+  });
+  registerSetting("floatingText", {
+    name: "Floating text",
+    hint: "Damage, healing, misses and conditions float over creatures in Animater's own lettering, in place of the system's plain text: fire burns, cold shatters, a critical lands on a brush stroke. Off: the system's own text.",
+    scope: "world", config: true, type: Boolean, default: true,
+    onChange: () => floatingText.clear(),
+  });
+  registerSetting("floatingTextLocal", {
+    name: "Floating text on my screen",
+    hint: "Turn off to see the system's own text on this screen.",
+    scope: "client", config: true, type: Boolean, default: true,
+    onChange: () => floatingText.clear(),
+  });
+  registerSetting("floatingTextMonsterDamage", {
+    name: "Monster damage, for players",
+    hint: "What players read when a monster is hurt or healed: the number, a word for how bad it was (Scratched, Wounded, Crushed), or nothing. Misses still show.",
+    scope: "world", config: true, type: String, default: "number", choices: { number: "Numbers", word: "Words", none: "Nothing" },
+  });
+  registerSetting("floatingTextMonsterConditions", {
+    name: "Show monster conditions to players",
+    hint: "Players see the name of a condition as a monster gains or loses it. Conditions the system keeps secret stay secret either way.",
+    scope: "world", config: true, type: Boolean, default: true,
+  });
+  registerSetting("floatingTextMisses", {
+    name: "Show misses",
+    hint: "An attack that misses says so over its target (in Draw Steel, the power roll's tier). A GM's private roll never does.",
+    scope: "world", config: true, type: Boolean, default: true,
+  });
+  registerSetting("floatingTextStyles", {
+    name: "Floating text styles",
+    scope: "world", config: false, type: Object, default: {},
   });
   registerSetting(DAMAGE_REACTIONS, {
     name: "Damage reactions",
@@ -18628,6 +18671,7 @@ Hooks.once("ready", () => {
     if (data?.type === DECOR_BREAK_MESSAGE) { void receiveDecorBreak(data, senderId).catch((e) => console.warn("Animater props (decoration):", e?.message ?? e)); return; }
     if (data?.type === WALL_BREAK_MESSAGE) { void receiveWallBreak(data, senderId).catch((e) => console.warn("Animater props (door):", e?.message ?? e)); return; }
     if (data?.type === BLAST_MESSAGE) { if (data.blast?.sceneId === canvas?.scene?.id && game.users.get(senderId)?.isGM) playBlast(data.blast); return; }
+    if (data?.type === FLOAT_MESSAGE) { floatingText.heard(data, senderId); return; }
     if (data?.type === BOSS_MESSAGE && data.kind === "stop") { receiveBoss(data, senderId, { isGM: (id) => game.users.get(id)?.isGM, play: () => false, stop: (c) => bossStopHere(c) }); return; }
     if (data?.type === BOSS_MESSAGE) { receiveBoss(data, senderId, { isGM: (id) => game.users.get(id)?.isGM, play: (c) => bossPlay(c) }); return; }
     // Cutscenes: the present module checks the sender is a GM for everything but "ask" (shell/cutscene-present.mjs).
@@ -19384,14 +19428,14 @@ Hooks.once("ready", () => {
   // Damage rolls are remembered briefly so the HP change that follows knows its damage type.
   // D&D reports the damage it applies on the applying client; PF2e/SF2e through the roll message.
   const damageLog = [];
-  const remember = (damage) => {
+  const remember = (damage, quiet = false) => {
     if (!damage) return;
-    damageLog.push({ ...damage, at: Date.now() });
+    damageLog.push({ ...damage, quiet, at: Date.now() });
     if (damageLog.length > 30) damageLog.shift();
   };
   // D&D applies damage without naming its attacker; its roll message does (finishers).
   if (game.system.id === "dnd5e") Hooks.on("dnd5e.calculateDamage", (actor, damages) => remember(damageFromParts(damages, actor?.id)));
-  Hooks.on("createChatMessage", (message) => remember(damageOfNewMessage(message, game.system.id)));
+  Hooks.on("createChatMessage", (message) => remember(damageOfNewMessage(message, game.system.id), rollPrivacy(message) !== "public"));
   // Stages whose artwork is not installed (Free vs Patreon) are left out rather than blocking the rest.
   // Token filter layers play only while Tokenshade is on.
   const installedStages = (recipe) => ({ ...recipe, stages: recipe.stages.filter((s) => ["motion", "sound"].includes(s.kind) || (s.kind === "tokenfx" ? fxCatalog().tokenReady : resolveAsset(s, runtime.getCatalog()))) });
@@ -19404,7 +19448,13 @@ Hooks.once("ready", () => {
   // called off (it reads the HP it left in options.oldHpVal, registered before this hook), and Animater splats instead.
   const bloodSync = () => splatterReady() && acceptsEvents() && hotSetting(SPLATTER_SYNC);
   Hooks.on("preUpdateActor", (actor, changes, options) => {
-    if (!foundry.utils.hasProperty(changes, hpPath(actor, game.system.id))) return;
+    const hpField = hpPath(actor, game.system.id);
+    // What the floating text on every screen needs to know of the hit. The whole track: temporary HP can take it all.
+    if (foundry.utils.hasProperty(changes, hpField.replace(/\.value$/, ""))) {
+      const note = hitNote(damageLog, { actorId: actor.id, tokenId: actor.token?.id ?? actor.getActiveTokens?.()[0]?.id }, (id) => canvas?.tokens?.get(id)?.document.hidden === true);
+      if (note) options.animaterFloat = note;
+    }
+    if (!foundry.utils.hasProperty(changes, hpField)) return;
     options.animaterHpBefore = hpOf(actor);
     if (bloodSync()) { delete options.oldHpVal; options.animaterBlood = true; }
   });

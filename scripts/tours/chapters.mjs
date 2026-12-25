@@ -96,7 +96,7 @@ export const CHAPTERS = Object.freeze([
 
   // Creatures
   chapter("combat-drama", "creatures", "Combat drama", "fa-solid fa-bolt", 6, {
-    rows: ["damageReactions", "saveReactions", "dramaticDeaths", "woundedLooks", "defeatedLook", "bossPresence", "killCam", "momentum", "heroPointGlow", "inspirationGlow", "hopeGlow",
+    rows: ["floatingText", "floatingTextMenu", "damageReactions", "saveReactions", "dramaticDeaths", "woundedLooks", "defeatedLook", "bossPresence", "killCam", "momentum", "heroPointGlow", "inspirationGlow", "hopeGlow",
       "victoryGlow", "lensBlood", "lensEffects", "interfaceBleed", "hidePrivateResults", "flashTrackerMenus", "waitForDice", "daggerheartDualityAccent"],
     surfaces: ["workspace.damageShowcase"],
   }, COMBAT_DRAMA_STEPS),

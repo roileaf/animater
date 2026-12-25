@@ -93,7 +93,7 @@ test("4: a new chat message's damage is read once for every createChatMessage ho
   assert.equal(read(null, "pf2e").id, undefined);
   // Both readers use it.
   assert.match(main, /const d = damageOfNewMessage\(message, game\.system\.id\);/);
-  assert.match(main, /Hooks\.on\("createChatMessage", \(message\) => remember\(damageOfNewMessage\(message, game\.system\.id\)\)\);/);
+  assert.match(main, /Hooks\.on\("createChatMessage", \(message\) => remember\(damageOfNewMessage\(message, game\.system\.id\), rollPrivacy\(message\) !== "public"\)\);/);
 });
 
 // ── 5. Sustain threads ──────────────────────────────────────────────────────────────────────────────────────────

@@ -25,6 +25,7 @@ import {
 } from "./tour-kit.mjs";
 import { demoKit, clickIf, ensure, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
+import { tourDemo } from "../shell/tour-demos.mjs";
 
 // main.mjs's own 0 HP collapse (not exported there): the copy is held to its text by the chapter's test.
 export const COLLAPSE = { id: "animater-collapse", name: "Dropped to 0 HP", trigger: "manual", stages: [{ stageId: "collapse", kind: "motion", motion: "collapse", subject: "source", duration: 1800, distance: 0.25, intensity: 0.8, assets: [] }] };
@@ -245,7 +246,45 @@ const explain = (row, field = null) => opt(row, field, async (hand) => { await p
 const lens = (row, field, demo, more) => opt(row, field, async (hand, ctx) => { const open = await lensAside(hand, ctx); await demo(hand, ctx, open); }, more);
 const bleedOpt = (field, demo) => opt("interfaceBleed", field, async (hand, ctx) => { await lensAside(hand, ctx); await demo(hand, ctx); });
 
+// Floating text over Brute, as the GM reads it or (asPlayer) as a player does, drawn on this screen only.
+const float = (ctx, fact, how) => tourDemo("floatingText", brute(ctx)?.id, fact, how);
+const FLOAT_MENU = `${SETTINGS} [data-menu="floatingTextMenu"]`, FLOAT_ID = "animater-floating-text", floatAct = (name, value) => `#${FLOAT_ID} [data-action="${name}"]${value ?? ""}`;
+
 const OPTIONS = [
+  // Off, his wound shows the system's own text; on, ours, and then what a kind of damage, a critical and a condition do.
+  opt("floatingText", null, (hand, ctx) => offOn(hand, ctx, "floatingText", (on) => onField(async () => {
+    await hurt(ctx, on ? 0.4 : 0.7);
+    await hand.pause(2400);
+    if (!on) return;
+    for (const fact of [{ kind: "damage", type: "fire", amount: 14, max: 40 }, { kind: "damage", type: "cold", amount: 31, max: 40, crit: true }, { kind: "condition", slug: "frightened", name: "Frightened", event: "gain", to: 2 }]) {
+      float(ctx, fact);
+      await hand.pause(2400);
+    }
+  }))),
+  opt("floatingText", "floatingTextMonsterDamage", (hand, ctx) => each(hand, ctx, "floatingTextMonsterDamage", ["number", "word", "none"], () => onField(async () => {
+    float(ctx, { kind: "damage", type: "fire", amount: 18, max: 40 }, { asPlayer: true });
+    await hand.pause(2400);
+  }))),
+  opt("floatingText", "floatingTextMonsterConditions", (hand, ctx) => offOn(hand, ctx, "floatingTextMonsterConditions", () => onField(async () => {
+    float(ctx, { kind: "condition", slug: "prone", name: "Prone", event: "gain" }, { asPlayer: true });
+    await hand.pause(2400);
+  }))),
+  opt("floatingText", "floatingTextMisses", (hand, ctx) => offOn(hand, ctx, "floatingTextMisses", () => onField(async () => {
+    float(ctx, { kind: "miss" }, { asPlayer: true });
+    await hand.pause(2400);
+  }))),
+  // The styles window: cold picked and lettered in metal, looked at in its own preview, then closed unsaved.
+  opt("floatingTextMenu", null, async (hand) => {
+    try {
+      if (!(await clickIf(hand, FLOAT_MENU)) || !(await waitFor(hand, floatAct("pickStyle"), 20))) return;
+      await clickIf(hand, floatAct("pickStyle", '[data-style-id="cold"]'));
+      await hand.pause(1600);
+      await clickIf(hand, floatAct("setStyle", '[data-value="metal"]'));
+      await hand.pause(2400);
+    } finally {
+      await safe("the styles window", () => globalThis.foundry?.applications?.instances?.get?.(FLOAT_ID)?.close?.());
+    }
+  }),
   opt("damageReactions", null, (hand, ctx) => offOn(hand, ctx, "damageReactions", async (on) => {
     if (!on) return hand.pause(1500);
     await onField(async () => {

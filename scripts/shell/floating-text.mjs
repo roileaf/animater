@@ -1,0 +1,120 @@
+// Floating text in Foundry: ties what happened (systems/float-source.mjs, systems/float-attacks.mjs) to who may read
+// it (float-styles.mjs) and the map (float-stage.mjs), under this world's and this screen's settings.
+import { recallAttribution, recallDamage } from "../engines/playback/damage-moments.mjs";
+import { STYLE_IDS, CONDITION_IDS, describeFloat, lookOf, normalizeStyles } from "../engines/floattext/float-styles.mjs";
+import { createFloatPreview } from "../engines/floattext/float-preview.mjs";
+import { createFloatStage } from "../engines/floattext/float-stage.mjs";
+import { createLetters } from "../engines/floattext/float-letters.mjs";
+import { buildWhenIdle, drawableNow, parallelCompile, warmPrograms } from "../engines/tokenshade/warmup.mjs";
+import { installFloatSource } from "../systems/float-source.mjs";
+import { packAttack, receiveAttack } from "../systems/float-attacks.mjs";
+
+export { FLOAT_MESSAGE } from "../systems/float-attacks.mjs";
+const LETTERS_AHEAD = [..."0123456789+", ...new Set("MissCriticalendedTier")];
+
+// What an HP update tells every screen about the hit behind it. A critical from a roll the table may not read is left
+// out, and so is an attacker who is hidden: both would give something away.
+export function hitNote(log, ids, isHidden) {
+  const damage = recallDamage(log, ids), by = recallAttribution(log, ids);
+  if (!damage && !by) return null;
+  const crit = [damage, by].some((d) => d?.crit === true && !d.quiet), source = by?.sourceTokenId ?? null;
+  return { type: damage?.type ?? by?.type ?? null, crit, sourceTokenId: source && !isHidden(source) ? source : null };
+}
+
+export function createFloatingText({
+  id, setting, quality = () => "full", hooks = globalThis.Hooks, game = globalThis.game, CONFIG = globalThis.CONFIG, canvas = () => globalThis.canvas,
+  makeStage = defaultStage, warm = warmAhead,
+}) {
+  let stage = null, letters = null, stylesFrom = null, styles = null, warming = null;
+  const seen = new Set();
+
+  const read = (key, fallback) => { try { return setting(key) ?? fallback; } catch { return fallback; } }; // not registered yet
+  const foundryAllows = () => { try { return game.settings.get("core", "scrollingStatusText") !== false; } catch { return true; } };
+  const on = () => Boolean(stage && read("floatingText", false) && read("floatingTextLocal", false) && quality() !== "off" && foundryAllows());
+  const numbersElsewhere = () => game.modules.get("pf2e-rpg-numbers")?.active === true;
+  const stylesNow = () => { const raw = read("floatingTextStyles", {}); if (!styles || raw !== stylesFrom) { stylesFrom = raw; styles = normalizeStyles(raw); } return styles; };
+  const tokenOf = (tokenId) => canvas()?.tokens?.get(tokenId) ?? null;
+  const visible = (token) => Boolean(token?.visible) && !token.document?.isSecret;
+
+  // False only when it could not be drawn. A text this viewer is not to read counts as dealt with: letting the
+  // system's own text show instead would tell them.
+  const viewer = (token, isGM = game.user.isGM === true) => ({
+    isGM, playerOwned: token.actor?.hasPlayerOwner === true, misses: read("floatingTextMisses", true) !== false,
+    monsterDamage: read("floatingTextMonsterDamage", "number"), monsterConditions: read("floatingTextMonsterConditions", true) !== false, styles: stylesNow(),
+  });
+  function emit(fact) {
+    const token = tokenOf(fact.tokenId);
+    if (!token) return false;
+    const view = describeFloat(fact, viewer(token));
+    return view ? stage.show(view) : true;
+  }
+  const play = (fact) => { if (on()) emit(fact); };
+  const here = () => ({ sceneId: canvas()?.scene?.id ?? null, userId: game.user.id, play, seen });
+
+  return {
+    install() {
+      if (stage) return;
+      ({ stage, letters = null } = asStage(makeStage({ tokenOf, visible, canvas, quality, game })));
+      installFloatSource({
+        systemId: game.system.id, CONFIG, hooks, localize: (key) => game.i18n.localize(key), isGM: () => game.user.isGM === true,
+        takesNumbers: () => on() && !numbersElsewhere(), takesConditions: on, hitOf: (_actor, options) => options?.animaterFloat ?? null, emit,
+      });
+      hooks.on("canvasTearDown", () => { warming?.stop?.(); warming = null; stage.clear(); });
+      hooks.on("deleteToken", (doc) => stage.dropToken(doc.id));
+      const ahead = () => { if (on()) warming = warm({ stage, letters, renderer: canvas()?.app?.renderer, styles: stylesNow() }); };
+      hooks.on("canvasReady", ahead);
+      if (canvas()?.ready) ahead();
+    },
+    // This user's own attack: a miss (or a tier) here and on every other screen.
+    attack(event) {
+      if (!stage || !read("floatingText", false) || read("floatingTextMisses", true) === false) return;
+      const packet = packAttack(event, game.user.id);
+      if (!packet || seen.has(`sent|${packet.id}`)) return;
+      seen.add(`sent|${packet.id}`);
+      if (seen.size > 200) seen.delete(seen.values().next().value);
+      receiveAttack(packet, game.user.id, here());
+      game.socket?.emit(`module.${id}`, packet);
+    },
+    heard(data, senderId) { if (stage) receiveAttack(data, senderId, here()); },
+    // The style window's "Try it" and the tour's demos: on this screen only, whatever players may read, or (asPlayer)
+    // just what a player would.
+    test(tokenId, fact, tryStyles = stylesNow(), { asPlayer = false } = {}) {
+      const token = tokenOf(tokenId);
+      if (!stage || !token) return false;
+      const view = describeFloat({ ...fact, tokenId }, asPlayer ? viewer(token, false) : { isGM: true, playerOwned: true, misses: true, styles: normalizeStyles(tryStyles) });
+      return Boolean(view && stage.show(view));
+    },
+    // The style window's picture (engines/floattext/float-preview.mjs), or one that draws nothing without a renderer.
+    preview(element) {
+      const renderer = () => canvas()?.app?.renderer ?? null;
+      if (!letters || !renderer()) return { show() {}, stop() {} };
+      const PIXI = globalThis.PIXI;
+      return createFloatPreview({ PIXI, element, renderer, makeStage: (host) => createFloatStage({ PIXI, letters, ...host, drawable: (program) => drawableNow(renderer(), program) }) });
+    },
+    clear() { stage?.clear(); },
+  };
+}
+
+const asStage = (made) => (made.stage ? made : { stage: made });
+function defaultStage({ tokenOf, visible, canvas, quality, game }) {
+  const PIXI = globalThis.PIXI, letters = createLetters({ PIXI, document: globalThis.document });
+  const stage = createFloatStage({
+    PIXI, letters, canvas, tokenOf, visible, drawable: (program) => drawableNow(canvas()?.app?.renderer, program),
+    calm: () => { try { return game.settings.get("core", "photosensitiveMode") === true; } catch { return false; } },
+    plain: () => quality() === "low",
+  });
+  return { stage, letters };
+}
+
+// Compiles the shaders and works out the letters while nobody waits for them: damage first, conditions after.
+function warmAhead({ stage, letters, renderer, styles }) {
+  const looks = [...new Set([...STYLE_IDS.filter((s) => !CONDITION_IDS.includes(s)), "", ...CONDITION_IDS].map((s) => (s ? lookOf(s) : "brush")))];
+  const programs = stage.programs(looks);
+  const compiling = parallelCompile(renderer) ? warmPrograms(renderer, programs, { parallel: 1, slowBuild: Infinity, background: true }) : buildWhenIdle(renderer, programs);
+  const idle = globalThis.requestIdleCallback ? (fn) => globalThis.requestIdleCallback(fn, { timeout: 4000 }) : (fn) => setTimeout(fn, 30);
+  const fonts = [...new Set(Object.values(styles).map((s) => s.font))], queue = fonts.flatMap((font) => LETTERS_AHEAD.map((char) => [char, font]));
+  let stopped = false;
+  const step = () => { if (stopped) return; while (queue.length) if (letters.prepare(...queue.shift())) break; if (queue.length) idle(step); };
+  void Promise.all(fonts.map((font) => letters.load(font))).then(() => idle(step));
+  return { stop() { stopped = true; compiling.stop?.(); } };
+}

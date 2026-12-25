@@ -1,0 +1,75 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createFloatingText, hitNote } from "../../scripts/shell/floating-text.mjs";
+
+const settle = () => new Promise((r) => setTimeout(r, 5));
+function table({ settings = {}, core = true, modules = [], isGM = true, quality = "full", playerOwned = false } = {}) {
+  const values = { floatingText: true, floatingTextLocal: true, floatingTextMonsterDamage: "number", floatingTextMonsterConditions: true, floatingTextMisses: true, floatingTextStyles: {}, ...settings };
+  const native = [], shown = [], sent = [], handlers = {};
+  class Token { constructor() { Object.assign(this, { id: "t", document: { id: "t", isSecret: false, hidden: false }, isVisible: true, visible: true, actor: { hasPlayerOwner: playerOwned, system: { attributes: { hp: { value: 5, max: 40 } } } } }); } showFloatyText(arg) { native.push(arg); } }
+  const token = new Token(), canvas = { ready: true, scene: { id: "s" }, interface: {}, tokens: { get: (id) => (id === "t" ? token : null) }, app: { renderer: {} } };
+  const game = { system: { id: "pf2e" }, user: { id: "me", isGM }, modules: { get: (id) => ({ active: modules.includes(id) }) }, settings: { get: (ns, k) => (k === "scrollingStatusText" ? core : false) }, i18n: { localize: (k) => k }, socket: { emit: (...a) => sent.push(a) } };
+  const hooks = { on: (n, f) => { (handlers[n] ??= []).push(f); return f; }, off() {} };
+  const stage = { show: (v) => { shown.push(v); return true; }, dropToken: (id) => shown.push(`drop ${id}`), clear: () => shown.push("clear"), programs: () => [], count: () => 0 };
+  const text = createFloatingText({ id: "animater", setting: (k) => values[k], quality: () => quality, game, hooks, CONFIG: { Token: { objectClass: Token } }, canvas: () => canvas, makeStage: () => stage, warm: () => {} });
+  text.install();
+  return { text, token, values, native, shown, sent, handlers, canvas };
+}
+const hit = async (t) => { t.token.showFloatyText(-7); await settle(); };
+
+test("a hit is ours: drawn once, the system's own text not at all", async () => {
+  const t = table(); await hit(t);
+  assert.deepEqual([t.shown.map((v) => v.text), t.native.length], [["7"], 0]);
+});
+test("off, off on this screen, off in Foundry, or no visuals at all: nothing is taken over", async () => {
+  for (const over of [{ settings: { floatingText: false } }, { settings: { floatingTextLocal: false } }, { core: false }, { quality: "off" }]) {
+    const t = table(over); await hit(t); t.text.attack({ type: "attack", id: "x", sceneId: "s", targetOutcomes: { t: "failure" } });
+    assert.deepEqual([t.shown.length, t.native.length], [0, 1], JSON.stringify(over));
+  }
+});
+test("PF2e RPG Numbers keeps the numbers; conditions stay ours", async () => {
+  const t = table({ modules: ["pf2e-rpg-numbers"] }); await hit(t); t.token.showFloatyText({ create: { slug: "prone", name: "Prone", system: {} } }); await settle();
+  assert.deepEqual([t.shown.map((v) => v.text), t.native], [["Prone"], [-7]]);
+});
+test("a setting changed in play counts for the next text", async () => {
+  const t = table({ isGM: false }); await hit(t); t.values.floatingTextMonsterDamage = "word"; await hit(t); t.values.floatingTextMonsterDamage = "none"; await hit(t);
+  t.values.floatingTextStyles = { untyped: { size: 150 } }; t.values.floatingTextMonsterDamage = "number"; await hit(t);
+  assert.deepEqual(t.shown.map((v) => v.text), ["7", "Wounded", "7"]); assert.equal(t.shown.at(-1).style.size, 150);
+  assert.equal(t.native.length, 0, "a number kept from the players is not given away by the system's own text");
+});
+test("a player's own character shows its numbers whatever monsters show", async () => {
+  const t = table({ isGM: false, playerOwned: true, settings: { floatingTextMonsterDamage: "none", floatingTextMonsterConditions: false } }); await hit(t);
+  assert.equal(t.shown[0].text, "7");
+});
+test("a miss shows here once and is sent to the others; a private one is not", () => {
+  const t = table(), ev = { type: "attack", id: "chat:1", sceneId: "s", targetOutcomes: { t: "failure" } };
+  t.text.attack(ev); t.text.attack(ev); t.text.attack({ ...ev, id: "chat:2", private: true });
+  assert.deepEqual([t.shown.map((v) => v.text), t.sent.length, t.sent[0][0]], [["Miss"], 1, "module.animater"]);
+});
+test("a miss turned off for the table is neither shown nor sent; one on another scene is only sent", () => {
+  const ev = { type: "attack", id: "chat:1", sceneId: "s", targetOutcomes: { t: "failure" } };
+  const off = table({ settings: { floatingTextMisses: false } }); off.text.attack(ev); assert.deepEqual([off.shown.length, off.sent.length], [0, 0]);
+  const away = table(); away.text.attack({ ...ev, sceneId: "z" }); assert.deepEqual([away.shown.length, away.sent.length], [0, 1]);
+  const mute = table({ settings: { floatingTextLocal: false } }); mute.text.attack(ev); assert.deepEqual([mute.shown.length, mute.sent.length], [0, 1], "off on the roller's screen only");
+});
+test("another screen's miss plays here, and nothing plays for a token that is not here", () => {
+  const t = table(), packet = { type: "float-text", id: "chat:9", userId: "u1", sceneId: "s", facts: [{ tokenId: "t", kind: "miss" }, { tokenId: "gone", kind: "miss" }] };
+  t.text.heard(packet, "u1"); t.text.heard(packet, "u2"); assert.deepEqual(t.shown.map((v) => v.text), ["Miss"]);
+});
+test("a try can show what a player would read, on the GM's own screen", () => {
+  const t = table({ settings: { floatingTextMonsterDamage: "word" } }), fact = { kind: "damage", type: "fire", amount: 20, max: 40 };
+  assert.equal(t.text.test("t", fact), true); assert.equal(t.text.test("t", fact, undefined, { asPlayer: true }), true); t.values.floatingTextMonsterDamage = "none"; assert.equal(t.text.test("t", fact, undefined, { asPlayer: true }), false);
+  assert.equal(t.shown.length, 2); assert.equal(t.shown[0].text, "20"); assert.notEqual(t.shown[1].text, "20");
+});
+test("a scene leaving clears, a token leaving takes its texts", () => {
+  const t = table(); t.handlers.canvasTearDown[0](); t.handlers.deleteToken[0]({ id: "t" }); assert.deepEqual(t.shown, ["clear", "drop t"]);
+});
+test("what the update carries: type, critical and attacker, but never a private critical or a hidden attacker", () => {
+  const now = Date.now(), roll = (over) => ({ at: now, type: "fire", crit: true, sourceTokenId: "a", tokenIds: new Set(["t"]), actorIds: new Set(), ...over }), ids = { actorId: "x", tokenId: "t" };
+  assert.deepEqual(hitNote([roll()], ids, () => false), { type: "fire", crit: true, sourceTokenId: "a" });
+  assert.deepEqual(hitNote([roll({ quiet: true })], ids, () => false), { type: "fire", crit: false, sourceTokenId: "a" });
+  assert.deepEqual(hitNote([roll()], ids, (id) => id === "a"), { type: "fire", crit: true, sourceTokenId: null });
+  // D&D 5e: the applied damage names the type, the roll the critical and the attacker.
+  assert.deepEqual(hitNote([roll({ type: "cold" }), roll({ type: "fire", crit: false, sourceTokenId: null, at: now + 1, tokenIds: new Set(), actorIds: new Set(["x"]) })], ids, () => false), { type: "fire", crit: true, sourceTokenId: "a" });
+  assert.equal(hitNote([], ids, () => false), null);
+});

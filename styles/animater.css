@@ -3584,6 +3584,31 @@ body.an-scrubbing, body.an-scrubbing * { cursor: ew-resize !important; user-sele
 .animater .an-dmg-main{display:flex;flex-direction:column;gap:14px;min-width:0}
 @media(max-width:900px){.animater .an-dmg-body,.animater .an-dmg-sampler-grid{grid-template-columns:1fr}.animater aside.an-dmg-play{position:static;max-height:none}}
 /* Blood colours menu: a compact two-column grid of rows (swatch, name, No blood chip, reset). */
+/* Floating text styles (ui/floating-text-window.mjs) */
+.animater-floating-text .window-content{display:flex;flex-direction:column;gap:12px;padding:12px 14px;overflow:auto}
+.animater-floating-text .an-float-preview{display:block;width:100%;height:140px;border-radius:7px;border:1px solid #ffffff1f}
+.animater-floating-text .an-float-form{display:flex;flex-direction:column;gap:12px}
+.animater-floating-text .an-float-seg{display:flex;gap:2px;padding:3px;border-radius:7px;background:#ffffff0d}
+.animater-floating-text .an-float-seg button{flex:1;min-height:0;height:28px;margin:0;padding:0 10px;border:0;border-radius:5px;background:none;box-shadow:none;color:#c9c6d0;font-size:13px;line-height:1;white-space:nowrap}
+.animater-floating-text .an-float-seg button[aria-pressed=true]{background:#ba935b;color:#1b1712}
+.animater-floating-text .an-float-kinds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.animater-floating-text .an-float-kinds button{display:flex;align-items:center;justify-content:flex-start;gap:5px;min-height:0;height:30px;margin:0;padding:0 5px;border:1px solid #ffffff14;border-radius:6px;background:#ffffff0a;box-shadow:none;color:#e6e3ea;font-size:12px;line-height:1;text-align:left}
+.animater-floating-text .an-float-kinds span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.animater-floating-text .an-float-kinds i{flex:none;width:10px;height:10px;border-radius:50%}
+.animater-floating-text .an-float-kinds button[aria-pressed=true]{border-color:#ba935b;background:#ba935b26}
+.animater-floating-text .an-float-kinds .is-changed span::after{content:" •";color:#ba935b}
+.animater-floating-text .an-float-style{display:flex;flex-direction:column;gap:9px;padding:11px 12px;border:1px solid #ffffff14;border-radius:7px;background:#ffffff0a}
+.animater-floating-text .an-float-style header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0}
+.animater-floating-text .an-float-style h4{margin:0;padding:0;border:0;font-size:20px;color:#f4eef2}
+.animater-floating-text .an-float-row{display:grid;grid-template-columns:96px minmax(0,1fr) auto;align-items:center;gap:10px;margin:0;font-size:13px;color:#c9c6d0}
+.animater-floating-text .an-float-row>.an-float-seg,.animater-floating-text .an-float-row>select{grid-column:2/-1;margin:0;height:30px}
+.animater-floating-text .an-float-row input[type=range]{width:100%;height:20px;min-height:0;margin:0}
+.animater-floating-text .an-float-row input[type=color]{width:44px;height:28px;padding:2px;border-radius:5px}
+.animater-floating-text .an-float-row output{width:46px;text-align:right;font-variant-numeric:tabular-nums}
+.animater-floating-text .an-float-footer{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 -12px;padding:8px 0 12px;position:sticky;bottom:-12px;background:#12101a}
+.animater-floating-text .an-float-footer button{flex:1 1 auto;margin:0;font-size:13px;white-space:nowrap}
+.animater-floating-text button:focus-visible{outline:2px solid #ba935b;outline-offset:1px}
+@media(max-width:600px){.animater-floating-text .an-float-kinds{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .animater-blood-colors .window-content{display:flex;flex-direction:column;gap:14px;padding:14px 16px}
 .animater-blood-colors .an-blood-note{font-size:12px;line-height:1.5;color:#c9c6d0;padding:9px 12px;border-radius:7px;background:#ffffff0a;border:1px solid #ffffff14}
 .animater-blood-colors .an-blood-note.is-splatter{border-color:#ba935b66;background:#ba935b14}
