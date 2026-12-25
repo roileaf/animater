@@ -93,6 +93,8 @@ export function damageFromMessage(message, systemId) {
     if (t) tokenIds.add(t); if (a) actorIds.add(a);
   }
   const crit = pf?.outcome === "criticalSuccess" || rolls.some((r) => r?.isCritical === true || r?.options?.isCritical === true);
+  // PF2e writes down only the first of a spell's targets: what calls for a save may have caught others too.
+  const area = pf?.sourceType === "save" && tokenIds.size + actorIds.size > 0;
   // A synthetic strike (PF2e's basic unarmed, a rule-element strike) has no Item document: the
   // kill finds its pick on the attacking actor by the strike's name or slug.
   // A rule-element strike (Tiger Claw) is one too: its message.item is the feat that grants it.
@@ -104,7 +106,7 @@ export function damageFromMessage(message, systemId) {
   // total: everything the roll came to, all its parts together. What a door or a wall takes the blow as (door-attack
   // wallDamageResult): a structure has one Hardness and one pool of HP, not one of each per damage type.
   const total = parts.reduce((n, p) => n + (Number(p.total) || 0), 0);
-  return { type: normalizeDamageType(best.type), types, total, tokenIds, actorIds, sourceTokenId: message?.speaker?.token ?? null, attackKind: attackKindOf(message, systemId), crit,
+  return { type: normalizeDamageType(best.type), types, total, tokenIds, actorIds, sourceTokenId: message?.speaker?.token ?? null, attackKind: attackKindOf(message, systemId), crit, area,
     itemUuid, itemName: item?.name ?? dnd?.item?.name ?? null, itemSlug: item?.slug ?? item?.system?.slug ?? strikeSlugFromOptions(pf?.options) ?? null,
     actorUuid: origin?.actor ?? null, synthetic: isSyntheticItem(item) || syntheticUuid(itemUuid) || strikeLostItem(message, systemId) };
 }

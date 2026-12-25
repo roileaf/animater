@@ -19,6 +19,16 @@ export function attackFacts(event) {
   return Object.entries(outcomes).filter(([, outcome]) => MISS.has(outcome)).slice(0, MOST).map(([tokenId]) => ({ tokenId, kind: "miss" }));
 }
 
+// Whether the system keeps an attack's result from the players (`get(key)`: its setting). D&D 5e hides them all, and
+// does so unless told otherwise; PF2e and SF2e hide those against creatures no player owns.
+export function resultsHidden(systemId, get, playerOwned) {
+  try {
+    if (systemId === "dnd5e") return get("attackRollVisibility") === "none";
+    if (systemId === "pf2e" || systemId === "sf2e") return !playerOwned && get("metagame_showResults") === false;
+  } catch { /* a version without the setting hides nothing */ }
+  return false;
+}
+
 const sceneOf = (uuid) => String(uuid ?? "").match(/^Scene\.([^.]+)\./)?.[1] ?? null;
 export function packAttack(event, userId) {
   const facts = attackFacts(event), sceneId = event?.sceneId ?? sceneOf(targetsOf(event)[0]);

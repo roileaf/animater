@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import { createFloatingText, hitNote, isHarm } from "../../scripts/shell/floating-text.mjs";
 
 const settle = () => new Promise((r) => setTimeout(r, 5));
-function table({ settings = {}, core = true, modules = [], isGM = true, quality = "full", playerOwned = false } = {}) {
+function table({ settings = {}, core = true, modules = [], isGM = true, quality = "full", playerOwned = false, systemId = "pf2e", system = {}, drawable = true } = {}) {
   const values = { floatingText: true, floatingTextLocal: true, floatingTextMonsterDamage: "number", floatingTextMonsterConditions: true, floatingTextMisses: true, floatingTextStyles: {}, ...settings };
   const native = [], shown = [], sent = [], handlers = {};
   class Token { constructor() { Object.assign(this, { id: "t", document: { id: "t", isSecret: false, hidden: false }, isVisible: true, visible: true, actor: { hasPlayerOwner: playerOwned, system: { attributes: { hp: { value: 5, max: 40 } } } } }); } showFloatyText(arg) { native.push(arg); } }
   const token = new Token(), canvas = { ready: true, scene: { id: "s" }, interface: {}, tokens: { get: (id) => (id === "t" ? token : null) }, app: { renderer: {} } };
-  const game = { system: { id: "pf2e" }, user: { id: "me", isGM }, modules: { get: (id) => ({ active: modules.includes(id) }) }, settings: { get: (ns, k) => (k === "scrollingStatusText" ? core : false) }, i18n: { localize: (k) => k }, socket: { emit: (...a) => sent.push(a) } };
+  const game = { system: { id: systemId }, user: { id: "me", isGM }, modules: { get: (id) => ({ active: modules.includes(id) }) }, settings: { get: (ns, k) => { if (k === "scrollingStatusText") return core; if (ns === systemId && k in system) return system[k]; throw new Error(`no setting ${k}`); } }, i18n: { localize: (k) => k }, socket: { emit: (...a) => sent.push(a) } };
   const hooks = { on: (n, f) => { (handlers[n] ??= []).push(f); return f; }, off() {} };
-  const stage = { show: (v) => { shown.push(v); return true; }, dropToken: (id) => shown.push(`drop ${id}`), clear: () => shown.push("clear"), programs: () => [], count: () => 0 };
+  const stage = { show: (v) => { if (drawable === "throws") throw new Error("lost"); if (drawable) shown.push(v); return drawable; }, dropToken: (id) => shown.push(`drop ${id}`), clear: () => shown.push("clear"), programs: () => [], count: () => 0 };
   const text = createFloatingText({ id: "animater", setting: (k) => values[k], quality: () => quality, game, hooks, CONFIG: { Token: { objectClass: Token } }, canvas: () => canvas, makeStage: () => stage, warm: () => {} });
   text.install();
   return { text, token, values, native, shown, sent, handlers, canvas };
@@ -101,4 +101,51 @@ test("D&D 5e works the same damage out more than once: a hand edit after it borr
   // Two real rolls waiting for the same creature are two hits.
   const roll = (at, type) => ({ at, type, types: [type], sourceTokenId: "a", tokenIds: new Set(["t"]), actorIds: new Set(["x"]) }), two = [roll(now - 1, "fire"), roll(now, "cold")];
   assert.deepEqual([hitNote(two, ids, no).type, hitNote(two, ids, no).type], ["cold", "fire"]);
+});
+
+// What a system hides, and what the GM keeps back, stays hidden.
+const missOf = (id) => ({ type: "attack", id, sceneId: "s", targetOutcomes: { t: "failure" } });
+test("a miss the system hides from players shows on a GM's screen only", () => {
+  for (const [systemId, hides] of [["dnd5e", { attackRollVisibility: "none" }], ["pf2e", { metagame_showResults: false }], ["sf2e", { metagame_showResults: false }]]) {
+    const words = (over) => { const t = table({ systemId, system: hides, ...over }); t.text.attack(missOf("chat:1")); return t.shown.map((v) => v.text); };
+    assert.deepEqual([words({ isGM: true }), words({ isGM: false })], [["Miss"], []], systemId);
+    // PF2e's setting is about creatures no player owns; D&D 5e's about every attack.
+    assert.deepEqual(words({ isGM: false, playerOwned: true }), systemId === "dnd5e" ? [] : ["Miss"], systemId);
+  }
+  for (const [systemId, system] of [["dnd5e", { attackRollVisibility: "hideAC" }], ["pf2e", { metagame_showResults: true }]]) { const t = table({ systemId, system, isGM: false }); t.text.attack(missOf("chat:1")); assert.equal(t.shown.length, 1, systemId); }
+});
+test("a number the GM keeps from players never falls back to the system's own text", async () => {
+  const prone = { create: { slug: "prone", name: "Prone", system: {} } };
+  for (const [name, over] of [["off on their screen", { settings: { floatingTextLocal: false } }], ["no visuals", { quality: "off" }], ["not drawable yet", { drawable: false }], ["a drawing error", { drawable: "throws" }]]) for (const kept of ["word", "none"]) {
+    const t = table({ ...over, isGM: false, settings: { ...over.settings, floatingTextMonsterDamage: kept, floatingTextMonsterConditions: false } });
+    await hit(t); t.token.showFloatyText(prone); await settle(); assert.deepEqual(t.native, [], `${name}, ${kept}`);
+  }
+  // Nothing is kept from a GM, from the creature's own player, or while the table has no floating text.
+  for (const over of [{ isGM: true }, { isGM: false, playerOwned: true }]) { const t = table({ ...over, settings: { floatingTextLocal: false, floatingTextMonsterDamage: "none" } }); await hit(t); assert.deepEqual(t.native, [-7]); }
+  const off = table({ isGM: false, settings: { floatingText: false, floatingTextMonsterDamage: "none" } }); await hit(off); assert.deepEqual(off.native, [-7]);
+  // Numbers players may read still fall back.
+  const open = table({ isGM: false, drawable: false }); await hit(open); assert.deepEqual(open.native, [-7]);
+});
+test("a blow aimed at one goblin is not told of another goblin of the same kind", () => {
+  const now = Date.now(), no = () => false, crit = { at: now, type: "slashing", types: ["slashing"], crit: true, sourceTokenId: "f", tokenIds: new Set(["a"]), actorIds: new Set(["gob"]) };
+  const fire = { at: now + 1, type: "fire", types: ["fire"], crit: false, sourceTokenId: "w", tokenIds: new Set(), actorIds: new Set() };
+  assert.deepEqual(hitNote([crit, fire], { actorId: "gob", tokenId: "b" }, no), { type: "fire", crit: false, sourceTokenId: "w" });
+  assert.equal(hitNote([crit], { actorId: "gob", tokenId: "b" }, no), null);
+  // A linked actor is one creature, whichever of its tokens was targeted.
+  assert.equal(hitNote([{ ...crit }], { actorId: "gob", tokenId: "b", linked: true }, no).crit, true);
+});
+test("PF2e names one target of a spell with a save: the others it catches hear of it too", () => {
+  const now = Date.now(), no = () => false, fire = { at: now, type: "fire", types: ["fire"], crit: false, area: true, sourceTokenId: "w", tokenIds: new Set(["o"]), actorIds: new Set(["ogre"]) }, log = [fire];
+  const want = { type: "fire", crit: false, sourceTokenId: "w" };
+  for (const [actorId, tokenId] of [["ogre", "o"], ["gob", "a"], ["gob", "b"]]) assert.deepEqual(hitNote(log, { actorId, tokenId }, no), want, tokenId);
+  assert.equal(hitNote(log, { actorId: "gob", tokenId: "a" }, no), null, "once each");
+  // A creature with a blow of its own hears of that one.
+  const blow = { ...fire, at: now - 5, area: false, type: "cold", types: ["cold"], sourceTokenId: "f", tokenIds: new Set(["c"]), actorIds: new Set(["gob"]) };
+  assert.equal(hitNote([blow, { ...fire }], { actorId: "gob", tokenId: "c" }, no).type, "cold");
+});
+test("harm that only Stamina points or temporary Stamina take is harm", () => {
+  const pf = { system: { attributes: { hp: { value: 10, temp: 0, sp: { value: 6 } } } } }, sp = (value) => ({ system: { attributes: { hp: { sp: { value } } } } });
+  assert.deepEqual([isHarm(pf, sp(2), "sf2e"), isHarm(pf, sp(6), "sf2e"), isHarm(pf, sp(9), "pf2e")], [true, false, false]);
+  const ds = { system: { stamina: { value: 10, temporary: 5 } } }, tmp = (temporary) => ({ system: { stamina: { temporary } } });
+  assert.deepEqual([isHarm(ds, tmp(1), "draw-steel"), isHarm(ds, tmp(8), "draw-steel")], [true, false]);
 });

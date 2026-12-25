@@ -8,30 +8,39 @@ import { createLetters } from "../engines/floattext/float-letters.mjs";
 import { buildWhenIdle, drawableNow, parallelCompile, warmPrograms } from "../engines/tokenshade/warmup.mjs";
 import { hpPath } from "../systems/hp-state.mjs";
 import { installFloatSource } from "../systems/float-source.mjs";
-import { packAttack, receiveAttack } from "../systems/float-attacks.mjs";
+import { packAttack, receiveAttack, resultsHidden } from "../systems/float-attacks.mjs";
 
 export { FLOAT_MESSAGE } from "../systems/float-attacks.mjs";
-// Whether an HP update hurts: a lower value (Daggerheart marks upwards), or less temporary HP.
+// Whether an HP update hurts: a lower value (Daggerheart marks upwards), or less of what stands before it: temporary
+// HP, Draw Steel's temporary Stamina, PF2e and SF2e's Stamina points.
 export function isHarm(actor, changes, systemId) {
   const path = hpPath(actor, systemId).replace(/\.value$/, "").split("."), at = (from) => path.reduce((o, k) => o?.[k], from);
   const now = at(actor), next = at(changes), up = systemId === "daggerheart";
   if (next?.value != null && Number(next.value) !== Number(now?.value)) return up ? next.value > now?.value : next.value < now?.value;
-  return next?.temp != null && Number(next.temp) < (Number(now?.temp) || 0);
+  return [(hp) => hp?.temp, (hp) => hp?.temporary, (hp) => hp?.sp?.value].some((of) => of(next) != null && Number(of(next)) < (Number(of(now)) || 0));
 }
 const LETTERS_AHEAD = [..."0123456789+", ...new Set("MissCriticalendedTier")];
 
 // What an HP update tells every screen about the hit behind it. A critical from a roll the table may not read is left
 // out, and so is an attacker who is hidden: both would give something away.
 // Rolls are remembered for half a minute, so each is told once for each creature: the next hit is not its critical.
-const told = new WeakMap();
+const told = new WeakMap(), NOBODY = new Set();
+// The rolls that may be behind a hit on this creature. Unlinked tokens share their actor's id, so a roll that names
+// tokens has to name this one (`linked`: one creature, whichever of its tokens was named). A PF2e spell with a save
+// names just one of those it caught: for the others it counts as a roll that names nobody.
+const rollsFor = (log, { actorId, tokenId, linked }) => log.flatMap((d) => {
+  const byToken = tokenId && d.tokenIds.size && !linked, named = d.tokenIds.size + d.actorIds.size > 0;
+  if (!named || (byToken ? d.tokenIds.has(tokenId) : d.tokenIds.has(tokenId) || d.actorIds.has(actorId))) return [d];
+  return d.area ? [{ ...d, crit: false, tokenIds: NOBODY, actorIds: NOBODY, roll: d }] : [];
+});
 export function hitNote(log, ids, isHidden) {
-  const who = ids.tokenId ?? ids.actorId, fresh = log.filter((d) => !told.get(d)?.has(who));
+  const who = ids.tokenId ?? ids.actorId, fresh = rollsFor(log.filter((d) => !told.get(d)?.has(who)), ids);
   const damage = recallDamage(fresh, ids), rolled = recallAttribution(fresh, ids);
   // D&D 5e: a roll of other damage than what landed is not the one behind it.
   const by = rolled && (rolled === damage || !damage?.type || !rolled.types || rolled.types.includes(damage.type)) ? rolled : null;
   // D&D 5e works out one blow's damage several times (for its card, then for real): those copies name no attacker.
   const copies = damage && !damage.sourceTokenId ? fresh.filter((d) => !d.sourceTokenId && d.actorIds.has(ids.actorId)) : [];
-  for (const d of new Set([damage, by, ...copies])) if (d) told.set(d, (told.get(d) ?? new Set()).add(who));
+  for (const d of new Set([damage, by, ...copies])) if (d) { const roll = d.roll ?? d; told.set(roll, (told.get(roll) ?? new Set()).add(who)); }
   if (!damage && !by) return null;
   const crit = [damage, by].some((d) => d?.crit === true && !d.quiet), source = by?.sourceTokenId ?? null;
   return { type: damage?.type ?? by?.type ?? null, crit, sourceTokenId: source && !isHidden(source) ? source : null };
@@ -56,15 +65,30 @@ export function createFloatingText({
 
   // False only when it could not be drawn. A text this viewer is not to read counts as dealt with: letting the
   // system's own text show instead would tell them.
-  const viewer = (token, isGM = table().user.isGM === true) => ({
-    isGM, playerOwned: token.actor?.hasPlayerOwner === true, misses: read("floatingTextMisses", true) !== false,
+  const systemSetting = (key) => table().settings.get(table().system.id, key);
+  const viewer = (token, isGM = table().user.isGM === true, playerOwned = token.actor?.hasPlayerOwner === true) => ({
+    isGM, playerOwned, misses: read("floatingTextMisses", true) !== false && (isGM || !resultsHidden(table().system.id, systemSetting, playerOwned)),
     monsterDamage: read("floatingTextMonsterDamage", "number"), monsterConditions: read("floatingTextMonsterConditions", true) !== false, styles: stylesNow(),
   });
+  // The GM's choice holds on a screen that draws none of ours, too: what it keeps from this viewer (the number itself,
+  // or a condition) is not for the system's own text to say either.
+  const choosing = () => Boolean(stage && read("floatingText", false) && foundryAllows() && table().user.isGM !== true);
+  const keepsNumbers = () => choosing() && read("floatingTextMonsterDamage", "number") !== "number";
+  const keepsConditions = () => choosing() && read("floatingTextMonsterConditions", true) === false;
+  const isKept = (fact, token) => token.actor?.hasPlayerOwner !== true && (fact.kind === "condition" ? keepsConditions() : keepsNumbers());
   function emit(fact) {
     const token = tokenOf(fact.tokenId);
     if (!token) return false;
-    const view = describeFloat(fact, viewer(token));
-    return view ? stage.show(view) : true;
+    const kept = isKept(fact, token);
+    try {
+      if (!on()) return kept;
+      const view = describeFloat(fact, viewer(token));
+      return !view || stage.show(view) || kept;
+    } catch (error) {
+      if (!kept) throw error;
+      console.warn("Animater | floating text could not be drawn", error);
+      return true;
+    }
   }
   const play = (fact) => { if (on()) emit(fact); };
   const here = () => ({ sceneId: canvas()?.scene?.id ?? null, userId: table().user.id, play, seen });
@@ -75,7 +99,7 @@ export function createFloatingText({
       ({ stage, letters = null } = asStage(makeStage({ tokenOf, visible, canvas, quality, game: table() })));
       installFloatSource({
         systemId: table().system.id, CONFIG: givenConfig ?? globalThis.CONFIG, hooks, localize: (key) => table().i18n.localize(key), isGM: () => table().user.isGM === true,
-        takesNumbers: () => on() && !numbersElsewhere(), takesConditions: on, hitOf: (_actor, options) => options?.animaterFloat ?? null, emit,
+        takesNumbers: () => (on() || keepsNumbers()) && !numbersElsewhere(), takesConditions: () => on() || keepsConditions(), hitOf: (_actor, options) => options?.animaterFloat ?? null, emit,
       });
       hooks.on("canvasTearDown", () => { warming?.stop?.(); warming = null; stage.clear(); });
       hooks.on("deleteToken", (doc) => stage.dropToken(doc.id));

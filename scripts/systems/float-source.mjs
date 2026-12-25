@@ -99,10 +99,12 @@ export function installFloatSource({ systemId, CONFIG, hooks, localize = (k) => 
       if (this.isConcealed || !(empty || this.statuses?.size || this.system?.changes?.length)) return undefined;
       const tokenIds = tokens.filter(seen).map((t) => t.document?.id ?? t.id), level = numberOrNull(this.system?.level);
       if (!tokenIds.length) return undefined;
+      // Read now: D&D 5e gives the effect the name of the level it leaves for just as long as this call takes.
+      const slug = [...(this.statuses ?? [])][0] ?? null, name = level == null ? this.name : String(this.name).replace(new RegExp(`\\s*(?:\\(${level}\\)|${level})$`), "");
       hold("effect", { original: () => original.call(this, enabled), finish: (options) => {
         const before = numberOrNull(options.dnd5e?.originalLevel), changed = level != null && before != null && before !== level;
         return tokenIds.map((tokenId) => ({
-          tokenId, kind: "condition", slug: [...(this.statuses ?? [])][0] ?? null, name: level == null ? this.name : String(this.name).replace(new RegExp(`\\s*(?:\\(${level}\\)|${level})$`), ""), damageType: null,
+          tokenId, kind: "condition", slug, name, damageType: null,
           event: changed ? (level > before ? "up" : "down") : enabled ? "gain" : "end", from: changed ? before : null, to: enabled || changed ? level : null,
         }));
       } });

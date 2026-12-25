@@ -162,3 +162,7 @@ test("D&D 5e writes the level into the name: it is not said twice, and an ended 
   assert.equal(w.facts.at(-1).name, "Exhaustion"); assert.equal(w.facts.at(-1).to, 2);
   w.effect._displayScrollingStatus(false); await settle(); assert.equal(w.facts.at(-1).to, null);
 });
+test("D&D 5e lends an effect another name only while it asks: that name is the one shown", async () => {
+  const w = world("dnd5e", dnd); w.effect.name = "Heavily Encumbered"; w.effect._displayScrollingStatus(false); w.effect.name = "Encumbered";
+  w.call("updateActiveEffect", w.effect, {}, {}); await settle(); assert.equal(w.facts[0].name, "Heavily Encumbered");
+});

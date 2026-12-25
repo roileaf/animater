@@ -17383,7 +17383,7 @@ Hooks.once("init", () => {
   });
   registerSetting("floatingTextMisses", {
     name: "Show misses",
-    hint: "An attack that misses says so over its target (in Draw Steel, the power roll's tier). A GM's private roll never does.",
+    hint: "An attack that misses says so over its target (in Draw Steel, the power roll's tier). A GM's private roll never does, and players see none while the game system hides attack results from them (D&D 5e does, unless you change its Attack Result Visibility).",
     scope: "world", config: true, type: Boolean, default: true,
   });
   registerSetting("floatingTextStyles", {
@@ -19450,7 +19450,7 @@ Hooks.once("ready", () => {
   Hooks.on("preUpdateActor", (actor, changes, options) => {
     // What the floating text on every screen needs to know of the hit.
     if (isHarm(actor, changes, game.system.id)) {
-      const note = hitNote(damageLog, { actorId: actor.id, tokenId: actor.token?.id ?? actor.getActiveTokens?.()[0]?.id }, (id) => canvas?.tokens?.get(id)?.document.hidden === true);
+      const note = hitNote(damageLog, { actorId: actor.id, tokenId: actor.token?.id ?? actor.getActiveTokens?.()[0]?.id, linked: !actor.isToken }, (id) => canvas?.tokens?.get(id)?.document.hidden === true);
       if (note) options.animaterFloat = note;
     }
     if (!foundry.utils.hasProperty(changes, hpPath(actor, game.system.id))) return;

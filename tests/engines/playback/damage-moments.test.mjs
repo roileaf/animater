@@ -167,3 +167,9 @@ test("Daggerheart damage on an attack card: hit targets, physical by weapon fami
   assert.equal(spell.attackKind, "spell");
   assert.equal(damageFromMessage(rollMessage({ item: weapon("Longsword") }), "daggerheart"), null, "no damage rolled yet");
 });
+
+test("a PF2e spell with a save may reach more creatures than the one it names; a strike or a targetless roll may not", () => {
+  class DamageRoll { constructor() { this.instances = [{ type: "fire", total: 9 }]; } }
+  const of = (context) => damageFromMessage({ rolls: [new DamageRoll()], flags: { pf2e: { context: { type: "damage-roll", ...context } } } }, "pf2e").area, target = { actor: "Actor.a", token: "Scene.s.Token.t" };
+  assert.deepEqual([of({ sourceType: "save", target }), of({ sourceType: "attack", outcome: "success", target }), of({ sourceType: "save", target: null })], [true, false, false]);
+});
