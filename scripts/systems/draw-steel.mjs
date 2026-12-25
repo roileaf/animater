@@ -38,7 +38,9 @@ const isDamageRoll = (roll) => /DamageRoll/.test(rollClass(roll));
 const partsOf = (message) => valuesOf(message?.system?.parts).filter(Boolean);
 const rollsOf = (part) => valuesOf(part?.rolls).map(parse).filter(Boolean);
 const useParts = (message) => partsOf(message).filter((p) => p?.type === "abilityUse");
-const resultParts = (message) => partsOf(message).filter((p) => p?.type === "abilityResult");
+const resultParts = (message) => partsOf(message).filter((p) => p?.type === "abilityResult" || p?.type === "targetResult");
+// Draw Steel 1.2 gives each target a part of its own that names it; before, each of a tier's rolls named its target.
+const targetOf = (part, roll) => part?.targetUuid ?? roll?.options?.target ?? null;
 const tokenIdOf = (uuid) => String(uuid ?? "").match(/Token\.([^.]+)/)?.[1] ?? null;
 const actorIdOf = (uuid) => String(uuid ?? "").match(/Actor\.([^.]+)/)?.[1] ?? null;
 const tokenUuids = (ids, sceneId) => (sceneId ? ids.map((id) => `Scene.${sceneId}.Token.${id}`) : []);
@@ -85,9 +87,9 @@ export function targetResults(message, { tokenFor = canvasTokenFor } = {}) {
   for (const part of resultParts(message)) {
     const tier = Number(part?.tier) || null;
     for (const roll of rollsOf(part).filter(isPowerRoll)) {
-      const actorUuid = roll?.options?.target ?? null;
-      if (!actorUuid) continue;
-      const id = tokenIdOf(actorUuid) ?? (typeof tokenFor === "function" ? tokenFor(actorUuid) : null);
+      const actorUuid = targetOf(part, roll);
+      if (!actorUuid && !part?.tokenUuid) continue;
+      const id = tokenIdOf(part?.tokenUuid) ?? tokenIdOf(actorUuid) ?? (typeof tokenFor === "function" ? tokenFor(actorUuid) : null);
       if (!id || seen.has(id)) continue;
       seen.add(id);
       out.push({ id, actorUuid, tier, crit: powerRollCritical(roll) });
@@ -98,7 +100,7 @@ export function targetResults(message, { tokenFor = canvasTokenFor } = {}) {
 // The roll without a target (no one targeted): its tier and critical.
 function untargeted(message) {
   for (const part of resultParts(message)) {
-    const roll = rollsOf(part).find((r) => isPowerRoll(r) && !r?.options?.target);
+    const roll = rollsOf(part).find((r) => isPowerRoll(r) && !targetOf(part, r));
     if (roll) return { tier: Number(part?.tier) || null, crit: powerRollCritical(roll) };
   }
   const base = list(message?.rolls).map(parse).find(isPowerRoll);

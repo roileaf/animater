@@ -161,3 +161,24 @@ test("verbs: what an ability's text says it does, in the order it says it", () =
   assert.deepEqual(abilityVerbs("Each target can make a free strike."), ["rally"]);
   assert.deepEqual(abilityVerbs("The target is removed from the encounter map until the start of their next turn."), ["teleport"]);
 });
+
+// Draw Steel 1.2: one "targetResult" part per target, which names the actor and its token; its rolls name neither.
+function targetMessage(item, targets) {
+  const message = abilityMessage(item, { id: "msg12" }), parts = { abilityUse00000000: message.system.parts.abilityUse00000000 };
+  targets.forEach(({ uuid, tokenUuid, tier, natural = 12, type = "fire" }, i) => {
+    parts[`r${i}`] = { _id: `r${i}`, type: "targetResult", tier, abilityUuid: item.uuid, ability: item, targetUuid: uuid, tokenUuid,
+      rolls: [{ ...powerRoll({ natural }), options: { type: "test", criticalThreshold: 19 } }, { class: "DamageRoll", total: 5, options: { type } }] };
+  });
+  return { ...message, system: { parts } };
+}
+test("Draw Steel 1.2: each target's own card part gives its token and tier", () => {
+  const message = targetMessage(bolt, [{ uuid: goblinT.uuid, tokenUuid: "Scene.s.Token.gt", tier: 1 }, { uuid: "Actor.hero", tokenUuid: "Scene.s.Token.ht", tier: 3, natural: 19 }]);
+  assert.deepEqual(targetResults(message, { tokenFor: () => null }).map(({ id, tier, crit }) => [id, tier, crit]), [["gt", 1, false], ["ht", 3, true]]);
+  const e = drawSteelAbilityEvent(message, "u");
+  assert.deepEqual([e.type, e.targetTiers, e.targetUuids, e.tier, e.crit], ["attack", { gt: 1, ht: 3 }, ["Scene.s.Token.gt", "Scene.s.Token.ht"], 3, true]);
+  const d = drawSteelDamage(message); assert.equal(d.type, "fire"); assert.deepEqual([[...d.tokenIds], [...d.actorIds]], [["gt", "ht"], ["gob", "hero"]]);
+});
+test("Draw Steel 1.2: without a token named, the target's actor still finds it", () => {
+  const message = targetMessage(bolt, [{ uuid: "Actor.hero", tokenUuid: null, tier: 2 }]);
+  assert.deepEqual(targetResults(message, { tokenFor: (uuid) => (uuid === "Actor.hero" ? "ht" : null) }).map((t) => [t.id, t.tier]), [["ht", 2]]);
+});
