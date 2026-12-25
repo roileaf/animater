@@ -158,7 +158,7 @@ test("D&D 5e on the screen that applied the damage: the text comes after the hoo
   w.call("updateActor", w.actor, hp, hit); w.call("updateActor", w.actor, hp, {}); hurt(); await settle(); assert.equal(w.facts.at(-1).type, null);
 });
 test("D&D 5e writes the level into the name: it is not said twice, and an ended one has none", async () => {
-  const w = world("dnd5e", dnd); w.effect.name = "Exhaustion (2)"; w.effect._displayScrollingStatus(true); await settle();
+  const w = world("dnd5e", dnd); Object.assign(w.effect, { name: "Exhaustion (2)", system: { level: 2, changes: [] } }); w.effect._displayScrollingStatus(true); await settle();
   assert.equal(w.facts.at(-1).name, "Exhaustion"); assert.equal(w.facts.at(-1).to, 2);
   w.effect._displayScrollingStatus(false); await settle(); assert.equal(w.facts.at(-1).to, null);
 });
