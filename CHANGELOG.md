@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.26.0
+
+- **Floating text.** Damage, healing, misses and conditions now float over creatures in Animater's own lettering, in all five systems: fire burns, cold frosts over, lightning crackles, and a critical lands on a brush stroke. Numbers are knocked away from whoever struck. It replaces the system's own plain text and is on from the start; Floating text, on the Combat tab, turns it off for everyone or for one screen.
+- **Conditions are told as they change.** A creature gaining, losing or worsening a condition says so underneath it, such as Frightened 2 turning to 3, or Prone ended.
+- **The GM decides what players read.** Monster damage, for players shows the number, a word (Scratched, Wounded, Crushed) or nothing. Show monster conditions to players and Show misses can be turned off. What the system keeps secret stays secret: players see no Miss while the system hides attack results from them, which D&D 5e does unless its Attack Result Visibility is changed.
+- **Floating text styles.** A window sets the lettering, font, movement, colour, size and time of each kind of damage and each condition, with a live preview.
+- **Draw Steel 1.2.** The system changed how an ability's chat card names its targets and their tiers, so Animater lost both for abilities used on targets. It reads the new cards now.
+
 ## 4.25.25
 
 - **Undead Fortitude is waited for (D&D 5e).** A zombie dropped to 0 HP played its death at once, before its save, and was left Defeated or hidden even when it stood back up at 1 HP. The finisher, death, kill-cam and Finish Him! now wait for the save, rolled by a module or by hand: made, nothing plays; failed, they play then. Critical hits and radiant damage still kill at once, and with no save rolled the kill plays after ten seconds. Thanks doubledunkindonuts.
