@@ -56,7 +56,7 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
   const release = (e, id) => { const token = e.caught.get(id); if (!token) return; e.caught.delete(id); if (e.look?.touch === "fall") lift(id); else if (HOLDING.has(e.look?.touch)) react(e.look.touch, token, false); };
 
   const quiet = (e) => { if (e.hums) { e.hums = false; hush(e.id); } };
-  const stop = (e) => { quiet(e); for (const id of [...e.caught.keys()]) release(e, id); try { e.look?.destroy(); } catch { /* gone */ } e.look = null; e.is = "idle"; e.back = 0; e.came = null; };
+  const stop = (e) => { quiet(e); for (const id of [...e.caught.keys()]) release(e, id); try { e.look?.destroy(); } catch { /* gone */ } e.look = null; e.drawn = -1; e.is = "idle"; e.back = 0; e.came = null; };
   const fail = (e, error) => { stop(e); if (e.broken) return; e.broken = true; warn(error, e.id); };
   const make = (e) => {
     if (e.look) return e.look;

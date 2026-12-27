@@ -29,6 +29,13 @@ test("a trap waits as long as it was told to first", () => {
 test("a trap first seen sprung is drawn settled: no sound, no blast, no shake", () => {
   for (const kind of ["rune", "rocks", "pit"]) { const s = stand(); s.engine.sync([region("r", { kind }, { is: "sprung", n: 4, token: "a" })]); s.run(1); assert.ok(s.last()[0] >= 2, kind); assert.deepEqual(s.log.filter((l) => l[0] !== "react"), []); }
 });
+test("a trap changed after it has gone off and settled is drawn again, at its end", () => {
+  for (const [kind, change] of [["pit", { bottom: "bare" }], ["spikes", { metal: "bone" }], ["rocks", { amount: 3 }]]) {
+    const s = stand(), on = (more) => region("r", { kind, ...more }, { is: "sprung", n: 1 });
+    s.engine.sync([region("r", { kind })]); s.engine.sync([on({})]); s.run(5); s.engine.sync([on(change)]); s.run(1);
+    assert.equal(s.looks.length, 2, kind); assert.equal(s.looks[0].gone, true, kind); assert.ok(s.last(1)?.[0] >= 2, kind); assert.equal(s.said("sound").length, 1, kind);
+  }
+});
 test("the same n synced twice plays once, the next n again", () => {
   const s = stand(), on = (n) => region("r", { kind: "spikes" }, { is: "sprung", n });
   s.engine.sync([region("r", { kind: "spikes" })]); s.engine.sync([on(1)]); s.run(0.5); s.engine.sync([on(1)]); s.run(0.5); assert.equal(s.said("sound").length, 1);
