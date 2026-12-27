@@ -17482,7 +17482,7 @@ Hooks.once("init", () => {
   });
   registerSetting("floatingTextMonsterConditions", {
     name: "Show monster conditions to players",
-    hint: "Players see the name of a condition as a monster gains or loses it. Conditions the system keeps secret stay secret either way.",
+    hint: "Players see the name of a condition as a monster gains or loses it. Conditions the system keeps secret stay secret either way. Effects that are not conditions are never named.",
     scope: "world", config: true, type: Boolean, default: true,
   });
   registerSetting("floatingTextConditionsAt", {

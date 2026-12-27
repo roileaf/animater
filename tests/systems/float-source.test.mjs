@@ -30,7 +30,7 @@ for (const id of ["pf2e", "sf2e"]) test(`${id}: a hit carries its type, critical
   assert.deepEqual(clean(w.facts[1]), { tokenId: "t", kind: "heal", amount: 5, max: 40 });
   assert.equal(w.native.length, 0);
 });
-const frightened = (value) => ({ slug: "frightened", name: `Frightened ${value}`, value, system: { slug: "frightened" } });
+const frightened = (value) => ({ type: "condition", slug: "frightened", name: `Frightened ${value}`, value, system: { slug: "frightened" } });
 test("PF2e: a value that rises after a reload reads 2 to 3, not gained", async () => {
   const w = world("pf2e", pf2e), item = { ...frightened(3), actor: w.actor };
   w.token.showFloatyText({ create: item }); w.call("updateItem", item, {}, { conditionValue: 2 }); await settle();
@@ -42,19 +42,25 @@ test("PF2e: a value that drops is not an ending", async () => {
   assert.deepEqual([w.facts[0].event, w.facts[0].from, w.facts[0].to], ["down", 2, 1]);
 });
 test("PF2e: gained and ended conditions keep their slug, and a persistent damage its type", async () => {
-  const w = world("pf2e", pf2e), prone = { slug: "prone", name: "Prone", actor: w.actor, system: {} };
+  const w = world("pf2e", pf2e), prone = { type: "condition", slug: "prone", name: "Prone", actor: w.actor, system: {} };
   w.token.showFloatyText({ create: prone }); w.call("createItem", prone, {}); await settle();
   w.token.showFloatyText({ delete: { name: "Prone" } }); w.call("deleteItem", prone, {}); await settle();
   assert.deepEqual(w.facts.map(clean), [{ tokenId: "t", kind: "condition", slug: "prone", name: "Prone", event: "gain" }, { tokenId: "t", kind: "condition", slug: "prone", name: "Prone", event: "end" }]);
-  const burn = { slug: "persistent-damage", name: "1d6 Persistent Fire", actor: w.actor, system: { persistent: { damageType: "fire" } } };
+  const burn = { type: "condition", slug: "persistent-damage", name: "1d6 Persistent Fire", actor: w.actor, system: { persistent: { damageType: "fire" } } };
   w.token.showFloatyText({ create: burn }); w.call("createItem", burn, {}); await settle();
   assert.equal(w.facts[2].damageType, "fire");
 });
 test("PF2e: a player gets nothing for an unidentified effect, nor for a creature out of sight", async () => {
   const w = world("pf2e", pf2e, { isGM: () => false });
-  w.token.showFloatyText({ create: { slug: "x", name: "Curse", system: { unidentified: true } } }); await settle();
+  w.token.showFloatyText({ create: { type: "effect", slug: "x", name: "Curse", system: { unidentified: true } } }); await settle();
   w.token.isVisible = false; w.token.showFloatyText(-3); await settle();
   assert.deepEqual([w.facts.length, w.native.length], [0, 0]);
+});
+for (const id of ["pf2e", "sf2e"]) test(`${id}: an effect coming or going says nothing, and the system's own text does not say it instead`, async () => {
+  const w = world(id, pf2e), immune = { type: "effect", slug: "demoralize-immunity", name: "Demoralize Immunity 10 minutes", actor: w.actor, system: {} };
+  w.token.showFloatyText({ create: immune }); w.call("createItem", immune, {}); await settle();
+  w.token.showFloatyText({ delete: { name: immune.name } }); w.call("deleteItem", immune, {}); await settle();
+  assert.deepEqual([w.facts, w.native], [[], []]);
 });
 
 /* D&D 5e */
@@ -85,12 +91,12 @@ test("D&D: exhaustion rising from 1 to 2 is a rise", async () => {
   w.effect._displayScrollingStatus(true); w.call("updateActiveEffect", w.effect, {}, { dnd5e: { originalLevel: 1 } }); await settle();
   assert.deepEqual(clean(w.facts[0]), { tokenId: "t", kind: "condition", slug: "exhaustion", name: "Exhaustion", event: "up", from: 1, to: 2 });
 });
-test("an effect that is secret, concealed, out of sight or empty emits nothing", async () => {
+test("an effect that is secret, concealed, out of sight or gives no condition emits nothing", async () => {
   const w = world("dnd5e", dnd), tell = async () => { w.effect._displayScrollingStatus(true); w.call("createActiveEffect", w.effect, {}); await settle(); };
   w.effect.isConcealed = true; await tell(); w.effect.isConcealed = false;
   w.doc.isSecret = true; await tell(); w.doc.isSecret = false;
   w.object.visible = false; await tell(); w.object.visible = true;
-  w.effect.statuses = new Set(); await tell();
+  w.effect.statuses = new Set(); await tell(); w.effect.system.changes = [{ key: "system.attributes.ac.bonus" }]; await tell();
   assert.deepEqual([w.facts.length, w.native.length], [0, 0]);
   w.effect.statuses = new Set(["prone"]); await tell(); assert.equal(w.facts[0].event, "gain");
 });
@@ -116,6 +122,13 @@ test("Daggerheart: clearing HP heals, with either minus sign; a companion marks 
   const c = world("daggerheart", dagger({ stress: HP.stress })); c.actor.queueScrollText([{ text: "Stress +1" }]); await settle();
   assert.deepEqual(c.facts.map((f) => [f.kind, f.amount]), [["damage", 1]]);
 });
+test("Daggerheart: an effect that gives no condition says nothing; one that does is named", async () => {
+  const w = world("daggerheart", dagger(HP)), Effect = w.CONFIG.ActiveEffect.documentClass, target = { getActiveTokens: () => w.actor.getActiveTokens() };
+  Object.assign(new Effect(), { name: "Rally", statuses: new Set(), target })._displayScrollingStatus(true); await settle();
+  assert.deepEqual([w.facts, w.native], [[], []]);
+  Object.assign(new Effect(), { name: "Vulnerable", statuses: new Set(["vulnerable"]), target })._displayScrollingStatus(true); await settle();
+  assert.deepEqual(w.facts.map((f) => [f.name, f.event]), [["Vulnerable", "gain"]]);
+});
 
 /* Draw Steel */
 const steel = (CONFIG, native) => {
@@ -136,7 +149,7 @@ test("the original runs when ours cannot draw, throws, or is switched off", asyn
   for (const over of [{ emit: () => false }, { emit: () => { throw new Error("no"); } }, { takesNumbers: () => false }]) {
     const w = world("pf2e", pf2e, over); w.token.showFloatyText(-3); await settle(); assert.deepEqual(w.native, [-3], JSON.stringify(Object.keys(over)));
   }
-  const w = world("pf2e", pf2e, { takesNumbers: () => false }); w.token.showFloatyText({ create: { slug: "prone", name: "Prone", system: {} } }); await settle();
+  const w = world("pf2e", pf2e, { takesNumbers: () => false }); w.token.showFloatyText({ create: { type: "condition", slug: "prone", name: "Prone", system: {} } }); await settle();
   assert.deepEqual([w.facts.length, w.native.length], [1, 0], "conditions stay ours when only the numbers are left to someone else");
 });
 test("uninstalling puts every original back", () => {

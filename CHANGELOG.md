@@ -14,6 +14,10 @@
 - **A torch under an opened roof burns as it should.** Where a Define Surface region opens a roof, by the mouse over it or a creature under it, the flame stayed hidden and thick chimney smoke rose in the room until a token with vision was selected.
 - **Embers and sparks take the light's colour.** A blue torch glowed blue but still threw orange sparks and lay on orange embers.
 
+## 4.28.1
+
+- **Floating text names conditions only.** Effects no longer float over a creature as they start and end, so a timer such as "Demoralize Immunity 10 minutes" stays quiet, and the system's own text does not say it either. Frightened, Prone, persistent damage and every other condition still show. In D&D 5e, Daggerheart and Draw Steel, an effect shows only when it gives a condition.
+
 ## 4.28.0
 
 - **Moving water is on for every table.** The Everyone switch for Moving water is gone from Animater settings, so a world that had it off shows moving water again. Each screen keeps its own switch (Animater settings, Water, Moving water, My screen), and Animation quality still sets how much of it is drawn: Balanced simpler, Low not at all.

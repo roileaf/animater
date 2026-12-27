@@ -28,7 +28,7 @@ export function exampleFact(id) {
   if (id === "miss") return { kind: "miss" };
   if (id === "tier") return { kind: "tier", tier: 2 };
   if (id === "heal" || id === "temp") return { kind: id, amount: 18, max: 60 };
-  if (CONDITION_IDS.includes(id)) return { kind: "condition", slug: id === "condition" ? "" : id, name: id === "condition" ? "Hasted" : styleName(id), event: "gain", to: VALUED.has(id) ? 2 : null };
+  if (CONDITION_IDS.includes(id)) return { kind: "condition", slug: id === "condition" ? "" : id, name: id === "condition" ? "Deafened" : styleName(id), event: "gain", to: VALUED.has(id) ? 2 : null };
   return { kind: "damage", type: id === "untyped" ? null : id, amount: 18, max: 60 };
 }
 
