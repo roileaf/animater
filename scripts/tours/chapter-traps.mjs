@@ -5,10 +5,11 @@
 // What the chapter writes stays on this screen: the row through ctx.set, the region on the practice scene (each step puts
 // it back as it wants it, armed). "Save as my trap" asks for a name and saves for good, so it is only pointed at.
 import { ID } from "../core/model.mjs";
+import { PRACTICE_FLAG } from "../shell/cutscene-practice-scene.mjs";
 import { kindFlags } from "../ui/region-panel-model.mjs";
 import { trapDefaults } from "../engines/traps/trap-model.mjs";
-import { point, piece, resetPracticeTokens, panelOn, freshField, openSection, panelSeg, panelChoose, walkTo, lookAt, onPractice, PANEL, CLEAR } from "./tour-kit.mjs";
-import { demoKit, clickIf, onField } from "./tour-demo.mjs";
+import { point, piece, resetPracticeTokens, panelOn, freshField, openSection, panelSeg, panelChoose, walkTo, lookAt, onPractice, openSheet, asidePosition, dialogAside, closeApp, waitFor, PANEL, CLEAR } from "./tour-kit.mjs";
+import { demoKit, clickIf, chooseIf, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
 import { panelZoom } from "./chapter-region-panel.mjs";
 
@@ -50,6 +51,14 @@ const onPanel = async (hand, ctx, doc, look) => {
   if (doc) await lookAt(ctx, FIELD_MID, { panel: true, scale: panelZoom(FIELD) });
   return panelOn(hand, ctx, doc, { mine: kit.mine(ctx) }, look);
 };
+
+// A hazard of the tour's own, gone with it; Back and Replay find it again, with its choice taken back.
+const HAZARD = "Practice dart hall";
+async function practiceHazard(ctx) {
+  const had = globalThis.game?.actors?.find?.((a) => a.name === HAZARD && a.flags?.[ID]?.[PRACTICE_FLAG]);
+  if (had) { for (const item of had.items ?? []) if (item.flags?.[ID]?.hazardLook) await item.unsetFlag?.(ID, "hazardLook"); return had; }
+  return ctx.doc("Actor", { name: HAZARD, type: "hazard", img: "icons/svg/hazard.svg", items: [{ name: "Dart", type: "melee" }, { name: "Falling Rocks", type: "action" }] });
+}
 
 const SHOW = [
   { kind: "show", say: "Any region can hide a trap. Step in, and up come the spikes.",
@@ -99,6 +108,32 @@ const SETUP = [
         await clickIf(hand, DO("setOff"));
         await hand.pause(3000);
       });
+    } },
+  { kind: "setup", say: "A hazard's own sheet needs no region: its strikes and actions play a look by themselves. <b>Looks</b> in its header changes each one, and its play button shows it without a roll.",
+    // (Only Pathfinder 2e and Starfinder 2e have hazard sheets.)
+    when: (env) => ["pf2e", "sf2e"].includes(env?.systemId),
+    show: async (hand, ctx) => {
+      await staged(ctx);
+      const mine = kit.mine(ctx), actor = await safe("the practice hazard", () => practiceHazard(ctx));
+      if (!actor) return;
+      const id = `${ID}-hazard-${String(actor.uuid).replace(/[^\w-]/g, "-")}`;
+      try {
+        await lookAt(ctx, FIELD_MID, { scale: 1 });
+        const root = await openSheet(hand, ctx, actor);
+        // (Low, it leaves the caption its place at the foot of the screen.)
+        await safe("the sheet moved aside", () => actor.sheet?.setPosition?.({ ...asidePosition(actor.sheet), height: 440 }));
+        if (!root || !(await clickIf(hand, `${root} .${ID}-hazard`))) return;
+        if (!(await waitFor(hand, `#${id} .an-hazard-line`))) return;
+        await safe("the sheet closed", () => actor.sheet?.close?.());
+        dialogAside(`#${id}`); ctx.track?.({ close: () => closeApp(id) });
+        await hand.pause(900);
+        await clickIf(hand, `#${id} button[aria-label="Play Dart"]`);
+        await hand.pause(2600);
+        await chooseIf(hand, `#${id} select[aria-label="Look of Dart"]`, "blade");
+        await hand.pause(900);
+        await clickIf(hand, `#${id} button[aria-label="Play Dart"]`);
+        await hand.pause(3000);
+      } finally { if (mine()) { await closeApp(id); await safe("the sheet closed", () => actor.sheet?.close?.()); } }
     } },
 ];
 const OPTIONS = [

@@ -193,6 +193,9 @@ import { fieldPrograms } from "./engines/traps/trap-fields.mjs";
 import { createTrapThumbs } from "./shell/trap-thumbs.mjs";
 import { trapToSave } from "./engines/traps/trap-model.mjs";
 import { createTrapShell, createTrapMarks, createTrapTouch, trapArt } from "./shell/traps.mjs";
+import { createHazardPlay, TRAP_PLAY } from "./shell/hazard-play.mjs";
+import { hazardLookFor } from "./catalogs/pf2e/hazard-looks.mjs";
+import { openHazardWindow, offersHazard, savedLook } from "./ui/hazard-window.mjs";
 import { isTouring, onTourChange } from "./shell/tour-session.mjs";
 import { makePractice } from "./shell/practice-docs.mjs";
 import { registerTourDemo } from "./shell/tour-demos.mjs";
@@ -6253,6 +6256,12 @@ const trapShell = createTrapShell({ id: ID, engine: traps, isGM: () => game.user
   playRecipe: (id, { tokenId }) => { const recipe = findRecipe(id), token = canvas.tokens?.get(tokenId); if (!recipe) { trapNotify("Animater: a trap's recipe no longer exists."); return; } void Promise.resolve(playTest(recipe, { source: token ?? null, targets: token ? [token] : [] })).catch((error) => console.warn("Animater | a trap's recipe", error)); },
   pointer: { view: () => canvas?.app?.view, at: (e) => { const r = canvas.app.view.getBoundingClientRect(), t = canvas.stage.worldTransform; return { x: (e.clientX - r.left - t.tx) / t.a, y: (e.clientY - r.top - t.ty) / t.d }; } } });
 trapShell.install();
+// A hazard's own strikes and actions (PF2e, SF2e) play a trap's look (shell/hazard-play.mjs), in place of what else would play for them.
+const hazardPlay = createHazardPlay({ id: ID, isGM: () => game.user?.isGM === true, senderIsGM: (id) => game.users.get(id)?.isGM === true, tableOn: () => hotSetting("trapsHazards") !== false, screenOn: () => bothSettingsOn("trapsHazards"),
+  sceneId: () => canvas?.scene?.id ?? null, levelId: () => canvas?.level?.id ?? null, engine: traps, lookFor: hazardLookFor, homeOf: (event) => sourceFor(event), targetsOf: () => game.user?.targets ?? [], areasOf: (doc) => regionAreas(doc?.document ?? doc), settled: (event) => afterDice(event),
+  boundTo: (item) => { const uuid = String(item.uuid ?? ""), own = /(Actor\.[^.]+\.Item\.[^.]+)$/.exec(uuid)?.[1], links = [uuid, own, item.sourceId, item._stats?.compendiumSource].filter(Boolean); return recipes().some((r) => r.enabled && r.itemUuid && links.includes(r.itemUuid)); },
+  yields: (event) => yieldsToAA(event), pointInPolygon: (p, area) => pointInPolygon(p, area), emit: (message) => game.socket?.emit(`module.${ID}`, message),
+  playRecipe: (id, { source, targets, gmOnly }) => { const recipe = findRecipe(id); if (!recipe) { trapNotify("Animater: a hazard's recipe no longer exists."); return; } void Promise.resolve(playTest(recipe, { source, targets, ...(gmOnly ? { audience: game.users.filter((u) => u.isGM).map((u) => u.id) } : {}) })).catch((error) => console.warn("Animater | a hazard's recipe", error)); } });
 // What a trap's controls need (ui/trap-panel.mjs), in the region panel and on a hazard's sheet: its pictures, the GM's own traps, files and recipes.
 const trapThumbs = createTrapThumbs({ PIXI: globalThis.PIXI, renderer: () => canvas.app.renderer, ready: (program) => drawableNow(canvas.app.renderer, program) });
 const trapPanel = (redraw) => { const mine = (hotSetting("myTraps") ?? []).filter((m) => m?.trap), keep = (list) => Promise.resolve(game.settings.set(ID, "myTraps", list)).then(redraw), ask = foundry.applications.api.DialogV2; return {
@@ -6262,6 +6271,13 @@ const trapPanel = (redraw) => { const mine = (hotSetting("myTraps") ?? []).filte
   dropMine: async (i) => { if (await ask.confirm({ window: { title: "Delete my trap" }, content: `<p>Delete “${foundry.utils.escapeHTML(mine[i].name)}” from your traps? Regions that use it keep it.</p>`, rejectClose: false })) await keep(mine.filter((_, n) => n !== i)); } }; };
 Hooks.on("updateRegion", (doc, change) => { if (doc === regionPanel.doc && (change?.flags?.[ID]?.trapState || `flags.${ID}.trapState` in (change ?? {}))) regionPanel.redraw(); });
 Hooks.on("canvasTearDown", () => { trapTouch.clear(); });
+// The window for a hazard's looks, from its sheet's header. (A choice taken back is taken off the item: that is "auto".)
+const hazardTokens = (actor) => (actor.token?.object ? [actor.token.object] : (canvas.tokens?.placeables ?? []).filter((t) => t.actor?.id === actor.id));
+const hazardWindow = (actor) => openHazardWindow(actor, (_actor, redraw) => ({
+  controls: trapPanel(redraw), lookOf: (item) => hazardPlay.lookOf(item, actor), autoOf: (item) => hazardLookFor({ item, actor }),
+  save: (item, look) => void Promise.resolve(look ? item.update({ [`flags.${ID}.hazardLook`]: savedLook(item.flags?.[ID]?.hazardLook, look) }) : item.unsetFlag(ID, "hazardLook")).catch((error) => { console.warn("Animater | a hazard's look was not saved", error); trapNotify("Animater: this hazard cannot be changed here. Put a copy of it in your world first."); }),
+  play: (_item, trap) => { if (!bothSettingsOn("trapsHazards")) { trapNotify("Animater: \"Traps and hazards\" is off in the settings."); return; } const at = viewNow(), s = canvas.grid?.size ?? 100; hazardPlay.preview(trap, hazardTokens(actor)[0] ?? null, { x: at.x + at.w / 2 - s, y: at.y + at.h / 2 - s, w: s * 2, h: s * 2 }); },
+}));
 // (Its shaders compile ahead, in the background, on a scene that has a trap.)
 Hooks.on("canvasReady", () => { try { const renderer = canvas.app.renderer; if (parallelCompile(renderer) && bothSettingsOn("trapsHazards") && regionsHere().some((r) => r.flags?.[ID]?.trap)) void warmPrograms(renderer, fieldPrograms(PIXI)).catch(() => {}); } catch { /* the first one prepares them */ } });
 Hooks.on("canvasReady", () => { try { if (blastsOn()) energyBlasts.warm(); } catch { /* the first blast prepares it */ } });
@@ -12093,6 +12109,7 @@ async function dispatchNow(event) {
   if (!event) return;
   // A miss is told whether or not anything plays for it, once its dice have landed.
   if (event.type === "attack") void afterDice(event).then(() => floatingText.attack(event)).catch((error) => console.warn("Animater | floating text", error));
+  try { if (!event.item && event.itemUuid) event.item = fromUuidSync(event.itemUuid) ?? undefined; if (hazardPlay.hazard(event)) return; } catch (error) { console.warn("Animater | a hazard's look", error); }
   if (!(acceptsEvents() || hasOwnApproved())) {
     const name = event.item?.name, now = Date.now();
     if (name && game.user.isGM && now - (offNoted.get(name) ?? 0) > 60000) {
@@ -18517,7 +18534,13 @@ Hooks.once("ready", () => {
       if (!offered(sheet.item) || buttons.some((b) => b.class === "animater-open")) return;
       buttons.unshift({ label: "Animation", class: "animater-open", icon: "fa-solid fa-wand-magic-sparkles", onclick: () => void openForItem(sheet.item) });
     });
+    // A hazard's sheet: its looks (a GM's only).
+    Hooks.on("getActorSheetHeaderButtons", (sheet, buttons) => {
+      if (!offersHazard(sheet.actor, game.user.isGM) || buttons.some((b) => b.class === "animater-hazard")) return;
+      buttons.unshift({ label: "Looks", class: "animater-hazard", icon: "fa-solid fa-burst", onclick: () => { hazardWindow(sheet.actor); } });
+    });
     Hooks.on("getHeaderControlsApplicationV2", (sheet, controls) => {
+      if (offersHazard(sheet.document, game.user.isGM) && !controls.some((c) => c.action === "animaterHazard")) controls.push({ icon: "fa-solid fa-burst", label: "Animater looks", action: "animaterHazard", onClick: () => { hazardWindow(sheet.document); } });
       const item = sheet.document;
       if (!(item instanceof Item) || !offered(item) || controls.some((c) => c.action === "animaterOpen")) return;
       controls.push({ icon: "fa-solid fa-wand-magic-sparkles", label: "Animater animation", action: "animaterOpen", onClick: () => void openForItem(item) });
@@ -18711,6 +18734,7 @@ Hooks.once("ready", () => {
     if (data?.type === DECOR_BREAK_MESSAGE) { void receiveDecorBreak(data, senderId).catch((e) => console.warn("Animater props (decoration):", e?.message ?? e)); return; }
     if (data?.type === WALL_BREAK_MESSAGE) { void receiveWallBreak(data, senderId).catch((e) => console.warn("Animater props (door):", e?.message ?? e)); return; }
     if (data?.type === BLAST_MESSAGE) { if (data.blast?.sceneId === canvas?.scene?.id && game.users.get(senderId)?.isGM) playBlast(data.blast); return; }
+    if (data?.type === TRAP_PLAY) { hazardPlay.heard(data, senderId); return; }
     if (data?.type === FLOAT_MESSAGE) { floatingText.heard(data, senderId); return; }
     if (data?.type === BOSS_MESSAGE && data.kind === "stop") { receiveBoss(data, senderId, { isGM: (id) => game.users.get(id)?.isGM, play: () => false, stop: (c) => bossStopHere(c) }); return; }
     if (data?.type === BOSS_MESSAGE) { receiveBoss(data, senderId, { isGM: (id) => game.users.get(id)?.isGM, play: (c) => bossPlay(c) }); return; }
@@ -20467,6 +20491,8 @@ Hooks.once("ready", () => {
     Hooks.on(hook, (template, _options, userId) => {
       if (userId !== game.user.id) return;
       if (template.parent?.id && template.parent.id !== canvas.scene?.id) return;
+      // (A hazard's look plays whatever is set to play by itself: shell/hazard-play.mjs.)
+      const accepts = acceptsEvents();
       const run = async () => {
         let item, actor, activity, source, tokenId, castRank;
         if (["pf2e","sf2e"].includes(game.system.id)) {
@@ -20488,7 +20514,7 @@ Hooks.once("ready", () => {
           if (message?.speaker?.scene === template.parent?.id)
             tokenId = message.speaker.token;
           castRank = Number(origin?.castRank ?? item?.rank) || undefined;
-          if (!item && (origin?.uuid || flags?.messageId))
+          if (accepts && !item && (origin?.uuid || flags?.messageId))
             runtime.trace("Skipped", `${template.name ?? "Placed area"}: source item could not be resolved.`);
         }
         if (game.system.id === "dnd5e") {
@@ -20503,7 +20529,7 @@ Hooks.once("ready", () => {
           const token=typeof tokenUuid==='string'?await fromUuid(tokenUuid):null;
           if(token?.documentName==='Token')source=token;
         }
-        if (item)
+        if (item && (accepts || offersHazard(actor ?? item.actor, game.user.isGM)))
           await dispatch({
             id: `area:${template.uuid}`,
             type: "template",
@@ -20529,7 +20555,7 @@ Hooks.once("ready", () => {
             }),
           });
       };
-      if (acceptsEvents())
+      if (accepts || (game.user.isGM && ["pf2e", "sf2e"].includes(game.system.id)))
         void run().catch((error) => runtime.trace("Blocked", error.message));
     });
 });

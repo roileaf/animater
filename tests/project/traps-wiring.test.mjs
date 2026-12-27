@@ -147,3 +147,15 @@ test("breathing and the other body poses leave a creature down a pit to the pit,
   const made = main.slice(main.indexOf("const traps = createTraps("), main.indexOf("const trapShell ="));
   assert.match(made, /moving: \(id\) =>[^\n]*motions\?\.active/); assert.match(made, /before: \(id\) =>[^\n]*conditionBody\?\.restore/);
 });
+test("a hazard's look is asked for before anything else plays, whatever is set to play by itself, and its message is heard", async () => {
+  const main = (await import("node:fs")).readFileSync(new URL("../../scripts/main.mjs", import.meta.url), "utf8");
+  const go = main.slice(main.indexOf("async function dispatchNow(event)"), main.indexOf("export class AnimaterApp"));
+  const at = go.indexOf("hazardPlay.hazard(event)"); assert.ok(at > go.indexOf("floatingText.attack") && at < go.indexOf("acceptsEvents()"));
+  assert.match(main, /data\?\.type === TRAP_PLAY\) \{ hazardPlay\.heard\(data, senderId\)/);
+});
+test("a hazard's placed area is heard with nothing set to play by itself, and no other creature's is", async () => {
+  const main = (await import("node:fs")).readFileSync(new URL("../../scripts/main.mjs", import.meta.url), "utf8");
+  const at = main.indexOf('for (const hook of ["createMeasuredTemplate", "createRegion"])'), area = main.slice(at, main.indexOf('Hooks.on("sequencer.ready"', at));
+  assert.match(area, /if \(item && \(accepts \|\| offersHazard\(actor \?\? item\.actor, game\.user\.isGM\)\)\)\s+await dispatch\(/);
+  assert.match(area, /if \(accepts \|\| \(game\.user\.isGM && \["pf2e", "sf2e"\]\.includes\(game\.system\.id\)\)\)\s+void run\(\)/);
+});

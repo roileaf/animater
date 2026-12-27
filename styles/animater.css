@@ -4182,6 +4182,22 @@ body.an-scrubbing, body.an-scrubbing * { cursor: ew-resize !important; user-sele
 .an-region-panel .an-trap-act:disabled { opacity: 0.4; cursor: default; border-color: var(--rp-line); }
 .an-region-panel .an-trap-foot { display: flex; gap: 6px; padding: 9px 10px 4px; }
 .an-region-panel .an-trap-note { margin: 0; padding: 2px 10px 10px; font-size: 11px; color: var(--rp-dim); }
+/* A hazard's looks (ui/hazard-window.mjs): the region panel's own controls, in a window. */
+.animater-hazard-window .window-content { padding: 0; background: #1b1c21; overflow-y: auto; max-height: 82vh; }
+.an-region-panel.an-hazard-panel { position: static; width: auto; max-height: none; border: 0; border-radius: 0; box-shadow: none; padding: 10px 12px 12px; }
+.an-hazard-panel .an-hazard-note { margin: 0 0 8px; font-size: 12px; color: var(--rp-dim); }
+.an-hazard-panel .an-hazard-item { border-top: 1px solid var(--rp-line); padding: 7px 0; }
+.an-hazard-panel .an-hazard-line { display: flex; align-items: center; gap: 8px; }
+.an-hazard-panel .an-hazard-picture { flex: none; display: grid; place-items: center; width: 36px; height: 36px; background: #17181c; border: 1px solid var(--rp-line); border-radius: 4px; color: var(--rp-dim); overflow: hidden; }
+.an-hazard-panel .an-hazard-picture img { width: 100%; height: 100%; object-fit: cover; border: 0; }
+.an-hazard-panel .an-hazard-name { flex: 1; min-width: 0; }
+.an-hazard-panel .an-hazard-name b, .an-hazard-panel .an-hazard-name span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.an-hazard-panel .an-hazard-name span { font-size: 11px; color: var(--rp-dim); }
+.an-hazard-panel .an-hazard-line select { flex: none; width: 160px; }
+.an-region-panel.an-hazard-panel .an-hazard-act { flex: none; display: grid; place-items: center; width: 28px; height: 28px; color: var(--rp-dim); border: 1px solid var(--rp-line); border-radius: 4px; }
+.an-region-panel.an-hazard-panel .an-hazard-act:hover:not(:disabled), .an-region-panel.an-hazard-panel .an-hazard-act.an-rp-on { color: var(--rp-gold); border-color: var(--rp-gold); }
+.an-region-panel.an-hazard-panel .an-hazard-act:disabled { opacity: 0.35; cursor: default; }
+.an-hazard-panel .an-hazard-more { display: flow-root; margin: 8px 0 2px 44px; }
 
 /* A blast of the GM's own: the JB2A animation it plays, previewed at the top, and the list to pick it from. */
 .animater-blast-edit .animater-blast-preview { display: block; width: 100%; height: 130px; margin: 0 0 8px; object-fit: contain; background: #1b1c20; border-radius: 6px; }

@@ -28,6 +28,8 @@ test('the traps chapter claims its row and its three sections, and covers the ro
   assert.equal(chapter.steps, TRAPS_STEPS); assert.equal(chapter.group, 'map');
   assert.deepEqual([...chapter.claims.rows], ['trapsHazards']);
   assert.deepEqual([...chapter.claims.regionSections], ['trap', 'trapGoes', 'trapLook']);
+  assert.deepEqual([...chapter.claims.surfaces], ['panel.hazard']);
+  const sheet = TRAPS_STEPS.find((s) => s.say?.includes('hazard\'s own sheet')); assert.equal(sheet.when({ systemId: 'pf2e' }), true); assert.equal(sheet.when({ systemId: 'dnd5e' }), false);
   assert.deepEqual(TRAPS_STEPS.filter((s) => s.kind === 'option').map((s) => [s.row, s.field]), expectedOptions(['trapsHazards']));
   assertCaptions(TRAPS_STEPS);
 });

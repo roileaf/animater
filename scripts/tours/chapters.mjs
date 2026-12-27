@@ -58,7 +58,7 @@ export const SURFACES = Object.freeze([
   "menu.hitSounds", "menu.bloodColours", "menu.sun", "menu.immersion",
   "editor.cutscene",
   "panel.weather", "panel.animals", "panel.moments", "panel.boss", "panel.mapPainting", "panel.buildMap",
-  "panel.floorRegions", "panel.blast", "panel.flames", "panel.region",
+  "panel.floorRegions", "panel.blast", "panel.flames", "panel.region", "panel.hazard",
 ]);
 
 const chapter = (id, group, title, icon, minutes, claims = {}, steps = null) => Object.freeze({
@@ -161,7 +161,7 @@ export const CHAPTERS = Object.freeze([
     surfaces: ["scene.breaking", "tile.prop", "wall.breakable", "hud.propBreak", "door.rightClick"],
   }, BREAKABLES_STEPS),
   chapter("fire-smoke-ice", "map", "Fire spreading, smoke and ice", "fa-solid fa-fire", 4, { surfaces: ["light.smoke"] }, FIRE_SMOKE_ICE_STEPS),
-  chapter("traps", "map", "Traps and hazards", "fa-solid fa-burst", 3, { rows: ["trapsHazards"], regionSections: ["trap", "trapGoes", "trapLook"] }, TRAPS_STEPS),
+  chapter("traps", "map", "Traps and hazards", "fa-solid fa-burst", 3, { rows: ["trapsHazards"], regionSections: ["trap", "trapGoes", "trapLook"], surfaces: ["panel.hazard"] }, TRAPS_STEPS),
   chapter("ground-marks", "map", "Ground marks and tracks", "fa-solid fa-shoe-prints", 6, {
     rows: ["groundMarks", "elementReactions", "marksChangeFloor", "movementFeel", "movementGmPerception", "quietSneaking", "heardSteps", "oldTracks", "floorCover", "regionSteps"],
     tools: ["toolClearGroundMarks"],
