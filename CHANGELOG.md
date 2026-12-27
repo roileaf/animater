@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.27.1
+
+- **Changing a trap that has gone off shows at once.** A setting changed on a trap that had already played, such as an open pit made bare, made its picture vanish and left only the small creature in it. The change now shows straight away, for every look. A pit without spikes: Customize, At the bottom, Bare.
+
 ## 4.27.0
 
 - **Traps and hazards.** A region can hold a trap: right-click it, Trap. Nineteen looks, seen from straight above in the map's painted style: spikes, darts, a swinging blade, falling rocks, a pit, a net, a flame jet, a rune, a hammer, snapping jaws, gas, a live floor, a haunt, a flood, quicksand, a shriek, a swarm, frozen time, or your own picture. It goes off when somebody steps on it, when you say, or is always on. Players see nothing until it does. It is a show only, in every system: no damage and no saves.
