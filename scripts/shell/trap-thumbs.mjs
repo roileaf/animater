@@ -32,7 +32,7 @@ export function createTrapThumbs({ PIXI, renderer, ready, build = buildLook, fra
   };
   return {
     thumb(trap, then) {
-      const { speed, when, by, wait, after, rest, from, sound, soundFile, volume, shake, recipe, ...seen } = trap, key = JSON.stringify(seen); tell = then;
+      const { speed, when, by, wait, after, empty, rest, from, sound, soundFile, volume, shake, recipe, ...seen } = trap, key = JSON.stringify(seen); tell = then;
       if (done.has(key)) return done.get(key) || null;
       if (!queue.some((q) => q.key === key)) queue.push({ key, trap, tries: 0 });
       if (!going) { going = true; frame(next); }

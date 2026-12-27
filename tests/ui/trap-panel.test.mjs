@@ -70,3 +70,11 @@ test("a setting put back to its usual value is written, as Foundry only adds to 
   assert.deepEqual(trapUpdate({ kind: "pit", metal: "rust", speed: 2 }, cleanTrap({ kind: "pit", speed: 1.5 })), { kind: "pit", metal: "dark", speed: 1.5 });
   assert.deepEqual(trapUpdate(undefined, cleanTrap({ kind: "pit" })), { kind: "pit" });
 });
+test("whether it goes on with nobody in it is asked only where a trap stays", () => {
+  const word = "Keeps going when empty"; for (const [trap, shown] of [[{ kind: "jet" }, true], [{ kind: "jet", when: "say" }, true], [{ kind: "jet", after: "reset" }, false], [{ kind: "jet", after: "once" }, false], [{ kind: "jet", when: "always" }, false]]) assert.equal(text(open(trap).parts.goes).includes(word), shown, JSON.stringify(trap));
+  assert.equal(cleanTrap({ kind: "jet" }).empty, true); assert.equal(cleanTrap({ kind: "jet", empty: false }).empty, false); const { parts, saved } = open({ kind: "spikes", empty: false }); click(by(parts.trap, "data-trap", "gas")); assert.equal(saved[0].empty, false);
+});
+test("the circle's size is set only where there is a circle, and not on a hazard's sheet", () => {
+  for (const [trap, over, shown] of [[{ kind: "flood" }, {}, true], [{ kind: "jet" }, {}, true], [{ kind: "darts" }, {}, true], [{ kind: "gas" }, {}, false], [{ kind: "flood" }, { onSheet: true }, false]]) assert.equal(text(open(trap, over).parts.custom).includes("Circle size"), shown, JSON.stringify(trap));
+  assert.equal(cleanTrap({ kind: "flood", mouth: 99 }).mouth, 6); assert.equal(trapDefaults("jet").mouth, 0.4); assert.equal(trapDefaults("flood").mouth, 1);
+});

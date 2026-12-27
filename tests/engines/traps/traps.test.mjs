@@ -113,3 +113,12 @@ test("a look is told when it is a hazard's one action, not a trap of the map", (
   s.engine.sync([region("r", {})]); s.engine.sync([region("r", {}, { is: "sprung", n: 1 })]); s.run(0.2);
   s.engine.playOnce({ trap: trapDefaults("jet"), box: { x: 0, y: 0, w: 200, h: 200 } }); s.run(0.2); assert.deepEqual(told, [false, true]);
 });
+test("a trap that keeps going is heard for as long as it does; the rest once", () => {
+  const heard = [], hums = { hum: (id, trap) => heard.push(["on", id, trap.kind]), hush: (id) => heard.push(["off", id]) };
+  const s = stand(hums), at = (is, n, trap) => s.engine.sync([region("r", trap, { is, n })]), jet = { kind: "jet" };
+  at("armed", 0, jet); at("sprung", 1, jet); s.run(3); assert.deepEqual(heard, [["on", "r", "jet"]]); assert.equal(s.said("sound").length, 0); at("armed", 1, jet); assert.deepEqual(heard.at(-1), ["off", "r"]); s.run(2); assert.equal(heard.length, 2);
+  const seen = stand(hums); heard.length = 0; seen.engine.sync([region("r", jet, { is: "sprung", n: 4 })]); seen.run(0.2); assert.equal(heard.length, 1, "after a reload too"); seen.engine.clear(); assert.deepEqual(heard.at(-1), ["off", "r"]);
+  const always = stand(hums); heard.length = 0; always.engine.sync([region("r", { kind: "gas", when: "always" })]); always.run(0.2); assert.equal(heard.length, 1);
+  for (const trap of [{ kind: "jet", after: "once" }, { kind: "spikes" }, { kind: "time" }]) { const o = stand(hums); heard.length = 0; o.engine.sync([region("r", trap)]); o.engine.sync([region("r", trap, { is: "sprung", n: 1 })]); o.run(0.5); assert.equal(heard.length, 0); assert.equal(o.said("sound").length, 1); }
+  const one = stand(hums); heard.length = 0; one.engine.playOnce({ trap: trapDefaults("jet"), box: { x: 0, y: 0, w: 200, h: 200 } }); one.run(0.5); assert.equal(heard.length, 0); assert.equal(one.said("sound").length, 1);
+});

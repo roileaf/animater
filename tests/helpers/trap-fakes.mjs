@@ -15,7 +15,7 @@ class Graphics extends Container { constructor() { super(); this.calls = 0; } }
 for (const m of ["clear", "lineStyle", "beginFill", "endFill", "moveTo", "lineTo", "arc", "closePath", "drawPolygon", "drawCircle", "drawRect", "drawRoundedRect", "drawEllipse", "quadraticCurveTo", "beginHole", "endHole"]) Graphics.prototype[m] = function () { this.calls++; return this; };
 class Texture { constructor(width = 10, height = 10) { this.width = width; this.height = height; this.baseTexture = { valid: true }; this.destroyed = false; Texture.live.add(this); } destroy() { this.destroyed = true; Texture.live.delete(this); } static from(c) { return new Texture(c?.width, c?.height); } }
 Texture.live = new Set(); Texture.WHITE = new Texture(1, 1); Texture.live.clear();
-class Geometry { addAttribute() { return this; } addIndex() { return this; } destroy() {} }
+class Geometry { got = {}; addAttribute(name, list) { this.got[name] = list; return this; } addIndex() { return this; } destroy() {} }
 class Program { constructor(v, f) { this.v = v; this.f = f; } }
 class Shader { constructor(program, uniforms) { this.program = program; this.uniforms = uniforms; } }
 class Mesh extends Container { constructor(geometry, shader) { super(); this.geometry = geometry; this.shader = shader; } }

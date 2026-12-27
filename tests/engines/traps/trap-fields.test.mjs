@@ -41,3 +41,11 @@ for (const kind of ["jet", "shriek"]) test(`${kind}: over in a moment, but goes 
   assert.deepEqual(shown({ after: "stays" }), [true, true]); assert.equal(shown({ after: "reset", when: "always" })[0], true);
   assert.deepEqual(shown({ after: "stays" }, { single: true }), [false, false], "a hazard's one action is over by itself");
 });
+test("a flood pours out of its circle, as wide as the circle, and its picture reaches back to it", () => {
+  const far = { from: { x: 100, y: -300 }, inside: (x, y) => x >= 0 && x < 200 && y >= 0 && y < 200 }, at = (trap, over = far) => { const { mesh, look } = build("flood", over, trap); return { u: mesh.shader.uniforms, look, ys: mesh.geometry.got.aVertexPosition.filter((_, i) => i % 2), xs: mesh.geometry.got.aVertexPosition.filter((_, i) => i % 2 === 0) }; };
+  const small = at({ mouth: 1 }), big = at({ mouth: 3 }); assert.deepEqual(small.u.uSrc.slice(0, 3), [0, -4, 0.5]); assert.equal(big.u.uSrc[2], 1.5);
+  assert.ok(Math.min(...small.ys) < -350, "drawn as far as the circle"); assert.ok(Math.min(...big.xs) < -50); assert.ok(Math.abs(small.u.uFan[0] + 1) < 0.06, "the stream ends where the region begins"); assert.ok(small.u.uFan[1] > 0.5 && small.u.uFan[1] <= 1);
+  assert.ok(small.look.hit > at({}, { ...far, from: { x: 100, y: -60 } }).look.hit, "further off, it is felt later"); assert.ok(small.look.hit < small.u.uFan[3]);
+  const within = at({}, { ...far, from: { x: 100, y: 100 } }); assert.ok([...within.u.uDir, ...within.u.uFan, within.look.hit].every(Number.isFinite)); assert.ok(Math.hypot(...within.u.uDir) > 0.99);
+});
+test("a wide circle makes a wide jet of flame, and the usual one is as it was", () => { const w = (mouth) => build("jet", {}, { mouth }).mesh.shader.uniforms.uDir[0]; assert.ok(Math.abs(w(0.4)) < 1e-9); assert.ok(w(2) > w(1) && w(1) > 0); });

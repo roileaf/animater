@@ -16,8 +16,9 @@ vec3 fire(float k){ vec3 c = mix(vec3(0.22, 0.02, 0.0), vec3(0.85, 0.16, 0.02), 
 const BODY = {
   ...MORE_BODY,
   jet: `vec4 jet(){ // x along the flame (0 the mouth, 1 its reach), y across, in lengths of it
-  vec2 p = vQ; float on = ss(0.0, 0.22, uT) * uAmt; if (p.x < -0.02) return vec4(0.0);
-  float front = mix(0.1, 1.0, ss(0.0, 0.3, uT)), wide = 0.035 + 0.31 * pow(max(p.x, 0.0), 0.85);
+  vec2 p = vQ; p.x += sqrt(max(uDir.x * uDir.x - p.y * p.y, 0.0)) * 0.8; float on = ss(0.0, 0.22, uT) * uAmt; // (uDir.x: how much wider than usual its mouth is; it fills all of it)
+  if (p.x < -0.02) return vec4(0.0);
+  float front = mix(0.1, 1.0, ss(0.0, 0.3, uT)), wide = 0.035 + uDir.x + 0.31 * pow(max(p.x, 0.0), 0.85);
   vec2 flow = vec2(p.x * 3.2 - uNow * 4.6, p.y / wide * 0.55); vec2 curl = vec2(fbm(flow * 1.3 + uSeed), fbm(flow * 1.3 + 9.0)) - 0.5;
   float body = fbm(flow + curl * 1.5), fine = fbm(flow * 2.7 + curl * 2.0 - vec2(uNow * 1.5, 0.0));
   float side = abs(p.y) / wide, along = p.x / front, lick = fbm(vec2(p.x * 6.5 - uNow * 6.4, p.y / wide * 1.5) + curl * 2.2);
@@ -55,7 +56,7 @@ vec4 arcs(){ vec2 p = vQ; vec3 c = vec3(0.0); float core = 0.0;
   return o * (1.0 - ss(0.2, 0.56, box(p, uHalf))); }`,
 };
 // (uCut: a region that is no plain box, its outline drawn soft in uShape.)
-const MAIN = (kind) => `void main(){ vec4 c = ${kind}(); if (uCut > 0.5) c *= texture2D(uShape, vQ / (2.0 * (uHalf + uPad)) + 0.5).r; gl_FragColor = c; }`;
+const MAIN = (kind) => `void main(){ vec4 c = ${kind}(); if (uCut > 0.5${kind === 'flood' ? ' && false' : ''}) c *= texture2D(uShape, vQ / (2.0 * (uHalf + uPad)) + 0.5).r; gl_FragColor = c; }`;
 const programs = {};
 const programOf = (PIXI, kind) => (programs[kind] ??= new PIXI.Program(VERT, `${HEAD}\n${BODY[kind]}\n${MAIN(kind)}`, `animater-trap-${kind}`));
 /** The four programs, to compile ahead in the background. */
@@ -69,16 +70,17 @@ function field(c, kind, points, qs, half, colours, cut = null, pad = 0) {
 // The region's outline, white on black and softened by a quarter square, over the same box the field is drawn on.
 const shapeOf = (c, pad) => { if (c.boxed) return null; const { r } = c, w = r.w + pad * 2 * G, h = r.h + pad * 2 * G, k = Math.min(0.24, 512 / Math.max(w, h));
   return tex(c, `shape${c.areas.map((a) => [...a, ...a.holes.flat()].map(Math.round).join()).join('|')}/${pad}`, w * k, h * k, (g) => { g.fillStyle = '#000'; g.fillRect(0, 0, w * k, h * k); g.filter = `blur(${G * 0.12 * k * 3}px)`; g.fillStyle = '#fff'; g.beginPath(); for (const a of c.areas) for (const p of [a, ...a.holes]) { for (let i = 0; i < p.length; i += 2) { const x = (p[i] - r.x + pad * G) * k, y = (p[i + 1] - r.y + pad * G) * k; if (i) g.lineTo(x, y); else g.moveTo(x, y); } g.closePath(); } g.fill('evenodd'); }); };
-const overRegion = (c, kind, colours, pad = 0.5) => { const { r } = c, hx = r.w / 2 / G, hy = r.h / 2 / G, a = hx + pad, b = hy + pad, x = r.x + r.w / 2, y = r.y + r.h / 2; return field(c, kind, [x - a * G, y - b * G, x + a * G, y - b * G, x + a * G, y + b * G, x - a * G, y + b * G], [-a, -b, a, -b, a, b, -a, b], [hx, hy], colours, shapeOf(c, pad), pad); };
+// (`also`: a circle beside the region that it is drawn as far as, in squares from the region's middle.)
+const overRegion = (c, kind, colours, pad = 0.5, also = null) => { const { r } = c, hx = r.w / 2 / G, hy = r.h / 2 / G, a = hx + pad, b = hy + pad, x = r.x + r.w / 2, y = r.y + r.h / 2, q = also ?? { x: 0, y: 0, r: 0 }, x0 = Math.min(-a, q.x - q.r), x1 = Math.max(a, q.x + q.r), y0 = Math.min(-b, q.y - q.r), y1 = Math.max(b, q.y + q.r); return field(c, kind, [x + x0 * G, y + y0 * G, x + x1 * G, y + y0 * G, x + x1 * G, y + y1 * G, x + x0 * G, y + y1 * G], [x0, y0, x1, y0, x1, y1, x0, y1], [hx, hy], colours, shapeOf(c, pad), pad); };
 
 // (Gas lies in the room and takes its light; flame, lightning and spirits give their own.)
 const LOOKS = {
   ...moreFields(overRegion),
   jet(c) {
-    const { PIXI, r, from, layers, cfg } = c, mid = { x: r.x + r.w / 2, y: r.y + r.h / 2 }, dx = mid.x - from.x, dy = mid.y - from.y, aim = Math.atan2(dy, dx), len = Math.max(150, Math.hypot(dx, dy) + Math.min(r.w, r.h) * 0.62) * [0.8, 1, 1.25][cfg.amount - 1], u = [Math.cos(aim), Math.sin(aim)], v = [-u[1], u[0]], P = (a, b) => [from.x + u[0] * a * len + v[0] * b * len, from.y + u[1] * a * len + v[1] * b * len];
-    const mesh = field(c, 'jet', [...P(-0.05, -0.55), ...P(1.3, -0.55), ...P(1.3, 0.55), ...P(-0.05, 0.55)], [-0.05, -0.55, 1.3, -0.55, 1.3, 0.55, -0.05, 0.55], [1, 1], COLOURS[cfg.colour]); const warm = sprite(PIXI, tex(c, 'warm', 128, 128, (g) => { const s = g.createRadialGradient(64, 64, 0, 64, 64, 64); s.addColorStop(0, 'rgba(255,255,255,.5)'); s.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = s; g.fillRect(0, 0, 128, 128); })); warm.blendMode = PIXI.BLEND_MODES.ADD; warm.tint = parseInt(COLOURS[cfg.colour][0].slice(1), 16); warm.position.set(...P(0.55, 0)); warm.scale.set(len / 72); layers.low.addChild(warm);
+    const { PIXI, r, from, layers, cfg } = c, mid = { x: r.x + r.w / 2, y: r.y + r.h / 2 }, dx = mid.x - from.x, dy = mid.y - from.y, aim = Math.atan2(dy, dx), len = Math.max(150, Math.hypot(dx, dy) + Math.min(r.w, r.h) * 0.62) * [0.8, 1, 1.25][cfg.amount - 1], u = [Math.cos(aim), Math.sin(aim)], v = [-u[1], u[0]], wider = Math.max(0, (cfg.mouth - 0.4) / 2 * G / len), half = 0.55 + wider, back0 = -0.05 - wider, P = (a, b) => [from.x + u[0] * a * len + v[0] * b * len, from.y + u[1] * a * len + v[1] * b * len];
+    const mesh = field(c, 'jet', [...P(back0, -half), ...P(1.3, -half), ...P(1.3, half), ...P(back0, half)], [back0, -half, 1.3, -half, 1.3, half, back0, half], [1, 1], COLOURS[cfg.colour]); mesh.shader.uniforms.uDir = [wider, 0]; const warm = sprite(PIXI, tex(c, 'warm', 128, 128, (g) => { const s = g.createRadialGradient(64, 64, 0, 64, 64, 64); s.addColorStop(0, 'rgba(255,255,255,.5)'); s.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = s; g.fillRect(0, 0, 128, 128); })); warm.blendMode = PIXI.BLEND_MODES.ADD; warm.tint = parseInt(COLOURS[cfg.colour][0].slice(1), 16); warm.position.set(...P(0.55, 0)); warm.scale.set(len / 72); layers.low.addChild(warm);
     const scorch = sprite(PIXI, softDisc(c)); scorch.position.set(...P(0.66, 0)); scorch.rotation = aim; scorch.scale.set(len / 74, len / 130); layers.low.addChild(scorch); layers.glow.addChild(mesh);
-    const mouth = sprite(PIXI, tex(c, 'mouth', 40, 40, (g) => { g.fillStyle = '#0d0b09'; g.beginPath(); g.arc(20, 20, 13, 0, 7); g.fill(); g.lineWidth = 3.4; g.strokeStyle = '#4c3517'; g.stroke(); g.lineWidth = 1.6; g.strokeStyle = '#b28a44'; g.beginPath(); g.arc(19.6, 19.6, 13, 2.6, 5.6); g.stroke(); g.fillStyle = '#030202'; g.beginPath(); g.arc(20, 20.6, 8, 0, 7); g.fill(); })); mouth.position.set(from.x, from.y); layers.low.addChild(mouth);
+    const mouth = sprite(PIXI, tex(c, 'mouth', 40, 40, (g) => { g.fillStyle = '#0d0b09'; g.beginPath(); g.arc(20, 20, 13, 0, 7); g.fill(); g.lineWidth = 3.4; g.strokeStyle = '#4c3517'; g.stroke(); g.lineWidth = 1.6; g.strokeStyle = '#b28a44'; g.beginPath(); g.arc(19.6, 19.6, 13, 2.6, 5.6); g.stroke(); g.fillStyle = '#030202'; g.beginPath(); g.arc(20, 20.6, 8, 0, 7); g.fill(); })); mouth.position.set(from.x, from.y); mouth.scale.set(cfg.mouth / 0.4); layers.low.addChild(mouth);
     const lasts = 1.9, stays = cfg.when === 'always' || (cfg.after === 'stays' && !c.single); return { hit: 0.18, touch: 'burn', again: stays ? 0.8 : 0, lasts: stays ? Infinity : lasts, set(t, back, now) { const on = t > 0 && (stays || t < lasts + 0.5), k = stays ? 1 : 1 - clamp((t - lasts) / 0.45); mouth.visible = t > 0 || c.ghost; warm.visible = on; mesh.visible = on && c.ready(mesh.shader.program); const s = mesh.shader.uniforms; s.uT = t; s.uNow = now; s.uAmt = k * (1 - back); warm.alpha = k * clamp(t * 5) * (0.42 + 0.06 * Math.sin(now * 23)) * (1 - back); scorch.visible = t > 0.1; scorch.alpha = 0.62 * clamp((t - 0.1) * 1.4) * (1 - back); } };
   },
   gas(c) { const { PIXI, r, layers, cfg } = c, mesh = overRegion(c, 'gas', COLOURS[cfg.colour], 0.7), lasts = 7, stays = cfg.when === 'always' || cfg.after === 'stays'; layers.high.addChild(mesh); return { hit: 0.7, touch: 'choke', lasts: stays ? Infinity : lasts, set(t, back, now) { mesh.visible = (t > 0 && back < 1) && c.ready(mesh.shader.program); const s = mesh.shader.uniforms; s.uT = t; s.uNow = now; s.uAmt = [0.72, 1.05, 1.45][cfg.amount - 1] * (1 - back) * (stays ? 1 : 1 - clamp((t - lasts) / 2)); } }; },

@@ -2,6 +2,7 @@
 // It draws nothing for a trap that is only armed, and decides nothing: the state comes from the region (shell/traps.mjs).
 import { buildPaintedLook } from "./trap-looks.mjs";
 import { buildFieldLook } from "./trap-fields.mjs";
+import { keepsSounding } from "./trap-loops.mjs";
 
 const FIELDS = new Set(["jet", "gas", "arcs", "haunt", "flood", "quicksand", "shriek"]);
 // Looks that never rest while they are on: nothing is worked out for one out of view.
@@ -17,11 +18,11 @@ const DEEP = 0.54, FALL = 0.55, DARK = [0x5c, 0x56, 0x50];
 
 /**
  * layers(kind) gives { low, mid, high, glow }; tokens() the creatures as drawn now, [{ id, x, y, w, mesh, cells }]; react(touch,
- * token, on) and sound(trap, at) and shake(strength, at) and blast(x, y, radius, energy) are the outside's; warn(error, id) hears of a
+ * token, on) and sound(trap, at) (one that keeps going: hum(id, trap, at) until hush(id)) and shake(strength, at) and blast(x, y, radius, energy) are the outside's; warn(error, id) hears of a
  * look that failed; moving(id) whether a motion has a creature's picture now, before(id) lets go of whatever else poses it. sync(list) takes every trap of the scene ({ id, trap, state, areas, box, inside, from }); a region whose
  * state's `n` has gone up goes off here.
  */
-export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = () => {}, sound = () => {}, shake = () => {}, reducedMotion = () => false, warn = () => {}, view = () => null, moving = () => false, before = () => {}, art, build = buildLook, ...more }) {
+export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = () => {}, sound = () => {}, hum = () => {}, hush = () => {}, shake = () => {}, reducedMotion = () => false, warn = () => {}, view = () => null, moving = () => false, before = () => {}, art, build = buildLook, ...more }) {
   const all = new Map(), once = new Set(), fallen = new Map();
   let clock = 0, count = 0;
   const onView = (b) => { const v = view(), pad = grid() * 3; return !v || (b.x < v.x + v.w + pad && b.x + b.w > v.x - pad && b.y < v.y + v.h + pad && b.y + b.h > v.y - pad); };
@@ -54,7 +55,8 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
   const take = (e, token) => { if (e.caught.has(token.id)) return; e.caught.set(token.id, token); if (e.look.touch === "fall") drop(token, e); else if (!e.quiet) react(e.look.touch, token, true); };
   const release = (e, id) => { const token = e.caught.get(id); if (!token) return; e.caught.delete(id); if (e.look?.touch === "fall") lift(id); else if (HOLDING.has(e.look?.touch)) react(e.look.touch, token, false); };
 
-  const stop = (e) => { for (const id of [...e.caught.keys()]) release(e, id); try { e.look?.destroy(); } catch { /* gone */ } e.look = null; e.is = "idle"; e.back = 0; e.came = null; };
+  const quiet = (e) => { if (e.hums) { e.hums = false; hush(e.id); } };
+  const stop = (e) => { quiet(e); for (const id of [...e.caught.keys()]) release(e, id); try { e.look?.destroy(); } catch { /* gone */ } e.look = null; e.is = "idle"; e.back = 0; e.came = null; };
   const fail = (e, error) => { stop(e); if (e.broken) return; e.broken = true; warn(error, e.id); };
   const make = (e) => {
     if (e.look) return e.look;
@@ -65,7 +67,7 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
   const start = (e, tokenId = null) => { if (e.look) stop(e); e.is = "coming"; e.quiet = false; e.came = { tokenId, by: clock + SEEN_WITHIN }; };
   const go = (e, at) => { e.is = "going"; e.began = at; e.struck = false; e.next = 0; };
   const settled = (e) => { stop(e); e.quiet = true; go(e, clock - LONG_AGO / e.spec.trap.speed); };
-  const putBack = (e) => { if (e.is === "going" && e.look) { e.is = "back"; e.backAt = clock; e.held = (clock - e.began) * e.spec.trap.speed; } else stop(e); };
+  const putBack = (e) => { quiet(e); if (e.is === "going" && e.look) { e.is = "back"; e.backAt = clock; e.held = (clock - e.began) * e.spec.trap.speed; } else stop(e); };
   const entry = (spec) => ({ id: spec.id, spec, is: "idle", n: spec.state?.n ?? 0, state: spec.state?.is ?? "armed", caught: new Map(), look: null, back: 0, seed: [...String(spec.id)].reduce((s, c) => (s * 31 + c.charCodeAt(0)) >>> 0, 7) % 9973 });
   const keyOf = (s) => JSON.stringify([s.trap, s.box, (s.areas ?? []).map((a) => [Array.from(a), a.holes ?? []]), s.from, grid()]);
 
@@ -78,9 +80,11 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
     }
     if (e.is === "going" && clock < e.began) return;
     const look = make(e), t = e.is === "back" ? e.held : (clock - e.began) * trap.speed;
-    if (e.is === "going" && !e.sounded) { e.sounded = true; if (!e.quiet) sound(trap, { x: box.x + box.w / 2, y: box.y + box.h / 2 }); }
+    const middle = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+    if (e.is === "going" && !e.single && keepsSounding(trap)) { e.sounded = true; if (!e.hums) { e.hums = true; hum(e.id, trap, middle); } }
+    else if (e.is === "going" && !e.sounded) { e.sounded = true; if (!e.quiet) sound(trap, middle); }
     e.back = e.is === "back" ? Math.min(1, (clock - e.backAt) / BACK) : 0;
-    const still = e.is === "going" && done(e, t), unseen = e.is === "going" && RESTLESS.has(trap.kind) && !onView(box);
+    const still = e.is === "going" && done(e, t), unseen = e.is === "going" && RESTLESS.has(trap.kind) && !onView(box) && !(trap.from && onView({ ...trap.from, w: 0, h: 0 }));
     if (!still && !unseen) { look.set(Math.max(t, 1e-4), e.back, clock); e.drawn = e.is === "back" ? -1 : t; }
     if (e.back >= 1) { stop(e); return; }
     if (e.is === "back") { if (look.touch !== "fall") for (const id of [...e.caught.keys()]) release(e, id); return; }

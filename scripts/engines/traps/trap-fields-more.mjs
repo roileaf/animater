@@ -1,14 +1,22 @@
 // More shader looks (trap-fields.mjs): water that rushes through, sand that gives way, and a shriek. vQ is in squares from the middle.
 import { COLOURS } from './trap-model.mjs';
-import { clamp } from './trap-paint.mjs';
+import { G, clamp } from './trap-paint.mjs';
 
 export const MORE_BODY = {
-  flood: `vec4 flood(){ vec2 p = vQ, f = uDir, s = vec2(-f.y, f.x); float a = dot(p, f), b = dot(p, s), L = abs(f.x) * uHalf.x + abs(f.y) * uHalf.y;
-  float run = clamp(uT / 0.95, 0.0, 1.0); float front = mix(-L - 0.5, L + 1.3, 1.0 - pow(1.0 - run, 1.6)) + (fbm(vec2(b * 1.5 + uSeed, uNow * 0.9)) - 0.5) * 1.1;
-  vec2 q = vec2(a * 1.15 - uNow * 1.9, b * 1.45); vec2 w = vec2(fbm(q * 0.9 + uSeed), fbm(q * 0.9 + 6.0)) - 0.5; float body = fbm(q + w * 2.2), up = fbm(q + w * 2.2 + vec2(-0.1, -0.1));
-  vec2 v = vec2(a * 1.5 - uNow * 2.7, b * 2.6) + w * 2.6; float cell = fbm(v), lace = 1.0 - abs(fbm(v * 1.35 + 3.0) * 2.0 - 1.0), fine = fbm(v * 3.1 - vec2(uNow * 1.2, 0.0));
-  float d = box(p, uHalf - 0.42) - 0.42, rough = fbm(p * 2.4 + vec2(uNow * 0.5, uSeed)); float wet = 1.0 - ss(front - 0.14, front + 0.02, a), edge = 1.0 - ss(-0.12, 0.05, d + (rough - 0.5) * 0.42); float lip = exp(-pow((a - front + 0.24) / 0.27, 2.0)), shore = ss(-0.34, -0.04, d + (rough - 0.5) * 0.42);
-  float foam = ss(0.8, 0.95, lace) * ss(0.36, 0.6, cell) * 0.9 + ss(0.56, 0.72, cell) * ss(0.36, 0.62, fine) * 0.8 + lip * ss(0.26, 0.5, fine) * 1.3 + shore * ss(0.36, 0.56, fine) * 0.8; foam = clamp(foam, 0.0, 1.0);
+  // uSrc: the circle it pours out of, and its radius. uFan: where along the way the region begins, how wide the stream is by then (half),
+  // how far the farthest corner is from the circle, and the seconds it takes to get there.
+  flood: `uniform vec3 uSrc; uniform vec4 uFan;
+vec4 flood(){ vec2 p = vQ, f = uDir, s = vec2(-f.y, f.x); float a = dot(p, f), b = dot(p, s), start = dot(uSrc.xy, f), way = max(uFan.x - start, 0.001);
+  float wide = mix(uSrc.z, uFan.y, ss(0.0, 1.0, (a - start) / way)), bb = b * uFan.y / wide, off = length(p - uSrc.xy);
+  float run = clamp(uT / uFan.w, 0.0, 1.0); float front = (uFan.z + 0.8) * (1.0 - pow(1.0 - run, 1.6)) + (fbm(vec2(bb * 1.5 + uSeed, uNow * 0.9)) - 0.5) * 1.1 * ss(0.0, 0.15, run);
+  vec2 q = vec2(a * 1.15 - uNow * 1.9, bb * 1.45); vec2 w = vec2(fbm(q * 0.9 + uSeed), fbm(q * 0.9 + 6.0)) - 0.5; float body = fbm(q + w * 2.2), up = fbm(q + w * 2.2 + vec2(-0.1, -0.1));
+  vec2 v = vec2(a * 1.5 - uNow * 2.7, bb * 2.6) + w * 2.6; float cell = fbm(v), lace = 1.0 - abs(fbm(v * 1.35 + 3.0) * 2.0 - 1.0), fine = fbm(v * 3.1 - vec2(uNow * 1.2, 0.0));
+  // The region, and the stream on its way there: a circle that widens, ending rounded a little inside.
+  float rough = (fbm(p * 2.4 + vec2(uNow * 0.5, uSeed)) - 0.5) * 0.42, end = uFan.x + uFan.y * 0.5, d = box(p, uHalf - 0.42) - 0.42;
+  float ds = a < start ? off - uSrc.z : a > end ? length(vec2((a - end) * 2.5, b)) - uFan.y : abs(b) - wide;
+  float land = (1.0 - ss(-0.12, 0.05, d + rough)) * (uCut > 0.5 ? texture2D(uShape, p / (2.0 * (uHalf + uPad)) + 0.5).r : 1.0), calm = rough * ss(0.0, 1.0, (off - uSrc.z * 0.5) / 1.2) * 0.85, stream = 1.0 - ss(-0.1, 0.05, ds + calm), edge = max(land, stream);
+  float wet = 1.0 - ss(front - 0.14, front + 0.02, off); float lip = exp(-pow((off - front + 0.24) / 0.27, 2.0)), shore = ss(-0.34, -0.04, min(d + rough, ds + calm)), gush = exp(-off * off / (uSrc.z * uSrc.z * 0.8)) * 0.5;
+  float foam = ss(0.8, 0.95, lace) * ss(0.36, 0.6, cell) * 0.9 + ss(0.56, 0.72, cell) * ss(0.36, 0.62, fine) * 0.8 + lip * ss(0.26, 0.5, fine) * 1.3 + shore * ss(0.36, 0.56, fine) * 0.8 + gush * ss(0.3, 0.6, fine); foam = clamp(foam, 0.0, 1.0);
   float lit = clamp(0.5 + (body - up) * 5.0, 0.0, 1.0); vec3 deep = mix(uA, vec3(0.27, 0.4, 0.42), 0.58); vec3 c = mix(deep * 0.44, deep * 1.08, lit); c += uB * pow(lit, 6.0) * 0.16; c = mix(c, mix(uB, vec3(0.95, 0.97, 0.95), 0.65), foam * 0.92);
   float al = wet * edge * mix(0.82, 0.96, foam) * clamp(uAmt, 0.0, 1.0); return vec4(c * al, al); }`,
   quicksand: `vec4 quicksand(){ vec2 p = vQ; float grown = ss(0.0, 1.5, uT) * clamp(uAmt, 0.0, 1.0); vec2 e = p / uHalf; float r = length(e) + (fbm(p * 1.1 + uSeed) - 0.5) * 0.3, k = r / max(grown, 0.02); vec2 dir = p / max(length(p), 0.001);
@@ -26,10 +34,20 @@ export const MORE_BODY = {
     float g = clamp(core + second + third + glow, 0.0, 1.0) * live; c = c * (1.0 - g) + mix(uA, uB, clamp(core + second * 0.8, 0.0, 1.0)) * g; al = al + (1.0 - al) * max(g, ink * live); }
   float on = uDir.x > 0.5 ? 1.0 : 1.0 - ss(0.8, 1.3, uT), eye = exp(-d * d * 10.0) * (0.55 + 0.45 * sin(uNow * 47.0)) * on; c = c * (1.0 - eye * 0.5) + mix(uA, uB, 0.7) * eye * 0.55; al = max(al, eye * 0.55); return vec4(c, al) * uAmt; }`,
 };
+// How a flood gets from its circle to the region, in squares from the region's middle and in seconds.
+function floodWay({ r, from, inside, cfg }) {
+  const mx = r.x + r.w / 2, my = r.y + r.h / 2, x = (from.x - mx) / G, y = (from.y - my) / G, off = Math.hypot(x, y), dir = off > 0.01 ? [(0 - x) / off, (0 - y) / off] : [0, 1], hx = r.w / 2 / G, hy = r.h / 2 / G, mouth = cfg.mouth / 2;
+  // Where the region begins on the way to its middle (the middle itself may lie outside an odd shape: then the box round it).
+  let go = 0; const steps = Math.ceil(off * 20); while (go < steps && !inside(mx + x * G * (1 - go / steps), my + y * G * (1 - go / steps))) go++;
+  const box = Math.min(off, hx / Math.max(Math.abs(dir[0]), 1e-6), hy / Math.max(Math.abs(dir[1]), 1e-6)), begins = go < steps ? -off * (1 - go / steps) : -box;
+  // It spreads as it runs, to most of the region's breadth at the most.
+  const half = Math.abs(dir[1]) * hx + Math.abs(dir[0]) * hy, wide = Math.max(Math.min(mouth, half), Math.min(half * 0.8, mouth + (off + begins) * 0.6)), far = Math.hypot(Math.abs(x) + hx, Math.abs(y) + hy), takes = clamp(far * 0.24, 0.95, 2.4);
+  return { x, y, r: mouth, dir, begins, wide, far, takes, hit: takes * (1 - (1 - Math.min(1, off / (far + 0.8))) ** (1 / 1.6)) };
+}
 /** Their looks, made with the shader file's own overRegion. */
 export const moreFields = (overRegion) => ({
-  flood(c) { const { r, from, layers, cfg } = c, dx = r.x + r.w / 2 - from.x, dy = r.y + r.h / 2 - from.y, l = Math.hypot(dx, dy) || 1, mesh = overRegion(c, 'flood', COLOURS[cfg.colour], 0.5), stays = cfg.when === 'always' || cfg.after === 'stays', lasts = 4.5; mesh.shader.uniforms.uDir = [dx / l, dy / l]; layers.low.addChild(mesh);
-    return { hit: 0.45, touch: 'jolt', again: cfg.when === 'always' ? 1.6 : 0, lasts: stays ? Infinity : lasts, set(t, back, now) { mesh.visible = t > 0 && back < 1 && c.ready(mesh.shader.program); const s = mesh.shader.uniforms; s.uT = t; s.uNow = now * [0.7, 1, 1.35][cfg.amount - 1]; s.uAmt = (1 - back) * (stays ? 1 : 1 - clamp((t - lasts) / 1.4)); } }; },
+  flood(c) { const { layers, cfg } = c, way = floodWay(c), mesh = overRegion(c, 'flood', COLOURS[cfg.colour], 0.5, { x: way.x, y: way.y, r: way.r + 0.6 }), stays = cfg.when === 'always' || cfg.after === 'stays', lasts = 4.5; Object.assign(mesh.shader.uniforms, { uDir: way.dir, uSrc: [way.x, way.y, way.r], uFan: [way.begins, way.wide, way.far, way.takes] }); layers.low.addChild(mesh);
+    return { hit: way.hit, touch: 'jolt', again: cfg.when === 'always' ? 1.6 : 0, lasts: stays ? Infinity : lasts, set(t, back, now) { mesh.visible = t > 0 && back < 1 && c.ready(mesh.shader.program); const s = mesh.shader.uniforms; s.uT = t; s.uNow = now * [0.7, 1, 1.35][cfg.amount - 1]; s.uAmt = (1 - back) * (stays ? 1 : 1 - clamp((t - lasts) / 1.4)); } }; },
   quicksand(c) { const { layers, cfg } = c, mesh = overRegion(c, 'quicksand', COLOURS[cfg.colour], 0.2); layers.low.addChild(mesh);
     return { hit: 0.5, touch: 'fall', deep: 0.8, dark: [0xc8, 0xb4, 0x96], takes: 1.6, set(t, back, now) { mesh.visible = t > 0 && back < 1 && c.ready(mesh.shader.program); const s = mesh.shader.uniforms; s.uT = t; s.uNow = now; s.uAmt = 1 - back; } }; },
   shriek(c) { const { layers, cfg } = c, stays = cfg.when === 'always' || (cfg.after === 'stays' && !c.single), mesh = overRegion({ ...c, boxed: true }, 'shriek', COLOURS[cfg.colour], 1.2), lasts = 2; mesh.shader.uniforms.uDir = [stays ? 1 : 0, 0]; layers.glow.addChild(mesh);

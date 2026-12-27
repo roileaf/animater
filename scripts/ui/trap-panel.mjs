@@ -7,7 +7,7 @@ import { choice } from "./region-steps-ui.mjs";
 
 const COLOUR_NAMES = { green: "Green", violet: "Violet", blue: "Blue", cyan: "Cyan", red: "Red", gold: "Gold", orange: "Orange", white: "White" };
 // Kept from one look to the next: when it goes off, and what the GM chose to go with it.
-const KEPT = ["when", "by", "wait", "after", "rest", "speed", "volume", "recipe", "shake"];
+const KEPT = ["when", "by", "wait", "after", "empty", "rest", "speed", "volume", "recipe", "shake"];
 const fileName = (path) => decodeURIComponent(String(path ?? "").split("/").pop());
 const PLAIN_PICTURE = /\.(webp|png|jpe?g|gif|avif|svg)(\?|$)/i;
 
@@ -55,6 +55,7 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
     if (!always) {
       goes.push(row("Afterwards", seg([["stays", "Stays"], ["reset", "Resets"], ["once", "Once only"]], trap.after, (after) => set({ after }), "Afterwards"), "Stays: it keeps going (flames burn, the blade swings) until you reset it."));
       goes.splice(-1, 0, range("Waits first", { min: 0, max: 3 }, trap.wait, (v) => (v ? `${v} s` : "none"), (wait) => set({ wait }), 0.5));
+      if (trap.after === "stays") goes.push(toggle("Keeps going when empty", trap.empty, (empty) => set({ empty }), "Off: it stops soon after the last creature leaves, and goes off again when someone steps on it."));
       if (trap.after === "reset") goes.push(range("Resets after", { min: 1, max: 20 }, trap.rest, (v) => `${v} s`, (rest) => set({ rest }), 1));
     }
   }
@@ -73,7 +74,7 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
     custom.push(row("Colour", box));
   }
   if (uses.includes("amount")) { const name = energy ? "Strength" : "How many"; custom.push(row(name, seg(energy ? [[1, "Light"], [2, "Medium"], [3, "Heavy"]] : [[1, "Few"], [2, "Some"], [3, "Many"]], trap.amount, (amount) => set({ amount }), name))); }
-  if (uses.includes("from") && !onSheet) custom.push(row("Comes from", element("span", "", "Drag the ring on the map")));
+  if (uses.includes("from") && !onSheet) custom.push(row("Comes from", element("span", "", "Drag the ring on the map")), range("Circle size", { min: 0.4, max: 6 }, trap.mouth, (v) => `${v} squares`, (mouth) => set({ mouth: Math.round(mouth * 10) / 10 }), 0.2));
   custom.push(range("Speed", { min: 0.5, max: 2 }, trap.speed, (v) => `${Math.round(v * 100)}%`, (speed) => set({ speed }), 0.1));
   const askSound = () => pickFile("audio", trap.soundFile, (soundFile) => set({ sound: "file", soundFile }));
   custom.push(row("Sound", choice([["own", "Its own"], ["file", "Choose a file…"], ["none", "None"]], trap.sound, "Sound", (sound) => { if (sound === "file" && !trap.soundFile) askSound(); else set({ sound }); })));

@@ -45,13 +45,13 @@ export const COLOURS = Object.freeze({
 });
 
 const FRESH = Object.freeze({
-  metal: "steel", colour: "blue", energy: "fire", bottom: "spikes", amount: 2, speed: 1, when: "step", by: "any", wait: 0, after: "stays",
-  rest: 3, from: null, sound: "own", soundFile: "", volume: 70, shake: true, recipe: "", art: "", enter: "grows", form: "",
+  metal: "steel", colour: "blue", energy: "fire", bottom: "spikes", amount: 2, speed: 1, when: "step", by: "any", wait: 0, after: "stays", empty: true,
+  rest: 3, from: null, sound: "own", soundFile: "", volume: 70, shake: true, recipe: "", art: "", enter: "grows", form: "", mouth: 0.4,
 });
 const STARTS = Object.freeze({
   net: { metal: "wood" }, jet: { colour: "orange" }, rune: { colour: "orange", energy: "fire" }, gas: { colour: "green" },
   arcs: { colour: "blue", metal: "dark" }, haunt: { colour: "cyan" }, pit: { metal: "dark" },
-  hammer: { metal: "dark", form: "hammer" }, jaws: { metal: "rust", form: "iron" }, swarm: { form: "things" }, flood: { colour: "blue" }, quicksand: { colour: "gold" }, shriek: { colour: "white" }, time: { colour: "cyan" },
+  hammer: { metal: "dark", form: "hammer" }, jaws: { metal: "rust", form: "iron" }, swarm: { form: "things" }, flood: { colour: "blue", mouth: 1 }, quicksand: { colour: "gold" }, shriek: { colour: "white" }, time: { colour: "cyan" },
 });
 export const trapDefaults = (kind) => ({ kind, ...FRESH, ...(STARTS[kind] ?? {}) });
 
@@ -61,10 +61,10 @@ const text = (v, d) => (typeof v === "string" ? v.slice(0, 500) : d);
 const CHECKS = {
   metal: oneOf(...Object.keys(METALS)), colour: oneOf(...Object.keys(COLOURS)), energy: oneOf(...BLAST_TYPES.map((t) => t.id)),
   bottom: oneOf("bare", "spikes", "water"), amount: oneOf(1, 2, 3), speed: between(0.5, 2), when: oneOf("step", "say", "always"),
-  by: oneOf("any", "pc"), wait: between(0, 3), after: oneOf("stays", "reset", "once"), rest: between(1, 20),
+  by: oneOf("any", "pc"), wait: between(0, 3), after: oneOf("stays", "reset", "once"), empty: oneOf(true, false), rest: between(1, 20),
   from: (v) => (Number.isFinite(v?.x) && Number.isFinite(v?.y) ? { x: v.x, y: v.y } : null),
   sound: oneOf("own", "file", "none"), soundFile: text, volume: between(0, 100), shake: oneOf(true, false), recipe: text, art: text,
-  enter: oneOf("now", "grows", "drops", "slides"),
+  enter: oneOf("now", "grows", "drops", "slides"), mouth: between(0.4, 6),
 };
 /** A saved trap made whole: every setting there and within bounds. Null where there is none, or its look is unknown. */
 export function cleanTrap(raw) {

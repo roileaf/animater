@@ -58,3 +58,7 @@ test("a blade that stays keeps swinging; one that resets comes to rest", () => {
   const widest = (after) => { const { look, layers } = build("blade", {}, { after }), blade = layers.high.children[0].children[0].children.at(-1); let far = 0; for (let t = 40; t < 42; t += 0.05) { look.set(t, 0, t); far = Math.max(far, Math.abs(blade.position.y)); } return far; };
   assert.ok(widest("stays") > 100); assert.ok(widest("reset") < 1);
 });
+test("darts leave from across the whole circle", () => {
+  const span = (mouth) => { const { look, layers } = build("darts", { from: { x: 1200, y: 1500 } }, { mouth, amount: 3 }); look.set(0.001, 0, 0); const xs = layers.low.children[0].children.filter((q) => Math.abs(q.position.y - 1500) < 1e-6).map((q) => q.position.x); return Math.max(...xs) - Math.min(...xs); };
+  assert.ok(Math.abs(span(0.4) - 40) < 1e-6); assert.ok(Math.abs(span(2) - 200) < 1e-6);
+});
