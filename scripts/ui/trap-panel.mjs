@@ -1,7 +1,7 @@
 // The panel's controls for a trap or hazard: which look, when it goes off, and the look's own settings. A region's panel and a hazard
 // sheet's window both show these (region-panel-sections.mjs, hazard-window.mjs).
 import { BLAST_TYPES } from "../engines/motion/energy-blast.mjs";
-import { TRAP_KINDS, FORMS, METALS, COLOURS, trapKind, trapDefaults, cleanTrap } from "../engines/traps/trap-model.mjs";
+import { TRAP_KINDS, FORMS, METALS, COLOURS, LIQUIDS, trapKind, makesWalls, metalFree, liquidRuns, trapDefaults, cleanTrap } from "../engines/traps/trap-model.mjs";
 import { element, button, icon, tip, row, seg, toggle, range } from "./region-panel-sections.mjs";
 import { choice } from "./region-steps-ui.mjs";
 
@@ -28,7 +28,7 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
   const picks = [], own = mine.map((m) => cleanTrap(m.trap)), ownNow = trap ? own.findIndex((m) => same(m, trap)) : -1;
   for (const group of ["Traps", "Hazards"]) {
     const grid = element("div", "an-trap-looks");
-    for (const k of TRAP_KINDS.filter((q) => q.group === group)) {
+    for (const k of TRAP_KINDS.filter((q) => q.group === group && !(onSheet && makesWalls(q.id)))) {
       const start = trapDefaults(k.id), picture = k.id === "own" ? (trap?.kind === "own" && PLAIN_PICTURE.test(trap.art) ? trap.art : null) : thumb(start);
       grid.append(tile(k.name, picture, trap?.kind === k.id && ownNow < 0, () => { if (trap?.kind !== k.id || ownNow >= 0) save({ ...start, ...(trap ? Object.fromEntries(KEPT.map((key) => [key, trap[key]])) : {}) }); }, "data-trap", k.id));
     }
@@ -49,32 +49,40 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
 
   const goes = [];
   if (!onSheet) {
-    const always = trap.when === "always";
-    goes.push(row("When", seg([["step", "Stepped on"], ["say", "I say"], ["always", "Always"]], trap.when, (when) => set({ when }), "When")));
+    const always = trap.when === "always", real = makesWalls(trap.kind);
+    goes.push(row("When", seg([["step", "Stepped on"], ["say", "I say"], ...(real ? [] : [["always", "Always"]])], trap.when, (when) => set({ when }), "When"), trap.kind === "cage" ? "Whoever sets off a cage stops there. A big creature does once its middle is inside." : ""));
     if (trap.when === "step") goes.push(row("By", seg([["any", "Anyone"], ["pc", "Player characters"]], trap.by, (by) => set({ by }), "By"), "Player characters: any creature a player owns. Hidden creatures, and those flying, never set one off."));
     if (!always) {
-      goes.push(row("Afterwards", seg([["stays", "Stays"], ["reset", "Resets"], ["once", "Once only"]], trap.after, (after) => set({ after }), "Afterwards"), "Stays: it keeps going (flames burn, the blade swings) until you reset it."));
+      goes.push(row("Afterwards", seg([["stays", "Stays"], ["reset", "Resets"], ["once", "Once only"]], trap.after, (after) => set({ after }), "Afterwards"), real ? "Its walls are real ones on the map, and stand until it is reset." : "Stays: it keeps going (flames burn, the blade swings) until you reset it."));
       goes.splice(-1, 0, range("Waits first", { min: 0, max: 3 }, trap.wait, (v) => (v ? `${v} s` : "none"), (wait) => set({ wait }), 0.5));
-      if (trap.after === "stays") goes.push(toggle("Keeps going when empty", trap.empty, (empty) => set({ empty }), "Off: it stops soon after the last creature leaves, and goes off again when someone steps on it."));
+      if (trap.after === "stays" && !real) goes.push(toggle("Keeps going when empty", trap.empty, (empty) => set({ empty }), "Off: it stops soon after the last creature leaves, and goes off again when someone steps on it."));
       if (trap.after === "reset") goes.push(range("Resets after", { min: 1, max: 20 }, trap.rest, (v) => `${v} s`, (rest) => set({ rest }), 1));
       goes.push(toggle("Pause game when triggered", trap.pause, (pause) => set({ pause }), "The game pauses for everyone the moment it goes off, and whoever set it off stops on that square. You unpause it."));
     }
   }
 
-  const uses = trapKind(trap.kind).uses, custom = [], energy = ["gas", "haunt", "jet", "arcs", "flood", "shriek"].includes(trap.kind);
+  const uses = trapKind(trap.kind).uses, custom = [], energy = ["gas", "haunt", "jet", "arcs", "flood", "shriek", "splash"].includes(trap.kind);
   const file = (label, now, type, take) => { const b = button("", "an-trap-act", () => pickFile(type, now, take)); b.append(icon("fa-folder-open"), element("span", "", now ? fileName(now) : label)); return b; };
   if (uses.includes("art")) custom.push(row("Picture", file("Picture or video…", trap.art, "imagevideo", (art) => set({ art }))));
   if (uses.includes("enter")) custom.push(row("Appears", seg([["now", "At once"], ["grows", "Grows"], ["drops", "Drops"], ["slides", "Slides"]], trap.enter, (enter) => set({ enter }), "Appears")));
   if (uses.includes("form")) custom.push(row("Shape", seg(FORMS[trap.kind], trap.form, (form) => set({ form }), "Shape")));
-  if (uses.includes("metal") && trap.form !== "plant") custom.push(row("Made of", choice(Object.entries(METALS).map(([id, m]) => [id, m.name]), trap.metal, "Made of", (metal) => set({ metal }))));
-  if (uses.includes("bottom")) custom.push(row("At the bottom", seg([["bare", "Bare"], ["spikes", "Spikes"], ["water", "Water"]], trap.bottom, (bottom) => set({ bottom }), "At the bottom")));
+  if (uses.includes("metal") && !metalFree(trap)) custom.push(row("Made of", choice(Object.entries(METALS).map(([id, m]) => [id, m.name]), trap.metal, "Made of", (metal) => set({ metal }))));
+  if (uses.includes("bottom")) custom.push(row("At the bottom", seg([["bare", "Bare"], ["spikes", "Spikes"], ["water", "Water"], ["snakes", "Snakes"]], trap.bottom, (bottom) => set({ bottom }), "At the bottom")));
   if (uses.includes("energy")) custom.push(row("Bursts into", choice(BLAST_TYPES.map((t) => [t.id, t.name]), trap.energy, "Bursts into", (e) => set({ energy: e }))));
   if (uses.includes("colour")) {
     const box = element("div", "an-trap-colours"); box.setAttribute("role", "group"); box.setAttribute("aria-label", "Colour");
     for (const [id, [body]] of Object.entries(COLOURS)) { const b = button("", trap.colour === id ? "an-rp-on" : "", () => set({ colour: id })); b.style.background = body; b.setAttribute("aria-label", COLOUR_NAMES[id]); b.setAttribute("aria-pressed", String(trap.colour === id)); box.append(tip(b, COLOUR_NAMES[id])); }
     custom.push(row("Colour", box));
   }
-  if (uses.includes("amount")) { const name = energy ? "Strength" : "How many"; custom.push(row(name, seg(energy ? [[1, "Light"], [2, "Medium"], [3, "Heavy"]] : [[1, "Few"], [2, "Some"], [3, "Many"]], trap.amount, (amount) => set({ amount }), name))); }
+  if (uses.includes("liquid")) {
+    const box = element("div", "an-trap-colours"); box.setAttribute("role", "group"); box.setAttribute("aria-label", "Liquid"); const pour = (liquid) => set({ liquid, thick: liquidRuns(liquid) ?? trap.thick });
+    for (const [name, colour] of LIQUIDS) { const b = button("", trap.liquid === colour ? "an-rp-on" : "", () => pour(colour)); b.style.background = colour; b.setAttribute("aria-label", name); b.setAttribute("aria-pressed", String(trap.liquid === colour)); box.append(tip(b, name)); }
+    const any = element("input", liquidRuns(trap.liquid) === null ? "an-rp-on" : ""); any.type = "color"; any.value = trap.liquid; any.setAttribute("aria-label", "Any other colour"); any.addEventListener("change", () => pour(any.value)); box.append(tip(any, "Any other colour"));
+    custom.push(row("Liquid", box), row("It is", seg([[true, "Thick"], [false, "Thin"]], trap.thick, (thick) => set({ thick }), "It is"), "The floor is seen through a thin one."));
+  }
+  if (uses.includes("amount") && trap.form !== "boulder") { const name = energy ? "Strength" : "How many"; custom.push(row(name, seg(energy ? [[1, "Light"], [2, "Medium"], [3, "Heavy"]] : [[1, "Few"], [2, "Some"], [3, "Many"]], trap.amount, (amount) => set({ amount }), name))); }
+  if (uses.includes("leaves")) custom.push(row("Then they", seg([[true, "Slither off"], [false, "Stay"]], trap.leaves, (leaves) => set({ leaves }), "Then they")));
+  if (uses.includes("ends")) custom.push(row("Falls along", element("span", "", "Drag its two ends on the map"), "Hold Shift to put an end off the grid."));
   if (uses.includes("from") && !onSheet) custom.push(row("Comes from", element("span", "", "Drag the ring on the map")), range("Circle size", { min: 0.4, max: 6 }, trap.mouth, (v) => `${v} squares`, (mouth) => set({ mouth: Math.round(mouth * 10) / 10 }), 0.2));
   custom.push(range("Speed", { min: 0.5, max: 2 }, trap.speed, (v) => `${Math.round(v * 100)}%`, (speed) => set({ speed }), 0.1));
   const askSound = () => pickFile("audio", trap.soundFile, (soundFile) => set({ sound: "file", soundFile }));

@@ -1,6 +1,6 @@
 // What a hazard's strikes and actions look like (shell/hazard-play.mjs): one line for each, with the look it gets by itself, any other,
 // one of the GM's own traps or none, and that look's own settings under it. Saved on the item.
-import { TRAP_KINDS, cleanTrap, trapDefaults, trapKind, trapUpdate } from "../engines/traps/trap-model.mjs";
+import { TRAP_KINDS, makesWalls, cleanTrap, trapDefaults, trapKind, trapUpdate } from "../engines/traps/trap-model.mjs";
 import { element, button, icon, tip } from "./region-panel-sections.mjs";
 import { choice } from "./region-steps-ui.mjs";
 import { trapSections } from "./trap-panel.mjs";
@@ -16,13 +16,13 @@ export const savedLook = (was, look) => (look.kind === "none" ? { kind: "none" }
  * `controls` what trapSections takes (thumb, mine, saveMine, dropMine, pickFile, recipes).
  */
 export function hazardRows({ actor, lookOf, autoOf, opened, toggle, save, play, controls = {} }) {
-  const mine = (controls.mine ?? []).filter((m) => cleanTrap(m.trap));
+  const mine = (controls.mine ?? []).filter((m) => cleanTrap(m.trap) && !makesWalls(m.trap.kind));
   return hazardItems(actor).map((item) => {
     const { trap, own } = lookOf(item), auto = autoOf(item), box = element("div", "an-hazard-item"), line = element("div", "an-hazard-line"), open = opened.has(item.id) && !!trap;
     const same = own && trap ? mine.findIndex((m) => JSON.stringify({ ...cleanTrap(m.trap), when: "step", from: null }) === JSON.stringify(trap)) : -1;
     const picture = element("span", "an-hazard-picture"), src = trap && controls.thumb?.(trap); if (src) { const img = element("img"); img.src = src; img.alt = ""; picture.append(img); } else picture.append(icon(trap ? "fa-image" : "fa-ban"));
     const name = element("span", "an-hazard-name"); name.append(element("b", "", item.name), element("span", "", item.type === "melee" ? "Strike" : "Action"));
-    const looks = choice([["auto", `${auto ? trapKind(auto.kind).name : "None"} (auto)`], ["none", "None"], ...TRAP_KINDS.map((k) => [k.id, k.name, k.group]), ...mine.map((m, i) => [`mine:${i}`, m.name, "Mine"])],
+    const looks = choice([["auto", `${auto ? trapKind(auto.kind).name : "None"} (auto)`], ["none", "None"], ...TRAP_KINDS.filter((k) => !makesWalls(k.id)).map((k) => [k.id, k.name, k.group]), ...mine.map((m, i) => [`mine:${i}`, m.name, "Mine"])],
       !own ? "auto" : !trap ? "none" : same >= 0 ? `mine:${same}` : trap.kind, `Look of ${item.name}`,
       (v) => save(item, v === "auto" ? null : v === "none" ? { kind: "none" } : v.startsWith("mine:") ? cleanTrap(mine[Number(v.slice(5))].trap) : trapDefaults(v)));
     const act = (glyph, label, words, on, run) => { const b = button("", on === "open" ? "an-hazard-act an-rp-on" : "an-hazard-act", () => { if (on) run(); }); b.disabled = !on; b.append(icon(glyph)); tip(b, words); b.setAttribute("aria-label", label); return b; };

@@ -4173,7 +4173,8 @@ body.an-scrubbing, body.an-scrubbing * { cursor: ew-resize !important; user-sele
 .an-region-panel .an-trap-drop:hover { color: #e0705f; }
 .an-region-panel .an-trap-colours { display: flex; flex-wrap: wrap; gap: 6px; }
 .an-region-panel .an-trap-colours button { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 2px solid #15161a; box-shadow: 0 0 0 1px var(--rp-line); }
-.an-region-panel .an-trap-colours button.an-rp-on { box-shadow: 0 0 0 2px var(--rp-gold); }
+.an-region-panel .an-trap-colours input { flex: none; width: 34px; height: 20px; padding: 0; border: 2px solid #15161a; border-radius: 10px; box-shadow: 0 0 0 1px var(--rp-line); background: none; cursor: pointer; }
+.an-region-panel .an-trap-colours button.an-rp-on, .an-region-panel .an-trap-colours input.an-rp-on { box-shadow: 0 0 0 2px var(--rp-gold); }
 .an-region-panel .an-trap-act { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-width: 0; padding: 6px 8px; background: var(--rp-soft); border: 1px solid var(--rp-line); border-radius: 6px; }
 .an-region-panel .an-trap-act span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .an-region-panel .an-rp-body > .an-trap-act { margin-top: 8px; }

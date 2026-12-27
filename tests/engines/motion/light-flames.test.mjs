@@ -185,3 +185,29 @@ test('the light config and the Flames dialog offer the slider; the render list n
   assert.match(main, /flame: fire \? flameScaleOf\(own\.flameSize\) : 1,/, 'sparks and moths are told the flame size');
   assert.match(main, /fireSize\(d, grid\) \* flameScaleOf\(own\.flameSize\)/, 'and the smoke');
 });
+
+test('a roof a Define Surface region opens is open there, with nobody selected too', () => {
+  const at = { x: 5, y: 5 }, roof = { alpha: 1, elevation: 10, state: { surface: 1 } };
+  const open = { elevation: 10, surface: () => true }, elsewhere = { elevation: 10, surface: () => false };
+  assert.equal(tileDrawnAt(roof, [open], at), 0);
+  assert.equal(tileDrawnAt(roof, [elsewhere], at), 1, 'another room is opened, not this one');
+  assert.equal(tileDrawnAt({ ...roof, state: { fade: 0 } }, [open], at), 1, 'a roof not told to open with surfaces');
+  assert.equal(tileDrawnAt({ ...roof, elevation: 5 }, [open], at), 1, 'a tile under the surface');
+  assert.equal(tileDrawnAt({ ...roof, sameHeight: false }, [open], at), 1, "a level's own picture opens only for a surface below it");
+  assert.equal(tileDrawnAt({ ...roof, sameHeight: false, elevation: 20 }, [open], at), 0);
+});
+
+test('the flame and the chimney ask the same question of a roof', () => {
+  const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
+  assert.match(main, /occludedSurfaces/);
+  assert.equal(main.split('tileDrawnAt({').length - 1, 1, 'worked out in one place');
+  assert.match(main, /reduce\(\(m, r\) => Math\.max\(m, meshDrawnAt\(r\.mesh, point\)\), 0\)/);
+});
+
+test("a coloured light's embers, ground glow and sparks take its colour", () => {
+  const src = readFileSync(new URL('../../../scripts/engines/motion/light-flames.mjs', import.meta.url), 'utf8');
+  const frag = src.slice(src.indexOf('const TOP_FRAG'), src.indexOf('const TOP_VERT'));
+  assert.match(frag, /inTint\(vec3\(1\.0, 0\.5, 0\.15\)\) \* glow/);
+  assert.match(frag, /inTint\(vec3\(0\.9, 0\.25, 0\.05\)\) \* coal/);
+  assert.match(frag, /inTint\(mix\(vec3\(1\.0, 0\.85, 0\.45\), vec3\(1\.0, 0\.35, 0\.08\), life\)\) \* sk/);
+});

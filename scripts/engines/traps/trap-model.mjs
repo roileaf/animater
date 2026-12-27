@@ -7,13 +7,18 @@ export const TRAP_KINDS = Object.freeze([
   ["spikes", "Spikes", "Traps", ["metal", "amount"]],
   ["darts", "Darts", "Traps", ["metal", "amount", "from"]],
   ["blade", "Swinging blade", "Traps", ["metal", "amount"]],
-  ["rocks", "Falling rocks", "Traps", ["amount"]],
+  ["rocks", "Falling rocks", "Traps", ["form", "amount"]],
   ["pit", "Pit", "Traps", ["metal", "bottom"]],
   ["net", "Net", "Traps", ["metal", "amount"]],
   ["jet", "Flame jet", "Traps", ["colour", "amount", "from"]],
   ["rune", "Rune", "Traps", ["colour", "energy"]],
   ["hammer", "Hammer", "Traps", ["form", "metal"]],
   ["jaws", "Snapping jaws", "Traps", ["form", "metal"]],
+  ["cage", "Cage", "Traps", ["metal"]],
+  ["divider", "Dividing wall", "Traps", ["form", "metal", "ends"]],
+  ["snakes", "Falling snakes", "Traps", ["amount", "leaves"]],
+  ["splash", "Splash", "Traps", ["liquid", "amount"]],
+  ["plate", "Pressure plate", "Traps", ["form", "metal"]],
   ["gas", "Gas", "Hazards", ["colour", "amount"]],
   ["arcs", "Live floor", "Hazards", ["colour", "metal", "amount"]],
   ["haunt", "Haunt", "Hazards", ["colour", "amount"]],
@@ -25,11 +30,21 @@ export const TRAP_KINDS = Object.freeze([
   ["own", "My own", "Hazards", ["art", "enter"]],
 ].map(([id, name, group, uses]) => Object.freeze({ id, name, group, uses: Object.freeze(uses) })));
 export const trapKind = (id) => TRAP_KINDS.find((k) => k.id === id) ?? null;
+/** Whether a look puts real walls on the map while it is sprung (trap-walls.mjs). */
+export const makesWalls = (kind) => kind === "cage" || kind === "divider";
 
 // The shapes a look comes in, its own first.
 export const FORMS = Object.freeze({
   hammer: Object.freeze([["hammer", "Hammer"], ["fist", "Iron fist"]]), jaws: Object.freeze([["iron", "Iron trap"], ["plant", "Plant"]]), swarm: Object.freeze([["things", "Flying things"], ["insects", "Insects"]]),
+  rocks: Object.freeze([["many", "Many rocks"], ["boulder", "Huge boulder"]]), divider: Object.freeze([["stone", "Stone"], ["portcullis", "Portcullis"]]), plate: Object.freeze([["stone", "Stone"], ["metal", "Metal"]]),
 });
+const NO_METAL = new Set(["jaws plant", "divider stone", "plate stone"]);
+/** Whether a look, in the shape it is in, is made of no metal: there is nothing for "Made of" to change. */
+export const metalFree = (trap) => NO_METAL.has(`${trap.kind} ${trap.form}`);
+// What a splash may be of: [its name, its colour, whether it is too thick to see the floor through].
+export const LIQUIDS = Object.freeze([["Water", "#4f8fb8", false], ["Blood", "#8e1414", true], ["Poison", "#5f9a1e", true], ["Acid", "#c3d22b", false], ["Oil", "#1d1814", true], ["Mud", "#65482c", true], ["Ink", "#1c2150", true], ["Wine", "#651a3c", false]].map(Object.freeze));
+/** Whether the liquid of this colour is thick; null for a colour of the GM's own. */
+export const liquidRuns = (colour) => LIQUIDS.find((q) => q[1] === colour)?.[2] ?? null;
 export const METALS = Object.freeze({
   steel: { name: "Steel", dark: "#3a4048", mid: "#7f8993", light: "#c9d2d8", edge: "#20242a" },
   rust: { name: "Rusty", dark: "#43291c", mid: "#84553a", light: "#bd8b62", edge: "#25150d" },
@@ -46,31 +61,37 @@ export const COLOURS = Object.freeze({
 
 const FRESH = Object.freeze({
   metal: "steel", colour: "blue", energy: "fire", bottom: "spikes", amount: 2, speed: 1, when: "step", by: "any", wait: 0, after: "stays", empty: true, pause: false,
-  rest: 3, from: null, sound: "own", soundFile: "", volume: 70, shake: true, recipe: "", art: "", enter: "grows", form: "", mouth: 0.4,
+  rest: 3, from: null, sound: "own", soundFile: "", volume: 70, shake: true, recipe: "", art: "", enter: "grows", form: "", mouth: 0.4, ends: null, liquid: "#8e1414", thick: true, leaves: true,
 });
 const STARTS = Object.freeze({
   net: { metal: "wood" }, jet: { colour: "orange" }, rune: { colour: "orange", energy: "fire" }, gas: { colour: "green" },
   arcs: { colour: "blue", metal: "dark" }, haunt: { colour: "cyan" }, pit: { metal: "dark" },
   hammer: { metal: "dark", form: "hammer" }, jaws: { metal: "rust", form: "iron" }, swarm: { form: "things" }, flood: { colour: "blue", mouth: 1 }, quicksand: { colour: "gold" }, shriek: { colour: "white" }, time: { colour: "cyan" },
+  rocks: { form: "many" }, divider: { form: "stone", metal: "dark" }, plate: { form: "stone" }, cage: { metal: "dark" },
 });
 export const trapDefaults = (kind) => ({ kind, ...FRESH, ...(STARTS[kind] ?? {}) });
 
 const oneOf = (...list) => (v, d) => (list.includes(v) ? v : d);
 const between = (a, b) => (v, d) => (typeof v === "number" && Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d);
+const point = (p) => (Number.isFinite(p?.x) && Number.isFinite(p?.y) ? { x: p.x, y: p.y } : null);
 const text = (v, d) => (typeof v === "string" ? v.slice(0, 500) : d);
 const CHECKS = {
   metal: oneOf(...Object.keys(METALS)), colour: oneOf(...Object.keys(COLOURS)), energy: oneOf(...BLAST_TYPES.map((t) => t.id)),
-  bottom: oneOf("bare", "spikes", "water"), amount: oneOf(1, 2, 3), speed: between(0.5, 2), when: oneOf("step", "say", "always"),
+  bottom: oneOf("bare", "spikes", "water", "snakes"), amount: oneOf(1, 2, 3), speed: between(0.5, 2), when: oneOf("step", "say", "always"),
   by: oneOf("any", "pc"), wait: between(0, 3), after: oneOf("stays", "reset", "once"), empty: oneOf(true, false), pause: oneOf(true, false), rest: between(1, 20),
-  from: (v) => (Number.isFinite(v?.x) && Number.isFinite(v?.y) ? { x: v.x, y: v.y } : null),
+  from: point, ends: (v) => (Array.isArray(v) && v.length === 2 && v.every(point) ? v.map(point) : null),
   sound: oneOf("own", "file", "none"), soundFile: text, volume: between(0, 100), shake: oneOf(true, false), recipe: text, art: text,
   enter: oneOf("now", "grows", "drops", "slides"), mouth: between(0.4, 6),
+  liquid: (v, d) => (/^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : d), thick: oneOf(true, false), leaves: oneOf(true, false),
 };
 /** A saved trap made whole: every setting there and within bounds. Null where there is none, or its look is unknown. */
 export function cleanTrap(raw) {
   if (!raw || typeof raw !== "object" || !trapKind(raw.kind)) return null;
   const base = trapDefaults(raw.kind), forms = (FORMS[raw.kind] ?? []).map(([id]) => id);
-  return { kind: raw.kind, ...Object.fromEntries(Object.entries(CHECKS).map(([key, check]) => [key, check(raw[key], base[key])])), form: forms.includes(raw.form) ? raw.form : base.form };
+  const trap = { kind: raw.kind, ...Object.fromEntries(Object.entries(CHECKS).map(([key, check]) => [key, check(raw[key], base[key])])), form: forms.includes(raw.form) ? raw.form : base.form };
+  // (Real walls stand until the GM takes them away.)
+  if (makesWalls(trap.kind)) { if (trap.when === "always") trap.when = "step"; trap.empty = true; }
+  return trap;
 }
 /** What to save of a trap: its look, and only the settings that differ from that look's own. */
 export function trapToSave(trap) {
@@ -89,9 +110,9 @@ export function trapUpdate(was, trap) {
 }
 
 // How long a look goes on by itself, in seconds; the others stay as they are.
-const LASTS = Object.freeze({ jet: 1.9, gas: 7, arcs: 2.6, haunt: 6, flood: 4.5, shriek: 2, swarm: 5, time: 5 });
+const LASTS = Object.freeze({ jet: 1.9, gas: 7, arcs: 2.6, haunt: 6, flood: 4.5, shriek: 2, swarm: 5, time: 5, snakes: 6.6 });
 /** Seconds until a trap that has gone off has played itself out. */
-export const trapEnds = (trap) => (LASTS[trap?.kind] ?? 0) / (trap?.speed || 1);
+export const trapEnds = (trap) => ((trap?.kind === "snakes" && trap.leaves === false ? 0 : LASTS[trap?.kind]) ?? 0) / (trap?.speed || 1);
 
 const STATES = ["armed", "sprung", "spent", "off"];
 /** A region's state from its flags: `n` counts the times it has gone off, and each screen plays it when that changes. */

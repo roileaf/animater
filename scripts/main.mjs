@@ -197,6 +197,8 @@ import { recipeAt } from "./shell/trap-recipe.mjs";
 import { createTrapThumbs } from "./shell/trap-thumbs.mjs";
 import { trapToSave } from "./engines/traps/trap-model.mjs";
 import { createTrapShell, createTrapMarks, createTrapTouch, trapArt } from "./shell/traps.mjs";
+import { createTrapWalls } from "./shell/trap-walls.mjs";
+import { warmSplash } from "./engines/traps/trap-looks-splash.mjs";
 import { createHazardPlay, TRAP_PLAY } from "./shell/hazard-play.mjs";
 import { hazardLookFor } from "./catalogs/pf2e/hazard-looks.mjs";
 import { openHazardWindow, offersHazard, savedLook } from "./ui/hazard-window.mjs";
@@ -2727,12 +2729,14 @@ const torchDraftOn = () => bothSettingsOn("torchDraft");
 const flameBase = new WeakMap();
 // A flame under a roof or tree drawn now shows nothing (engines/motion/light-flames.mjs underTile): looked at five times a second a fire, and again as soon as it has moved.
 const flameCover = new Map();
-// Where each creature opens a radial or vision roof: as Foundry draws its occlusion mask.
-const occlusionReaches = () => (canvas.tokens?._getOccludableTokens?.() ?? []).map((t) => {
+// Where each creature opens a radial or vision roof, and where a region's surface is open (its Define Surface behaviour: a creature under it, the mouse over it): as Foundry draws its occlusion mask.
+const occlusionReaches = () => [...[...(canvas.masks?.occlusion?.occludedSurfaces ?? [])].map((s) => ({ elevation: s.elevation, surface: (p) => s.region?.polygonTree?.testPoint(p) === true })), ...(canvas.tokens?._getOccludableTokens?.() ?? []).map((t) => {
   const { x, y } = t.center, r = Math.max(t.externalRadius, t.getLightRadius(t.document.occludable?.radius ?? 0));
   const near = (p) => Math.hypot(p.x - x, p.y - y) <= r;
   return { elevation: t.document.elevation, radial: near, vision: t.vision?.active ? (p) => t.vision.los?.contains(p.x, p.y) === true : near };
-});
+})];
+// How much of a tile, or of the map's foreground picture, is drawn at a place now.
+const meshDrawnAt = (mesh, at, reaches = occlusionReaches()) => (!mesh || mesh.destroyed || mesh.visible === false ? 0 : tileDrawnAt({ alpha: mesh.alpha, unoccludedAlpha: mesh.unoccludedAlpha, occludedAlpha: mesh.occludedAlpha, elevation: mesh.elevation, state: mesh._occlusionState, sameHeight: mesh._occludedBySameElevationSurfaces !== false }, reaches, at));
 const flameCovered = (key, at, elevation = 0) => {
   try {
     const now = performance.now(), had = flameCover.get(key);
@@ -2743,7 +2747,7 @@ const flameCovered = (key, at, elevation = 0) => {
       if (!mesh.containsCanvasPoint || mesh.destroyed) continue;
       const doc = mesh.object?.document;
       if (doc?.documentName === "Token" || doc?.hidden) continue;
-      tiles.push({ elevation: mesh.elevation, alpha: tileDrawnAt({ alpha: mesh.alpha, unoccludedAlpha: mesh.unoccludedAlpha, occludedAlpha: mesh.occludedAlpha, elevation: mesh.elevation, state: mesh._occlusionState }, reaches, at), visible: mesh.visible, covers: (p) => mesh.containsCanvasPoint(p, 0.5) === true, fixtureReach: doc ? 0 : (canvas.grid?.size ?? 100) });
+      tiles.push({ elevation: mesh.elevation, alpha: meshDrawnAt(mesh, at, reaches), visible: mesh.visible, covers: (p) => mesh.containsCanvasPoint(p, 0.5) === true, fixtureReach: doc ? 0 : (canvas.grid?.size ?? 100) });
     }
     // A painted roof (drawn in canvas.interface, so no tile above) hides a fire under it too.
     const covered = underTile(tiles, at, Number(elevation) || 0) || paintedRoofCovers(at);
@@ -6252,7 +6256,7 @@ const trapTokens = () => (canvas.tokens?.placeables ?? []).filter((t) => t.visib
 const trapLoops = createTrapLoops({ play: async (trap, file, at) => { const sound = await playUnder("trap", at, { file, volume: trap.volume / 100, reach: 12, gmAlways: true }); return sound ? { seconds: Number.isFinite(sound.duration) ? sound.duration : 2, stop: (fade) => stopVoice({ sound }, fade * 1000) } : null; } });
 const trapBeds = new Map(), trapBed = (rgb) => { const key = String(rgb); let t = trapBeds.get(key); if (!t || t.baseTexture?.destroyed) trapBeds.set(key, t = PIXI.Texture.fromBuffer(new Uint8Array([...rgb.map((v) => Math.round(v * 255)), 255]), 1, 1)); return t; };
 const trapWater = createTrapWater({ bed: trapBed, grid: () => canvas.grid?.size ?? 100, engine: createWaterEngine({ PIXI: globalThis.PIXI, root: trapLow, grid: () => canvas.grid?.size ?? 100, ready: (program) => drawableNow(canvas?.app?.renderer, program) }), quality: () => (movingWaterOn() ? floorLevel.water : null) });
-const traps = createTraps({ pool: trapWater.pool, hum: trapLoops.hum, hush: trapLoops.hush, PIXI: globalThis.PIXI, layers: (kind) => ({ low: trapLow(), mid: kind === "spikes" ? trapUnder() : trapMid(), high: trapHigh(), glow: glowRootOf() }), grid: () => canvas.grid?.size ?? 100, tokens: trapTokens, view: () => viewNow(),
+const traps = createTraps({ prepare: (trap) => { if (trap.kind === "splash") warmSplash((fn) => (globalThis.requestIdleCallback ?? setTimeout)(fn)); }, pool: trapWater.pool, hum: trapLoops.hum, hush: trapLoops.hush, PIXI: globalThis.PIXI, layers: (kind) => ({ low: trapLow(), mid: kind === "spikes" ? trapUnder() : trapMid(), high: trapHigh(), glow: glowRootOf() }), grid: () => canvas.grid?.size ?? 100, tokens: trapTokens, view: () => viewNow(),
   moving: (id) => { const token = canvas.tokens?.get(id); return !!token && (motions?.active.has(token) || cutsceneHolds(token)); }, before: (id) => { const token = canvas.tokens?.get(id); if (token) conditionBody?.restore(token); },
   ready: (program) => drawableNow(canvas?.app?.renderer, program), react: trapTouch.react, reducedMotion: () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true,
   blast: (x, y, radius, kind) => energyBlasts.play({ x, y, radius, kind, grid: canvas.grid?.size ?? 100, seed: x + y }), sound: (trap, at) => { const s = trapSound(trap); if (!s) return; const scene = canvas.scene, play = () => { if (canvas.scene === scene) void playUnder("trap", at, { file: s.file, volume: trap.volume / 100, reach: 12, gmAlways: true }); }; if (s.wait) setTimeout(play, s.wait * 1000); else play(); },
@@ -6264,8 +6268,12 @@ const trapRecipe = (id, { source, targets, at, from, audience }) => {
   const play = recipeAt({ recipe, source, targets, at, from, grid: canvas.grid?.size ?? 100 }); if (!play) { trapNotify(`Animater: "${recipe.name}" needs a creature to play on, so it did not play with this trap.`); return; }
   void Promise.resolve(playTest(play.recipe, { ...play.context, ...(audience ? { audience } : {}) })).catch((error) => { console.warn("Animater | a trap's recipe", error); trapNotify(`Animater: "${recipe.name}" could not play with this trap (see the console).`); });
 };
-const trapShell = createTrapShell({ id: ID, engine: traps, isGM: () => game.user?.isGM === true, actingGM, tableOn: () => hotSetting("trapsHazards") !== false, screenOn: () => bothSettingsOn("trapsHazards"), scene: () => canvas?.scene, regionsHere, areasOf: regionAreas, pointInPolygon: (p, area) => pointInPolygon(p, area),
-  marks: createTrapMarks({ PIXI: globalThis.PIXI, root: () => canvas.interface, grid: () => canvas.grid?.size ?? 100 }), saveTrap: (doc, trap) => void doc.update({ [`flags.${ID}.trap`]: trap }, { render: false }), pause: () => { if (!game.paused) game.togglePause(true, { broadcast: true }); }, gmHere: () => !!game.users?.activeGM,
+// The real walls of a cage or a dividing wall (shell/trap-walls.mjs).
+const trapWalls = createTrapWalls({ id: ID, actingGM, tableOn: () => hotSetting("trapsHazards") !== false, areasOf: regionAreas, pointInPolygon: (p, area) => pointInPolygon(p, area),
+  arrived: (region, tokenId) => { const token = region.parent === canvas?.scene ? canvas.tokens?.get(tokenId) : null, to = token?.document?._source; return !to || Math.hypot(token.x - to.x, token.y - to.y) < 2; },
+  wallData: ({ c, solid }, region) => { const none = CONST.EDGE_SENSE_TYPES?.NONE ?? 0, all = CONST.EDGE_SENSE_TYPES?.NORMAL ?? 20, sense = solid ? all : none; return { c, move: CONST.WALL_MOVEMENT_TYPES.NORMAL, sight: sense, light: sense, sound: sense, levels: [...(region.levels ?? [])], flags: { [ID]: { trapOf: region.id, solid } } }; } });
+const trapShell = createTrapShell({ walls: trapWalls, id: ID, engine: traps, isGM: () => game.user?.isGM === true, actingGM, tableOn: () => hotSetting("trapsHazards") !== false, screenOn: () => bothSettingsOn("trapsHazards"), scene: () => canvas?.scene, regionsHere, areasOf: regionAreas, pointInPolygon: (p, area) => pointInPolygon(p, area),
+  marks: createTrapMarks({ PIXI: globalThis.PIXI, root: () => canvas.interface, grid: () => canvas.grid?.size ?? 100 }), saveTrap: (doc, trap) => void doc.update({ [`flags.${ID}.trap`]: trap }, { render: false }).then(() => { if (regionPanel.doc === doc) regionPanel.redraw(); }), pause: () => { if (!game.paused) game.togglePause(true, { broadcast: true }); }, gmHere: () => !!game.users?.activeGM,
   playRecipe: (id, { tokenId, at, from, here }) => { if (!here) { trapNotify("Animater: a trap went off on another scene. Its recipe plays only while you view that scene."); return; } const token = canvas.tokens?.get(tokenId); trapRecipe(id, { source: token ?? null, targets: token ? [token] : [], at, from }); },
   pointer: { view: () => canvas?.app?.view, at: (e) => { const r = canvas.app.view.getBoundingClientRect(), t = canvas.stage.worldTransform; return { x: (e.clientX - r.left - t.tx) / t.a, y: (e.clientY - r.top - t.ty) / t.d }; } } });
 trapShell.install();
@@ -6280,7 +6288,7 @@ const trapThumbs = createTrapThumbs({ PIXI: globalThis.PIXI, renderer: () => can
 const trapPanel = (redraw) => { const mine = (hotSetting("myTraps") ?? []).filter((m) => m?.trap), keep = (list) => Promise.resolve(game.settings.set(ID, "myTraps", list)).then(redraw), ask = foundry.applications.api.DialogV2; return {
   thumb: (trap) => trapThumbs.thumb(trap, redraw), mine, recipes: recipes().map((r) => [r.id, r.name || "Unnamed recipe"]),
   pickFile: (type, current, callback) => { const Picker = foundry.applications.apps?.FilePicker?.implementation ?? globalThis.FilePicker; void new Picker({ type, current, callback }).render(true); },
-  saveMine: async (trap) => { if (mine.length >= 60) { ui.notifications?.warn("Animater: you have 60 traps of your own already. Delete one first."); return; } const name = (await ask.prompt({ window: { title: "Save as my trap" }, content: '<label>Name <input name="name" type="text" maxlength="40" autofocus></label>', ok: { label: "Save", callback: (_e, b) => b.form.elements.name.value.trim() }, rejectClose: false })); if (name) await keep([...mine, { name, trap: trapToSave({ ...trap, from: null }) }]); },
+  saveMine: async (trap) => { if (mine.length >= 60) { ui.notifications?.warn("Animater: you have 60 traps of your own already. Delete one first."); return; } const name = (await ask.prompt({ window: { title: "Save as my trap" }, content: '<label>Name <input name="name" type="text" maxlength="40" autofocus></label>', ok: { label: "Save", callback: (_e, b) => b.form.elements.name.value.trim() }, rejectClose: false })); if (name) await keep([...mine, { name, trap: trapToSave({ ...trap, from: null, ends: null }) }]); },
   dropMine: async (i) => { if (await ask.confirm({ window: { title: "Delete my trap" }, content: `<p>Delete “${foundry.utils.escapeHTML(mine[i].name)}” from your traps? Regions that use it keep it.</p>`, rejectClose: false })) await keep(mine.filter((_, n) => n !== i)); } }; };
 Hooks.on("updateRegion", (doc, change) => { if (doc === regionPanel.doc && (change?.flags?.[ID]?.trapState || `flags.${ID}.trapState` in (change ?? {}))) regionPanel.redraw(); });
 Hooks.on("canvasTearDown", () => { trapTouch.clear(); });
@@ -11388,7 +11396,7 @@ const smokeFiresNow = () => {
       else {
         try {
           const point = { x: source.data.x, y: source.data.y }, inside = indoorsNow().some((p) => pointInPolygon(point, p));
-          const over = inside ? roofsNow().filter((r) => r.mesh && pointInRect(point, r)).reduce((m, r) => Math.max(m, tileShown(r.mesh)), 0) : 0;
+          const over = inside ? roofsNow().filter((r) => r.mesh && pointInRect(point, r)).reduce((m, r) => Math.max(m, meshDrawnAt(r.mesh, point)), 0) : 0;
           chimney = chimneyOf({ choice: source.object?.document?.flags?.[ID]?.chimney ?? null, indoors: inside, roofShown: over });
           roofGone = chimney && inside && over <= 0.5;
         } catch { chimney = false; roofGone = false; }
@@ -16751,7 +16759,7 @@ Hooks.once("init", () => {
   skyPair("roomSmoke", "roomSmokeLocal", "Smoke in the air", "In an underground scene, the fires' smoke gathers in their rooms in slow rolling layers, lit by the fires, never through a wall or a shut door, and streams out through the open doors along the draft toward the way out.");
   skyPair("vermin", "verminLocal", "Rats and bats", "In an underground scene (Scene configuration → Animater: underground, or cave or hall acoustics) whose Cave life is turned on (Animals panel, off until you turn it on), rats scurry along the walls, keeping out of the light and scattering from anyone who comes close, and a few bats flit high overhead. A few walls are gnawed through: a rat that has been in one room a while slips into a hole and comes up out of another, somewhere else on the map.");
   skyPair("paintedWalls", "paintedWallsLocal", "Painted walls", "Animater paints the walls you give a material — in a wall's own configuration, or by laying them with the Map painting bar's Walls tab — as dressed stone, fieldstone, brick, timber, palisade, adobe, hewn or living rock — in the same hand as its decorations, with moss along the foot the light misses, snow on the side it comes from, soot, and the tops beginning to go once they are old enough. Walls that meet are painted as one run, so a corner has no seam, and a doorway is the gap the stone leaves. Walls without a material stay as Foundry draws them.", "");
-  skyPair("trapsHazards", "trapsHazardsLocal", "Traps and hazards", "A region can hold a trap (its right-click panel → Trap): spikes, darts, a pit, a flame jet, gas and more, set off when someone walks in or when the GM says. Players see nothing until it goes off. A show only: no damage and no saves.");
+  skyPair("trapsHazards", "trapsHazardsLocal", "Traps and hazards", "A region can hold a trap (its right-click panel → Trap): spikes, darts, a pit, a flame jet, gas and more, set off when someone walks in or when the GM says. Players see nothing until it goes off. A show: no damage and no saves, but a cage and a dividing wall put real walls on the map until they are reset.");
   skyPair("drips", "dripsLocal", "Dripping water", "Where a region is marked as dripping (the region's right-click panel → Drips), water drips into dark, glistening puddles, each drop sending out a ring.");
   skyPair("torchDraft", "torchDraftLocal", "Flames in the draft", "Where the air moves (\"Drafts\"), the flames of fire lights lean with it and flicker harder; when a door opens on their way out they gutter for a few seconds, then settle.");
   skyPair("caveMist", "caveMistLocal", "Cavern mist", "Where a region is marked as mist (the region's right-click panel → Cave), low mist hugs the floor and drifts; walking through parts it, the trail closing slowly behind.");

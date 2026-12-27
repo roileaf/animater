@@ -159,3 +159,12 @@ test("a hazard's placed area is heard with nothing set to play by itself, and no
   assert.match(area, /if \(item && \(accepts \|\| offersHazard\(actor \?\? item\.actor, game\.user\.isGM\)\)\)\s+await dispatch\(/);
   assert.match(area, /if \(accepts \|\| \(game\.user\.isGM && \["pf2e", "sf2e"\]\.includes\(game\.system\.id\)\)\)\s+void run\(\)/);
 });
+test("an open panel knows of what was dragged on the map: its next change would put the old place back", async () => {
+  const main = (await import("node:fs")).readFileSync(new URL("../../scripts/main.mjs", import.meta.url), "utf8");
+  assert.match(main, /saveTrap: \(doc, trap\) => void doc\.update\([^\n]*?\.then\(\(\) => \{ if \(regionPanel\.doc === doc\) regionPanel\.redraw\(\); \}\)/);
+});
+test("a region that goes off as a cage makes real walls through main.mjs, on the region's levels, and takes them away again", async () => {
+  const doc = setUp({ trap: { kind: "cage" }, trapState: { is: "sprung", n: 3, token: null } }); doc.levels = new Set(["level0"]); globalThis.CONST = { ...globalThis.CONST, WALL_MOVEMENT_TYPES: { NORMAL: 20 }, EDGE_SENSE_TYPES: { NONE: 0, NORMAL: 20 } };
+  for (const fn of hooks.get("updateRegion")) { try { fn(doc, { shapes: [] }, {}, "gm1"); } catch { /* another listener's business */ } } await new Promise((r) => setImmediate(r));
+  const made = scene.writes.find((w) => w.type === "Wall")?.creates; assert.ok(made, "walls are made"); assert.equal(made.length, 4); assert.ok(made.every((w) => w.move === 20 && w.sight === 0 && w.light === 0 && w.sound === 0 && w.levels[0] === "level0" && w.flags.animater.trapOf === "r"));
+});

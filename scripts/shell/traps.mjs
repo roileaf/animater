@@ -1,29 +1,27 @@
 // Traps and hazards in Foundry: the acting GM's screen decides that a trap went off and saves it on the region; every screen plays
 // it (engines/traps/traps.mjs) because the region changed. Only a GM sees where an unsprung one is.
 import { cleanTrap, trapToSave, trapStateOf, nextState, setsOff, trapKind, trapEnds } from "../engines/traps/trap-model.mjs";
+import { dividerEnds } from "../engines/traps/trap-walls.mjs";
+import { trapPlace } from "./trap-place.mjs";
 import { moveSince, walkedLegs, squaresEntered } from "../engines/regions/thin-ice.mjs";
 
 // A step is saved before it is seen to be taken: each screen may wait this long for the creature to arrive (traps.mjs SEEN_WITHIN).
 const ARRIVES = 2, MOVES_KEPT = 8;
 // One that stops when empty: this long after the last creature left, and never before it has been going for a moment.
 const LEAVES = 1, SEEN_FOR = 1.5;
+// How long the walker's own screen takes a cage it stepped into to have gone off, before the GM's says so (ms).
+const SAYS_SO = 3000;
 const NOBODY = new Set(["hazard", "loot"]);
 
-/** One trap's region measured: the box round it, and whether a point lies in it (its holes left out). */
-export function trapPlace(areas, pointInPolygon) {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const a of areas) for (let i = 0; i + 1 < a.length; i += 2) { x0 = Math.min(x0, a[i]); x1 = Math.max(x1, a[i]); y0 = Math.min(y0, a[i + 1]); y1 = Math.max(y1, a[i + 1]); }
-  if (!(x1 > x0) || !(y1 > y0)) return null;
-  return { areas, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, inside: (x, y) => areas.some((a) => pointInPolygon({ x, y }, a) && !(a.holes ?? []).some((h) => pointInPolygon({ x, y }, h))) };
-}
+export { trapPlace };
 /** Where darts and flame come from unless the GM says: just past the middle of the region's top edge. */
 export const trapSource = (trap, box, grid) => trap.from ?? { x: box.x + box.w / 2, y: box.y - grid * 0.6 };
 
 /**
  * tableOn() and screenOn() the two switches; scene() and regionsHere() what is on view; areasOf(region) its outline; marks { draw(list),
- * clear() } the GM's own marks; playRecipe(id, { tokenId, at, from, here }) (`here`: its scene is the one on view); saveTrap(region, trap); pause() the game for everyone; gmHere() whether a GM is there to set one off; pointer { view(), at(event) } for the ring.
+ * clear() } the GM's own marks; playRecipe(id, { tokenId, at, from, here }) (`here`: its scene is the one on view); saveTrap(region, trap); pause() the game for everyone; gmHere() whether a GM is there to set one off; walls the real ones of a cage or a dividing wall (trap-walls.mjs); pointer { view(), at(event) } for what is dragged.
  */
-export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, actingGM, tableOn, screenOn, scene, regionsHere, areasOf, pointInPolygon, marks, playRecipe = () => {}, saveTrap = () => {}, pause = () => {}, gmHere = () => true, pointer = null,
+export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, actingGM, tableOn, screenOn, scene, regionsHere, areasOf, pointInPolygon, marks, playRecipe = () => {}, saveTrap = () => {}, pause = () => {}, gmHere = () => true, walls = null, pointer = null,
   later = (fn, ms) => setTimeout(fn, ms), cancel = (n) => clearTimeout(n), now = () => Date.now() }) {
   const walked = new Map(), resets = new Map(), empties = new Map(), visited = new Map(), began = new Map();
   let shown = null, dragging = null;
@@ -39,7 +37,13 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
     engine.sync(screenOn() ? list : []);
     const grid = Number(at?.grid?.size) || 100;
     marks.draw(!isGM() || !tableOn() ? [] : list.map((t) => ({ id: t.id, areas: t.areas, armed: t.state.is === "armed", sprung: t.state.is === "sprung" && t.trap.when !== "always", name: trapKind(t.trap.kind).name,
-      ring: shown?.id === t.id && trapKind(t.trap.kind).uses.includes("from") ? { ...(dragging?.id === t.id ? dragging.to : trapSource(t.trap, t.box, grid)), r: t.trap.mouth / 2 } : null })));
+      ...marksOf(t, grid) })));
+  };
+  // What the GM drags of the trap whose panel is open: where darts come from, or the two ends of a dividing wall.
+  const gripsOf = (trap, box, grid) => { const uses = trapKind(trap.kind).uses; return uses.includes("from") ? [trapSource(trap, box, grid)] : uses.includes("ends") ? dividerEnds(trap, box, grid) : []; };
+  const marksOf = (t, grid) => {
+    const grips = shown?.id === t.id ? gripsOf(t.trap, t.box, grid).map((p, i) => (dragging?.id === t.id && dragging.which === i ? dragging.to : p)) : [];
+    return { ring: grips.length === 1 ? { ...grips[0], r: t.trap.mouth / 2 } : null, ends: grips.length === 2 ? grips : null };
   };
 
   // A trap told to reset does so by itself: some seconds after it went off, and never before it has finished or been seen.
@@ -85,13 +89,22 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
     return true;
   }
 
+  const caged = (region) => own(region).trap?.kind === "cage";
   // The traps of these a walk sets off: every square the creature stands on steps, so a big one does with any part of it.
+  // A cage does only once the middle of it is well inside: its bars would come down across the creature otherwise. And only when it
+  // comes in from outside: whoever is let out walks free.
+  const floorOf = (doc) => ({ grid: Number(doc.parent.grid?.size) || 100, base: Number(doc.parent.levels?.get?.(doc.level)?.elevation?.base) || 0 });
+  const has = (region, col, row, { grid, base }) => region.testPoint({ x: (col + 0.5) * grid, y: (row + 0.5) * grid, elevation: base });
+  const walker = (doc, from, ways) => { const { grid, base } = floorOf(doc); return (dx, dy) => squaresEntered(walkedLegs(ways, { from, base, mid: (w) => ({ x: w.x + dx, y: w.y + dy }) }), grid); };
+  const middleOf = (doc) => { const { grid } = floorOf(doc); return [(Number(doc.width) || 1) * grid / 2, (Number(doc.height) || 1) * grid / 2]; };
+  const wellIn = (doc, region) => { const floor = floorOf(doc), beside = (size) => (Number.isInteger(size / 2) ? [0, -1] : [0]); return (key) => { const [col, row] = key.split(",").map(Number); return beside(doc.width).every((i) => beside(doc.height).every((j) => has(region, col + i, row + j, floor))); }; };
+  const startsIn = (doc, region, from) => { const { grid } = floorOf(doc), [dx, dy] = middleOf(doc); return !!from && wellIn(doc, region)(`${Math.floor((from.x + dx) / grid)},${Math.floor((from.y + dy) / grid)}`); };
   const setOffBy = (doc, traps, from, ways) => {
-    const at = doc.parent, grid = Number(at.grid?.size) || 100, base = Number(at.levels?.get?.(doc.level)?.elevation?.base) || 0, squares = [];
-    for (let i = 0; i < Math.max(1, Math.round(doc.width)); i++) for (let j = 0; j < Math.max(1, Math.round(doc.height)); j++) squares.push(...squaresEntered(walkedLegs(ways, { from, base, mid: (w) => ({ x: w.x + (i + 0.5) * grid, y: w.y + (j + 0.5) * grid }) }), grid));
+    const floor = floorOf(doc), { grid } = floor, squares = [], walk = walker(doc, from, ways);
+    for (let i = 0; i < Math.max(1, Math.round(doc.width)); i++) for (let j = 0; j < Math.max(1, Math.round(doc.height)); j++) squares.push(...walk((i + 0.5) * grid, (j + 0.5) * grid));
     if (!squares.length) return [];
-    const inside = (region) => (key) => { const [col, row] = key.split(",").map(Number); return region.testPoint({ x: (col + 0.5) * grid, y: (row + 0.5) * grid, elevation: base }); };
-    return traps.filter((region) => { try { return setsOff({ trap: trapOf(region), state: stateOf(region), squares, inside: inside(region), creature: { hidden: doc.hidden, owned: doc.hasPlayerOwner } }); } catch { return false; /* one broken region never saves the others */ } });
+    const middle = traps.some(caged) ? walk(...middleOf(doc)) : [], inside = (region) => (caged(region) ? wellIn(doc, region) : (key) => { const [col, row] = key.split(",").map(Number); return has(region, col, row, floor); });
+    return traps.filter((region) => { try { return !(caged(region) && startsIn(doc, region, from)) && setsOff({ trap: trapOf(region), state: stateOf(region), squares: caged(region) ? middle : squares, inside: inside(region), creature: { hidden: doc.hidden, owned: doc.hasPlayerOwner } }); } catch { return false; /* one broken region never saves the others */ } });
   };
 
   const stepped = (doc, movement) => {
@@ -103,7 +116,7 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
     for (const region of setOffBy(doc, traps, since.from, since.ways)) { try { act(region, "setOff", doc.id); } catch { /* one broken region never saves the others */ } }
   };
 
-  // A trap that pauses the game stops whoever sets it off. Foundry saves a walk before it is seen, so the walker's own screen cuts it
+  // A trap that pauses the game stops whoever sets it off, and so does a cage: whoever walked on would be seen to pass its bars. Foundry saves a walk before it is seen, so the walker's own screen cuts it
   // short first: the walk is refused, and sent again to end on the square that sets the trap off.
   const cutting = new Set();
   const cutShort = (doc, from, ways, traps) => {
@@ -115,25 +128,43 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
     for (let k = 1; k < parts; k++) { const way = { ...b, x: Math.round(a.x + (b.x - a.x) * k / parts), y: Math.round(a.y + (b.y - a.y) * k / parts), snapped: false }; if (goesOff([...before, way])) return { ways: [...before, way], short: true }; }
     return { ways: [...before, b], short: last < ways.length - 1 };
   };
+  // Until a cage's walls are on the map it holds by refusing the step out: whoever kept walking would be gone before it landed. The
+  // walker's own screen knows it went off before the GM's says so (`caught`).
+  const caught = new Map();
+  const holds = (doc, region, movement) => {
+    if (!walls || walls.up(region) || movement.constrainOptions?.ignoreWalls) return false;
+    const { is } = stateOf(region), mine = caught.get(doc.id), just = is === "armed" && mine?.key === keyOf(region) && now() - mine.at < SAYS_SO;
+    if (!just && is !== "sprung" && is !== "spent") return false;
+    const inside = wellIn(doc, region); return startsIn(doc, region, movement.origin) && walker(doc, movement.origin, movement.passed?.waypoints ?? [])(...middleOf(doc)).some((key) => !inside(key));
+  };
   const setsOut = (doc, movement) => {
     const at = doc?.parent; if (!at || cutting.has(doc.id) || !tableOn() || !gmHere() || ["undo", "paste"].includes(movement?.method)) return true;
-    const traps = [...(at.regions ?? [])].filter((r) => own(r).trap?.pause && onLevel(r, doc)); if (!traps.length) return true;
-    const cut = cutShort(doc, movement.origin, movement.passed?.waypoints ?? [], traps); if (!cut || (!cut.short && !movement.pending?.waypoints?.length)) return true;
+    const traps = [...(at.regions ?? [])].filter((r) => (own(r).trap?.pause || caged(r)) && onLevel(r, doc)); if (!traps.length) return true;
+    if (traps.some((r) => caged(r) && holds(doc, r, movement))) return false;
+    const cut = cutShort(doc, movement.origin, movement.passed?.waypoints ?? [], traps), into = cut && setOffBy(doc, traps.filter(caged), movement.origin, cut.ways)[0]; if (into) caught.set(doc.id, { key: keyOf(into), at: now() });
+    if (!cut || (!cut.short && !movement.pending?.waypoints?.length)) return true;
     const { method, autoRotate, showRuler, constrainOptions, terrainOptions, measureOptions } = movement;
     const waypoints = cut.ways.filter((w, i) => i === cut.ways.length - 1 || !(w.intermediate && !w.explicit)).map(({ x, y, elevation, width, height, depth, shape, level, action, snapped, explicit }, i, list) => ({ x, y, elevation, width, height, depth, shape, level, action, snapped, explicit, checkpoint: i === list.length - 1 }));
     later(() => { cutting.add(doc.id); Promise.resolve(at.moveTokens({ [doc.id]: { waypoints, method, autoRotate, showRuler, constrainOptions, terrainOptions, measureOptions } })).catch((error) => console.warn("Animater | a walk onto a trap", error)).finally(() => cutting.delete(doc.id)); }, 0);
     return false;
   };
 
-  // The "comes from" ring, dragged on the map while its panel is open.
-  const ringAt = (doc) => { const place = trapPlace(areasOf(doc), pointInPolygon), trap = trapOf(doc); return place && trap && trapKind(trap.kind).uses.includes("from") ? trapSource(trap, place.box, Number(doc.parent?.grid?.size) || 100) : null; };
+  // The "comes from" ring and the ends of a wall, dragged on the map while the panel is open. The ends keep to the squares and
+  // their middles, unless Shift is held.
+  const gridOf = (doc) => Number(doc.parent?.grid?.size) || 100, gripsAt = (doc) => { const place = trapPlace(areasOf(doc), pointInPolygon), trap = trapOf(doc); return place && trap ? gripsOf(trap, place.box, gridOf(doc)) : []; };
   const down = (e) => {
     if (e.button !== 0 || !shown || !isGM() || e.target !== pointer.view()) return;
-    const at = pointer.at(e), ring = ringAt(shown); if (!ring || Math.hypot(at.x - ring.x, at.y - ring.y) > (Number(shown.parent?.grid?.size) || 100) * Math.max(0.4, trapOf(shown).mouth / 2)) return;
-    e.preventDefault(); e.stopImmediatePropagation(); dragging = { id: shown.id, doc: shown, to: ring };
+    const at = pointer.at(e), grips = gripsAt(shown), far = (p) => Math.hypot(at.x - p.x, at.y - p.y); if (!grips.length) return;
+    const which = grips.length > 1 && far(grips[1]) < far(grips[0]) ? 1 : 0; if (far(grips[which]) > gridOf(shown) * (grips.length > 1 ? 0.3 : Math.max(0.4, trapOf(shown).mouth / 2))) return;
+    e.preventDefault(); e.stopImmediatePropagation(); dragging = { id: shown.id, doc: shown, which, ends: grips.length > 1, to: grips[which] };
   };
-  const move = (e) => { if (!dragging) return; e.preventDefault(); e.stopImmediatePropagation(); const at = pointer.at(e); dragging.to = { x: Math.round(at.x), y: Math.round(at.y) }; refresh(); };
-  const up = (e) => { if (!dragging) return; e.stopImmediatePropagation(); const { doc, to } = dragging; dragging = null; const trap = trapOf(doc); if (trap) saveTrap(doc, trapToSave({ ...trap, from: to })); };
+  const move = (e) => { if (!dragging) return; e.preventDefault(); e.stopImmediatePropagation(); const at = pointer.at(e), step = dragging.ends && !e.shiftKey ? gridOf(dragging.doc) / 2 : 1; dragging.to = { x: Math.round(at.x / step) * step, y: Math.round(at.y / step) * step }; dragging.moved = true; refresh(); };
+  const up = (e) => { if (!dragging) return; e.stopImmediatePropagation(); const { doc, to, which, ends, moved } = dragging, trap = trapOf(doc), box = trapPlace(areasOf(doc), pointInPolygon)?.box, both = ends ? gripsAt(doc).map((p, i) => (i === which ? to : p)) : null; dragging = null;
+    if (!trap || !box || !moved) { refresh(); return; }
+    if (!both) { saveTrap(doc, trapToSave({ ...trap, from: to })); return; }
+    // (A wall without a length is none.)
+    if (both.length === 2 && Math.hypot(both[0].x - both[1].x, both[0].y - both[1].y) >= gridOf(doc) / 4) saveTrap(doc, trapToSave({ ...trap, ends: both.map((p) => ({ x: p.x - box.x, y: p.y - box.y })) })); else refresh();
+  };
 
   return {
     act, refresh, trapOf, stateOf,
@@ -142,24 +173,27 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
     api(regionId, action) { const doc = [...(scene()?.regions ?? [])].find((r) => r.id === regionId); return !!doc && act(doc, action); },
     tick(seconds) { if (engine.busy) engine.tick(seconds); },
     install() {
-      const all = () => { refresh(); for (const doc of scene()?.regions ?? []) if (own(doc).trap) resetSoon(doc); watchAll(scene()); };
+      const all = () => { refresh(); for (const doc of scene()?.regions ?? []) if (own(doc).trap) resetSoon(doc); watchAll(scene()); walls?.matchAll(scene()); };
       Hooks.on("canvasReady", () => { all(); });
-      Hooks.on("canvasTearDown", () => { engine.clear(); marks.clear(); walked.clear(); shown = null; dragging = null; });
+      Hooks.on("canvasTearDown", () => { engine.clear(); marks.clear(); walked.clear(); caught.clear(); shown = null; dragging = null; });
       Hooks.on("preMoveToken", (doc, movement) => { try { if (!setsOut(doc, movement)) return false; } catch { /* a token mid-change walks on */ } });
       Hooks.on("moveToken", (doc, movement) => { try { stepped(doc, movement); } catch { /* a token mid-change */ } watchAll(doc?.parent); });
       for (const hook of ["createToken", "updateToken", "deleteToken"]) Hooks.on(hook, (doc) => watchAll(doc?.parent));
-      for (const hook of ["createRegion", "updateRegion", "deleteRegion"]) Hooks.on(hook, (doc) => {
+      for (const hook of ["createRegion", "updateRegion", "deleteRegion"]) Hooks.on(hook, (doc, change) => {
+        for (const [who, c] of caught) if (c.key === keyOf(doc)) caught.delete(who);
+        // (It has only now gone off: its walls come when it is seen to land.)
+        if (hook === "deleteRegion") walls?.drop(doc); else walls?.match(doc, { off: hook === "updateRegion" && (`flags.${id}.trapState` in (change ?? {}) || !!change?.flags?.[id]?.trapState) });
         if (hook === "deleteRegion") { const t = resets.get(keyOf(doc)); if (t) cancel(t); resets.delete(keyOf(doc)); stay(keyOf(doc)); visited.delete(keyOf(doc)); began.delete(keyOf(doc)); } else if (own(doc).trap) { resetSoon(doc); try { watch(doc); } catch { /* a region mid-change */ } }
         if (doc?.parent === scene()) refresh();
       });
       Hooks.on("updateScene", (doc) => { if (doc === scene()) refresh(); });
-      for (const hook of ["updateSetting", "clientSettingChanged"]) Hooks.on(hook, (first) => { if (String(first?.key ?? first ?? "").includes("trapsHazards")) refresh(); });
+      for (const hook of ["updateSetting", "clientSettingChanged"]) Hooks.on(hook, (first) => { if (String(first?.key ?? first ?? "").includes("trapsHazards")) { refresh(); walls?.matchAll(scene()); } });
       if (pointer && globalThis.window?.addEventListener) { window.addEventListener("pointerdown", down, true); window.addEventListener("pointermove", move, true); window.addEventListener("pointerup", up, true); }
     },
   };
 }
 
-/** The GM's marks: a dashed outline round each trap, gold while it is armed, orange once it has gone off and grey when it is spent or disarmed, and the ring of the one being set up. */
+/** The GM's marks: a dashed outline round each trap, gold while it is armed, orange once it has gone off and grey when it is spent or disarmed, and what can be dragged of the one being set up: a ring, or a wall's two ends. */
 export function createTrapMarks({ PIXI, root, grid }) {
   let g = null;
   const clear = () => { try { g?.destroy(); } catch { /* gone with the canvas */ } g = null; };
@@ -178,6 +212,7 @@ export function createTrapMarks({ PIXI, root, grid }) {
       clear(); if (!list.length) return;
       g = new PIXI.Graphics(); g.eventMode = "none"; root().addChild(g); const s = grid();
       for (const t of list) {
+        if (t.ends) { const [a, b] = t.ends; for (const [w, c, alpha] of [[s / 12, 0x1a1408, 0.7], [s / 28, 0xe8c56a, 1]]) { g.lineStyle({ width: w, color: c, alpha }).moveTo(a.x, a.y).lineTo(b.x, b.y); for (const p of t.ends) g.beginFill(c, alpha).drawCircle(p.x, p.y, s * 0.1 + w / 2).endFill(); } }
         for (const a of t.areas) for (const p of [a, ...(a.holes ?? [])]) { dashes(p, s * 0.14, s * 0.09, 0x1a1408, s / 16); dashes(p, s * 0.14, s * 0.09, t.armed ? 0xe8c56a : t.sprung ? 0xd97a4a : 0x9aa0a6, s / 32); }
         if (t.ring) { g.lineStyle({ width: s / 14, color: 0x1a1408, alpha: 0.7 }).drawCircle(t.ring.x, t.ring.y, s * t.ring.r); g.lineStyle({ width: s / 28, color: 0xe8c56a, alpha: 1 }).drawCircle(t.ring.x, t.ring.y, s * t.ring.r).beginFill(0xe8c56a).drawCircle(t.ring.x, t.ring.y, s * 0.05).endFill(); }
       }

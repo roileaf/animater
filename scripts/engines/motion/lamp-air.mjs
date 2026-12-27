@@ -6,6 +6,7 @@
 // all, baked into a small mask when the lights change). No particles on the CPU: each pixel works out the few sparks
 // near it, so a dungeon of torches costs what one does.
 import { destroyBakeStage } from './bake-stage.mjs';
+import { flameTint } from './held-torch.mjs';
 
 export const MAX_FIRES = 24;
 
@@ -30,6 +31,7 @@ uniform float uTime, uGrid, uEmbers, uMotes, uCount;
 uniform vec2 uWind;         // a draft or the air's own drift, squares a second
 uniform vec4 uFires[${MAX_FIRES}];  // each fire: x, y (scene pixels from the rectangle's corner), size (squares), seed
 uniform vec4 uReachA[${MAX_FIRES}], uReachB[${MAX_FIRES}];  // how far each fire's eight ways are open (wall-reach.mjs), px
+uniform vec4 uTints[${MAX_FIRES}];  // each fire's own colour (rgb) where its light has one (a 1), else fire's
 uniform sampler2D uDraft;   // the air's flow per square: rg the way (0.5 still), b whether it moves
 uniform sampler2D uDraftWas; // the air before it last changed (a door opened or shut), faded out over uDraftMix 0–1
 uniform float uDraftMix;
@@ -43,6 +45,8 @@ float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f
 // the gust once it has swept that far from the door (a: when it arrives, 0–6 s; 1 never).
 float airHere(vec4 d){ float delay = d.a * 6.0, since = uGust - delay; float k = (d.a > 0.99 || since < 0.0) ? 0.3 : 0.3 + 0.3 * smoothstep(0.0, 1.2, since) * exp(-max(0.0, since - 1.2) / 3.0); return d.b * k; }
 vec3 draftAt(vec2 uv){ vec4 d = mix(texture2D(uDraftWas, uv), texture2D(uDraft, uv), uDraftMix); float a = airHere(d); return vec3((d.rg * 2.0 - 1.0) * a * 2.6, min(1.0, a * 1.8)); }
+// A spark's or a tongue's colour: rim to heart by how near its middle, or the fire's own colour, pale at the middle.
+vec3 sparkColour(vec3 rim, vec3 heart, float core, vec4 tint){ return tint.a > 0.5 ? mix(tint.rgb, mix(tint.rgb, vec3(1.0), 0.7), core) : mix(rim, heart, core); }
 void main(){
   vec2 px = vUv * uSize;
   vec3 col = vec3(0.0);
@@ -125,7 +129,7 @@ void main(){
       // How far along the tongue (0 base – 1 tip), and how far off it; narrower toward the tip.
       float along = clamp(dot(d, tip) / dot(tip, tip), 0.0, 1.0), off = length(d - tip * along), w = uGrid * (0.035 * (1.0 - along) + 0.006);
       float core = exp(-off * off / (w * w)) * (1.0 - along * 0.6);
-      col += mix(vec3(1.0, 0.42, 0.1), vec3(1.0, 0.88, 0.55), core) * core * lean * (0.55 + 0.45 * lick) * 0.8;
+      col += sparkColour(vec3(1.0, 0.42, 0.1), vec3(1.0, 0.88, 0.55), core, uTints[k]) * core * lean * (0.55 + 0.45 * lick) * 0.8;
     }
   }
   if (uEmbers > 0.01) {
@@ -155,7 +159,7 @@ void main(){
         float flicker = 0.6 + 0.4 * sin(uTime * 23.0 + seed * 50.0);
         float fade = (1.0 - life) * smoothstep(0.0, 0.08, life);
         float core = exp(-r * r / (size * size)), bloom = exp(-r * r / (size * size * 16.0)) * 0.35;
-        col += mix(vec3(1.0, 0.45, 0.12), vec3(1.0, 0.9, 0.6), core) * (core + bloom) * flicker * fade * uEmbers;
+        col += sparkColour(vec3(1.0, 0.45, 0.12), vec3(1.0, 0.9, 0.6), core, uTints[k]) * (core + bloom) * flicker * fade * uEmbers;
       }
     }
   }
@@ -241,7 +245,7 @@ export function createLampAir({ PIXI, root, render, smokeRoot = null }) {
   };
   return {
     build({ lights = [], bounds: b, grid = 100 } = {}) {
-      if (own) showing = { uGust: own.uGust, uLean: own.uLean, uEmbers: own.uEmbers, uMotes: own.uMotes, uCount: own.uCount, uWind: own.uWind, uFires: own.uFires, uReachA: own.uReachA, uReachB: own.uReachB, visible: !!mesh?.visible };
+      if (own) showing = { uGust: own.uGust, uLean: own.uLean, uEmbers: own.uEmbers, uMotes: own.uMotes, uCount: own.uCount, uWind: own.uWind, uFires: own.uFires, uTints: own.uTints, uReachA: own.uReachA, uReachB: own.uReachB, visible: !!mesh?.visible };
       if (smokeOwn) smokeShowing = { uAmount: smokeOwn.uAmount, uGust: smokeOwn.uGust, visible: !!smoke?.visible };
       drop();
       if (!b || !lights.length) { dropDrafts(); dropFills(); return; }
@@ -267,7 +271,7 @@ export function createLampAir({ PIXI, root, render, smokeRoot = null }) {
       };
       mask = reach(lights);
       if (!draftTex) { draftTex = draftTexture(); draftWas = draftTex; draftMix = 1; }
-      own = { uLit: mask, uDraft: draftTex, uDraftWas: draftWas, uDraftMix: draftMix, uGust: 1e3, uLean: 0, uSize: [b.width, b.height], uTime: clock, uGrid: grid, uEmbers: 0, uMotes: 0, uCount: 0, uWind: [0, 0], uFires: new Float32Array(MAX_FIRES * 4), uReachA: new Float32Array(MAX_FIRES * 4).fill(1e5), uReachB: new Float32Array(MAX_FIRES * 4).fill(1e5) };
+      own = { uLit: mask, uDraft: draftTex, uDraftWas: draftWas, uDraftMix: draftMix, uGust: 1e3, uLean: 0, uSize: [b.width, b.height], uTime: clock, uGrid: grid, uEmbers: 0, uMotes: 0, uCount: 0, uWind: [0, 0], uFires: new Float32Array(MAX_FIRES * 4), uTints: new Float32Array(MAX_FIRES * 4), uReachA: new Float32Array(MAX_FIRES * 4).fill(1e5), uReachB: new Float32Array(MAX_FIRES * 4).fill(1e5) };
       const was = showing; showing = null;
       if (was) { const { visible, ...u } = was; Object.assign(own, u); }
       const geometry = new PIXI.Geometry()
@@ -315,6 +319,7 @@ export function createLampAir({ PIXI, root, render, smokeRoot = null }) {
       if (!own) return;
       const list = fires.slice(0, MAX_FIRES);
       list.forEach((f, i) => { own.uFires[i * 4] = f.x - bounds.x; own.uFires[i * 4 + 1] = f.y - bounds.y; own.uFires[i * 4 + 2] = Number(f.size) || 1; own.uFires[i * 4 + 3] = (f.seed ?? ((Math.abs(f.x * 0.0137 + f.y * 0.0071) * 97) % 97));
+        own.uTints.set(f.tint ? [...f.tint, 1] : [0, 0, 0, 0], i * 4);
         for (let w = 0; w < 4; w++) { own.uReachA[i * 4 + w] = f.reach?.[w] ?? 1e5; own.uReachB[i * 4 + w] = f.reach?.[w + 4] ?? 1e5; } });
       own.uCount = list.length; own.uEmbers = list.length ? embers : 0; own.uMotes = motes; own.uWind = [Number(wind.x) || 0, Number(wind.y) || 0];
       own.uGust = since; own.uLean = list.length && air ? lean : 0;
@@ -348,7 +353,7 @@ export function fireLayerElevation(lights = [], base = 0) {
 
 // The fires to throw sparks, nearest the view first: [{ x, y, size }] from the lights that throw them ({ x, y, radius, sparks }, else `fire`), at most
 // MAX_FIRES, within `margin` of the view ({ x, y, w, h }). A light's `flame` (its Flame size, light-flames.mjs flameScaleOf) sizes its
-// sparks with its flame, so a flame drawn four times as big throws them from all over it and out past its edge.
+// sparks with its flame, and its `color` colours them as it does the flame (`tint`, flameTint: null for natural fire), so a flame drawn four times as big throws them from all over it and out past its edge.
 export const SPARK_MAX_SIZE = 4;
 export function fireSparksOf(lights = [], view = null, grid = 100) {
   const inView = (l) => !view || (l.x > view.x - grid * 2 && l.y > view.y - grid * 2 && l.x < view.x + view.w + grid * 2 && l.y < view.y + view.h + grid * 2);
@@ -356,7 +361,7 @@ export function fireSparksOf(lights = [], view = null, grid = 100) {
   return lights.filter((l) => (l.sparks ?? l.fire) && inView(l))
     .sort((a, b) => Math.hypot(a.x - mid.x, a.y - mid.y) - Math.hypot(b.x - mid.x, b.y - mid.y))
     .slice(0, MAX_FIRES)
-    .map((l) => ({ x: l.x, y: l.y, elevation: Number(l.elevation) || 0, reach: l.reach, size: Math.min(SPARK_MAX_SIZE, Math.min(2, Math.max(0.4, (Number(l.radius) || grid * 3) / (grid * 5))) * (Number(l.flame) > 0 ? Number(l.flame) : 1)) }));
+    .map((l) => ({ x: l.x, y: l.y, elevation: Number(l.elevation) || 0, reach: l.reach, tint: flameTint(l.color)?.rgb ?? null, size: Math.min(SPARK_MAX_SIZE, Math.min(2, Math.max(0.4, (Number(l.radius) || grid * 3) / (grid * 5))) * (Number(l.flame) > 0 ? Number(l.flame) : 1)) }));
 }
 
 // What it draws with, for warming ahead of the first frame (scene-shaders.mjs).

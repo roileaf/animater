@@ -3,6 +3,15 @@
 ## Unreleased
 
 - **A trap can pause the game.** Turn on Pause game when triggered, under Goes off in the trap's panel, and the game pauses for everyone the moment it goes off. Whoever set it off stops on that square, however far they were headed.
+- **A cage that really holds.** It drops round its region and puts real walls on the map: nobody walks through the bars, and everyone sees through them. Whoever sets it off stops inside. Reset or disarm it and the walls are gone, and whoever was in it walks free.
+- **A dividing wall.** Stone slams down across a room and stops feet, sight, light and sound, or a portcullis comes down that can be seen through. Drag its two ends on the map while the trap's panel is open; hold Shift to put one off the grid.
+- **Falling snakes, and a pit of snakes.** Snakes drop on whoever set them off and wind about them, then slither off, or stay if you say so. A pit can also have snakes at the bottom.
+- **A splash of anything.** Water, blood, poison, acid, oil, mud, ink, wine or any colour you pick, thick or thin.
+- **One huge boulder.** Falling rocks can now be a single boulder that breaks apart as it lands.
+- **A pressure plate.** Stone or metal, it sinks under whoever steps on it and stays down until you reset it.
+- **Where darts and flames come from stays where you drag it.** After a second drag, the next change in the trap's panel put the ring back to its earlier place.
+- **A torch under an opened roof burns as it should.** Where a Define Surface region opens a roof, by the mouse over it or a creature under it, the flame stayed hidden and thick chimney smoke rose in the room until a token with vision was selected.
+- **Embers and sparks take the light's colour.** A blue torch glowed blue but still threw orange sparks and lay on orange embers.
 
 ## 4.28.0
 

@@ -25,3 +25,15 @@ test('a flame drawn bigger throws its sparks from all over it, and no further th
   assert.equal(big.elevation, 10, 'still from the fire\'s own height');
   assert.equal(fireSparksOf([{ ...at, radius: 5000, flame: 4 }], view, 100)[0].size, SPARK_MAX_SIZE);
 });
+
+import { LAMP_AIR_SHADER_SOURCES } from '../../../scripts/engines/motion/lamp-air.mjs';
+
+test("sparks fly in a coloured light's colour, and in fire's own from a natural one", () => {
+  const view = { x: 0, y: 0, w: 1000, h: 1000 }, at = { x: 500, y: 500, radius: 400, fire: true };
+  assert.deepEqual(fireSparksOf([{ ...at, color: 0x273bce }], view, 100)[0].tint, [0x27 / 255, 0x3b / 255, 0xce / 255]);
+  assert.equal(fireSparksOf([{ ...at, color: 0xff9329 }], view, 100)[0].tint, null, 'an orange light is natural fire');
+  assert.equal(fireSparksOf([at], view, 100)[0].tint, null);
+  const [[, frag]] = LAMP_AIR_SHADER_SOURCES;
+  assert.match(frag, /uniform vec4 uTints\[/);
+  assert.equal(frag.split('sparkColour(').length - 1, 3, 'its own, and used by the sparks and the tongue in a draft');
+});

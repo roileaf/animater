@@ -34,8 +34,8 @@ test("the headings say what it is and when it goes off", () => {
   assert.equal(summaryOf("trapGoes", { trap: { kind: "jet", when: "always" } }), "always on"); assert.equal(summaryOf("trap", {}), "None");
 });
 test("each look shows only the settings it uses", () => {
-  const names = { metal: "Made of", colour: "Colour", energy: "Bursts into", bottom: "At the bottom", from: "Comes from", art: "Picture", enter: "Appears", form: "Shape" };
-  for (const k of TRAP_KINDS) { const said = text(open({ kind: k.id }).parts.custom); for (const [use, name] of Object.entries(names)) assert.equal(said.includes(name), k.uses.includes(use), `${k.id}: ${name}`); assert.equal(/How many|Strength/.test(said), k.uses.includes("amount"), k.id); }
+  const names = { metal: "Made of", colour: "Colour", energy: "Bursts into", bottom: "At the bottom", from: "Comes from", art: "Picture", enter: "Appears", form: "Shape", liquid: "Liquid", leaves: "Then they", ends: "Falls along" }, stone = ["divider", "plate"];
+  for (const k of TRAP_KINDS) { const said = text(open({ kind: k.id }).parts.custom); for (const [use, name] of Object.entries(names)) assert.equal(said.includes(name), k.uses.includes(use) && !(use === "metal" && stone.includes(k.id)), `${k.id}: ${name}`); assert.equal(/How many|Strength/.test(said), k.uses.includes("amount"), k.id); }
 });
 test("a plant's jaws are made of no metal", () => { assert.ok(text(open({ kind: "jaws" }).parts.custom).includes("Made of")); assert.ok(!text(open({ kind: "jaws", form: "plant" }).parts.custom).includes("Made of")); });
 test("always on hides who, waits and afterwards", () => {
@@ -81,4 +81,15 @@ test("the circle's size is set only where there is a circle, and not on a hazard
 test("pausing the game is offered wherever a trap can go off, off at first, and kept from look to look", () => {
   const word = "Pause game when triggered"; for (const [trap, shown] of [[{ kind: "jet" }, true], [{ kind: "jet", when: "say" }, true], [{ kind: "jet", after: "reset" }, true], [{ kind: "jet", after: "once" }, true], [{ kind: "jet", when: "always" }, false]]) assert.equal(text(open(trap).parts.goes).includes(word), shown, JSON.stringify(trap));
   assert.equal(cleanTrap({ kind: "jet" }).pause, false); assert.equal(cleanTrap({ kind: "jet", pause: "yes" }).pause, false); const { parts, saved } = open({ kind: "spikes", pause: true }); click(by(parts.trap, "data-trap", "gas")); assert.equal(saved[0].pause, true);
+});
+test("only what is made of metal asks which; a huge boulder is one", () => {
+  const says = (trap) => text(open(trap).parts.custom); assert.ok(says({ kind: "divider", form: "portcullis" }).includes("Made of")); assert.ok(says({ kind: "plate", form: "metal" }).includes("Made of")); assert.ok(says({ kind: "rocks" }).includes("How many")); assert.ok(!says({ kind: "rocks", form: "boulder" }).includes("How many"));
+});
+test("a cage and a dividing wall are never always on, and say nothing of being empty; a hazard's sheet has neither", () => {
+  for (const kind of ["cage", "divider"]) { const goes = text(open({ kind }).parts.goes); assert.ok(!goes.includes("Always")); assert.ok(!goes.includes("Keeps going when empty")); assert.ok(goes.includes("Pause game when triggered")); }
+  const has = (over) => ["cage", "divider"].filter((kind) => by(open({ kind: "spikes" }, over).parts.trap, "data-trap", kind)); assert.deepEqual(has({}), ["cage", "divider"]); assert.deepEqual(has({ onSheet: true }), []);
+});
+test("a named liquid is as thick as it should be; any other colour keeps what was chosen", () => {
+  const { parts, saved } = open({ kind: "splash", thick: true }); click(by(parts.custom, "aria-label", "Water")); assert.deepEqual([saved[0].liquid, saved[0].thick], ["#4f8fb8", false]);
+  change(by(parts.custom, "aria-label", "Any other colour"), "#ff00aa"); assert.deepEqual([saved[1].liquid, saved[1].thick], ["#ff00aa", true]);
 });

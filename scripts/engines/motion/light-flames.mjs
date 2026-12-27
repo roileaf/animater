@@ -12,11 +12,12 @@ const FIXTURE_AROUND = 6;
 const coversAround = (t, { x, y }, reach) => { let n = 0; for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4; if (t.covers({ x: x + Math.cos(a) * reach, y: y + Math.sin(a) * reach })) n++; } return n >= FIXTURE_AROUND; };
 export const underTile = (tiles, point, elevation = 0) => tiles.some((t) => t.visible !== false && Number(t.elevation) > Number(elevation) && (t.alpha ?? 1) >= 0.3 && t.covers(point) && (!(t.fixtureReach > 0) || coversAround(t, point, t.fixtureReach)));
 
-// How much of a tile is drawn at a place (pure). Foundry fades a roof in its shader and leaves the tile's own alpha alone, so this reads what the shader does: `state` the tile's occlusion amounts { fade, radial, vision }, whole for a fade, and for the other two only where a creature below the tile reaches: `reaches` [{ elevation, radial(point), vision(point) }].
-export const tileDrawnAt = ({ alpha = 1, unoccludedAlpha = 1, occludedAlpha = 0, elevation = 0, state = {} } = {}, reaches = [], point = null) => {
+// How much of a tile is drawn at a place (pure). Foundry fades a roof in its shader and leaves the tile's own alpha alone, so this reads what the shader does: `state` the tile's occlusion amounts { fade, radial, vision }, whole for a fade, and for the other two only where a creature below the tile reaches: `reaches` [{ elevation, radial(point), vision(point) }]. A roof opened by a region's surface (`state.surface`) is open where one opened now lies: `reaches` { elevation, surface(point) }; `sameHeight` false for a level's own picture, which a surface at its very height leaves alone.
+export const tileDrawnAt = ({ alpha = 1, unoccludedAlpha = 1, occludedAlpha = 0, elevation = 0, state = {}, sameHeight = true } = {}, reaches = [], point = null) => {
   let occlusion = Number(state.fade) || 0;
-  const radial = Number(state.radial) || 0, vision = Number(state.vision) || 0;
-  if (point && (radial > 0 || vision > 0)) for (const r of reaches) {
+  const radial = Number(state.radial) || 0, vision = Number(state.vision) || 0, surface = Number(state.surface) || 0;
+  if (point && (radial > 0 || vision > 0 || surface > 0)) for (const r of reaches) {
+    if (r.surface) { if (surface > 0 && (Number(r.elevation) < Number(elevation) || (sameHeight && Number(r.elevation) === Number(elevation))) && r.surface(point)) occlusion = Math.max(occlusion, surface); continue; }
     if (!(Number(r.elevation) < Number(elevation))) continue;
     if (radial > 0 && r.radial?.(point)) occlusion = Math.max(occlusion, radial);
     if (vision > 0 && r.vision?.(point)) occlusion = Math.max(occlusion, vision);
@@ -109,6 +110,12 @@ float noise(vec2 p) {
 float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return v; }
 // Ridged noise: thin bright lines where the noise crosses its middle, the way flame breaks into filaments.
 float ridge(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { float n = noise(p); v += a * (1.0 - abs(n * 2.0 - 1.0)); p = p * 2.07 + vec2(3.1, 7.7); a *= 0.5; } return v; }
+// A coloured light's fire: the same heat, in its colour, still pale at the hottest heart.
+vec3 inTint(vec3 c) {
+  if (uTinted < 0.5) return c;
+  float lum = dot(c, vec3(0.299, 0.587, 0.114));
+  return mix(uTint * min(1.5, 0.35 + lum * 1.6), mix(uTint, vec3(1.0), 0.75), smoothstep(0.62, 0.95, lum));
+}
 void main() {
   vec2 p = (vUv - 0.5) * ${TOP_SPAN.toFixed(1)};   // 1.0 is the fire's radius
   float t = uTime + uSeed * 13.0;
@@ -119,11 +126,11 @@ void main() {
   vec4 col = vec4(0.0);
   // The warm light it throws on the ground round it, breathing.
   float glow = exp(-r0 * r0 * 1.3) * 0.30 * (0.9 + 0.06 * sin(t * 4.1) + 0.04 * sin(t * 9.7));
-  col.rgb += vec3(1.0, 0.5, 0.15) * glow; col.a += glow * 0.55;
+  col.rgb += inTint(vec3(1.0, 0.5, 0.15)) * glow; col.a += glow * 0.55;
   // A few embers glowing round the foot of the flame.
   float e = noise(p * 9.0 * uDetail + 3.1 + uSeed);
   float coal = smoothstep(0.62, 0.8, e) * smoothstep(1.0, 0.6, r0) * smoothstep(0.3, 0.55, r0) * (0.6 + 0.4 * sin(t * 1.7 + e * 20.0));
-  col.rgb += vec3(0.9, 0.25, 0.05) * coal * 0.7; col.a += coal * 0.5;
+  col.rgb += inTint(vec3(0.9, 0.25, 0.05)) * coal * 0.7; col.a += coal * 0.5;
   // The flame, blown over in the wind.
   float al = dot(q, wn), ac = dot(q, wp);
   float alS = al > 0.0 ? al / (1.0 + wk) : al * (1.0 + 0.45 * wk);
@@ -146,11 +153,7 @@ void main() {
   fc = mix(fc, vec3(1.0, 0.58, 0.1), smoothstep(0.4, 0.75, I));
   fc = mix(fc, vec3(1.0, 0.86, 0.38), smoothstep(0.75, 1.05, I));
   fc = mix(fc, vec3(1.0, 0.97, 0.82), smoothstep(1.05, 1.4, I));
-  // A coloured light's fire: the same heat, in its colour, still pale at the hottest heart.
-  if (uTinted > 0.5) {
-    float lum = dot(fc, vec3(0.299, 0.587, 0.114));
-    fc = mix(uTint * min(1.5, 0.35 + lum * 1.6), mix(uTint, vec3(1.0), 0.75), smoothstep(0.62, 0.95, lum));
-  }
+  fc = inTint(fc);
   col.rgb = fc * fa + col.rgb * (1.0 - fa); col.a = fa + col.a * (1.0 - fa);
   // Smoke: a thin haze over it in still air, a widening billowing trail away downwind when it blows.
   float al2 = dot(p, wn), ac2 = dot(p, wp);
@@ -174,7 +177,7 @@ void main() {
     sp += 0.03 * vec2(sin(t * 4.0 + fi * 3.0), cos(t * 3.3 + fi * 2.0));
     float d = length(p - sp), size = uSpark * (1.0 - life * 0.5);
     float sk = smoothstep(size, size * 0.2, d) * (1.0 - life * 0.7) * step(0.05, life);
-    col.rgb += mix(vec3(1.0, 0.85, 0.45), vec3(1.0, 0.35, 0.08), life) * sk; col.a += sk;
+    col.rgb += inTint(mix(vec3(1.0, 0.85, 0.45), vec3(1.0, 0.35, 0.08), life)) * sk; col.a += sk;
   }
   col.a = clamp(col.a, 0.0, 1.0) * uAlpha;
   gl_FragColor = vec4(min(col.rgb, vec3(1.0)) * uAlpha, col.a);

@@ -129,3 +129,12 @@ test("a trap that keeps going is heard for as long as it does; the rest once", (
   for (const trap of [{ kind: "jet", after: "once" }, { kind: "spikes" }, { kind: "time" }]) { const o = stand(hums); heard.length = 0; o.engine.sync([region("r", trap)]); o.engine.sync([region("r", trap, { is: "sprung", n: 1 })]); o.run(0.5); assert.equal(heard.length, 0); assert.equal(o.said("sound").length, 1); }
   const one = stand(hums); heard.length = 0; one.engine.playOnce({ trap: trapDefaults("jet"), box: { x: 0, y: 0, w: 200, h: 200 } }); one.run(0.5); assert.equal(heard.length, 0); assert.equal(one.said("sound").length, 1);
 });
+test("snakes out of view are not worked out; an open pit of them still takes who walks in", () => {
+  const far = { view: () => ({ x: 9000, y: 9000, w: 500, h: 500 }) };
+  for (const trap of [{ kind: "snakes" }, { kind: "pit", bottom: "snakes" }]) { const s = stand(far); s.engine.sync([region("r", trap)]); s.engine.sync([region("r", trap, { is: "sprung", n: 1 })]); s.run(1); assert.equal(s.looks[0].sets.length, 0, trap.kind); }
+  const spikes = stand(far); spikes.engine.sync([region("r", {})]); spikes.engine.sync([region("r", {}, { is: "sprung", n: 1 })]); spikes.run(1); assert.ok(spikes.looks[0].sets.length > 0);
+});
+test("a look is told who set it off, and one on the map is got ready once", () => {
+  let who = null; const ready = [], s = stand({ prepare: (t) => ready.push(t.kind), build: (o) => { who = o.who; return { hit: 0.1, lasts: 1, settles: 1, set() {}, destroy() {} }; } }); s.tokens.push({ id: "a", x: 50, y: 50, w: 100, mesh: mesh() });
+  s.engine.sync([region("r", { kind: "splash" })]); s.engine.sync([region("r", { kind: "splash" })]); assert.deepEqual(ready, ["splash"]); s.engine.sync([region("r", { kind: "splash" }, { is: "sprung", n: 1, token: "a" })]); s.run(0.2); assert.equal(who().id, "a"); s.tokens.length = 0; assert.equal(who(), null);
+});

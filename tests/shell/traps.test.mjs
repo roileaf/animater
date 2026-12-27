@@ -4,7 +4,7 @@ import { createTrapShell } from "../../scripts/shell/traps.mjs";
 
 const inBox = (p, area) => { const xs = area.filter((_, i) => i % 2 === 0), ys = area.filter((_, i) => i % 2); return p.x >= Math.min(...xs) && p.x < Math.max(...xs) && p.y >= Math.min(...ys) && p.y < Math.max(...ys); };
 const box = (x, y, w, h) => [x, y, x + w, y, x + w, y + h, x, y + h];
-const stand = ({ gm = true, gmHere = true, acting = gm, on = { traps: true, screen: true }, trap = { kind: "spikes" }, state, regions, now } = {}) => {
+const stand = ({ gm = true, gmHere = true, acting = gm, on = { traps: true, screen: true }, trap = { kind: "spikes" }, state, regions, now, more = {} } = {}) => {
   const hooks = new Map(), writes = [], timers = [], drawn = [], synced = [], played = [], warned = [], sent = [], paused = [], moved = [];
   const Hooks = { on: (n, f) => hooks.set(n, [...(hooks.get(n) ?? []), f]) };
   const fire = (n, ...a) => (hooks.get(n) ?? []).map((f) => f(...a));
@@ -17,7 +17,7 @@ const stand = ({ gm = true, gmHere = true, acting = gm, on = { traps: true, scre
   const engine = { sync: (l) => synced.push(l), tick() {}, clear() { synced.push("clear"); }, playOnce() {}, holds: () => false, busy: false };
   const shell = createTrapShell({ id: "animater", Hooks, engine, isGM: () => gm, actingGM: () => acting, tableOn: () => on.traps, screenOn: () => on.traps && on.screen, scene: () => scene, regionsHere: () => scene.regions,
     areasOf: (d) => [Object.assign([...d.area], { holes: [] })], pointInPolygon: inBox, marks: { draw: (l) => drawn.push(l), clear() { drawn.push([]); } }, later: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, cancel: (n) => { if (timers[n - 1]) timers[n - 1].off = true; },
-    ...(now ? { now } : {}), playRecipe: (...a) => played.push(a), pause: () => paused.push(1), gmHere: () => gmHere, notify: (m) => warned.push(m), emit: (m) => sent.push(m) });
+    ...(now ? { now } : {}), playRecipe: (...a) => played.push(a), pause: () => paused.push(1), gmHere: () => gmHere, notify: (m) => warned.push(m), emit: (m) => sent.push(m), ...more });
   shell.install(); fire("canvasReady");
   const way = (x, y, more) => ({ x, y, width: 1, height: 1, elevation: 0, action: "walk", ...more });
   const token = (more) => ({ id: "t", parent: scene, width: 1, height: 1, hidden: false, level: "l", hasPlayerOwner: true, ...more });
@@ -149,4 +149,51 @@ test("a walk that ends on the trap, or that sets off nothing that pauses, is lef
   const free = (over, more, ways = ACROSS, rest) => { const s = stand({ trap: { kind: "spikes", pause: true }, ...over }); assert.equal(heads(s, s.token(more), ways, rest).allowed, true, JSON.stringify([over, more])); assert.equal(s.moved.length, 0); };
   free({}, {}, [[100, 0], [200, 0]]); free({ trap: { kind: "spikes" } }); free({ trap: { kind: "spikes", pause: true, when: "say" } }); free({ trap: { kind: "spikes", pause: true, by: "pc" } }, { hasPlayerOwner: false }); free({ state: { is: "off", n: 0 } }); free({ state: { is: "sprung", n: 1 } });
   free({}, { hidden: true }); free({}, {}, [[500, 0, { action: "fly" }]]); free({ gmHere: false }); free({ on: { traps: false, screen: true } }); free({}, {}, ACROSS, { method: "undo" }); free({}, {}, [[0, 500]]);
+});
+test("a cage stops whoever sets it off without being told to; a wall that only divides does not", () => {
+  const s = stand({ trap: { kind: "cage" } }), got = heads(s, s.token(), ACROSS); assert.equal(got.allowed, false); assert.deepEqual(got.to, [[200, 0]]);
+  const wall = stand({ trap: { kind: "divider" } }); assert.equal(heads(wall, wall.token(), ACROSS).allowed, true); wall.walk(wall.token(), [0, 0], [200, 0]); assert.equal(wall.own().trapState.is, "sprung");
+});
+test("a big creature sets off a cage, and stops, only once its middle is well inside", () => {
+  const s = stand({ trap: { kind: "cage" } }), big = s.token({ width: 2, height: 2 }), size = { width: 2, height: 2 }; s.walk(big, [-100, 0, size], [100, 0, size]); assert.equal(s.writes.length, 0, "half in: a bar would fall across it");
+  s.walk({ ...big, id: "b" }, [-100, 0, size], [200, 0, size]); assert.equal(s.writes.length, 1);
+  const c = stand({ trap: { kind: "cage" } }); assert.deepEqual(heads(c, c.token(size), [[100, 0, { ...size, intermediate: true }], [200, 0, { ...size, intermediate: true }], [500, 0, size]]).to, [[200, 0]]);
+  const three = stand({ trap: { kind: "cage" } }); three.walk(three.token({ width: 3, height: 3 }), [-300, 0, { width: 3, height: 3 }], [100, 0, { width: 3, height: 3 }]); assert.equal(three.writes.length, 1);
+});
+test("each region is told of to what keeps the real walls, and whether it has only now gone off", () => {
+  const said = [], walls = { match: (d, o) => said.push([d.id, o.off]), matchAll: () => said.push("all"), drop: (d) => said.push(["drop", d.id]) }, s = stand({ trap: { kind: "cage" }, more: { walls } }), r = s.scene.regions[0]; assert.deepEqual(said, ["all"]);
+  s.shell.act(r, "setOff"); assert.deepEqual(said.at(-1), ["r", true]); s.fire("updateRegion", r, { shapes: [] }, {}); assert.deepEqual(said.at(-1), ["r", false]); s.fire("createRegion", r, {}, "u"); assert.deepEqual(said.at(-1), ["r", false]); s.fire("deleteRegion", r, {}, "u"); assert.deepEqual(said.at(-1), ["drop", "r"]); s.fire("updateSetting", { key: "animater.trapsHazards" }); assert.equal(said.at(-1), "all");
+});
+test("an end of a dividing wall is dragged on the grid, off it with Shift, and saved from the region's corner", () => {
+  const heard = {}, was = globalThis.window, view = {}, saved = []; globalThis.window = { addEventListener: (n, f) => { heard[n] = f; } };
+  try {
+    const s = stand({ trap: { kind: "divider" }, more: { saveTrap: (_d, t) => saved.push(t), pointer: { view: () => view, at: (e) => ({ x: e.x, y: e.y }) } } }), e = (x, y, m) => ({ button: 0, target: view, x, y, preventDefault() {}, stopImmediatePropagation() { this.taken = true; }, ...m });
+    const drag = (a, b, m) => { const d = e(...a); heard.pointerdown(d); heard.pointermove(e(...b, m)); heard.pointerup(e(...b)); return !!d.taken; };
+    assert.equal(drag([300, 0], [400, 60]), false, "its panel is not open"); s.shell.showing(s.scene.regions[0]); assert.deepEqual(s.drawn.at(-1)[0].ends, [{ x: 300, y: 0 }, { x: 300, y: 200 }]); assert.equal(s.drawn.at(-1)[0].ring, null);
+    assert.equal(drag([300, 100], [400, 60]), false, "the middle of it is no end"); assert.equal(drag([305, 195], [412, 166]), true); assert.deepEqual(saved[0].ends, [{ x: 100, y: 0 }, { x: 200, y: 150 }]);
+    drag([300, 0], [233, 7], { shiftKey: true }); assert.deepEqual(saved[1].ends, [{ x: 33, y: 7 }, { x: 100, y: 200 }]); drag([300, 0], [300, 200]); assert.equal(saved.length, 2, "a wall without a length is not saved");
+    heard.pointerdown(e(300, 0)); heard.pointerup(e(300, 0)); assert.equal(saved.length, 2, "a click moves nothing");
+  } finally { globalThis.window = was; }
+});
+// ---- Until its walls have landed, a cage holds by refusing the step out.
+const step = (s, doc, from, to, more = {}) => { const way = ([x, y, w]) => ({ x, y, width: 1, height: 1, elevation: 0, action: "walk", ...w }); return !s.fire("preMoveToken", doc, { method: "keyboard", origin: way(from), passed: { waypoints: [way(to)] }, pending: { waypoints: [] }, ...more }, {}).includes(false); };
+test("a creature that keeps stepping cannot leave a cage before its walls land", () => {
+  for (const gm of [true, false]) {
+    let up = false; const s = stand({ gm, acting: true, trap: { kind: "cage" }, more: { walls: { match() {}, matchAll() {}, drop() {}, up: () => up } } }), t = s.token(), r = s.scene.regions[0];
+    assert.equal(step(s, t, [100, 0], [200, 0]), true, "in"); assert.equal(step(s, t, [200, 0], [100, 0]), false, "out again before the GM's screen has said it went off");
+    r.flags.animater.trapState = { is: "sprung", n: 1, token: "t" }; s.fire("updateRegion", r, { flags: { animater: { trapState: { n: 1 } } } }, {});
+    assert.equal(step(s, t, [200, 0], [300, 0]), true, "about inside it"); assert.equal(step(s, t, [300, 0], [400, 0]), false, "out the far side"); assert.equal(s.moved.length, 0);
+    assert.equal(step(s, s.token({ id: "o" }), [0, 0], [100, 0]), true, "one outside it walks on"); assert.equal(step(s, t, [300, 0], [400, 0, { action: "displace" }]), true, "one that is lifted out"); assert.equal(step(s, t, [300, 0], [400, 0], { constrainOptions: { ignoreWalls: true } }), true, "a GM who moves through walls"); assert.equal(step(s, t, [300, 0], [400, 0], { method: "undo" }), true);
+    up = true; assert.equal(step(s, t, [300, 0], [400, 0]), true, "from now on the walls hold it"); up = false;
+    r.flags.animater.trapState = { is: "armed", n: 1, token: null }; s.fire("updateRegion", r, { flags: { animater: { trapState: { is: "armed" } } } }, {}); assert.equal(step(s, t, [300, 0], [400, 0]), true, "let out");
+  }
+});
+test("a step into a cage that nobody answers holds for three seconds at the most", () => {
+  let at = 0; const s = stand({ acting: false, trap: { kind: "cage" }, now: () => at, more: { walls: { match() {}, matchAll() {}, drop() {}, up: () => false } } }), t = s.token();
+  assert.equal(step(s, t, [100, 0], [200, 0]), true); at = 2900; assert.equal(step(s, t, [200, 0], [100, 0]), false); at = 3100; assert.equal(step(s, t, [200, 0], [100, 0]), true);
+});
+test("a cage put back does not shut again on whoever is still in it, only on one who comes in", () => {
+  const s = stand({ trap: { kind: "cage" } }), t = s.token(); s.walk(t, [100, 0], [200, 0]); s.shell.act(s.scene.regions[0], "reset"); assert.equal(s.own().trapState.is, "armed");
+  s.fire("moveToken", t, { id: "m2", origin: { x: 200, y: 0, width: 1, height: 1, elevation: 0 }, passed: { waypoints: [{ x: 300, y: 0, width: 1, height: 1, elevation: 0, action: "walk" }] } }); assert.equal(s.own().trapState.is, "armed"); assert.equal(step(s, t, [300, 0], [400, 0]), true);
+  s.fire("moveToken", t, { id: "m3", origin: { x: 400, y: 0, width: 1, height: 1, elevation: 0 }, passed: { waypoints: [{ x: 300, y: 0, width: 1, height: 1, elevation: 0, action: "walk" }] } }); assert.equal(s.own().trapState.is, "sprung");
 });
