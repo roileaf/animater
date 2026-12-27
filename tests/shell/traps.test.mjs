@@ -48,7 +48,7 @@ test("a player's screen draws no marker and no ring, and cannot act", () => {
 });
 test("the GM's marker is gold armed and grey otherwise, and the ring shows only with its panel open", () => {
   const s = stand({ trap: { kind: "darts" } }); assert.equal(s.drawn.at(-1)[0].armed, true); assert.equal(s.drawn.at(-1)[0].ring, null);
-  s.shell.showing(s.scene.regions[0]); assert.deepEqual(s.drawn.at(-1)[0].ring, { x: 300, y: -60 }); s.shell.act(s.scene.regions[0], "disarm"); assert.equal(s.drawn.at(-1)[0].armed, false);
+  s.shell.showing(s.scene.regions[0]); assert.deepEqual(s.drawn.at(-1)[0].ring, { x: 300, y: -60, r: 0.2 }); s.shell.act(s.scene.regions[0], "disarm"); assert.equal(s.drawn.at(-1)[0].armed, false);
   const spikes = stand(); spikes.shell.showing(spikes.scene.regions[0]); assert.equal(spikes.drawn.at(-1)[0].ring, null);
 });
 test("a sprung trap that should reset does so by itself, and after a reload", () => {
@@ -122,3 +122,4 @@ test("otherwise it goes on empty, and only the acting GM's screen stops one", ()
   for (const over of [{ trap: { kind: "jet" } }, { trap: { kind: "jet", after: "once", empty: false } }, { trap: { kind: "jet", when: "always", empty: false } }, { acting: false, state: { is: "sprung", n: 1, token: "t" } }]) { const s = left(over), a = s.put(); s.go(a, 200); s.go(a, 0); assert.equal(s.waiting().length, 0, JSON.stringify(over)); }
 });
 test("one left empty before a reload stops after it", () => { const s = left({ state: { is: "sprung", n: 3, token: "t" } }); s.fire("canvasReady"); assert.equal(s.waiting().length, 1); s.pass(5); assert.equal(s.own().trapState.is, "armed"); });
+test("the ring is drawn as big as the circle is", () => { const s = stand({ trap: { kind: "flood", mouth: 3 } }); s.shell.showing(s.scene.regions[0]); assert.equal(s.drawn.at(-1)[0].ring.r, 1.5); });

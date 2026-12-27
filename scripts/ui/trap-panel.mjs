@@ -74,7 +74,7 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
     custom.push(row("Colour", box));
   }
   if (uses.includes("amount")) { const name = energy ? "Strength" : "How many"; custom.push(row(name, seg(energy ? [[1, "Light"], [2, "Medium"], [3, "Heavy"]] : [[1, "Few"], [2, "Some"], [3, "Many"]], trap.amount, (amount) => set({ amount }), name))); }
-  if (uses.includes("from") && !onSheet) custom.push(row("Comes from", element("span", "", "Drag the ring on the map")));
+  if (uses.includes("from") && !onSheet) custom.push(row("Comes from", element("span", "", "Drag the ring on the map")), range("Circle size", { min: 0.4, max: 6 }, trap.mouth, (v) => `${v} squares`, (mouth) => set({ mouth: Math.round(mouth * 10) / 10 }), 0.2));
   custom.push(range("Speed", { min: 0.5, max: 2 }, trap.speed, (v) => `${Math.round(v * 100)}%`, (speed) => set({ speed }), 0.1));
   const askSound = () => pickFile("audio", trap.soundFile, (soundFile) => set({ sound: "file", soundFile }));
   custom.push(row("Sound", choice([["own", "Its own"], ["file", "Choose a file…"], ["none", "None"]], trap.sound, "Sound", (sound) => { if (sound === "file" && !trap.soundFile) askSound(); else set({ sound }); })));

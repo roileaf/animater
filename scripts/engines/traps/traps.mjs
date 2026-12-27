@@ -84,7 +84,7 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
     if (e.is === "going" && !e.single && keepsSounding(trap)) { e.sounded = true; if (!e.hums) { e.hums = true; hum(e.id, trap, middle); } }
     else if (e.is === "going" && !e.sounded) { e.sounded = true; if (!e.quiet) sound(trap, middle); }
     e.back = e.is === "back" ? Math.min(1, (clock - e.backAt) / BACK) : 0;
-    const still = e.is === "going" && done(e, t), unseen = e.is === "going" && RESTLESS.has(trap.kind) && !onView(box);
+    const still = e.is === "going" && done(e, t), unseen = e.is === "going" && RESTLESS.has(trap.kind) && !onView(box) && !(trap.from && onView({ ...trap.from, w: 0, h: 0 }));
     if (!still && !unseen) { look.set(Math.max(t, 1e-4), e.back, clock); e.drawn = e.is === "back" ? -1 : t; }
     if (e.back >= 1) { stop(e); return; }
     if (e.is === "back") { if (look.touch !== "fall") for (const id of [...e.caught.keys()]) release(e, id); return; }

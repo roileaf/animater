@@ -46,12 +46,12 @@ export const COLOURS = Object.freeze({
 
 const FRESH = Object.freeze({
   metal: "steel", colour: "blue", energy: "fire", bottom: "spikes", amount: 2, speed: 1, when: "step", by: "any", wait: 0, after: "stays", empty: true,
-  rest: 3, from: null, sound: "own", soundFile: "", volume: 70, shake: true, recipe: "", art: "", enter: "grows", form: "",
+  rest: 3, from: null, sound: "own", soundFile: "", volume: 70, shake: true, recipe: "", art: "", enter: "grows", form: "", mouth: 0.4,
 });
 const STARTS = Object.freeze({
   net: { metal: "wood" }, jet: { colour: "orange" }, rune: { colour: "orange", energy: "fire" }, gas: { colour: "green" },
   arcs: { colour: "blue", metal: "dark" }, haunt: { colour: "cyan" }, pit: { metal: "dark" },
-  hammer: { metal: "dark", form: "hammer" }, jaws: { metal: "rust", form: "iron" }, swarm: { form: "things" }, flood: { colour: "blue" }, quicksand: { colour: "gold" }, shriek: { colour: "white" }, time: { colour: "cyan" },
+  hammer: { metal: "dark", form: "hammer" }, jaws: { metal: "rust", form: "iron" }, swarm: { form: "things" }, flood: { colour: "blue", mouth: 1 }, quicksand: { colour: "gold" }, shriek: { colour: "white" }, time: { colour: "cyan" },
 });
 export const trapDefaults = (kind) => ({ kind, ...FRESH, ...(STARTS[kind] ?? {}) });
 
@@ -64,7 +64,7 @@ const CHECKS = {
   by: oneOf("any", "pc"), wait: between(0, 3), after: oneOf("stays", "reset", "once"), empty: oneOf(true, false), rest: between(1, 20),
   from: (v) => (Number.isFinite(v?.x) && Number.isFinite(v?.y) ? { x: v.x, y: v.y } : null),
   sound: oneOf("own", "file", "none"), soundFile: text, volume: between(0, 100), shake: oneOf(true, false), recipe: text, art: text,
-  enter: oneOf("now", "grows", "drops", "slides"),
+  enter: oneOf("now", "grows", "drops", "slides"), mouth: between(0.4, 6),
 };
 /** A saved trap made whole: every setting there and within bounds. Null where there is none, or its look is unknown. */
 export function cleanTrap(raw) {

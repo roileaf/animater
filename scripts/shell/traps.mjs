@@ -39,7 +39,7 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
     engine.sync(screenOn() ? list : []);
     const grid = Number(at?.grid?.size) || 100;
     marks.draw(!isGM() || !tableOn() ? [] : list.map((t) => ({ id: t.id, areas: t.areas, armed: t.state.is === "armed", sprung: t.state.is === "sprung" && t.trap.when !== "always", name: trapKind(t.trap.kind).name,
-      ring: shown?.id === t.id && trapKind(t.trap.kind).uses.includes("from") ? (dragging?.id === t.id ? dragging.to : trapSource(t.trap, t.box, grid)) : null })));
+      ring: shown?.id === t.id && trapKind(t.trap.kind).uses.includes("from") ? { ...(dragging?.id === t.id ? dragging.to : trapSource(t.trap, t.box, grid)), r: t.trap.mouth / 2 } : null })));
   };
 
   // A trap told to reset does so by itself: some seconds after it went off, and never before it has finished or been seen.
@@ -102,7 +102,7 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
   const ringAt = (doc) => { const place = trapPlace(areasOf(doc), pointInPolygon), trap = trapOf(doc); return place && trap && trapKind(trap.kind).uses.includes("from") ? trapSource(trap, place.box, Number(doc.parent?.grid?.size) || 100) : null; };
   const down = (e) => {
     if (e.button !== 0 || !shown || !isGM() || e.target !== pointer.view()) return;
-    const at = pointer.at(e), ring = ringAt(shown); if (!ring || Math.hypot(at.x - ring.x, at.y - ring.y) > (Number(shown.parent?.grid?.size) || 100) * 0.4) return;
+    const at = pointer.at(e), ring = ringAt(shown); if (!ring || Math.hypot(at.x - ring.x, at.y - ring.y) > (Number(shown.parent?.grid?.size) || 100) * Math.max(0.4, trapOf(shown).mouth / 2)) return;
     e.preventDefault(); e.stopImmediatePropagation(); dragging = { id: shown.id, doc: shown, to: ring };
   };
   const move = (e) => { if (!dragging) return; e.preventDefault(); e.stopImmediatePropagation(); const at = pointer.at(e); dragging.to = { x: Math.round(at.x), y: Math.round(at.y) }; refresh(); };
@@ -151,7 +151,7 @@ export function createTrapMarks({ PIXI, root, grid }) {
       g = new PIXI.Graphics(); g.eventMode = "none"; root().addChild(g); const s = grid();
       for (const t of list) {
         for (const a of t.areas) for (const p of [a, ...(a.holes ?? [])]) { dashes(p, s * 0.14, s * 0.09, 0x1a1408, s / 16); dashes(p, s * 0.14, s * 0.09, t.armed ? 0xe8c56a : t.sprung ? 0xd97a4a : 0x9aa0a6, s / 32); }
-        if (t.ring) { g.lineStyle({ width: s / 14, color: 0x1a1408, alpha: 0.7 }).drawCircle(t.ring.x, t.ring.y, s * 0.2); g.lineStyle({ width: s / 28, color: 0xe8c56a, alpha: 1 }).drawCircle(t.ring.x, t.ring.y, s * 0.2).beginFill(0xe8c56a).drawCircle(t.ring.x, t.ring.y, s * 0.05).endFill(); }
+        if (t.ring) { g.lineStyle({ width: s / 14, color: 0x1a1408, alpha: 0.7 }).drawCircle(t.ring.x, t.ring.y, s * t.ring.r); g.lineStyle({ width: s / 28, color: 0xe8c56a, alpha: 1 }).drawCircle(t.ring.x, t.ring.y, s * t.ring.r).beginFill(0xe8c56a).drawCircle(t.ring.x, t.ring.y, s * 0.05).endFill(); }
       }
     },
   };
