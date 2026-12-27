@@ -4,11 +4,11 @@ import { createTrapShell } from "../../scripts/shell/traps.mjs";
 
 const inBox = (p, area) => { const xs = area.filter((_, i) => i % 2 === 0), ys = area.filter((_, i) => i % 2); return p.x >= Math.min(...xs) && p.x < Math.max(...xs) && p.y >= Math.min(...ys) && p.y < Math.max(...ys); };
 const box = (x, y, w, h) => [x, y, x + w, y, x + w, y + h, x, y + h];
-const stand = ({ gm = true, acting = gm, on = { traps: true, screen: true }, trap = { kind: "spikes" }, state, regions, now } = {}) => {
-  const hooks = new Map(), writes = [], timers = [], drawn = [], synced = [], played = [], warned = [], sent = [];
+const stand = ({ gm = true, gmHere = true, acting = gm, on = { traps: true, screen: true }, trap = { kind: "spikes" }, state, regions, now } = {}) => {
+  const hooks = new Map(), writes = [], timers = [], drawn = [], synced = [], played = [], warned = [], sent = [], paused = [], moved = [];
   const Hooks = { on: (n, f) => hooks.set(n, [...(hooks.get(n) ?? []), f]) };
-  const fire = (n, ...a) => { for (const f of hooks.get(n) ?? []) f(...a); };
-  const scene = { id: "s", grid: { size: 100 }, levels: { get: () => ({ elevation: { base: 0 } }) }, regions: [], async updateEmbeddedDocuments(type, updates, options) {
+  const fire = (n, ...a) => (hooks.get(n) ?? []).map((f) => f(...a));
+  const scene = { id: "s", grid: { size: 100 }, levels: { get: () => ({ elevation: { base: 0 } }) }, regions: [], async moveTokens(m) { moved.push(m); }, async updateEmbeddedDocuments(type, updates, options) {
     options.parent = this; writes.push({ type, updates, options });
     for (const u of updates) { const doc = this.regions.find((r) => r.id === u._id); for (const [k, v] of Object.entries(u)) if (k !== "_id") doc.flags.animater[k.split(".").at(-1)] = v; fire("updateRegion", doc, u, options); }
   } };
@@ -17,12 +17,12 @@ const stand = ({ gm = true, acting = gm, on = { traps: true, screen: true }, tra
   const engine = { sync: (l) => synced.push(l), tick() {}, clear() { synced.push("clear"); }, playOnce() {}, holds: () => false, busy: false };
   const shell = createTrapShell({ id: "animater", Hooks, engine, isGM: () => gm, actingGM: () => acting, tableOn: () => on.traps, screenOn: () => on.traps && on.screen, scene: () => scene, regionsHere: () => scene.regions,
     areasOf: (d) => [Object.assign([...d.area], { holes: [] })], pointInPolygon: inBox, marks: { draw: (l) => drawn.push(l), clear() { drawn.push([]); } }, later: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, cancel: (n) => { if (timers[n - 1]) timers[n - 1].off = true; },
-    ...(now ? { now } : {}), playRecipe: (...a) => played.push(a), notify: (m) => warned.push(m), emit: (m) => sent.push(m) });
+    ...(now ? { now } : {}), playRecipe: (...a) => played.push(a), pause: () => paused.push(1), gmHere: () => gmHere, notify: (m) => warned.push(m), emit: (m) => sent.push(m) });
   shell.install(); fire("canvasReady");
   const way = (x, y, more) => ({ x, y, width: 1, height: 1, elevation: 0, action: "walk", ...more });
   const token = (more) => ({ id: "t", parent: scene, width: 1, height: 1, hidden: false, level: "l", hasPlayerOwner: true, ...more });
   const walk = (doc, from, ...ways) => fire("moveToken", doc, { id: "m1", origin: way(...from), passed: { waypoints: ways.map((w) => way(...w)) } });
-  return { shell, scene, writes, timers, drawn, synced, played, warned, sent, fire, walk, token, own: () => scene.regions[0].flags.animater, on };
+  return { shell, scene, writes, timers, drawn, synced, played, warned, sent, paused, moved, fire, walk, token, own: () => scene.regions[0].flags.animater, on };
 };
 
 test("one move heard three times with a growing path sets it off once", () => {
@@ -123,3 +123,30 @@ test("otherwise it goes on empty, and only the acting GM's screen stops one", ()
 });
 test("one left empty before a reload stops after it", () => { const s = left({ state: { is: "sprung", n: 3, token: "t" } }); s.fire("canvasReady"); assert.equal(s.waiting().length, 1); s.pass(5); assert.equal(s.own().trapState.is, "armed"); });
 test("the ring is drawn as big as the circle is", () => { const s = stand({ trap: { kind: "flood", mouth: 3 } }); s.shell.showing(s.scene.regions[0]); assert.equal(s.drawn.at(-1)[0].ring.r, 1.5); });
+test("a trap told to pauses the game once as it goes off, however it is set off, and never otherwise", () => {
+  const s = stand({ trap: { kind: "spikes", pause: true } }), r = s.scene.regions[0];
+  s.walk(s.token(), [0, 0], [200, 0], [300, 0]); assert.equal(s.paused.length, 1);
+  s.shell.act(r, "setOff"); s.shell.act(r, "reset"); s.shell.act(r, "disarm"); s.shell.act(r, "arm"); assert.equal(s.paused.length, 1);
+  s.shell.act(r, "setOff"); assert.equal(s.paused.length, 2);
+  const plain = stand(); plain.walk(plain.token(), [0, 0], [200, 0]); assert.equal(plain.writes.length, 1); assert.equal(plain.paused.length, 0);
+  for (const over of [{ gm: false }, { acting: false }]) { const o = stand({ ...over, trap: { kind: "spikes", pause: true } }); o.walk(o.token(), [0, 0], [200, 0]); assert.equal(o.paused.length, 0); }
+});
+
+// ---- A trap that pauses the game stops whoever sets it off: their own screen cuts the walk short before it is saved.
+const heads = (s, doc, ways, { pending = [], ...more } = {}) => { const way = ([x, y, w]) => ({ x, y, width: 1, height: 1, elevation: 0, action: "walk", ...w });
+  const allowed = !s.fire("preMoveToken", doc, { method: "dragging", autoRotate: true, origin: way([0, 0]), passed: { waypoints: ways.map(way) }, pending: { waypoints: pending.map(way) }, ...more }, {}).includes(false);
+  if (!allowed) s.timers.at(-1).fn(); return { allowed, to: s.moved.at(-1)?.[doc.id]?.waypoints.map((w) => [w.x, w.y]) }; };
+const ACROSS = [[100, 0, { intermediate: true }], [200, 0, { intermediate: true }], [300, 0, { intermediate: true }], [500, 0]];
+test("a walk across a pausing trap ends on the square that sets it off, on a player's screen too", () => {
+  for (const over of [{}, { gm: false }]) { const s = stand({ ...over, trap: { kind: "spikes", pause: true } }), t = s.token(), got = heads(s, t, ACROSS); assert.equal(got.allowed, false); assert.deepEqual(got.to, [[200, 0]]); assert.equal(s.moved[0].t.method, "dragging"); assert.equal(s.moved[0].t.autoRotate, true); assert.equal(s.moved[0].t.waypoints[0].checkpoint, true); }
+  const s = stand({ trap: { kind: "spikes", pause: true } }); assert.deepEqual(heads(s, s.token(), [[0, 100], [200, 100], [500, 100]]).to, [[0, 100], [200, 100]], "the corners the walker chose are kept");
+});
+test("with no squares between, it ends just inside; the rest of a planned walk is dropped", () => {
+  const s = stand({ trap: { kind: "spikes", pause: true } }), [[x, y]] = heads(s, s.token(), [[600, 0]]).to; assert.ok(x > 100 && x < 250, String(x)); assert.equal(y, 0);
+  const more = stand({ trap: { kind: "spikes", pause: true } }); assert.deepEqual(heads(more, more.token(), [[200, 0]], { pending: [[500, 0]] }).to, [[200, 0]]);
+});
+test("a walk that ends on the trap, or that sets off nothing that pauses, is left alone", () => {
+  const free = (over, more, ways = ACROSS, rest) => { const s = stand({ trap: { kind: "spikes", pause: true }, ...over }); assert.equal(heads(s, s.token(more), ways, rest).allowed, true, JSON.stringify([over, more])); assert.equal(s.moved.length, 0); };
+  free({}, {}, [[100, 0], [200, 0]]); free({ trap: { kind: "spikes" } }); free({ trap: { kind: "spikes", pause: true, when: "say" } }); free({ trap: { kind: "spikes", pause: true, by: "pc" } }, { hasPlayerOwner: false }); free({ state: { is: "off", n: 0 } }); free({ state: { is: "sprung", n: 1 } });
+  free({}, { hidden: true }); free({}, {}, [[500, 0, { action: "fly" }]]); free({ gmHere: false }); free({ on: { traps: false, screen: true } }); free({}, {}, ACROSS, { method: "undo" }); free({}, {}, [[0, 500]]);
+});

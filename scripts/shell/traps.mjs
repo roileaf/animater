@@ -21,9 +21,9 @@ export const trapSource = (trap, box, grid) => trap.from ?? { x: box.x + box.w /
 
 /**
  * tableOn() and screenOn() the two switches; scene() and regionsHere() what is on view; areasOf(region) its outline; marks { draw(list),
- * clear() } the GM's own marks; playRecipe(id, { tokenId, at, from, here }) (`here`: its scene is the one on view); saveTrap(region, trap); pointer { view(), at(event) } for the ring.
+ * clear() } the GM's own marks; playRecipe(id, { tokenId, at, from, here }) (`here`: its scene is the one on view); saveTrap(region, trap); pause() the game for everyone; gmHere() whether a GM is there to set one off; pointer { view(), at(event) } for the ring.
  */
-export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, actingGM, tableOn, screenOn, scene, regionsHere, areasOf, pointInPolygon, marks, playRecipe = () => {}, saveTrap = () => {}, pointer = null,
+export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, actingGM, tableOn, screenOn, scene, regionsHere, areasOf, pointInPolygon, marks, playRecipe = () => {}, saveTrap = () => {}, pause = () => {}, gmHere = () => true, pointer = null,
   later = (fn, ms) => setTimeout(fn, ms), cancel = (n) => clearTimeout(n), now = () => Date.now() }) {
   const walked = new Map(), resets = new Map(), empties = new Map(), visited = new Map(), began = new Map();
   let shown = null, dragging = null;
@@ -80,9 +80,19 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
     if (action === "setOff") began.set(keyOf(doc), { n: next.n, at: now() });
     // (The options are made afresh for each write: Foundry writes to them.)
     Promise.resolve(doc.parent.updateEmbeddedDocuments("Region", [{ _id: doc.id, [`flags.${id}.trapState`]: next }], { animater: { trap: true } })).catch((error) => console.warn("Animater | trap not saved", error));
+    if (action === "setOff" && trap.pause) pause();
     if (action === "setOff" && trap.recipe) { const place = trapPlace(areasOf(doc), pointInPolygon); if (place) later(() => playRecipe(trap.recipe, { tokenId, at: { x: place.box.x + place.box.w / 2, y: place.box.y + place.box.h / 2 }, from: trapSource(trap, place.box, Number(doc.parent.grid?.size) || 100), here: doc.parent === scene() }), trap.wait * 1000); }
     return true;
   }
+
+  // The traps of these a walk sets off: every square the creature stands on steps, so a big one does with any part of it.
+  const setOffBy = (doc, traps, from, ways) => {
+    const at = doc.parent, grid = Number(at.grid?.size) || 100, base = Number(at.levels?.get?.(doc.level)?.elevation?.base) || 0, squares = [];
+    for (let i = 0; i < Math.max(1, Math.round(doc.width)); i++) for (let j = 0; j < Math.max(1, Math.round(doc.height)); j++) squares.push(...squaresEntered(walkedLegs(ways, { from, base, mid: (w) => ({ x: w.x + (i + 0.5) * grid, y: w.y + (j + 0.5) * grid }) }), grid));
+    if (!squares.length) return [];
+    const inside = (region) => (key) => { const [col, row] = key.split(",").map(Number); return region.testPoint({ x: (col + 0.5) * grid, y: (row + 0.5) * grid, elevation: base }); };
+    return traps.filter((region) => { try { return setsOff({ trap: trapOf(region), state: stateOf(region), squares, inside: inside(region), creature: { hidden: doc.hidden, owned: doc.hasPlayerOwner } }); } catch { return false; /* one broken region never saves the others */ } });
+  };
 
   const stepped = (doc, movement) => {
     const at = doc?.parent; if (!at || !tableOn() || !actingGM(at)) return;
@@ -90,12 +100,29 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
     // Foundry reports one move again and again as its path grows: only what is new of it is walked (thin-ice.mjs moveSince).
     const since = moveSince(movement, walked.get(doc.id));
     walked.delete(doc.id); walked.set(doc.id, { id: since.id, done: since.done, sig: since.sig }); while (walked.size > MOVES_KEPT) walked.delete(walked.keys().next().value);
-    const grid = Number(at.grid?.size) || 100, base = Number(at.levels?.get?.(doc.level)?.elevation?.base) || 0, squares = [];
-    // Every square it stands on steps, so a big creature sets off a trap with any part of it.
-    for (let i = 0; i < Math.max(1, Math.round(doc.width)); i++) for (let j = 0; j < Math.max(1, Math.round(doc.height)); j++) squares.push(...squaresEntered(walkedLegs(since.ways, { from: since.from, base, mid: (w) => ({ x: w.x + (i + 0.5) * grid, y: w.y + (j + 0.5) * grid }) }), grid));
-    if (!squares.length) return;
-    const inside = (region) => (key) => { const [col, row] = key.split(",").map(Number); return region.testPoint({ x: (col + 0.5) * grid, y: (row + 0.5) * grid, elevation: base }); };
-    for (const region of traps) { try { if (setsOff({ trap: trapOf(region), state: stateOf(region), squares, inside: inside(region), creature: { hidden: doc.hidden, owned: doc.hasPlayerOwner } })) act(region, "setOff", doc.id); } catch { /* one broken region never saves the others */ } }
+    for (const region of setOffBy(doc, traps, since.from, since.ways)) { try { act(region, "setOff", doc.id); } catch { /* one broken region never saves the others */ } }
+  };
+
+  // A trap that pauses the game stops whoever sets it off. Foundry saves a walk before it is seen, so the walker's own screen cuts it
+  // short first: the walk is refused, and sent again to end on the square that sets the trap off.
+  const cutting = new Set();
+  const cutShort = (doc, from, ways, traps) => {
+    const goesOff = (list) => setOffBy(doc, traps, from, list).length > 0;
+    if (!goesOff(ways)) return null;
+    const last = ways.findIndex((_, i) => goesOff(ways.slice(0, i + 1))), before = ways.slice(0, last), a = before.at(-1) ?? from, b = ways[last], grid = Number(doc.parent.grid?.size) || 100;
+    // (Without squares between, one leg may run right across the trap: it is walked a square at a time.)
+    const parts = Math.ceil(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / grid);
+    for (let k = 1; k < parts; k++) { const way = { ...b, x: Math.round(a.x + (b.x - a.x) * k / parts), y: Math.round(a.y + (b.y - a.y) * k / parts), snapped: false }; if (goesOff([...before, way])) return { ways: [...before, way], short: true }; }
+    return { ways: [...before, b], short: last < ways.length - 1 };
+  };
+  const setsOut = (doc, movement) => {
+    const at = doc?.parent; if (!at || cutting.has(doc.id) || !tableOn() || !gmHere() || ["undo", "paste"].includes(movement?.method)) return true;
+    const traps = [...(at.regions ?? [])].filter((r) => own(r).trap?.pause && onLevel(r, doc)); if (!traps.length) return true;
+    const cut = cutShort(doc, movement.origin, movement.passed?.waypoints ?? [], traps); if (!cut || (!cut.short && !movement.pending?.waypoints?.length)) return true;
+    const { method, autoRotate, showRuler, constrainOptions, terrainOptions, measureOptions } = movement;
+    const waypoints = cut.ways.filter((w, i) => i === cut.ways.length - 1 || !(w.intermediate && !w.explicit)).map(({ x, y, elevation, width, height, depth, shape, level, action, snapped, explicit }, i, list) => ({ x, y, elevation, width, height, depth, shape, level, action, snapped, explicit, checkpoint: i === list.length - 1 }));
+    later(() => { cutting.add(doc.id); Promise.resolve(at.moveTokens({ [doc.id]: { waypoints, method, autoRotate, showRuler, constrainOptions, terrainOptions, measureOptions } })).catch((error) => console.warn("Animater | a walk onto a trap", error)).finally(() => cutting.delete(doc.id)); }, 0);
+    return false;
   };
 
   // The "comes from" ring, dragged on the map while its panel is open.
@@ -118,6 +145,7 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
       const all = () => { refresh(); for (const doc of scene()?.regions ?? []) if (own(doc).trap) resetSoon(doc); watchAll(scene()); };
       Hooks.on("canvasReady", () => { all(); });
       Hooks.on("canvasTearDown", () => { engine.clear(); marks.clear(); walked.clear(); shown = null; dragging = null; });
+      Hooks.on("preMoveToken", (doc, movement) => { try { if (!setsOut(doc, movement)) return false; } catch { /* a token mid-change walks on */ } });
       Hooks.on("moveToken", (doc, movement) => { try { stepped(doc, movement); } catch { /* a token mid-change */ } watchAll(doc?.parent); });
       for (const hook of ["createToken", "updateToken", "deleteToken"]) Hooks.on(hook, (doc) => watchAll(doc?.parent));
       for (const hook of ["createRegion", "updateRegion", "deleteRegion"]) Hooks.on(hook, (doc) => {

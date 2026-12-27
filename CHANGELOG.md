@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A trap can pause the game.** Turn on Pause game when triggered, under Goes off in the trap's panel, and the game pauses for everyone the moment it goes off. Whoever set it off stops on that square, however far they were headed.
+
 ## 4.28.0
 
 - **Moving water is on for every table.** The Everyone switch for Moving water is gone from Animater settings, so a world that had it off shows moving water again. Each screen keeps its own switch (Animater settings, Water, Moving water, My screen), and Animation quality still sets how much of it is drawn: Balanced simpler, Low not at all.

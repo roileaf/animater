@@ -7,7 +7,7 @@ import { choice } from "./region-steps-ui.mjs";
 
 const COLOUR_NAMES = { green: "Green", violet: "Violet", blue: "Blue", cyan: "Cyan", red: "Red", gold: "Gold", orange: "Orange", white: "White" };
 // Kept from one look to the next: when it goes off, and what the GM chose to go with it.
-const KEPT = ["when", "by", "wait", "after", "empty", "rest", "speed", "volume", "recipe", "shake"];
+const KEPT = ["when", "by", "wait", "after", "empty", "pause", "rest", "speed", "volume", "recipe", "shake"];
 const fileName = (path) => decodeURIComponent(String(path ?? "").split("/").pop());
 const PLAIN_PICTURE = /\.(webp|png|jpe?g|gif|avif|svg)(\?|$)/i;
 
@@ -57,6 +57,7 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
       goes.splice(-1, 0, range("Waits first", { min: 0, max: 3 }, trap.wait, (v) => (v ? `${v} s` : "none"), (wait) => set({ wait }), 0.5));
       if (trap.after === "stays") goes.push(toggle("Keeps going when empty", trap.empty, (empty) => set({ empty }), "Off: it stops soon after the last creature leaves, and goes off again when someone steps on it."));
       if (trap.after === "reset") goes.push(range("Resets after", { min: 1, max: 20 }, trap.rest, (v) => `${v} s`, (rest) => set({ rest }), 1));
+      goes.push(toggle("Pause game when triggered", trap.pause, (pause) => set({ pause }), "The game pauses for everyone the moment it goes off, and whoever set it off stops on that square. You unpause it."));
     }
   }
 
