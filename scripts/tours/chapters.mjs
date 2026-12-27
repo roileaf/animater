@@ -139,7 +139,7 @@ export const CHAPTERS = Object.freeze([
     tools: ["toolWeather", "toolClouds"], regionSections: ["air"], surfaces: ["scene.weather", "panel.weather"],
   }, WEATHER_STEPS),
   chapter("water", "map", "Water", "fa-solid fa-water", 5, {
-    rows: ["coast", "movingWater", "waterMirror", "rainRings", "frozenWater", "waterfalls", "riverSounds", "shipRocking"],
+    rows: ["coast", "movingWaterLocal", "waterMirror", "rainRings", "frozenWater", "waterfalls", "riverSounds", "shipRocking"],
     regionSections: ["water", "drips"], surfaces: ["tile.waves"],
   }, WATER_STEPS),
   chapter("region-panel", "map", "The region panel", "fa-solid fa-draw-polygon", 5, {

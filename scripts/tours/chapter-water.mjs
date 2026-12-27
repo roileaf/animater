@@ -197,7 +197,7 @@ const heard = async (ctx) => { await ensure(ctx, "riverSounds"); await ensure(ct
 
 const OPTIONS = [
   opt("coast", null, flip("coast"), { focus: COAST }),
-  opt("movingWater", null, flip("movingWater"), { focus: RIVER }),
+  opt("movingWaterLocal", null, flip("movingWaterLocal"), { focus: RIVER }),
   opt("waterMirror", null, byThePond(flip("waterMirror")), { focus: [POND, POND_EDGE] }),
   // Foundry's own dynamic ring on Aria (water-mirror.mjs reads the token's ring.enabled); the next stage takes it off.
   opt("waterMirror", "waterMirrorRings", byThePond(async (hand, ctx) => {

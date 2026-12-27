@@ -26,16 +26,16 @@ test('a water region that once said movingWater off still moves', () => {
   assert.doesNotMatch(main, /movingWater !== "off"/);
 });
 
-test('a GM can still turn moving water off on every scene, and it still follows the quality level', () => {
+test('a screen can still turn moving water off, and it still follows the quality level', () => {
   // (Through movingWaterOn(), which the next test reads.)
   assert.match(defOf('movingWaterList'), /const on = movingWaterOn\(\);/);
-  assert.match(main, /const movingWaterOn = \(\) => \{ try \{ return !!floorLevel\.water && hotSetting\("movingWater"\) !== false && hotSetting\("movingWaterLocal"\) !== false;/);
+  assert.match(main, /const movingWaterOn = \(\) => \{ try \{ return !!floorLevel\.water && hotSetting\("movingWaterLocal"\) !== false;/);
 });
 
 test('one movingWaterOn() says whether moving water is drawn, and the shore, beaches and seas ask it', () => {
   const on = main.slice(main.indexOf('const movingWaterOn = '), main.indexOf('\n', main.indexOf('const movingWaterOn = ')));
   assert.match(on, /floorLevel\.water/);
-  assert.match(on, /hotSetting\("movingWater"\) !== false && hotSetting\("movingWaterLocal"\) !== false/);
+  assert.match(on, /hotSetting\("movingWaterLocal"\) !== false/);
   assert.match(defOf('movingWaterList'), /movingWaterOn\(\)/);
   const seaHere = main.slice(main.indexOf('seaHere = '), main.indexOf(';', main.indexOf('seaHere = ')));
   assert.match(seaHere, /movingWaterOn\(\)/);
@@ -52,4 +52,10 @@ test('the region panel and its window never offer Moving water', () => {
   for (const path of ['ui/region-panel.mjs', 'ui/region-panel-sections.mjs', 'ui/region-panel-model.mjs', 'ui/region-steps-ui.mjs']) {
     assert.doesNotMatch(read(path), /moving water|movingWater/i, path);
   }
+});
+
+test('moving water is each screen\'s own choice: no switch turns it off for the table', () => {
+  assert.doesNotMatch(main, /["']movingWater["']/);
+  assert.match(main, /registerSetting\("movingWaterLocal", \{ name: "Moving water", .*scope: "client"/);
+  assert.match(read('ui/settings-window.mjs'), /\{ local: "movingWaterLocal" \}/);
 });

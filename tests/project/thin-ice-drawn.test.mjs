@@ -192,7 +192,7 @@ test("the ice is drawn even where the screen draws no moving water at all", () =
   // Moving water off, or a quality too low for it: a creature standing in open water must still read as standing in it.
   const was = game.settings.get;
   try {
-    game.settings.get = (module, key) => (key === "movingWater" || key === "movingWaterLocal" ? false : was(module, key));
+    game.settings.get = (module, key) => (key === "movingWaterLocal" ? false : was(module, key));
     show([iceRegion({ holes: { "3,4": 2 } })]);
     const drawn = api.debug.iceDrawn();
     assert.ok(drawn.plates > 0, "the broken sheet is still handed to the painter");

@@ -13,7 +13,8 @@ const PANEL = '.an-region-panel';
 const CLOSE = '.an-region-panel .an-rp-close[aria-label="Close"]';
 
 const VALUES = { waterMirrorRings: false, iceHoursLeast: 24, iceHoursMost: 48, waterfallVolume: 1, riverVolume: 1, quality: 'balanced' };
-for (const key of ['coast', 'movingWater', 'waterMirror', 'rainRings', 'frozenWater', 'waterfalls', 'riverSounds', 'shipRocking']) Object.assign(VALUES, { [key]: true, [`${key}Local`]: true });
+for (const key of ['coast', 'waterMirror', 'rainRings', 'frozenWater', 'waterfalls', 'riverSounds', 'shipRocking']) Object.assign(VALUES, { [key]: true, [`${key}Local`]: true });
+VALUES.movingWaterLocal = true;
 
 // The fake world, with what this chapter opens: a sheet on every region and tile made on the practice scene, a region
 // sheet's Animater tab with its panel button, and the floated region panel, open once that button is pressed, which
@@ -71,7 +72,7 @@ function waterWorld({ values = {} } = {}) {
 test('the water chapter claims and covers every claimed Water row, extra and region section in order', () => {
   const chapter = chapterById('water');
   assert.equal(chapter.steps, WATER_STEPS);
-  assert.deepEqual([...chapter.claims.rows], ['coast', 'movingWater', 'waterMirror', 'rainRings', 'frozenWater', 'waterfalls', 'riverSounds', 'shipRocking']);
+  assert.deepEqual([...chapter.claims.rows], ['coast', 'movingWaterLocal', 'waterMirror', 'rainRings', 'frozenWater', 'waterfalls', 'riverSounds', 'shipRocking']);
   assert.deepEqual([...chapter.claims.regionSections], ['water', 'drips']);
   assert.deepEqual([...chapter.claims.surfaces], ['tile.waves']);
   assert.deepEqual(OPTIONS().map((s) => [s.row, s.field]), expectedOptions(chapter.claims.rows), 'one option step per row and extra, in the settings window order');
@@ -180,7 +181,7 @@ test('a panel step cut by Next or Back leaves no panel open: the next stage clos
         cut = true;
         w.hand.pause = pause;
         // (A step with no panel moment of its own: coast now opens and closes the sea's.)
-        await optionFor('movingWater').show(w.hand, w.ctx);
+        await optionFor('movingWaterLocal').show(w.hand, w.ctx);
         throw new Error('stopped');
       }
       return pause(...a);

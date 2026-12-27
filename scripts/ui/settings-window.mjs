@@ -152,7 +152,7 @@ export const SETTINGS_TABS = Object.freeze([
   ] },
   { id: "water", group: "The map", label: "Water", icon: "fa-solid fa-water", rows: [
     { world: "coast", local: "coastLocal" },
-    { world: "movingWater", local: "movingWaterLocal" },
+    { local: "movingWaterLocal" },
     { world: "waterMirror", local: "waterMirrorLocal", extras: ["waterMirrorRings"] },
     { world: "rainRings", local: "rainRingsLocal" },
     { world: "frozenWater", local: "frozenWaterLocal", extras: ["iceHoursLeast", "iceHoursMost"] },
