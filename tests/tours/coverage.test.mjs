@@ -24,9 +24,9 @@ function assertExactlyOnce(all, claimed, what) {
   for (const [item, id] of claimed) assert.ok(all.includes(item), `chapter "${id}" claims unknown ${what} "${item}"`);
 }
 
-test('there are 37 chapters with unique ids, and 4 in start', () => {
-  assert.equal(CHAPTERS.length, 37);
-  assert.equal(new Set(CHAPTERS.map((c) => c.id)).size, 37);
+test('there are 38 chapters with unique ids, and 4 in start', () => {
+  assert.equal(CHAPTERS.length, 38);
+  assert.equal(new Set(CHAPTERS.map((c) => c.id)).size, 38);
   assert.equal(CHAPTERS.filter((c) => c.group === 'start').length, 4);
   assert.ok(Object.isFrozen(CHAPTERS));
   for (const c of CHAPTERS) {

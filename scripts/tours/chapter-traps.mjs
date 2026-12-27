@@ -1,0 +1,111 @@
+// Chapter of the welcome tour's The map, Traps and hazards (engines/traps/, shell/traps.mjs, ui/trap-panel.mjs). A region
+// between Aria and Brute holds a trap: Aria walks in and it goes off. Then where it is set: its look, when it goes off,
+// and what can be changed about it; and the chapter's row.
+//
+// What the chapter writes stays on this screen: the row through ctx.set, the region on the practice scene (each step puts
+// it back as it wants it, armed). "Save as my trap" asks for a name and saves for good, so it is only pointed at.
+import { ID } from "../core/model.mjs";
+import { kindFlags } from "../ui/region-panel-model.mjs";
+import { trapDefaults } from "../engines/traps/trap-model.mjs";
+import { point, piece, resetPracticeTokens, panelOn, freshField, openSection, panelSeg, panelChoose, walkTo, lookAt, onPractice, PANEL, CLEAR } from "./tour-kit.mjs";
+import { demoKit, clickIf, onField } from "./tour-demo.mjs";
+import { optionStep } from "./tour-options.mjs";
+import { panelZoom } from "./chapter-region-panel.mjs";
+
+const kit = demoKit("Traps and hazards");
+const { safe, offOn } = kit;
+
+// ---- where things happen, in scene pixels: three squares by three between Aria (1050, 850) and Brute (1550, 850), its
+// middle on their row; what the camera frames has Aria's start in it too.
+const FLOOR = Object.freeze({ type: "rectangle", x: 1200, y: 700, width: 300, height: 300 });
+const MIDDLE = Object.freeze({ x: FLOOR.x + FLOOR.width / 2, y: FLOOR.y + FLOOR.height / 2 });
+const FIELD = Object.freeze({ x: 1000, y: 700, width: 600, height: 300 });
+const FIELD_MID = Object.freeze({ x: FIELD.x + FIELD.width / 2, y: FIELD.y + FIELD.height / 2 });
+const DO = (action) => `${PANEL} [data-do="${action}"]`;
+const LOOK = (kind) => `${PANEL} [data-trap="${kind}"]`;
+
+// The practice region with `trap` in it, armed (every setting written: Foundry adds to what is saved and takes nothing
+// away), or with none: open ground, for the step that makes it one.
+async function floor(ctx, trap) {
+  const [doc = null] = (await piece(ctx, "Region", "trap", [{ name: "Practice trap", shapes: [{ ...FLOOR }], flags: { [ID]: trap ? { ...kindFlags("trap"), trap } : kindFlags("ground") } }])) ?? [];
+  if (!doc) return null;
+  const own = doc.flags?.[ID] ?? {}, armed = { is: "armed", n: own.trapState?.n ?? 0, token: null };
+  // (The state first: a trap that has gone off is put back before its look changes under it.)
+  if (own.trapState && own.trapState.is !== "armed") await doc.update({ [`flags.${ID}.trapState`]: armed });
+  if (trap) await doc.update(Object.fromEntries(Object.entries({ ...kindFlags("trap"), trap }).map(([k, v]) => [`flags.${ID}.${k}`, v])));
+  else if (own.trap) { await ctx.scene.deleteEmbeddedDocuments("Region", [doc.id]); return floor(ctx, null); }
+  return doc;
+}
+// Every step starts a new turn: no panel left open, Aria and Brute home (before the trap is armed again, so nobody sets
+// it off on the way), the region as the step wants it.
+async function staged(ctx, trap = trapDefaults("spikes")) {
+  await freshField(kit, ctx);
+  if (!onPractice(ctx)) return null;
+  await safe("the practice tokens", () => resetPracticeTokens(ctx));
+  ctx.clock({ hour: 11, weather: CLEAR });
+  return (await safe("the practice trap", () => floor(ctx, trap))) ?? null;
+}
+const stepIn = async (hand, ctx, ms = 3200) => { await safe("Aria's step", () => walkTo(hand, ctx, "Aria", MIDDLE, ms)); };
+const onPanel = async (hand, ctx, doc, look) => {
+  if (doc) await lookAt(ctx, FIELD_MID, { panel: true, scale: panelZoom(FIELD) });
+  return panelOn(hand, ctx, doc, { mine: kit.mine(ctx) }, look);
+};
+
+const SHOW = [
+  { kind: "show", say: "Any region can hide a trap. Step in, and up come the spikes.",
+    show: async (hand, ctx) => {
+      await staged(ctx);
+      await lookAt(ctx, FIELD_MID, { scale: 1 });
+      await onField(async () => { await hand.pause(900); await stepIn(hand, ctx); });
+    } },
+];
+const SETUP = [
+  { kind: "setup", say: "Make the region a <b>Trap</b> in its panel, then pick a look. The dashed outline is yours alone, and nobody else knows it is there.",
+    show: async (hand, ctx) => {
+      const doc = await staged(ctx, null);
+      await onPanel(hand, ctx, doc, async () => {
+        if (!(await clickIf(hand, `${PANEL} .an-rp-kind[aria-label="Trap"]`))) return;
+        await hand.pause(700);
+        if (!(await openSection(hand, "trap"))) return;
+        await clickIf(hand, LOOK("pit"));
+        await hand.pause(1200);
+        await stepIn(hand, ctx, 3000);
+      });
+    } },
+  { kind: "setup", say: "<b>Goes off</b> has it wait for a step, for your word, or run all the time. Set off, Reset and Disarm are at the foot of the panel.",
+    show: async (hand, ctx) => {
+      const doc = await staged(ctx, trapDefaults("jet"));
+      await onPanel(hand, ctx, doc, async () => {
+        if (!(await openSection(hand, "trapGoes"))) return;
+        await panelSeg(hand, "When", "say");
+        await hand.pause(700);
+        await clickIf(hand, DO("setOff"));
+        await hand.pause(2600);
+        await clickIf(hand, DO("reset"));
+        await hand.pause(900);
+      });
+    } },
+  { kind: "setup", say: "<b>Customize</b> changes what it is made of, its colour, speed and sound, or shows a picture of your own. Save as my trap keeps the result for other regions.",
+    show: async (hand, ctx) => {
+      const doc = await staged(ctx, trapDefaults("rune"));
+      await onPanel(hand, ctx, doc, async () => {
+        if (!(await openSection(hand, "trapLook"))) return;
+        await clickIf(hand, `${PANEL} .an-trap-colours button[aria-label="Blue"]`);
+        await hand.pause(500);
+        await panelChoose(hand, "Bursts into", "cold");
+        await hand.pause(500);
+        await point(hand, DO("save"));
+        await hand.pause(600);
+        await clickIf(hand, DO("setOff"));
+        await hand.pause(3000);
+      });
+    } },
+];
+const OPTIONS = [
+  optionStep("impacts", "trapsHazards", null, (hand, ctx) => onField(() => offOn(hand, ctx, "trapsHazards", async (on) => {
+    await staged(ctx);
+    await stepIn(hand, ctx, on ? 3000 : 1800);
+  })), { stage: (_hand, ctx) => staged(ctx), focus: () => FIELD }),
+];
+
+export const TRAPS_STEPS = Object.freeze([...SHOW, ...SETUP, ...OPTIONS].map((step) => Object.freeze(step)));

@@ -201,6 +201,7 @@ export const SETTINGS_TABS = Object.freeze([
   ] },
   { id: "impacts", group: "Spells & sound", label: "Spells & impacts", icon: "fa-solid fa-burst", rows: [
     { world: "energyBlast", local: "energyBlastLocal", extras: ["blastReactions", "blastReactionSeconds", "blastPush", "blastBreaks"] },
+    { world: "trapsHazards", local: "trapsHazardsLocal" },
     { world: "projectileWalls" },
     { world: "stuckShots", local: "stuckShotsLocal" },
     { world: "dispelShatter", local: "dispelShatterLocal" },

@@ -1,4 +1,4 @@
-// The welcome tour's 37 chapters (docs/welcome-tour-inventory.md): four to start with, then the rest by topic. Each
+// The welcome tour's 38 chapters (docs/welcome-tour-inventory.md): four to start with, then the rest by topic. Each
 // chapter names what it claims, so the coverage test can hold the claims against the module's own lists (every
 // settings row, control tool, region panel section and sheet or tool surface belongs to exactly one chapter).
 // A chapter without `steps` is "coming soon". `steps` are { kind: "show" | "setup" | "option", say?, row?, field?,
@@ -36,6 +36,7 @@ import { DECORATIONS_STEPS } from "./chapter-decorations.mjs";
 import { BREAKABLES_STEPS } from "./chapter-breakables.mjs";
 import { FIRE_SMOKE_ICE_STEPS } from "./chapter-fire-smoke-ice.mjs";
 import { GROUND_MARKS_STEPS } from "./chapter-ground-marks.mjs";
+import { TRAPS_STEPS } from "./chapter-traps.mjs";
 import { ANIMALS_STEPS } from "./chapter-animals.mjs";
 import { MOMENTS_STEPS } from "./chapter-moments.mjs";
 import { ENERGY_BLAST_STEPS } from "./chapter-energy-blast.mjs";
@@ -160,6 +161,7 @@ export const CHAPTERS = Object.freeze([
     surfaces: ["scene.breaking", "tile.prop", "wall.breakable", "hud.propBreak", "door.rightClick"],
   }, BREAKABLES_STEPS),
   chapter("fire-smoke-ice", "map", "Fire spreading, smoke and ice", "fa-solid fa-fire", 4, { surfaces: ["light.smoke"] }, FIRE_SMOKE_ICE_STEPS),
+  chapter("traps", "map", "Traps and hazards", "fa-solid fa-burst", 3, { rows: ["trapsHazards"], regionSections: ["trap", "trapGoes", "trapLook"] }, TRAPS_STEPS),
   chapter("ground-marks", "map", "Ground marks and tracks", "fa-solid fa-shoe-prints", 6, {
     rows: ["groundMarks", "elementReactions", "marksChangeFloor", "movementFeel", "movementGmPerception", "quietSneaking", "heardSteps", "oldTracks", "floorCover", "regionSteps"],
     tools: ["toolClearGroundMarks"],
