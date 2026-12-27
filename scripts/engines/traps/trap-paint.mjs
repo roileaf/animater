@@ -43,7 +43,7 @@ export function trapContext({ PIXI, trap, box, inside = () => true, areas = null
     from: from ? { x: from.x / s, y: from.y / s } : { x: r.x + r.w / 2, y: r.y - G * 0.6 },
     inside: (x, y) => inside(x * s, y * s), blast: blast ? (x, y, radius, energy) => blast(x * s, y * s, radius * s, energy) : null };
   c.boxed = !c.areas.length || (c.areas.length === 1 && !c.areas[0].holes.length && c.areas[0].length === 8 && c.areas[0].every((v, i) => { const [a, b] = i % 2 ? [r.y, r.y + r.h] : [r.x, r.x + r.w]; return Math.abs(v - a) < 1 || Math.abs(v - b) < 1; }));
-  c.finish = (look) => ({ again: 0, lasts: Infinity, settles: Infinity, shake: 0, ...look, get spots() { return c.spots.map((p) => ({ x: p.x * s, y: p.y * s })); }, destroy() { if (c.gone) return; c.gone = true; for (const l of Object.values(own)) l.destroy({ children: true }); c.freed?.(); letGo(c); } });
+  c.finish = (look) => ({ again: 0, lasts: Infinity, settles: Infinity, shake: 0, ...look, get spots() { return c.spots.map((p) => ({ x: p.x * s, y: p.y * s })); }, destroy() { if (c.gone) return; c.gone = true; c.leaving?.(); for (const l of Object.values(own)) l.destroy({ children: true }); c.freed?.(); letGo(c); } });
   return c;
 }
 /** The region's outline as a mask for one of its layers, or nothing where it is a plain box. */

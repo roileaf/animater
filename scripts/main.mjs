@@ -190,6 +190,7 @@ import { installTourLocal, tourSequence } from "./shell/tour-local.mjs";
 import { actingGM, actingGMId, tourSpares } from "./shell/tour-acting.mjs";
 import { createTraps } from "./engines/traps/traps.mjs";
 import { fieldPrograms } from "./engines/traps/trap-fields.mjs";
+import { createPitWater } from "./engines/traps/pit-water.mjs";
 import { trapSound } from "./engines/traps/trap-sounds.mjs";
 import { createTrapLoops } from "./engines/traps/trap-loops.mjs";
 import { recipeAt } from "./shell/trap-recipe.mjs";
@@ -6249,7 +6250,8 @@ const trapNotify = (text) => { if (game.user?.isGM) ui.notifications?.warn(text)
 const trapTouch = createTrapTouch({ draw: (...a) => blastReactions.play(...a), body: () => conditionBody, drawnToken: (id) => canvas.tokens?.get(id) });
 const trapTokens = () => (canvas.tokens?.placeables ?? []).filter((t) => t.visible).map((t) => { const s = canvas.grid?.size ?? 100, w = t.w || s, h = t.h || s, cells = []; for (let x = s / 2; x < w; x += s) for (let y = s / 2; y < h; y += s) cells.push({ x: t.x + x, y: t.y + y }); return { id: t.id, x: t.x + w / 2, y: t.y + h / 2, w, mesh: t.mesh, cells }; });
 const trapLoops = createTrapLoops({ play: async (trap, file, at) => { const sound = await playUnder("trap", at, { file, volume: trap.volume / 100, reach: 12, gmAlways: true }); return sound ? { seconds: Number.isFinite(sound.duration) ? sound.duration : 2, stop: (fade) => stopVoice({ sound }, fade * 1000) } : null; } });
-const traps = createTraps({ hum: trapLoops.hum, hush: trapLoops.hush, PIXI: globalThis.PIXI, layers: (kind) => ({ low: trapLow(), mid: kind === "spikes" ? trapUnder() : trapMid(), high: trapHigh(), glow: glowRootOf() }), grid: () => canvas.grid?.size ?? 100, tokens: trapTokens, view: () => viewNow(),
+const pitWater = createPitWater({ engine: createWaterEngine({ PIXI: globalThis.PIXI, root: trapLow, grid: () => canvas.grid?.size ?? 100, ready: (program) => drawableNow(canvas?.app?.renderer, program) }), quality: () => (movingWaterOn() ? floorLevel.water : null) });
+const traps = createTraps({ pool: pitWater.pool, hum: trapLoops.hum, hush: trapLoops.hush, PIXI: globalThis.PIXI, layers: (kind) => ({ low: trapLow(), mid: kind === "spikes" ? trapUnder() : trapMid(), high: trapHigh(), glow: glowRootOf() }), grid: () => canvas.grid?.size ?? 100, tokens: trapTokens, view: () => viewNow(),
   moving: (id) => { const token = canvas.tokens?.get(id); return !!token && (motions?.active.has(token) || cutsceneHolds(token)); }, before: (id) => { const token = canvas.tokens?.get(id); if (token) conditionBody?.restore(token); },
   ready: (program) => drawableNow(canvas?.app?.renderer, program), react: trapTouch.react, reducedMotion: () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true,
   blast: (x, y, radius, kind) => energyBlasts.play({ x, y, radius, kind, grid: canvas.grid?.size ?? 100, seed: x + y }), sound: (trap, at) => { const s = trapSound(trap); if (!s) return; const scene = canvas.scene, play = () => { if (canvas.scene === scene) void playUnder("trap", at, { file: s.file, volume: trap.volume / 100, reach: 12, gmAlways: true }); }; if (s.wait) setTimeout(play, s.wait * 1000); else play(); },
@@ -10043,7 +10045,7 @@ function skyTick() {
   skyMark("blasts, drips, rivers, night");
   if (energyBlasts.busy) energyBlasts.tick(seconds);
   if (blastReactions.busy) blastReactions.tick(seconds);
-  trapShell.tick(seconds); if (trapTouch.busy) trapTouch.tick(seconds);
+  trapShell.tick(seconds); pitWater.tick(seconds, { view: viewNow, lights: floorLightSources, mostLights: floorLevel.lights }); if (trapTouch.busy) trapTouch.tick(seconds);
   try { bossPresence.tick(seconds); if (bossFlinches.size) tickBossFlinches(seconds); } catch (error) { console.warn("Animater | boss moment failed a frame", error); }
   if (drips.count) { drips.tick(seconds, dripLanded); tickPools(); }
   else if (poolSound) tickPools();

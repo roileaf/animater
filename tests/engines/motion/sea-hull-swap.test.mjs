@@ -75,3 +75,17 @@ test('a hull is blurred by at most a part of its own size', async () => {
   assert.equal(hullBlur(wide, { ...fromin, scaleX: -1 }, k), hullBlur(wide, fromin, k), 'mirrored is the same size');
   assert.equal(hullBlur(0, ship, k), 0, 'no blur asked: none');
 });
+
+test('water told where to lie is drawn there, not with the map\'s', async () => {
+  const { createWaterEngine } = await import('../../../scripts/engines/motion/water-engine.mjs');
+  const saved = { document: globalThis.document, ImageData: globalThis.ImageData };
+  const ctx2d = new Proxy({}, { get: (t, k) => (k in t ? t[k] : k === 'getImageData' ? (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+  globalThis.document = { createElement: () => ({ getContext: () => ctx2d, width: 0, height: 0 }) };
+  globalThis.ImageData = class { constructor(data, w, h) { this.data = data; this.width = w; this.height = h; } };
+  try {
+    const root = layer(), own = layer(), water = createWaterEngine({ PIXI: fakePIXI(), root: () => root }), areas = [[0, 0, 100, 0, 100, 100, 0, 100]];
+    water.sync([{ id: 'pit', areas, kind: 'still', root: own }, { id: 'pond', areas, kind: 'still' }]);
+    assert.equal(own.children.length, 1); assert.equal(root.children.length, 1);
+    water.sync([]); assert.equal(own.children.length, 0);
+  } finally { Object.assign(globalThis, saved); }
+});
