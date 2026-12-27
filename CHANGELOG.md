@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.27.2
+
+- **Water at the bottom of a pit is real moving water.** It ripples and catches the light like the rest of the module's water, in place of a flat painted picture, and dims with the scene. With Moving water turned off, the painted water still shows.
+
 ## 4.27.1
 
 - **Changing a trap that has gone off shows at once.** A setting changed on a trap that had already played, such as an open pit made bare, made its picture vanish and left only the small creature in it. The change now shows straight away, for every look. A pit without spikes: Customize, At the bottom, Bare.
