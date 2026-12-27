@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.27.3
+
+- **A flood is real moving water.** The flood trap now ripples and runs like the rest of the module's water, in the colour you chose, under its own foam and rushing front, in place of painted swirls. With Moving water turned off, it looks as it did before.
+
 ## 4.27.2
 
 - **Water at the bottom of a pit is real moving water.** It ripples and catches the light like the rest of the module's water, in place of a flat painted picture, and dims with the scene. With Moving water turned off, the painted water still shows.
