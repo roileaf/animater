@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 4.28.2
 
 - **A trap can change a wall.** Open Changes a wall in any trap's panel and click a wall or a door on the map, up to eight of them. When the trap goes off a wall breaks where you clicked it or slides open, and a door opens, shuts or breaks. Reset the trap and slid walls and doors go back as they were; a broken wall stays broken until you repair it.
 - **A trap can pause the game.** Turn on Pause game when triggered, under Goes off in the trap's panel, and the game pauses for everyone the moment it goes off. Whoever set it off stops on that square, however far they were headed.
