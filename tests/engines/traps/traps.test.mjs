@@ -1,0 +1,93 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createTraps } from "../../../scripts/engines/traps/traps.mjs";
+import { trapDefaults } from "../../../scripts/engines/traps/trap-model.mjs";
+
+const mesh = () => ({ scale: { x: 1, y: 1 }, tint: 0xffffff, destroyed: false });
+const region = (id, trap, state = {}, more = {}) => ({ id, trap: { ...trapDefaults(trap.kind ?? "spikes"), ...trap }, state: { is: "armed", n: 0, token: null, ...state }, areas: [], box: { x: 0, y: 0, w: 200, h: 200 }, inside: (x, y) => x >= 0 && x < 200 && y >= 0 && y < 200, from: null, ...more });
+const stand = (over = {}) => {
+  const log = [], tokens = [], looks = [];
+  const engine = createTraps({ layers: () => ({}), grid: () => 100, tokens: () => tokens, ready: () => true, blast: (...a) => log.push(["blast", ...a]), react: (touch, t, on) => log.push(["react", touch, t.id, on]),
+    sound: (trap) => log.push(["sound", trap.kind]), shake: () => log.push(["shake"]), reducedMotion: () => false, warn: (e) => log.push(["warn", e.message]),
+    build: ({ kind, blast }) => { const l = { kind, hit: 0.1, touch: { pit: "fall", gas: "choke", spikes: "jolt", rocks: "crush" }[kind] ?? "jolt", again: 0, lasts: kind === "gas" ? 7 : Infinity, settles: 2, shake: kind === "rocks" ? 1 : 0, sets: [], gone: false, set(t, back) { l.sets.push([t, back]); if (kind === "rune" && t > 0.85 && !l.fired) { l.fired = true; blast(1, 2, 3, "fire"); } }, destroy() { l.gone = true; } }; looks.push(l); return l; }, ...over });
+  const run = (s) => { for (let i = 0; i < Math.round(s * 20); i++) engine.tick(0.05); };
+  return { engine, log, tokens, looks, run, last: (i = 0) => looks[i].sets.at(-1), said: (what) => log.filter((l) => l[0] === what) };
+};
+
+test("play waits for the creature to be seen inside, two seconds at most", () => {
+  const s = stand(), t = { id: "a", x: -300, y: 50, w: 100, mesh: mesh() }; s.tokens.push(t);
+  s.engine.sync([region("r", { kind: "spikes" })]); s.engine.sync([region("r", { kind: "spikes" }, { is: "sprung", n: 1, token: "a" })]);
+  s.run(1); assert.equal(s.said("sound").length, 0); t.x = 50; s.run(0.2); assert.equal(s.said("sound").length, 1); assert.ok(s.last()[0] > 0);
+  const late = stand(); late.tokens.push({ id: "a", x: -300, y: 50, w: 100, mesh: mesh() });
+  late.engine.sync([region("r", { kind: "spikes" })]); late.engine.sync([region("r", { kind: "spikes" }, { is: "sprung", n: 1, token: "a" })]);
+  late.run(1.8); assert.equal(late.said("sound").length, 0); late.run(0.4); assert.equal(late.said("sound").length, 1);
+});
+test("a trap waits as long as it was told to first", () => {
+  const s = stand(); s.engine.sync([region("r", { wait: 1 })]); s.engine.sync([region("r", { wait: 1 }, { is: "sprung", n: 1 })]);
+  s.run(0.8); assert.equal(s.said("sound").length, 0); s.run(0.4); assert.equal(s.said("sound").length, 1);
+});
+test("a trap first seen sprung is drawn settled: no sound, no blast, no shake", () => {
+  for (const kind of ["rune", "rocks", "pit"]) { const s = stand(); s.engine.sync([region("r", { kind }, { is: "sprung", n: 4, token: "a" })]); s.run(1); assert.ok(s.last()[0] >= 2, kind); assert.deepEqual(s.log.filter((l) => l[0] !== "react"), []); }
+});
+test("the same n synced twice plays once, the next n again", () => {
+  const s = stand(), on = (n) => region("r", { kind: "spikes" }, { is: "sprung", n });
+  s.engine.sync([region("r", { kind: "spikes" })]); s.engine.sync([on(1)]); s.run(0.5); s.engine.sync([on(1)]); s.run(0.5); assert.equal(s.said("sound").length, 1);
+  s.engine.sync([region("r", { kind: "spikes" }, { is: "armed", n: 1 })]); s.run(1.5); assert.equal(s.engine.busy, false); s.engine.sync([on(2)]); s.run(0.3); assert.equal(s.said("sound").length, 2);
+});
+test("who stands in it is struck once it reaches them; who stands outside is not", () => {
+  const s = stand(); s.tokens.push({ id: "in", x: 50, y: 50, w: 100, mesh: mesh() }, { id: "out", x: 500, y: 50, w: 100, mesh: mesh() });
+  s.engine.sync([region("r", { kind: "spikes" })]); s.engine.sync([region("r", { kind: "spikes" }, { is: "sprung", n: 1 })]); s.run(1);
+  assert.deepEqual(s.said("react"), [["react", "jolt", "in", true]]);
+});
+test("gas takes who walks into it later, and lets go who walks out", () => {
+  const s = stand(), t = { id: "a", x: 500, y: 50, w: 100, mesh: mesh() }; s.tokens.push(t);
+  s.engine.sync([region("r", { kind: "gas" })]); s.engine.sync([region("r", { kind: "gas" }, { is: "sprung", n: 1 })]); s.run(1); assert.equal(s.said("react").length, 0);
+  t.x = 50; s.run(0.2); t.x = 500; s.run(0.2); assert.deepEqual(s.said("react"), [["react", "choke", "a", true], ["react", "choke", "a", false]]);
+});
+test("the pit puts a creature's picture back on reset, on leaving, and on clear", () => {
+  for (const how of ["reset", "leave", "clear"]) {
+    const s = stand(), t = { id: "a", x: 50, y: 50, w: 100, mesh: mesh() }; t.mesh.scale.x = -1.5; t.mesh.tint = 0xffeedd; s.tokens.push(t);
+    s.engine.sync([region("r", { kind: "pit" })]); s.engine.sync([region("r", { kind: "pit" }, { is: "sprung", n: 1 })]); s.run(2);
+    assert.ok(Math.abs(t.mesh.scale.x + 1.5 * 0.54) < 1e-6); assert.notEqual(t.mesh.tint, 0xffeedd); assert.equal(s.engine.holds("a"), true);
+    if (how === "reset") { s.engine.sync([region("r", { kind: "pit" }, { is: "armed", n: 1 })]); s.run(2); } else if (how === "leave") { t.x = 500; s.run(0.2); } else s.engine.clear();
+    assert.deepEqual([t.mesh.scale.x, t.mesh.scale.y, t.mesh.tint], [-1.5, 1, 0xffeedd], how); assert.equal(s.engine.holds("a"), false);
+  }
+});
+test("Foundry drawing the creature again in the pit never shrinks it twice", () => {
+  const s = stand(), t = { id: "a", x: 50, y: 50, w: 100, mesh: mesh() }; s.tokens.push(t);
+  s.engine.sync([region("r", { kind: "pit" })]); s.engine.sync([region("r", { kind: "pit" }, { is: "sprung", n: 1 })]); s.run(2);
+  t.mesh.scale.x = 2; t.mesh.scale.y = 2; s.run(0.2); assert.ok(Math.abs(t.mesh.scale.x - 1.08) < 1e-6); s.engine.clear(); assert.equal(t.mesh.scale.x, 2);
+});
+test("a creature deleted in the pit raises nothing", () => {
+  const s = stand(), t = { id: "a", x: 50, y: 50, w: 100, mesh: mesh() }; s.tokens.push(t);
+  s.engine.sync([region("r", { kind: "pit" })]); s.engine.sync([region("r", { kind: "pit" }, { is: "sprung", n: 1 })]); s.run(1);
+  t.mesh.destroyed = true; t.mesh.scale = null; s.tokens.length = 0; s.run(0.5); s.engine.clear(); assert.equal(s.said("warn").length, 0);
+});
+test("a look that throws stops alone and warns once", () => {
+  const s = stand({ build: ({ kind }) => ({ hit: 0.1, touch: "jolt", settles: 2, lasts: Infinity, set(t) { if (kind === "net") throw new Error("torn"); s.seen = t; }, destroy() {} }) });
+  s.engine.sync([region("r", { kind: "net" }), region("q", { kind: "spikes" })]); s.engine.sync([region("r", { kind: "net" }, { is: "sprung", n: 1 }), region("q", { kind: "spikes" }, { is: "sprung", n: 1 })]);
+  s.run(1); assert.deepEqual(s.said("warn"), [["warn", "torn"]]); assert.ok(s.seen > 0.5);
+});
+test("reduced motion never shakes, nor does a trap told not to", () => {
+  const play = (over, trap = {}) => { const s = stand(over); s.engine.sync([region("r", { kind: "rocks", ...trap })]); s.engine.sync([region("r", { kind: "rocks", ...trap }, { is: "sprung", n: 1 })]); s.run(1); return s.said("shake").length; };
+  assert.equal(play({}), 1); assert.equal(play({ reducedMotion: () => true }), 0); assert.equal(play({}, { shake: false }), 0);
+});
+test("busy is false with no traps, and with only armed ones, and nothing is built for them", () => {
+  const s = stand(); assert.equal(s.engine.busy, false); s.engine.sync([region("r", { kind: "gas" })]); s.run(0.5); assert.equal(s.engine.busy, false); assert.equal(s.looks.length, 0);
+});
+test("an always-on trap runs without being set off, until disarmed", () => {
+  const s = stand(); s.engine.sync([region("r", { kind: "gas", when: "always" })]); s.run(1); assert.ok(s.last()[0] > 0.5);
+  s.engine.sync([region("r", { kind: "gas", when: "always" }, { is: "off" })]); s.run(1.5); assert.equal(s.engine.busy, false); assert.equal(s.looks[0].gone, true);
+});
+test("a hazard sheet's trap plays once where it is told and takes itself away", () => {
+  const s = stand(); s.tokens.push({ id: "a", x: 50, y: 50, w: 100, mesh: mesh() });
+  s.engine.playOnce({ trap: { ...trapDefaults("spikes"), rest: 1 }, box: { x: 0, y: 0, w: 200, h: 200 }, inside: () => true }); s.run(0.5); assert.equal(s.said("react").length, 1);
+  s.run(6); assert.equal(s.engine.busy, false); assert.equal(s.looks[0].gone, true);
+});
+test("a trap changed by the GM can be tried here without going off", () => {
+  const s = stand(); s.engine.sync([region("r", { kind: "spikes" })]); s.engine.preview("r"); s.run(0.5); assert.ok(s.last()[0] > 0); s.run(6); assert.equal(s.engine.busy, false);
+});
+test("a trap taken off its region goes at once, and its creatures are let go", () => {
+  const s = stand(), t = { id: "a", x: 50, y: 50, w: 100, mesh: mesh() }; s.tokens.push(t);
+  s.engine.sync([region("r", { kind: "pit" }, { is: "sprung", n: 1 })]); s.run(1); assert.ok(t.mesh.scale.x < 1); s.engine.sync([]); assert.equal(t.mesh.scale.x, 1); assert.equal(s.looks[0].gone, true);
+});
