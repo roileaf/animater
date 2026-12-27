@@ -3,7 +3,7 @@
 import { buildLook } from "../engines/traps/traps.mjs";
 
 // How far through each look says most.
-const SHOT = { spikes: 0.6, darts: 0.34, blade: 1.13, rocks: 3, pit: 0.32, net: 1.4, jet: 1, rune: 0.72, gas: 4, arcs: 1.13, haunt: 4 };
+const SHOT = { spikes: 0.6, darts: 0.34, blade: 1.13, rocks: 3, pit: 0.32, net: 1.4, jet: 1, rune: 0.72, gas: 4, arcs: 1.13, haunt: 4, hammer: 0.9, jaws: 0.9, flood: 1.3, quicksand: 3, shriek: 0.62, swarm: 1.6, time: 2 };
 const SIZE = 144, BOX = { x: 25, y: 25, w: 150, h: 150 }, WIDE = { x: 75, y: 25, w: 150, h: 150 }, STONE = 0x4c4740, TRIES = 200;
 
 /** thumb(trap, then) gives its picture (a data address), or null while it is not drawn yet; then() is called once it is. */

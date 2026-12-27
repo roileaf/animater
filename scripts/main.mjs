@@ -190,6 +190,8 @@ import { installTourLocal, tourSequence } from "./shell/tour-local.mjs";
 import { actingGM, actingGMId, tourSpares } from "./shell/tour-acting.mjs";
 import { createTraps } from "./engines/traps/traps.mjs";
 import { fieldPrograms } from "./engines/traps/trap-fields.mjs";
+import { trapSound } from "./engines/traps/trap-sounds.mjs";
+import { recipeAt } from "./shell/trap-recipe.mjs";
 import { createTrapThumbs } from "./shell/trap-thumbs.mjs";
 import { trapToSave } from "./engines/traps/trap-model.mjs";
 import { createTrapShell, createTrapMarks, createTrapTouch, trapArt } from "./shell/traps.mjs";
@@ -6248,12 +6250,18 @@ const trapTokens = () => (canvas.tokens?.placeables ?? []).filter((t) => t.visib
 const traps = createTraps({ PIXI: globalThis.PIXI, layers: (kind) => ({ low: trapLow(), mid: kind === "spikes" ? trapUnder() : trapMid(), high: trapHigh(), glow: glowRootOf() }), grid: () => canvas.grid?.size ?? 100, tokens: trapTokens, view: () => viewNow(),
   moving: (id) => { const token = canvas.tokens?.get(id); return !!token && (motions?.active.has(token) || cutsceneHolds(token)); }, before: (id) => { const token = canvas.tokens?.get(id); if (token) conditionBody?.restore(token); },
   ready: (program) => drawableNow(canvas?.app?.renderer, program), react: trapTouch.react, reducedMotion: () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true,
-  blast: (x, y, radius, kind) => energyBlasts.play({ x, y, radius, kind, grid: canvas.grid?.size ?? 100, seed: x + y }), sound: (trap, at) => { const file = trap.sound === "file" ? trap.soundFile : null; if (file) void playUnder("trap", at, { file, volume: trap.volume / 100, reach: 12, gmAlways: true }); },
+  blast: (x, y, radius, kind) => energyBlasts.play({ x, y, radius, kind, grid: canvas.grid?.size ?? 100, seed: x + y }), sound: (trap, at) => { const s = trapSound(trap); if (!s) return; const scene = canvas.scene, play = () => { if (canvas.scene === scene) void playUnder("trap", at, { file: s.file, volume: trap.volume / 100, reach: 12, gmAlways: true }); }; if (s.wait) setTimeout(play, s.wait * 1000); else play(); },
   shake: (strength, at) => cameraShake.tremor({ at, weight: 9, sceneId: canvas.scene?.id, seed: `trap:${at.x}:${at.y}`, scale: 1.2 * strength }), art: (src) => trapArt(src, { load: foundry.canvas?.loadTexture ?? globalThis.loadTexture, cloneVideo: (source) => game.video.cloneTexture(source), notify: trapNotify }),
   warn: (error) => { console.warn("Animater | a trap stopped", error); trapNotify("Animater: one trap could not be drawn and was stopped (see the console)."); } });
+// A recipe that goes with a trap or a hazard: on its creature, or at the trap where there is none.
+const trapRecipe = (id, { source, targets, at, from, audience }) => {
+  const recipe = findRecipe(id); if (!recipe) { trapNotify("Animater: the recipe that goes with this trap no longer exists."); return; }
+  const play = recipeAt({ recipe, source, targets, at, from, grid: canvas.grid?.size ?? 100 }); if (!play) { trapNotify(`Animater: "${recipe.name}" needs a creature to play on, so it did not play with this trap.`); return; }
+  void Promise.resolve(playTest(play.recipe, { ...play.context, ...(audience ? { audience } : {}) })).catch((error) => { console.warn("Animater | a trap's recipe", error); trapNotify(`Animater: "${recipe.name}" could not play with this trap (see the console).`); });
+};
 const trapShell = createTrapShell({ id: ID, engine: traps, isGM: () => game.user?.isGM === true, actingGM, tableOn: () => hotSetting("trapsHazards") !== false, screenOn: () => bothSettingsOn("trapsHazards"), scene: () => canvas?.scene, regionsHere, areasOf: regionAreas, pointInPolygon: (p, area) => pointInPolygon(p, area),
   marks: createTrapMarks({ PIXI: globalThis.PIXI, root: () => canvas.interface, grid: () => canvas.grid?.size ?? 100 }), saveTrap: (doc, trap) => void doc.update({ [`flags.${ID}.trap`]: trap }, { render: false }),
-  playRecipe: (id, { tokenId }) => { const recipe = findRecipe(id), token = canvas.tokens?.get(tokenId); if (!recipe) { trapNotify("Animater: a trap's recipe no longer exists."); return; } void Promise.resolve(playTest(recipe, { source: token ?? null, targets: token ? [token] : [] })).catch((error) => console.warn("Animater | a trap's recipe", error)); },
+  playRecipe: (id, { tokenId, at, from, here }) => { if (!here) { trapNotify("Animater: a trap went off on another scene. Its recipe plays only while you view that scene."); return; } const token = canvas.tokens?.get(tokenId); trapRecipe(id, { source: token ?? null, targets: token ? [token] : [], at, from }); },
   pointer: { view: () => canvas?.app?.view, at: (e) => { const r = canvas.app.view.getBoundingClientRect(), t = canvas.stage.worldTransform; return { x: (e.clientX - r.left - t.tx) / t.a, y: (e.clientY - r.top - t.ty) / t.d }; } } });
 trapShell.install();
 // A hazard's own strikes and actions (PF2e, SF2e) play a trap's look (shell/hazard-play.mjs), in place of what else would play for them.
@@ -6261,7 +6269,7 @@ const hazardPlay = createHazardPlay({ id: ID, isGM: () => game.user?.isGM === tr
   sceneId: () => canvas?.scene?.id ?? null, levelId: () => canvas?.level?.id ?? null, engine: traps, lookFor: hazardLookFor, homeOf: (event) => sourceFor(event), targetsOf: () => game.user?.targets ?? [], areasOf: (doc) => regionAreas(doc?.document ?? doc), settled: (event) => afterDice(event),
   boundTo: (item) => { const uuid = String(item.uuid ?? ""), own = /(Actor\.[^.]+\.Item\.[^.]+)$/.exec(uuid)?.[1], links = [uuid, own, item.sourceId, item._stats?.compendiumSource].filter(Boolean); return recipes().some((r) => r.enabled && r.itemUuid && links.includes(r.itemUuid)); },
   yields: (event) => yieldsToAA(event), pointInPolygon: (p, area) => pointInPolygon(p, area), emit: (message) => game.socket?.emit(`module.${ID}`, message),
-  playRecipe: (id, { source, targets, gmOnly }) => { const recipe = findRecipe(id); if (!recipe) { trapNotify("Animater: a hazard's recipe no longer exists."); return; } void Promise.resolve(playTest(recipe, { source, targets, ...(gmOnly ? { audience: game.users.filter((u) => u.isGM).map((u) => u.id) } : {}) })).catch((error) => console.warn("Animater | a hazard's recipe", error)); } });
+  playRecipe: (id, { source, targets, gmOnly, at }) => trapRecipe(id, { source, targets, at, audience: gmOnly ? game.users.filter((u) => u.isGM).map((u) => u.id) : null }) });
 // What a trap's controls need (ui/trap-panel.mjs), in the region panel and on a hazard's sheet: its pictures, the GM's own traps, files and recipes.
 const trapThumbs = createTrapThumbs({ PIXI: globalThis.PIXI, renderer: () => canvas.app.renderer, ready: (program) => drawableNow(canvas.app.renderer, program) });
 const trapPanel = (redraw) => { const mine = (hotSetting("myTraps") ?? []).filter((m) => m?.trap), keep = (list) => Promise.resolve(game.settings.set(ID, "myTraps", list)).then(redraw), ask = foundry.applications.api.DialogV2; return {
@@ -6278,8 +6286,8 @@ const hazardWindow = (actor) => openHazardWindow(actor, (_actor, redraw) => ({
   save: (item, look) => void Promise.resolve(look ? item.update({ [`flags.${ID}.hazardLook`]: savedLook(item.flags?.[ID]?.hazardLook, look) }) : item.unsetFlag(ID, "hazardLook")).catch((error) => { console.warn("Animater | a hazard's look was not saved", error); trapNotify("Animater: this hazard cannot be changed here. Put a copy of it in your world first."); }),
   play: (_item, trap) => { if (!bothSettingsOn("trapsHazards")) { trapNotify("Animater: \"Traps and hazards\" is off in the settings."); return; } const at = viewNow(), s = canvas.grid?.size ?? 100; hazardPlay.preview(trap, hazardTokens(actor)[0] ?? null, { x: at.x + at.w / 2 - s, y: at.y + at.h / 2 - s, w: s * 2, h: s * 2 }); },
 }));
-// (Its shaders compile ahead, in the background, on a scene that has a trap.)
-Hooks.on("canvasReady", () => { try { const renderer = canvas.app.renderer; if (parallelCompile(renderer) && bothSettingsOn("trapsHazards") && regionsHere().some((r) => r.flags?.[ID]?.trap)) void warmPrograms(renderer, fieldPrograms(PIXI)).catch(() => {}); } catch { /* the first one prepares them */ } });
+// (Its shaders compile ahead, in the background, on a scene that has a trap or a hazard.)
+Hooks.on("canvasReady", () => { try { const renderer = canvas.app.renderer; if (parallelCompile(renderer) && bothSettingsOn("trapsHazards") && (regionsHere().some((r) => r.flags?.[ID]?.trap) || (canvas.tokens?.placeables ?? []).some((t) => t.actor?.type === "hazard"))) void warmPrograms(renderer, fieldPrograms(PIXI)).catch(() => {}); } catch { /* the first one prepares them */ } });
 Hooks.on("canvasReady", () => { try { if (blastsOn()) energyBlasts.warm(); } catch { /* the first blast prepares it */ } });
 // Boss arrivals and defeats (engines/showcase/boss-presence.mjs): a token flagged as a boss arrives the way it moves and dies
 // the way it was killed. Every screen plays its own moment from one packet; the lights and the token are changed here only.
@@ -12109,7 +12117,8 @@ async function dispatchNow(event) {
   if (!event) return;
   // A miss is told whether or not anything plays for it, once its dice have landed.
   if (event.type === "attack") void afterDice(event).then(() => floatingText.attack(event)).catch((error) => console.warn("Animater | floating text", error));
-  try { if (!event.item && event.itemUuid) event.item = fromUuidSync(event.itemUuid) ?? undefined; if (hazardPlay.hazard(event)) return; } catch (error) { console.warn("Animater | a hazard's look", error); }
+  // (An item still in a pack is only its entry here: left for enrich to load.)
+  try { const item = event.item ?? (event.itemUuid ? fromUuidSync(event.itemUuid, { strict: false }) : null); if ((item?.actor ?? event.actor)?.type === "hazard" && hazardPlay.hazard({ ...event, item })) return; } catch (error) { console.warn("Animater | a hazard's look", error); }
   if (!(acceptsEvents() || hasOwnApproved())) {
     const name = event.item?.name, now = Date.now();
     if (name && game.user.isGM && now - (offNoted.get(name) ?? 0) > 60000) {

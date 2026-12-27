@@ -18,7 +18,7 @@ export const trapSource = (trap, box, grid) => trap.from ?? { x: box.x + box.w /
 
 /**
  * tableOn() and screenOn() the two switches; scene() and regionsHere() what is on view; areasOf(region) its outline; marks { draw(list),
- * clear() } the GM's own marks; playRecipe(id, { tokenId, at }); saveTrap(region, trap); pointer { view(), at(event) } for the ring.
+ * clear() } the GM's own marks; playRecipe(id, { tokenId, at, from, here }) (`here`: its scene is the one on view); saveTrap(region, trap); pointer { view(), at(event) } for the ring.
  */
 export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, actingGM, tableOn, screenOn, scene, regionsHere, areasOf, pointInPolygon, marks, playRecipe = () => {}, saveTrap = () => {}, pointer = null,
   later = (fn, ms) => setTimeout(fn, ms), cancel = (n) => clearTimeout(n) }) {
@@ -54,7 +54,7 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
     const next = nextState(stateOf(doc), action, trap, tokenId); if (!next) return false;
     // (The options are made afresh for each write: Foundry writes to them.)
     Promise.resolve(doc.parent.updateEmbeddedDocuments("Region", [{ _id: doc.id, [`flags.${id}.trapState`]: next }], { animater: { trap: true } })).catch((error) => console.warn("Animater | trap not saved", error));
-    if (action === "setOff" && trap.recipe) { const place = trapPlace(areasOf(doc), pointInPolygon); if (place) later(() => playRecipe(trap.recipe, { tokenId, at: { x: place.box.x + place.box.w / 2, y: place.box.y + place.box.h / 2 } }), trap.wait * 1000); }
+    if (action === "setOff" && trap.recipe) { const place = trapPlace(areasOf(doc), pointInPolygon); if (place) later(() => playRecipe(trap.recipe, { tokenId, at: { x: place.box.x + place.box.w / 2, y: place.box.y + place.box.h / 2 }, from: trapSource(trap, place.box, Number(doc.parent.grid?.size) || 100), here: doc.parent === scene() }), trap.wait * 1000); }
     return true;
   }
 

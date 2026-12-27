@@ -2,10 +2,11 @@
 // lightning over a live floor and a haunt. Seen from straight above, soft and volumetric.
 import { METALS, COLOURS } from './trap-model.mjs';
 import { G, clamp, seeded, tex, sprite, wear, softDisc, trapContext, cutToRegion } from './trap-paint.mjs';
+import { MORE_BODY, moreFields } from './trap-fields-more.mjs';
 
 const VERT = 'attribute vec2 aVertexPosition; attribute vec2 aQ; uniform mat3 projectionMatrix, translationMatrix; varying vec2 vQ; void main(){ vQ = aQ; gl_Position = vec4((projectionMatrix * translationMatrix * vec3(aVertexPosition, 1.0)).xy, 0.0, 1.0); }';
 const HEAD = `precision highp float; varying vec2 vQ;
-uniform float uT, uNow, uAmt, uSeed, uCut, uPad; uniform vec2 uHalf; uniform vec3 uA, uB; uniform sampler2D uShape;
+uniform float uT, uNow, uAmt, uSeed, uCut, uPad; uniform vec2 uHalf, uDir; uniform vec3 uA, uB; uniform sampler2D uShape;
 float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
 float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 6; i++) { s += a * n(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 7.3; a *= 0.5; } return s; }
@@ -13,6 +14,7 @@ float ss(float a, float b, float x){ return smoothstep(a, b, x); }
 float box(vec2 p, vec2 b){ vec2 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
 vec3 fire(float k){ vec3 c = mix(vec3(0.22, 0.02, 0.0), vec3(0.85, 0.16, 0.02), ss(0.0, 0.3, k)); c = mix(c, vec3(1.0, 0.5, 0.08), ss(0.25, 0.6, k)); return mix(c, vec3(1.0, 0.93, 0.68), ss(0.55, 1.0, k)); }`;
 const BODY = {
+  ...MORE_BODY,
   jet: `vec4 jet(){ // x along the flame (0 the mouth, 1 its reach), y across, in lengths of it
   vec2 p = vQ; float on = ss(0.0, 0.22, uT) * uAmt; if (p.x < -0.02) return vec4(0.0);
   float front = mix(0.1, 1.0, ss(0.0, 0.3, uT)), wide = 0.035 + 0.31 * pow(max(p.x, 0.0), 0.85);
@@ -62,7 +64,7 @@ export const fieldPrograms = (PIXI) => Object.keys(BODY).map((kind) => programOf
 const vec = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 function field(c, kind, points, qs, half, colours, cut = null, pad = 0) {
   const { PIXI } = c, g = new PIXI.Geometry().addAttribute('aVertexPosition', points, 2).addAttribute('aQ', qs, 2).addIndex([0, 1, 2, 0, 2, 3]);
-  const m = new PIXI.Mesh(g, new PIXI.Shader(programOf(PIXI, kind), { uT: 0, uNow: 0, uAmt: 1, uSeed: 3.7 + (c.seed % 50), uHalf: half, uA: vec(colours[0]), uB: vec(colours[1]), uCut: cut ? 1 : 0, uPad: pad, uShape: cut ?? PIXI.Texture.WHITE })); m.eventMode = 'none'; return m;
+  const m = new PIXI.Mesh(g, new PIXI.Shader(programOf(PIXI, kind), { uT: 0, uNow: 0, uAmt: 1, uSeed: 3.7 + (c.seed % 50), uHalf: half, uDir: [0, 1], uA: vec(colours[0]), uB: vec(colours[1]), uCut: cut ? 1 : 0, uPad: pad, uShape: cut ?? PIXI.Texture.WHITE })); m.eventMode = 'none'; return m;
 }
 // The region's outline, white on black and softened by a quarter square, over the same box the field is drawn on.
 const shapeOf = (c, pad) => { if (c.boxed) return null; const { r } = c, w = r.w + pad * 2 * G, h = r.h + pad * 2 * G, k = Math.min(0.24, 512 / Math.max(w, h));
@@ -71,6 +73,7 @@ const overRegion = (c, kind, colours, pad = 0.5) => { const { r } = c, hx = r.w 
 
 // (Gas lies in the room and takes its light; flame, lightning and spirits give their own.)
 const LOOKS = {
+  ...moreFields(overRegion),
   jet(c) {
     const { PIXI, r, from, layers, cfg } = c, mid = { x: r.x + r.w / 2, y: r.y + r.h / 2 }, dx = mid.x - from.x, dy = mid.y - from.y, aim = Math.atan2(dy, dx), len = Math.max(150, Math.hypot(dx, dy) + Math.min(r.w, r.h) * 0.62) * [0.8, 1, 1.25][cfg.amount - 1], u = [Math.cos(aim), Math.sin(aim)], v = [-u[1], u[0]], P = (a, b) => [from.x + u[0] * a * len + v[0] * b * len, from.y + u[1] * a * len + v[1] * b * len];
     const mesh = field(c, 'jet', [...P(-0.05, -0.55), ...P(1.3, -0.55), ...P(1.3, 0.55), ...P(-0.05, 0.55)], [-0.05, -0.55, 1.3, -0.55, 1.3, 0.55, -0.05, 0.55], [1, 1], COLOURS[cfg.colour]); const warm = sprite(PIXI, tex(c, 'warm', 128, 128, (g) => { const s = g.createRadialGradient(64, 64, 0, 64, 64, 64); s.addColorStop(0, 'rgba(255,255,255,.5)'); s.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = s; g.fillRect(0, 0, 128, 128); })); warm.blendMode = PIXI.BLEND_MODES.ADD; warm.tint = parseInt(COLOURS[cfg.colour][0].slice(1), 16); warm.position.set(...P(0.55, 0)); warm.scale.set(len / 72); layers.low.addChild(warm);

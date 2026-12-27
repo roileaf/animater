@@ -34,9 +34,10 @@ test("the headings say what it is and when it goes off", () => {
   assert.equal(summaryOf("trapGoes", { trap: { kind: "jet", when: "always" } }), "always on"); assert.equal(summaryOf("trap", {}), "None");
 });
 test("each look shows only the settings it uses", () => {
-  const names = { metal: "Made of", colour: "Colour", energy: "Bursts into", bottom: "At the bottom", from: "Comes from", art: "Picture", enter: "Appears" };
+  const names = { metal: "Made of", colour: "Colour", energy: "Bursts into", bottom: "At the bottom", from: "Comes from", art: "Picture", enter: "Appears", form: "Shape" };
   for (const k of TRAP_KINDS) { const said = text(open({ kind: k.id }).parts.custom); for (const [use, name] of Object.entries(names)) assert.equal(said.includes(name), k.uses.includes(use), `${k.id}: ${name}`); assert.equal(/How many|Strength/.test(said), k.uses.includes("amount"), k.id); }
 });
+test("a plant's jaws are made of no metal", () => { assert.ok(text(open({ kind: "jaws" }).parts.custom).includes("Made of")); assert.ok(!text(open({ kind: "jaws", form: "plant" }).parts.custom).includes("Made of")); });
 test("always on hides who, waits and afterwards", () => {
   const step = text(open({ kind: "gas" }).parts.goes), always = text(open({ kind: "gas", when: "always" }).parts.goes);
   for (const word of ["Anyone", "Waits first", "Afterwards"]) { assert.ok(step.includes(word)); assert.ok(!always.includes(word)); }

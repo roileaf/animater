@@ -1,7 +1,7 @@
 // The panel's controls for a trap or hazard: which look, when it goes off, and the look's own settings. A region's panel and a hazard
 // sheet's window both show these (region-panel-sections.mjs, hazard-window.mjs).
 import { BLAST_TYPES } from "../engines/motion/energy-blast.mjs";
-import { TRAP_KINDS, METALS, COLOURS, trapKind, trapDefaults, cleanTrap } from "../engines/traps/trap-model.mjs";
+import { TRAP_KINDS, FORMS, METALS, COLOURS, trapKind, trapDefaults, cleanTrap } from "../engines/traps/trap-model.mjs";
 import { element, button, icon, tip, row, seg, toggle, range } from "./region-panel-sections.mjs";
 import { choice } from "./region-steps-ui.mjs";
 
@@ -59,11 +59,12 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
     }
   }
 
-  const uses = trapKind(trap.kind).uses, custom = [], energy = ["gas", "haunt", "jet", "arcs"].includes(trap.kind);
+  const uses = trapKind(trap.kind).uses, custom = [], energy = ["gas", "haunt", "jet", "arcs", "flood", "shriek"].includes(trap.kind);
   const file = (label, now, type, take) => { const b = button("", "an-trap-act", () => pickFile(type, now, take)); b.append(icon("fa-folder-open"), element("span", "", now ? fileName(now) : label)); return b; };
   if (uses.includes("art")) custom.push(row("Picture", file("Picture or video…", trap.art, "imagevideo", (art) => set({ art }))));
   if (uses.includes("enter")) custom.push(row("Appears", seg([["now", "At once"], ["grows", "Grows"], ["drops", "Drops"], ["slides", "Slides"]], trap.enter, (enter) => set({ enter }), "Appears")));
-  if (uses.includes("metal")) custom.push(row("Made of", choice(Object.entries(METALS).map(([id, m]) => [id, m.name]), trap.metal, "Made of", (metal) => set({ metal }))));
+  if (uses.includes("form")) custom.push(row("Shape", seg(FORMS[trap.kind], trap.form, (form) => set({ form }), "Shape")));
+  if (uses.includes("metal") && trap.form !== "plant") custom.push(row("Made of", choice(Object.entries(METALS).map(([id, m]) => [id, m.name]), trap.metal, "Made of", (metal) => set({ metal }))));
   if (uses.includes("bottom")) custom.push(row("At the bottom", seg([["bare", "Bare"], ["spikes", "Spikes"], ["water", "Water"]], trap.bottom, (bottom) => set({ bottom }), "At the bottom")));
   if (uses.includes("energy")) custom.push(row("Bursts into", choice(BLAST_TYPES.map((t) => [t.id, t.name]), trap.energy, "Bursts into", (e) => set({ energy: e }))));
   if (uses.includes("colour")) {

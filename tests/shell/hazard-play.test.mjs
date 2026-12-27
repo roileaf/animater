@@ -67,3 +67,10 @@ test("it waits for the dice, and its own recipe plays with it", async () => {
   assert.equal(s.hazards.hazard(ev("attack", item("Dart", "melee", { flags: { animater: { hazardLook: { kind: "darts", recipe: "r1", wait: 2 } } } }))), true); assert.equal(s.played.length, 0);
   land(); await new Promise((r) => setImmediate(r)); assert.equal(s.played.length, 1); assert.deepEqual(s.recipes[0][0], "r1"); assert.deepEqual(s.timers, [2000]); assert.equal(s.recipes[0][1].source.id, "h"); assert.equal(s.recipes[0][1].targets[0].id, "t");
 });
+test("a strike at a hidden creature tells players nothing of where it is", () => {
+  const s = stand({ targets: [token("t", 500, 0), token("x", 900, 0, { hidden: true })] }); s.hazards.hazard(ev("attack", item("Dart", "melee", { flags: { animater: { hazardLook: { kind: "darts", recipe: "r1" } } } })));
+  assert.deepEqual(s.sent.map((m) => [m.box.x, m.gmOnly === true]), [[500, false], [900, true]]); assert.deepEqual(s.recipes[0][1].targets.map((t) => t.id), ["t"]); assert.equal(s.recipes[0][1].gmOnly, false);
+});
+test("a hazard with no token still says where its recipe plays", () => {
+  const s = stand({ home: null }); s.hazards.hazard(ev("attack", item("Dart", "melee", { flags: { animater: { hazardLook: { kind: "darts", recipe: "r1" } } } }))); assert.deepEqual(s.recipes[0][1].at, { x: 550, y: 50 }); assert.equal(s.recipes[0][1].source, null);
+});

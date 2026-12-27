@@ -12,7 +12,7 @@ const squares = (t) => [[t.x, t.y, t.x + t.w, t.y, t.x + t.w, t.y + t.h, t.x, t.
 /**
  * lookFor({ item, actor }) a hazard's look by itself; homeOf(event) the hazard's token; targetsOf(event) whom it is aimed at; areasOf(doc)
  * a placed area's outline; boundTo(item) whether a recipe is made for that very item; yields(event) whether another module plays it;
- * settled(event) a promise while its dice still roll, else nothing; playRecipe(id, { source, targets, gmOnly }).
+ * settled(event) a promise while its dice still roll, else nothing; playRecipe(id, { source, targets, gmOnly, at }).
  */
 export function createHazardPlay({ id, isGM, senderIsGM, tableOn, screenOn, sceneId, levelId, engine, lookFor, homeOf, targetsOf, areasOf, boundTo, yields, settled = () => null, pointInPolygon, emit, playRecipe = () => {}, later = (fn, ms) => setTimeout(fn, ms) }) {
   const saved = (item) => item?.flags?.[id]?.hazardLook ?? null;
@@ -22,14 +22,18 @@ export function createHazardPlay({ id, isGM, senderIsGM, tableOn, screenOn, scen
   const show = ({ trap, areas, from }) => { const place = screenOn() ? trapPlace(areas, pointInPolygon) : null; if (place) engine.playOnce({ trap, ...place, from }); };
   // At `spots` (each a list of outlines), here and on every other screen.
   const play = (trap, spots, home, targets) => {
-    const gmOnly = home?.document?.hidden === true, middle = home && { x: home.x + home.w / 2, y: home.y + home.h / 2 };
-    for (const areas of spots) {
-      const place = trapPlace(areas, pointInPolygon); if (!place) continue;
+    const secret = home?.document?.hidden === true, middle = home && { x: home.x + home.w / 2, y: home.y + home.h / 2 };
+    // (Whoever is hidden stays so: a strike at them is for GMs only.)
+    const unseen = (i) => secret || targets[i]?.document?.hidden === true;
+    spots.forEach((areas, i) => {
+      const place = trapPlace(areas, pointInPolygon); if (!place) return;
       const from = middle && !place.inside(middle.x, middle.y) ? middle : null;
       show({ trap, areas, from });
-      emit({ type: TRAP_PLAY, sceneId: sceneId(), level: home?.document?.level ?? levelId() ?? null, trap, areas: areas.map((a) => Array.from(a)), holes: areas.map((a) => (a.holes ?? []).map((h) => Array.from(h))), box: place.box, from, tokenIds: targets.map((t) => t.id), ...(gmOnly ? { gmOnly } : {}) });
-    }
-    if (trap.recipe) later(() => playRecipe(trap.recipe, { source: home, targets, gmOnly }), trap.wait * 1000);
+      emit({ type: TRAP_PLAY, sceneId: sceneId(), level: home?.document?.level ?? levelId() ?? null, trap, areas: areas.map((a) => Array.from(a)), holes: areas.map((a) => (a.holes ?? []).map((h) => Array.from(h))), box: place.box, from, tokenIds: targets.map((t) => t.id), ...(unseen(i) ? { gmOnly: true } : {}) });
+    });
+    if (!trap.recipe) return;
+    const open = secret ? targets : targets.filter((t) => t.document?.hidden !== true), gmOnly = secret || (targets.length > 0 && !open.length), whom = open.length ? open : targets, first = trapPlace(spots[Math.max(0, targets.indexOf(whom[0]))], pointInPolygon);
+    later(() => playRecipe(trap.recipe, { source: home, targets: whom, gmOnly, at: first && { x: first.box.x + first.box.w / 2, y: first.box.y + first.box.h / 2 } }), trap.wait * 1000);
   };
 
   const flat = (list) => Array.isArray(list) && list.length >= 6 && list.length <= POINTS && list.every(Number.isFinite);

@@ -103,3 +103,8 @@ test("a creature down a pit is left alone while a motion has it, and is whole ag
   // Climbing out meanwhile waits for the hit to end.
   t.x = 500; s.run(0.2); t.mesh.scale.y = deep; moving = false; s.run(0.2); assert.equal(t.mesh.scale.y, 1); assert.equal(t.mesh.scale.x, 1); assert.equal(t.mesh.tint, 0xffffff); assert.equal(s.engine.holds("a"), false);
 });
+test("a creature sinks only as far, and as slowly, as the look says", () => {
+  const sunk = (more) => { const s = stand({ build: () => ({ hit: 0.1, touch: "fall", again: 0, lasts: Infinity, settles: 2, shake: 0, set() {}, destroy() {}, ...more }) }), t = { id: "a", x: 50, y: 50, w: 100, mesh: mesh() }; s.tokens.push(t);
+    s.engine.sync([region("r", { kind: "quicksand" })]); s.engine.sync([region("r", { kind: "quicksand" }, { is: "sprung", n: 1 })]); s.run(0.8); const soon = t.mesh.scale.x; s.run(3); return [soon, t.mesh.scale.x]; };
+  const [soon, end] = sunk({ deep: 0.8, takes: 2 }), [pitSoon, pitEnd] = sunk({}); assert.ok(Math.abs(end - 0.8) < 1e-6); assert.ok(soon > 0.9); assert.ok(pitEnd < 0.8 && pitSoon < soon);
+});

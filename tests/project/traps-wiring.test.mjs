@@ -150,7 +150,7 @@ test("breathing and the other body poses leave a creature down a pit to the pit,
 test("a hazard's look is asked for before anything else plays, whatever is set to play by itself, and its message is heard", async () => {
   const main = (await import("node:fs")).readFileSync(new URL("../../scripts/main.mjs", import.meta.url), "utf8");
   const go = main.slice(main.indexOf("async function dispatchNow(event)"), main.indexOf("export class AnimaterApp"));
-  const at = go.indexOf("hazardPlay.hazard(event)"); assert.ok(at > go.indexOf("floatingText.attack") && at < go.indexOf("acceptsEvents()"));
+  const at = go.indexOf("hazardPlay.hazard({ ...event, item })"); assert.ok(at > go.indexOf("floatingText.attack") && at < go.indexOf("acceptsEvents()"));
   assert.match(main, /data\?\.type === TRAP_PLAY\) \{ hazardPlay\.heard\(data, senderId\)/);
 });
 test("a hazard's placed area is heard with nothing set to play by itself, and no other creature's is", async () => {

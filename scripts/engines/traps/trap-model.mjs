@@ -12,13 +12,24 @@ export const TRAP_KINDS = Object.freeze([
   ["net", "Net", "Traps", ["metal", "amount"]],
   ["jet", "Flame jet", "Traps", ["colour", "amount", "from"]],
   ["rune", "Rune", "Traps", ["colour", "energy"]],
+  ["hammer", "Hammer", "Traps", ["form", "metal"]],
+  ["jaws", "Snapping jaws", "Traps", ["form", "metal"]],
   ["gas", "Gas", "Hazards", ["colour", "amount"]],
   ["arcs", "Live floor", "Hazards", ["colour", "metal", "amount"]],
   ["haunt", "Haunt", "Hazards", ["colour", "amount"]],
+  ["flood", "Flood", "Hazards", ["colour", "amount", "from"]],
+  ["quicksand", "Quicksand", "Hazards", ["colour"]],
+  ["shriek", "Shriek or alarm", "Hazards", ["colour", "amount"]],
+  ["swarm", "Swarm", "Hazards", ["form", "amount"]],
+  ["time", "Frozen time", "Hazards", ["colour"]],
   ["own", "My own", "Hazards", ["art", "enter"]],
 ].map(([id, name, group, uses]) => Object.freeze({ id, name, group, uses: Object.freeze(uses) })));
 export const trapKind = (id) => TRAP_KINDS.find((k) => k.id === id) ?? null;
 
+// The shapes a look comes in, its own first.
+export const FORMS = Object.freeze({
+  hammer: Object.freeze([["hammer", "Hammer"], ["fist", "Iron fist"]]), jaws: Object.freeze([["iron", "Iron trap"], ["plant", "Plant"]]), swarm: Object.freeze([["things", "Flying things"], ["insects", "Insects"]]),
+});
 export const METALS = Object.freeze({
   steel: { name: "Steel", dark: "#3a4048", mid: "#7f8993", light: "#c9d2d8", edge: "#20242a" },
   rust: { name: "Rusty", dark: "#43291c", mid: "#84553a", light: "#bd8b62", edge: "#25150d" },
@@ -35,11 +46,12 @@ export const COLOURS = Object.freeze({
 
 const FRESH = Object.freeze({
   metal: "steel", colour: "blue", energy: "fire", bottom: "spikes", amount: 2, speed: 1, when: "step", by: "any", wait: 0, after: "stays",
-  rest: 3, from: null, sound: "own", soundFile: "", volume: 70, shake: true, recipe: "", art: "", enter: "grows",
+  rest: 3, from: null, sound: "own", soundFile: "", volume: 70, shake: true, recipe: "", art: "", enter: "grows", form: "",
 });
 const STARTS = Object.freeze({
   net: { metal: "wood" }, jet: { colour: "orange" }, rune: { colour: "orange", energy: "fire" }, gas: { colour: "green" },
   arcs: { colour: "blue", metal: "dark" }, haunt: { colour: "cyan" }, pit: { metal: "dark" },
+  hammer: { metal: "dark", form: "hammer" }, jaws: { metal: "rust", form: "iron" }, swarm: { form: "things" }, flood: { colour: "blue" }, quicksand: { colour: "gold" }, shriek: { colour: "white" }, time: { colour: "cyan" },
 });
 export const trapDefaults = (kind) => ({ kind, ...FRESH, ...(STARTS[kind] ?? {}) });
 
@@ -57,15 +69,15 @@ const CHECKS = {
 /** A saved trap made whole: every setting there and within bounds. Null where there is none, or its look is unknown. */
 export function cleanTrap(raw) {
   if (!raw || typeof raw !== "object" || !trapKind(raw.kind)) return null;
-  const base = trapDefaults(raw.kind);
-  return { kind: raw.kind, ...Object.fromEntries(Object.entries(CHECKS).map(([key, check]) => [key, check(raw[key], base[key])])) };
+  const base = trapDefaults(raw.kind), forms = (FORMS[raw.kind] ?? []).map(([id]) => id);
+  return { kind: raw.kind, ...Object.fromEntries(Object.entries(CHECKS).map(([key, check]) => [key, check(raw[key], base[key])])), form: forms.includes(raw.form) ? raw.form : base.form };
 }
 /** What to save of a trap: its look, and only the settings that differ from that look's own. */
 export function trapToSave(trap) {
   const clean = cleanTrap(trap);
   if (!clean) return null;
   const base = trapDefaults(clean.kind);
-  return { kind: clean.kind, ...Object.fromEntries(Object.keys(CHECKS).filter((k) => JSON.stringify(clean[k]) !== JSON.stringify(base[k])).map((k) => [k, clean[k]])) };
+  return { kind: clean.kind, ...Object.fromEntries([...Object.keys(CHECKS), "form"].filter((k) => JSON.stringify(clean[k]) !== JSON.stringify(base[k])).map((k) => [k, clean[k]])) };
 }
 
 /** What to write over a saved trap: as trapToSave, with every setting saved before written too, since Foundry adds to what is saved
@@ -77,7 +89,7 @@ export function trapUpdate(was, trap) {
 }
 
 // How long a look goes on by itself, in seconds; the others stay as they are.
-const LASTS = Object.freeze({ jet: 1.9, gas: 7, arcs: 2.6, haunt: 6 });
+const LASTS = Object.freeze({ jet: 1.9, gas: 7, arcs: 2.6, haunt: 6, flood: 4.5, shriek: 2, swarm: 5, time: 5 });
 /** Seconds until a trap that has gone off has played itself out. */
 export const trapEnds = (trap) => (LASTS[trap?.kind] ?? 0) / (trap?.speed || 1);
 

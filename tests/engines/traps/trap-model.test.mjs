@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { TRAP_KINDS, trapDefaults, cleanTrap, trapToSave, trapStateOf, nextState } from "../../../scripts/engines/traps/trap-model.mjs";
+import { TRAP_KINDS, FORMS, trapUpdate, trapDefaults, cleanTrap, trapToSave, trapStateOf, nextState } from "../../../scripts/engines/traps/trap-model.mjs";
 
 test("a trap keeps only what differs from its look's defaults", () => {
   assert.deepEqual(trapToSave({ ...trapDefaults("net"), amount: 3 }), { kind: "net", amount: 3 });
@@ -13,6 +13,11 @@ test("bad saved values fall back, an unknown kind is no trap", () => {
   assert.equal(t.amount, 2); assert.equal(t.energy, "fire");
   assert.deepEqual(cleanTrap({ kind: "darts", from: { x: 10, y: 20, z: 3 } }).from, { x: 10, y: 20 });
   for (const bad of [{ kind: "dragon" }, undefined, null, "pit", {}, { kind: "constructor" }]) assert.equal(cleanTrap(bad), null);
+});
+test("a look with shapes keeps one of its own, and any other look has none", () => {
+  assert.equal(cleanTrap({ kind: "hammer", form: "fist" }).form, "fist"); assert.equal(cleanTrap({ kind: "hammer", form: "plant" }).form, "hammer"); assert.equal(cleanTrap({ kind: "spikes", form: "fist" }).form, "");
+  assert.deepEqual(trapToSave(cleanTrap({ kind: "jaws", form: "plant" })), { kind: "jaws", form: "plant" }); assert.deepEqual(trapUpdate({ kind: "jaws", form: "plant" }, trapDefaults("jaws")), { kind: "jaws", form: "iron" });
+  for (const k of TRAP_KINDS) assert.equal(k.uses.includes("form"), k.id in FORMS, k.id);
 });
 test("setting off counts up; a spent or disarmed trap does nothing", () => {
   const armed = trapStateOf({}), stays = trapDefaults("pit"), once = { ...stays, after: "once" };

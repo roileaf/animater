@@ -90,3 +90,8 @@ test("a trap's own picture: a video is copied and loops silently, a missing one 
   assert.equal(got, copy); assert.equal(copy.baseTexture.resource.source.loop, true); assert.equal(copy.baseTexture.resource.source.muted, true);
   assert.equal(await trapArt("gone.webp", { load: async () => { throw new Error("404"); }, notify: (m) => said.push(m) }), null); assert.equal(said.length, 1);
 });
+test("a trap's recipe is told where to play, and is not played on another scene's map", () => {
+  const s = stand({ trap: { kind: "spikes", when: "say", recipe: "r1" } }); s.shell.act(s.scene.regions[0], "setOff"); s.timers.filter((t) => !t.off).forEach((t) => t.fn());
+  assert.equal(s.played.length, 1); assert.deepEqual(s.played[0][1].at, { x: 300, y: 100 }); assert.ok(s.played[0][1].from.y < 0); assert.equal(s.played[0][1].here, true);
+  const away = stand({ trap: { kind: "spikes", when: "say", recipe: "r1" } }), doc = { ...away.scene.regions[0], parent: { ...away.scene, id: "other", async updateEmbeddedDocuments() {} } }; away.shell.act(doc, "setOff"); away.timers.forEach((t) => t.fn()); assert.equal(away.played[0][1].here, false);
+});

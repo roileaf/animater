@@ -3,14 +3,16 @@
 import { buildPaintedLook } from "./trap-looks.mjs";
 import { buildFieldLook } from "./trap-fields.mjs";
 
-const FIELDS = new Set(["jet", "gas", "arcs", "haunt"]);
+const FIELDS = new Set(["jet", "gas", "arcs", "haunt", "flood", "quicksand", "shriek"]);
+// Looks that never rest while they are on: nothing is worked out for one out of view.
+const RESTLESS = new Set([...FIELDS, "swarm", "time"]);
 export const buildLook = (o) => (FIELDS.has(o.kind) ? buildFieldLook(o) : buildPaintedLook(o));
 // Touches that go on for as long as the trap does: whoever walks in is taken, whoever walks out is let go.
 const HOLDING = new Set(["fall", "burn", "shock", "choke", "chill"]);
 // (A big creature is in a trap with any of the squares it stands on: `cells`, their middles.)
 const stands = (k, inside) => (k.cells ?? [k]).some((p) => inside(p.x, p.y));
 const BACK = 0.7, SEEN_WITHIN = 2, LONG_AGO = 60;
-// A creature down a pit: this small and this dark.
+// A creature down a pit: this small and this dark (a look may say its own: `deep`, `dark`, and `takes`, the seconds it goes down).
 const DEEP = 0.54, FALL = 0.55, DARK = [0x5c, 0x56, 0x50];
 
 /**
@@ -31,7 +33,7 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
     if (mesh.tint !== f.set.tint) f.base.tint = mesh.tint;
   };
   // (While a motion plays on it the pit neither starts, holds nor lets go: the two would each take the other's size for a new picture.)
-  const drop = (token, e) => { const f = fallen.get(token.id); if (f) { f.by = e; f.rising = false; } else if (token.mesh && !token.mesh.destroyed) fallen.set(token.id, { mesh: token.mesh, by: e, base: null }); };
+  const drop = (token, e) => { const f = fallen.get(token.id); if (f) { f.by = e; f.rising = false; f.deep = e.look?.deep ?? DEEP; f.dark = e.look?.dark ?? DARK; } else if (token.mesh && !token.mesh.destroyed) fallen.set(token.id, { mesh: token.mesh, by: e, base: null, deep: e.look?.deep ?? DEEP, dark: e.look?.dark ?? DARK, takes: e.look?.takes ?? FALL }); };
   const lift = (id, now = false) => {
     const f = fallen.get(id); if (!f) return; if (!now && moving(id)) { f.rising = true; return; } fallen.delete(id);
     try { if (!f.base || f.mesh.destroyed || !f.mesh.scale) return; settleBase(f, f.mesh); f.mesh.scale.x = f.base.x; f.mesh.scale.y = f.base.y; f.mesh.tint = f.base.tint; } catch { /* the creature is gone */ }
@@ -43,8 +45,8 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
       if (f.rising) { lift(id); continue; }
       if (!f.base) { before(id); const { x, y } = f.mesh.scale, tint = f.mesh.tint; f.at = clock; f.base = { x, y, tint }; f.set = { x, y, tint }; }
       settleBase(f, f.mesh);
-      const k = Math.min(1, (clock - f.at) / FALL) ** 2 * (1 - (f.by.back ?? 0)), size = 1 - (1 - DEEP) * k;
-      const tint = [16, 8, 0].reduce((sum, bits, i) => sum + (Math.round(((f.base.tint >> bits) & 255) * (1 + (DARK[i] / 255 - 1) * k)) << bits), 0);
+      const k = Math.min(1, (clock - f.at) / f.takes) ** 2 * (1 - (f.by.back ?? 0)), size = 1 - (1 - f.deep) * k;
+      const tint = [16, 8, 0].reduce((sum, bits, i) => sum + (Math.round(((f.base.tint >> bits) & 255) * (1 + (f.dark[i] / 255 - 1) * k)) << bits), 0);
       f.mesh.scale.x = f.base.x * size; f.mesh.scale.y = f.base.y * size; f.mesh.tint = tint;
       f.set = { x: f.mesh.scale.x, y: f.mesh.scale.y, tint: f.mesh.tint };
     }
@@ -78,7 +80,7 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
     const look = make(e), t = e.is === "back" ? e.held : (clock - e.began) * trap.speed;
     if (e.is === "going" && !e.sounded) { e.sounded = true; if (!e.quiet) sound(trap, { x: box.x + box.w / 2, y: box.y + box.h / 2 }); }
     e.back = e.is === "back" ? Math.min(1, (clock - e.backAt) / BACK) : 0;
-    const still = e.is === "going" && done(e, t), unseen = e.is === "going" && FIELDS.has(trap.kind) && !onView(box);
+    const still = e.is === "going" && done(e, t), unseen = e.is === "going" && RESTLESS.has(trap.kind) && !onView(box);
     if (!still && !unseen) { look.set(Math.max(t, 1e-4), e.back, clock); e.drawn = e.is === "back" ? -1 : t; }
     if (e.back >= 1) { stop(e); return; }
     if (e.is === "back") { if (look.touch !== "fall") for (const id of [...e.caught.keys()]) release(e, id); return; }
