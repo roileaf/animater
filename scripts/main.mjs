@@ -6243,6 +6243,7 @@ const trapNotify = (text) => { if (game.user?.isGM) ui.notifications?.warn(text)
 const trapTouch = createTrapTouch({ draw: (...a) => blastReactions.play(...a), body: () => conditionBody, drawnToken: (id) => canvas.tokens?.get(id) });
 const trapTokens = () => (canvas.tokens?.placeables ?? []).filter((t) => t.visible).map((t) => { const s = canvas.grid?.size ?? 100, w = t.w || s, h = t.h || s, cells = []; for (let x = s / 2; x < w; x += s) for (let y = s / 2; y < h; y += s) cells.push({ x: t.x + x, y: t.y + y }); return { id: t.id, x: t.x + w / 2, y: t.y + h / 2, w, mesh: t.mesh, cells }; });
 const traps = createTraps({ PIXI: globalThis.PIXI, layers: (kind) => ({ low: trapLow(), mid: kind === "spikes" ? trapUnder() : trapMid(), high: trapHigh(), glow: glowRootOf() }), grid: () => canvas.grid?.size ?? 100, tokens: trapTokens, view: () => viewNow(),
+  moving: (id) => { const token = canvas.tokens?.get(id); return !!token && (motions?.active.has(token) || cutsceneHolds(token)); }, before: (id) => { const token = canvas.tokens?.get(id); if (token) conditionBody?.restore(token); },
   ready: (program) => drawableNow(canvas?.app?.renderer, program), react: trapTouch.react, reducedMotion: () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true,
   blast: (x, y, radius, kind) => energyBlasts.play({ x, y, radius, kind, grid: canvas.grid?.size ?? 100, seed: x + y }), sound: (trap, at) => { const file = trap.sound === "file" ? trap.soundFile : null; if (file) void playUnder("trap", at, { file, volume: trap.volume / 100, reach: 12, gmAlways: true }); },
   shake: (strength, at) => cameraShake.tremor({ at, weight: 9, sceneId: canvas.scene?.id, seed: `trap:${at.x}:${at.y}`, scale: 1.2 * strength }), art: (src) => trapArt(src, { load: foundry.canvas?.loadTexture ?? globalThis.loadTexture, cloneVideo: (source) => game.video.cloneTexture(source), notify: trapNotify }),
@@ -18586,7 +18587,7 @@ Hooks.once("ready", () => {
       e.pivot.set(-dx / (e.scale?.x || 1), -dy / (e.scale?.y || 1));
     }
   };
-  conditionBody = new ConditionBody({ tokenFx: () => tokenFx, busy: (token) => motions.active.has(token) || cutsceneHolds(token),
+  conditionBody = new ConditionBody({ tokenFx: () => tokenFx, busy: (token) => motions.active.has(token) || cutsceneHolds(token) || traps.holds(token.id),
     // Every motion playing on it is one taken lying down: a fallen creature struck or shaken stays on the floor.
     staysDown: (token) => { const tracks = motions.active.get(token)?.tracks; return !!tracks?.length && tracks.every((t) => FLOOR_MOTIONS.has(t.stage?.motion)); }, enabled: () => allowsMotion(localQuality()), follow: followBody, cutOut: (token) => tokenCutOut(token),
     carried: () => shipRiders.keys(), carry: (token) => { const s = shipRiders.get(token); return s ? carriedBy(s.at, s.centre, s.roll, canvas.grid?.size ?? 100, 0.8) : null; } });

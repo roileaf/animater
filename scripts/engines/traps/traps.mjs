@@ -16,10 +16,10 @@ const DEEP = 0.54, FALL = 0.55, DARK = [0x5c, 0x56, 0x50];
 /**
  * layers(kind) gives { low, mid, high, glow }; tokens() the creatures as drawn now, [{ id, x, y, w, mesh, cells }]; react(touch,
  * token, on) and sound(trap, at) and shake(strength, at) and blast(x, y, radius, energy) are the outside's; warn(error, id) hears of a
- * look that failed. sync(list) takes every trap of the scene ({ id, trap, state, areas, box, inside, from }); a region whose
+ * look that failed; moving(id) whether a motion has a creature's picture now, before(id) lets go of whatever else poses it. sync(list) takes every trap of the scene ({ id, trap, state, areas, box, inside, from }); a region whose
  * state's `n` has gone up goes off here.
  */
-export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = () => {}, sound = () => {}, shake = () => {}, reducedMotion = () => false, warn = () => {}, view = () => null, art, build = buildLook, ...more }) {
+export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = () => {}, sound = () => {}, shake = () => {}, reducedMotion = () => false, warn = () => {}, view = () => null, moving = () => false, before = () => {}, art, build = buildLook, ...more }) {
   const all = new Map(), once = new Set(), fallen = new Map();
   let clock = 0, count = 0;
   const onView = (b) => { const v = view(), pad = grid() * 3; return !v || (b.x < v.x + v.w + pad && b.x + b.w > v.x - pad && b.y < v.y + v.h + pad && b.y + b.h > v.y - pad); };
@@ -30,14 +30,18 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
     for (const k of ["x", "y"]) if (mesh.scale[k] !== f.set[k]) f.base[k] = mesh.scale[k];
     if (mesh.tint !== f.set.tint) f.base.tint = mesh.tint;
   };
-  const drop = (token, e) => { if (!token.mesh || token.mesh.destroyed || fallen.has(token.id)) return; const { x, y } = token.mesh.scale, tint = token.mesh.tint; fallen.set(token.id, { mesh: token.mesh, at: clock, by: e, base: { x, y, tint }, set: { x, y, tint } }); };
-  const lift = (id) => {
-    const f = fallen.get(id); if (!f) return; fallen.delete(id);
-    try { if (f.mesh.destroyed || !f.mesh.scale) return; settleBase(f, f.mesh); f.mesh.scale.x = f.base.x; f.mesh.scale.y = f.base.y; f.mesh.tint = f.base.tint; } catch { /* the creature is gone */ }
+  // (While a motion plays on it the pit neither starts, holds nor lets go: the two would each take the other's size for a new picture.)
+  const drop = (token, e) => { const f = fallen.get(token.id); if (f) { f.by = e; f.rising = false; } else if (token.mesh && !token.mesh.destroyed) fallen.set(token.id, { mesh: token.mesh, by: e, base: null }); };
+  const lift = (id, now = false) => {
+    const f = fallen.get(id); if (!f) return; if (!now && moving(id)) { f.rising = true; return; } fallen.delete(id);
+    try { if (!f.base || f.mesh.destroyed || !f.mesh.scale) return; settleBase(f, f.mesh); f.mesh.scale.x = f.base.x; f.mesh.scale.y = f.base.y; f.mesh.tint = f.base.tint; } catch { /* the creature is gone */ }
   };
   const holdFallen = () => {
     for (const [id, f] of [...fallen]) {
       if (f.mesh.destroyed || !f.mesh.scale) { fallen.delete(id); continue; }
+      if (moving(id)) continue;
+      if (f.rising) { lift(id); continue; }
+      if (!f.base) { before(id); const { x, y } = f.mesh.scale, tint = f.mesh.tint; f.at = clock; f.base = { x, y, tint }; f.set = { x, y, tint }; }
       settleBase(f, f.mesh);
       const k = Math.min(1, (clock - f.at) / FALL) ** 2 * (1 - (f.by.back ?? 0)), size = 1 - (1 - DEEP) * k;
       const tint = [16, 8, 0].reduce((sum, bits, i) => sum + (Math.round(((f.base.tint >> bits) & 255) * (1 + (DARK[i] / 255 - 1) * k)) << bits), 0);
@@ -124,6 +128,6 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
     },
     holds: (id) => fallen.has(id),
     get busy() { return fallen.size > 0 || [...all.values(), ...once].some(active); },
-    clear() { for (const e of [...all.values(), ...once]) stop(e); for (const id of [...fallen.keys()]) lift(id); all.clear(); once.clear(); },
+    clear() { for (const e of [...all.values(), ...once]) stop(e); for (const id of [...fallen.keys()]) lift(id, true); all.clear(); once.clear(); },
   };
 }

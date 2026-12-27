@@ -50,7 +50,7 @@ vec4 arcs(){ vec2 p = vQ; vec3 c = vec3(0.0); float core = 0.0;
     float shroud = exp(-pow((l.y - wav) / max(width, 0.03), 2.0)) * ss(0.13, 0.02, l.x) * (1.0 - ss(0.5, 1.15, back)) * mix(1.0, ss(0.25, 0.7, torn) * 1.2, ss(0.05, 0.4, back)); float skull = 1.0 - ss(0.085, 0.13, length((l - vec2(0.03, 0.0)) * vec2(0.86, 1.12)));
     float eyes = 1.0 - ss(0.014, 0.034, length((vec2(l.x - 0.045, abs(l.y) - 0.044)) * vec2(0.8, 1.0))); float mouth = 1.0 - ss(0.012, 0.03, length((l + vec2(0.035, 0.0)) * vec2(0.55, 1.0)));
     float g = clamp(max(shroud * 0.62, skull * 0.95), 0.0, 1.0) * ss(0.7, 2.2, uT) * min(uAmt, 1.15) * (0.72 + 0.28 * sin(uNow * 1.3 + fi * 4.0)); float halo = exp(-dot(l, l) * 14.0) * 0.28 * ss(0.7, 2.2, uT); vec3 gc = mix(uA * 0.9, uB, ss(0.3, 1.0, g)); float cut = 1.0 - max(eyes, mouth) * 0.93; o.rgb = o.rgb * (1.0 - g * 0.8) + gc * g * cut + uA * halo * cut; o.a = max(o.a, g * 0.85); }
-  return o; }`,
+  return o * (1.0 - ss(0.2, 0.56, box(p, uHalf))); }`,
 };
 // (uCut: a region that is no plain box, its outline drawn soft in uShape.)
 const MAIN = (kind) => `void main(){ vec4 c = ${kind}(); if (uCut > 0.5) c *= texture2D(uShape, vQ / (2.0 * (uHalf + uPad)) + 0.5).r; gl_FragColor = c; }`;

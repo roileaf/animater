@@ -93,3 +93,13 @@ test("a big creature is caught by any of the squares it stands on", () => {
   s.engine.sync([region("r", { kind: "spikes" })]); s.engine.sync([region("r", { kind: "spikes" }, { is: "sprung", n: 1, token: "big" })]); s.run(0.5);
   assert.deepEqual(s.said("react"), [["react", "jolt", "big", true]]);
 });
+
+test("a creature down a pit is left alone while a motion has it, and is whole again once both are over", () => {
+  let moving = false; const let_go = [], s = stand({ moving: () => moving, before: (id) => let_go.push(id) }), t = { id: "a", x: 50, y: 50, w: 100, mesh: mesh() }; s.tokens.push(t);
+  s.engine.sync([region("r", { kind: "pit" })]); s.engine.sync([region("r", { kind: "pit" }, { is: "sprung", n: 1 })]); s.run(2);
+  const deep = t.mesh.scale.y; assert.ok(Math.abs(deep - 0.54) < 1e-6); assert.deepEqual(let_go, ["a"]); assert.equal(s.engine.holds("a"), true);
+  // A hit stretches it from where it is, frame after frame, and puts it back as it found it.
+  moving = true; for (let i = 0; i < 20; i++) { t.mesh.scale.y = deep * (1 + i / 40); s.run(0.05); assert.equal(t.mesh.scale.y, deep * (1 + i / 40)); }
+  // Climbing out meanwhile waits for the hit to end.
+  t.x = 500; s.run(0.2); t.mesh.scale.y = deep; moving = false; s.run(0.2); assert.equal(t.mesh.scale.y, 1); assert.equal(t.mesh.scale.x, 1); assert.equal(t.mesh.tint, 0xffffff); assert.equal(s.engine.holds("a"), false);
+});

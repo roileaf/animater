@@ -139,3 +139,11 @@ test("the api sets off and disarms for a GM, and refuses a player", () => {
   game.user.isGM = false; try { assert.equal(api.trap("r", "arm"), false); } finally { game.user.isGM = true; }
   setUp({ floor: "lava" }); assert.equal(api.trap("r", "setOff"), false);
 });
+
+test("breathing and the other body poses leave a creature down a pit to the pit, and the pit leaves one a motion has", async () => {
+  const main = (await import("node:fs")).readFileSync(new URL("../../scripts/main.mjs", import.meta.url), "utf8");
+  const body = main.slice(main.indexOf("conditionBody = new ConditionBody("), main.indexOf("idleLife = new IdleLife("));
+  assert.match(body, /busy: \(token\) => [^\n]*traps\.holds\(token\.id\)/);
+  const made = main.slice(main.indexOf("const traps = createTraps("), main.indexOf("const trapShell ="));
+  assert.match(made, /moving: \(id\) =>[^\n]*motions\?\.active/); assert.match(made, /before: \(id\) =>[^\n]*conditionBody\?\.restore/);
+});
