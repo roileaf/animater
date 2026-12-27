@@ -6,8 +6,8 @@ import { TRAP_KINDS, FORMS, trapDefaults } from "../../../scripts/engines/traps/
 import { bundledSounds } from "../../../scripts/engines/media/bundled-sounds.mjs";
 
 const root = new URL("../../../", import.meta.url), disk = (file) => new URL(file.replace("modules/animater/", ""), root);
-// (A rune has its burst's own; the GM's picture has the GM's sound; stopped time is silent.)
-const SILENT = ["rune", "own", "time"];
+// (A rune has its burst's own; the GM's picture has the GM's sound.)
+const SILENT = ["rune", "own"];
 test("every look has a sound that ships and is in the media library", () => {
   const known = new Set(bundledSounds().map((s) => s.file));
   for (const { id } of TRAP_KINDS) for (const [form] of FORMS[id] ?? [[""]]) {

@@ -11,14 +11,15 @@ export const TRAP_SOUNDS = Object.freeze({
   gas: [...own("air-release-457294", "hissing-gas-327534"), ...shared(`${FS}steam-hiss-438640-0`)],
   arcs: own("tesla-zap-531421", "tesla-coil-362975"),
   haunt: own("ghost-breath-121584", "passing-whisper-341841"),
-  hammer: shared("props/metal/metal-clang-686649", `${FS}body-stone-530990-0`, `${FS}body-stone-530990-1`),
-  "jaws iron": shared("props/metal/metal-clang-686649", `${FS}body-metal-675817-0`),
-  "jaws plant": shared(`${FS}body-plant-572645-0`, `${FS}body-plant-802576-0`),
-  flood: own("flood-476162"),
-  quicksand: shared("creatures/completed/slither-sand-389611-0", "creatures/completed/slither-sand-389611-1"),
-  shriek: shared("voices/khron/monster-vol-1/attack/Scream_01", "voices/khron/monster-vol-1/attack/Scream_03"),
-  "swarm things": own("swing-683178", "swoosh-451127"),
-  "swarm insects": own("flies-484363"),
+  hammer: own("hammer-stone-slam", "hammer-boom"),
+  "jaws iron": [...own("jaws-snap-shut"), ...shared(`${FS}body-metal-675817-0`)],
+  "jaws plant": own("flytrap-crack", "flytrap-crunch"),
+  flood: own("flood-waters-start", "flood-waters-steady", "flood-surf"),
+  quicksand: own("quicksand-suck", "quicksand-dirt-slide"),
+  shriek: [...own("shriek-creature"), ...shared("voices/khron/monster-vol-1/attack/Scream_01", "voices/khron/monster-vol-1/attack/Scream_03")],
+  "swarm things": own("things-wood-clatter", "things-pottery-and-wood"),
+  "swarm insects": own("insects-bee-swarm-1", "insects-bee-swarm-2"),
+  time: own("time-race-then-gong", "time-race-then-stop", "time-power-down", "time-clock-ticks"),
 });
 const AT = { hammer: 0.28, jaws: 0.09 };
 

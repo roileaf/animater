@@ -12,8 +12,6 @@ cloth-drop-517726.ogg: "clothes drop 1" by ZoviPoland, https://freesound.org/peo
 crossbow-hit-384919.ogg: "Crossbow Firing and Hitting Target" by Ali_6868, https://freesound.org/people/Ali_6868/sounds/384919/ (CC0 1.0), cut 0.00-0.97 s. Changes: faded, level matched, mono, Ogg Vorbis.
 flame-gun-499028.ogg: "10_Flame gun.wav" by 16FThumaF, https://freesound.org/people/16FThumaF/sounds/499028/ (CC0 1.0), cut 3.50-5.90 s. Changes: faded, level matched, mono, Ogg Vorbis.
 flamethrower-494085.ogg: "Flamethrower.wav" by sidequesting, https://freesound.org/people/sidequesting/sounds/494085/ (CC0 1.0), cut 4.66-6.96 s. Changes: faded, level matched, mono, Ogg Vorbis.
-flies-484363.ogg: a short part of places/flies-484363-0.ogg: "flies.WAV" by Funkton, https://freesound.org/people/Funkton/sounds/484363/ (CC0 1.0). Changes: cut 45.00-69.00 s, its end crossfaded into its start to loop, high-pass 55 Hz, mixed to mono, gain +5 dB.
-flood-476162.ogg: a short part of places/waterfall-476162-0.ogg: "Artist Point Waterfall, Yellowstone.m4a" by maroonhorizon34, https://freesound.org/people/maroonhorizon34/sounds/476162/ (CC0 1.0). Changes: cut 1.00-24.50 s, its end crossfaded into its start to loop, high-pass 55 Hz, mixed to mono, gain -0.1 dB.
 ghost-breath-121584.ogg: "Ghostbreath1.wav" by slugzilla, https://freesound.org/people/slugzilla/sounds/121584/ (CC0 1.0), cut 0.65-6.20 s. Changes: faded, level matched, mono, Ogg Vorbis.
 hissing-gas-327534.ogg: "hissing_gas - zischendes gas.wav" by Taberius, https://freesound.org/people/Taberius/sounds/327534/ (CC0 1.0), cut 13.00-18.50 s. Changes: faded, level matched, mono, Ogg Vorbis.
 passing-whisper-341841.ogg: "whisper.wav" by IanStarGem, https://freesound.org/people/IanStarGem/sounds/341841/ (CC0 1.0), cut 0.20-5.70 s. Changes: faded, level matched, mono, Ogg Vorbis.
@@ -24,3 +22,26 @@ swoosh-451127.ogg: "FX - Swoosh - normal (for swords, sticks, punches, etc)" by 
 tesla-coil-362975.ogg: "Big Tesla coil sound cut.wav" by follytowers, https://freesound.org/people/follytowers/sounds/362975/ (CC0 1.0), cut 10.00-12.50 s. Changes: faded, level matched, mono, Ogg Vorbis.
 tesla-zap-531421.ogg: "Electric Zap Loop" by Resaural, https://freesound.org/people/Resaural/sounds/531421/ (CC0 1.0), cut 0.60-3.10 s. Changes: faded, level matched, mono, Ogg Vorbis.
 trapdoor-422434.ogg: "trap door open .wav" by BehanSean, https://freesound.org/people/BehanSean/sounds/422434/ (CC0 1.0), cut 0.10-0.74 s. Changes: faded, level matched, mono, Ogg Vorbis.
+
+The recordings below are CC0 1.0 (public domain) from the USC Sound Effect Archive on the Internet Archive
+(https://archive.org/details/usc-sound-effect-archive); each item was checked for its CC0 licence. Thank you to the archive.
+
+hammer-stone-slam.ogg: "ROCKCrsh_Heavy stone falling onto stone_CS_USC.wav", https://archive.org/details/SSE_Library_ROCKS (CC0 1.0), cut 8.50-9.40 s. Changes: faded, level matched, mono, Ogg Vorbis.
+hammer-boom.ogg: "WOODImpt_Gallows trap being sprung 2_CS_USC.wav", https://archive.org/details/SSE_Library_WOOD (CC0 1.0), cut 0.52-1.70 s. Changes: faded, level matched, mono, Ogg Vorbis.
+jaws-snap-shut.ogg: "WOODImpt_Gallows trap being sprung 2_CS_USC.wav", https://archive.org/details/SSE_Library_WOOD (CC0 1.0), cut 0.52-1.00 s; and "R15-05-Clanging Metal.wav", https://archive.org/details/Red_Library_Metal (CC0 1.0), cut 0.62-1.20 s. Changes: layered, faded, level matched, mono, Ogg Vorbis.
+flytrap-crack.ogg: "R27-09-Sticks or Bones Break.wav", https://archive.org/details/Red_Library_Foley_Props_4 (CC0 1.0), cut 2.10-2.50 s. Changes: faded, level matched, mono, Ogg Vorbis.
+flytrap-crunch.ogg: "R04-38-Crackling and Crunching.wav", https://archive.org/details/Red_Library_Foley_Props_4 (CC0 1.0), cut 4.92-5.70 s. Changes: faded, level matched, mono, Ogg Vorbis.
+flood-waters-start.ogg: "WATRTurb_Flood waters big flood_CS_USC.wav", https://archive.org/details/SSE_Library_WATER (CC0 1.0), cut 0.15-4.75 s. Changes: faded, level matched, mono, Ogg Vorbis.
+flood-waters-steady.ogg: "WATRTurb_Flood waters big flood_CS_USC.wav", https://archive.org/details/SSE_Library_WATER (CC0 1.0), cut 40.00-44.60 s. Changes: faded, level matched, mono, Ogg Vorbis.
+flood-surf.ogg: "WATRSurf_Close up surf_CS_USC.wav", https://archive.org/details/SSE_Library_WATER (CC0 1.0), cut 7.30-11.90 s. Changes: faded, level matched, mono, Ogg Vorbis.
+quicksand-suck.ogg: "R15-53-Blood Sucking.wav", https://archive.org/details/Red_Library_Sci-Fi (CC0 1.0), cut 4.75-6.40 s. Changes: faded, level matched, mono, Ogg Vorbis.
+quicksand-dirt-slide.ogg: "R23-18-Movement on Dirt.wav", https://archive.org/details/Red_Library_Foley_Props_3 (CC0 1.0), cut 8.55-10.30 s. Changes: faded, level matched, mono, Ogg Vorbis.
+shriek-creature.ogg: "CREAAvian_Creature scream (parrot_)_CS_USC.wav", https://archive.org/details/SSE_Library_CREATURES (CC0 1.0), cut 1.32-3.00 s. Changes: faded, level matched, mono, Ogg Vorbis.
+things-wood-clatter.ogg: "R17-38-Wood Clattering.wav", https://archive.org/details/Red_Library_Creaks (CC0 1.0), cut 0.88-5.20 s. Changes: faded, level matched, mono, Ogg Vorbis.
+things-pottery-and-wood.ogg: "R17-38-Wood Clattering.wav", https://archive.org/details/Red_Library_Creaks (CC0 1.0), cut 0.88-5.20 s; and "CERMCrsh_Pottery fall and breaks; several takes_CS_USC.wav", https://archive.org/details/SSE_Library_CERAMICS (CC0 1.0), cut 3.93-5.30 s; and "CERMCrsh_Pottery fall and breaks; several takes_CS_USC.wav", https://archive.org/details/SSE_Library_CERAMICS (CC0 1.0), cut 7.13-8.50 s. Changes: layered, faded, level matched, mono, Ogg Vorbis.
+insects-bee-swarm-1.ogg: "ANMLInsc_Bees swarming_CS_USC.wav", https://archive.org/details/SSE_Library_ANIMALS (CC0 1.0), cut 5.00-9.70 s. Changes: faded, level matched, mono, Ogg Vorbis.
+insects-bee-swarm-2.ogg: "ANMLInsc_Bees swarming_CS_USC.wav", https://archive.org/details/SSE_Library_ANIMALS (CC0 1.0), cut 20.30-25.00 s. Changes: faded, level matched, mono, Ogg Vorbis.
+time-race-then-gong.ogg: "R28-23-Clock Ticking.wav", https://archive.org/details/Red_Library_Machines_2 (CC0 1.0), cut 22.90-23.02 s, repeated 11 times ever faster; and "R05-02-Gong Hit.wav", https://archive.org/details/Red_Library_Music (CC0 1.0), cut 0.38-3.40 s. Changes: layered, faded, level matched, mono, Ogg Vorbis.
+time-race-then-stop.ogg: "R28-23-Clock Ticking.wav", https://archive.org/details/Red_Library_Machines_2 (CC0 1.0), cut 22.90-23.02 s, repeated 11 times ever faster. Changes: faded, level matched, mono, Ogg Vorbis.
+time-power-down.ogg: "R20-48-Noise Slows to Full Stop.wav", https://archive.org/details/Red_Library_Sci-Fi (CC0 1.0), cut 0.02-1.95 s. Changes: faded, level matched, mono, Ogg Vorbis.
+time-clock-ticks.ogg: "R20-16-Mechanical Clock Tick-Tocks.wav", https://archive.org/details/Red_Library_Machines_2 (CC0 1.0), cut 3.20-7.00 s. Changes: faded, level matched, mono, Ogg Vorbis.
