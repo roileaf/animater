@@ -4,7 +4,7 @@ import { createTrapShell } from "../../scripts/shell/traps.mjs";
 
 const inBox = (p, area) => { const xs = area.filter((_, i) => i % 2 === 0), ys = area.filter((_, i) => i % 2); return p.x >= Math.min(...xs) && p.x < Math.max(...xs) && p.y >= Math.min(...ys) && p.y < Math.max(...ys); };
 const box = (x, y, w, h) => [x, y, x + w, y, x + w, y + h, x, y + h];
-const stand = ({ gm = true, acting = gm, on = { traps: true, screen: true }, trap = { kind: "spikes" }, state, regions } = {}) => {
+const stand = ({ gm = true, acting = gm, on = { traps: true, screen: true }, trap = { kind: "spikes" }, state, regions, now } = {}) => {
   const hooks = new Map(), writes = [], timers = [], drawn = [], synced = [], played = [], warned = [], sent = [];
   const Hooks = { on: (n, f) => hooks.set(n, [...(hooks.get(n) ?? []), f]) };
   const fire = (n, ...a) => { for (const f of hooks.get(n) ?? []) f(...a); };
@@ -17,7 +17,7 @@ const stand = ({ gm = true, acting = gm, on = { traps: true, screen: true }, tra
   const engine = { sync: (l) => synced.push(l), tick() {}, clear() { synced.push("clear"); }, playOnce() {}, holds: () => false, busy: false };
   const shell = createTrapShell({ id: "animater", Hooks, engine, isGM: () => gm, actingGM: () => acting, tableOn: () => on.traps, screenOn: () => on.traps && on.screen, scene: () => scene, regionsHere: () => scene.regions,
     areasOf: (d) => [Object.assign([...d.area], { holes: [] })], pointInPolygon: inBox, marks: { draw: (l) => drawn.push(l), clear() { drawn.push([]); } }, later: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, cancel: (n) => { if (timers[n - 1]) timers[n - 1].off = true; },
-    playRecipe: (...a) => played.push(a), notify: (m) => warned.push(m), emit: (m) => sent.push(m) });
+    ...(now ? { now } : {}), playRecipe: (...a) => played.push(a), notify: (m) => warned.push(m), emit: (m) => sent.push(m) });
   shell.install(); fire("canvasReady");
   const way = (x, y, more) => ({ x, y, width: 1, height: 1, elevation: 0, action: "walk", ...more });
   const token = (more) => ({ id: "t", parent: scene, width: 1, height: 1, hidden: false, level: "l", hasPlayerOwner: true, ...more });
@@ -95,3 +95,30 @@ test("a trap's recipe is told where to play, and is not played on another scene'
   assert.equal(s.played.length, 1); assert.deepEqual(s.played[0][1].at, { x: 300, y: 100 }); assert.ok(s.played[0][1].from.y < 0); assert.equal(s.played[0][1].here, true);
   const away = stand({ trap: { kind: "spikes", when: "say", recipe: "r1" } }), doc = { ...away.scene.regions[0], parent: { ...away.scene, id: "other", async updateEmbeddedDocuments() {} } }; away.shell.act(doc, "setOff"); away.timers.forEach((t) => t.fn()); assert.equal(away.played[0][1].here, false);
 });
+
+// ---- "Keeps going when nobody's in it" turned off: it stops, armed again, once the last creature has left.
+const left = (over = {}) => { let now = 0; const s = stand({ trap: { kind: "jet", empty: false }, now: () => now, ...over }); s.scene.tokens = []; const put = (more) => { const t = s.token({ x: 0, y: 0, elevation: 0, ...more }); t._source = { x: t.x, y: t.y, elevation: t.elevation }; s.scene.tokens.push(t); return t; };
+  // (As in Foundry: while a token glides, its document says where it is seen, and only its source where it has gone.)
+  const go = (t, x, y = 0, more = {}) => { const from = [t._source.x, t._source.y]; Object.assign(t._source, { x, y, ...more }); s.fire("moveToken", t, { id: `m${(s.moves = (s.moves ?? 0) + 1)}`, origin: { x: from[0], y: from[1], width: 1, height: 1, elevation: 0, action: "walk" }, passed: { waypoints: [{ x, y, width: 1, height: 1, elevation: 0, action: "walk" }] } }); Object.assign(t, t._source); };
+  return Object.assign(s, { put, go, waiting: () => s.timers.filter((t) => !t.off && !t.ran), pass: (seconds) => { now += seconds * 1000; for (const t of s.timers.filter((q) => !q.off && !q.ran)) { t.ran = true; t.fn(); } } }); };
+test("a trap told to stop when empty does so when the last creature leaves, and can go off again", () => {
+  const s = left(), a = s.put(), b = s.put({ id: "u" }); s.go(a, 200); s.go(b, 300); assert.equal(s.own().trapState.is, "sprung"); assert.equal(s.waiting().length, 0);
+  s.go(a, 0); assert.equal(s.waiting().length, 0, "someone is still in it"); s.go(b, 0); assert.equal(s.waiting().length, 1); s.pass(5); assert.equal(s.own().trapState.is, "armed");
+  s.go(a, 200); assert.deepEqual(s.own().trapState, { is: "sprung", n: 2, token: "t" });
+});
+test("coming back in time keeps it going; one that runs through is seen to be caught first", () => {
+  const s = left(), a = s.put(); s.go(a, 200); s.go(a, 0); assert.equal(s.waiting().length, 1); s.go(a, 300); assert.equal(s.waiting().length, 0); assert.equal(s.own().trapState.is, "sprung");
+  const run = left(), c = run.put(); run.go(c, 600); assert.equal(run.own().trapState.is, "sprung"); assert.ok(run.waiting()[0].ms >= 3000); run.pass(5); assert.equal(run.own().trapState.is, "armed");
+});
+test("a creature taken off the map, hidden or lifted into the air is no longer in it; a hazard's own token never was", () => {
+  for (const change of [{ hidden: true }, { elevation: 20 }]) { const s = left(), a = s.put(); s.go(a, 200); Object.assign(a, change); if ("elevation" in change) a._source.elevation = change.elevation; s.fire("updateToken", a, change); assert.equal(s.waiting().length, 1, JSON.stringify(change)); }
+  const s = left(), a = s.put(); s.put({ id: "h", x: 200, actor: { type: "hazard" } }); s.go(a, 200); s.scene.tokens = s.scene.tokens.filter((t) => t !== a); s.fire("deleteToken", a); assert.equal(s.waiting().length, 1);
+});
+test("one the GM set off with nobody in it goes on until somebody has been in and left", () => {
+  const s = left({ trap: { kind: "jet", when: "say", empty: false } }), a = s.put(); s.shell.act(s.scene.regions[0], "setOff"); s.go(a, 0, 100); assert.equal(s.waiting().length, 0);
+  s.go(a, 200); s.go(a, 0); assert.equal(s.waiting().length, 1);
+});
+test("otherwise it goes on empty, and only the acting GM's screen stops one", () => {
+  for (const over of [{ trap: { kind: "jet" } }, { trap: { kind: "jet", after: "once", empty: false } }, { trap: { kind: "jet", when: "always", empty: false } }, { acting: false, state: { is: "sprung", n: 1, token: "t" } }]) { const s = left(over), a = s.put(); s.go(a, 200); s.go(a, 0); assert.equal(s.waiting().length, 0, JSON.stringify(over)); }
+});
+test("one left empty before a reload stops after it", () => { const s = left({ state: { is: "sprung", n: 3, token: "t" } }); s.fire("canvasReady"); assert.equal(s.waiting().length, 1); s.pass(5); assert.equal(s.own().trapState.is, "armed"); });
