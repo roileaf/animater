@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.27.0
+
+- **Traps and hazards.** A region can hold a trap: right-click it, Trap. Nineteen looks, seen from straight above in the map's painted style: spikes, darts, a swinging blade, falling rocks, a pit, a net, a flame jet, a rune, a hammer, snapping jaws, gas, a live floor, a haunt, a flood, quicksand, a shriek, a swarm, frozen time, or your own picture. It goes off when somebody steps on it, when you say, or is always on. Players see nothing until it does. It is a show only, in every system: no damage and no saves.
+- **Make a trap your own.** Colour, metal, strength, speed, sound, a recipe to play with it, and where darts, flame and water come from: drag the ring on the map, and Circle size sets how wide they start. A flood pours out of its circle and spreads over the region. Save a trap you like and use it again.
+- **What a trap does afterwards.** It stays until you reset it, resets by itself after some seconds, or works once. One that stays keeps going, and is heard for as long as it does. Turn off Keeps going when empty and it stops soon after the last creature leaves, ready to go off again.
+- **Hazards play by themselves (PF2e and Starfinder 2e).** A hazard's strikes and actions play a look that fits them, on whoever they target. The hazard's sheet lets you choose another look for each one.
+- **Damage and healing numbers can be turned off.** A new setting under Floating text: off, nobody sees a number over any creature, and the system's own stay away too. Conditions and misses still show. Thanks Sherp.
+- **Choose where conditions show.** The GM picks where floating conditions appear around a creature, and they stand clear of the open token controls.
+- **Your own animation for Elemental Blast plays (PF2e).** A blast given another animation still played the built-in one for its element, which the editor never showed. The animation you pick now plays in every element, for blasts already saved too, and a tint you set on an ability that takes its element is no longer replaced.
+
 ## 4.26.0
 
 - **Floating text.** Damage, healing, misses and conditions now float over creatures in Animater's own lettering, in all five systems: fire burns, cold frosts over, lightning crackles, and a critical lands on a brush stroke. Numbers are knocked away from whoever struck. It replaces the system's own plain text and is on from the start; Floating text, on the Combat tab, turns it off for everyone or for one screen.
@@ -7,7 +17,6 @@
 - **The GM decides what players read.** Monster damage, for players shows the number, a word (Scratched, Wounded, Crushed) or nothing. Show monster conditions to players and Show misses can be turned off. What the system keeps secret stays secret: players see no Miss while the system hides attack results from them, which D&D 5e does unless its Attack Result Visibility is changed.
 - **Floating text styles.** A window sets the lettering, font, movement, colour, size and time of each kind of damage and each condition, with a live preview.
 - **Draw Steel 1.2.** The system changed how an ability's chat card names its targets and their tiers, so Animater lost both for abilities used on targets. It reads the new cards now.
-- **Your own animation for Elemental Blast plays (PF2e).** A blast given another animation still played the built-in one for its element, which the editor never showed. The animation you pick now plays in every element, for blasts already saved too, and a tint you set on an ability that takes its element is no longer replaced.
 
 ## 4.25.25
 
