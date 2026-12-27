@@ -6,7 +6,7 @@ import {catalogData,fillList} from '../shared/catalog-data.mjs';
 const PF2E_ACTIONS = [], PF2E_ACTION_SOURCE = {}, PF2E_CLASS_FEATURES = [], PF2E_CLASS_FEATURE_SOURCE = {};
 import { normalize, matchRecipe, ownRecipe } from "../../core/model.mjs";
 import { featRecipe } from "./feats/feat-choreography.mjs";
-import { withElementChoice } from "../shared/element-choice.mjs";
+import { withElementChoice, keepPickedAssets } from "../shared/element-choice.mjs";
 export { PF2E_ACTIONS, PF2E_ACTION_SOURCE, PF2E_CLASS_FEATURES, PF2E_CLASS_FEATURE_SOURCE };
 
 // A melee use of a ranged-looking action (a melee Elemental Blast): the thrower lunges instead, and
@@ -78,7 +78,9 @@ export function createAbilityCatalog({ entries, source, recipeKind, label, packs
     // An action rolled as a skill check (Demoralize, Shove) has a stand-in item with no uuid: your
     // copy, bound to the entry's uuid, still matches (and, paused, still silences the default).
     const keyed = found?.uuid && !event.itemUuid ? { ...event, itemUuid: found.uuid } : event;
-    return matchRecipe(configured,keyed) ?? automaticRecipe(keyed,state,configured,soundCatalog);
+    const own = matchRecipe(configured,keyed);
+    if (own) return found?.elementChoice ? keepPickedAssets(own, recipe(found,state)) : own;
+    return automaticRecipe(keyed,state,configured,soundCatalog);
   }
   function filter({search="",level="all",activity="all",actionType=activity,activation=actionType,category="all",classTrait="all",theme="all",quality="all",edition="all"} = {}) {
     const query = normalize(search);

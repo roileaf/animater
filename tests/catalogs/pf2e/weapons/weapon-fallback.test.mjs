@@ -83,3 +83,20 @@ test("each Elemental Blast element flies for its own clip's length and lands whe
     assert.ok(t.lands < t.duration, `${element}: lands within its flight`);
   }
 });
+
+test("a saved Elemental Blast with its own projectile plays that projectile in every element", () => {
+  const blast = PF2E_ACTIONS.find((e) => e.slug === "elemental-blast");
+  const item = { type: "action", name: "Elemental Blast", slug: "elemental-blast", system: { slug: "elemental-blast" } };
+  // Saved before the editor dropped the per-element art: the old elementAssets are still on the stage.
+  const saved = { ...structuredClone(PF2E_ACTION_CATALOG.recipe(blast, on)), id: "mine", enabled: true, itemUuid: blast.uuid };
+  saved.stages.find((s) => s.kind === "travel").assets = ["jb2a.my_pick"];
+  for (const element of ["fire", "water", "wood"]) for (const weaponMode of ["melee", "ranged"]) {
+    const event = { type: "attack", systemId: "pf2e", item, itemUuid: blast.uuid, weaponMode };
+    const r = applyEventElement(PF2E_ACTION_CATALOG.resolveAutomaticRecipe(event, on, [saved]), element);
+    assert.equal(r.id, "mine");
+    const flight = r.stages.find((s) => s.kind === "travel"), hit = r.stages.find((s) => s.kind === "impact");
+    assert.deepEqual(flight.assets, ["jb2a.my_pick"], `${element} ${weaponMode}`);
+    assert.notDeepEqual(hit.assets, saved.stages.find((s) => s.kind === "impact").assets, "an unchanged stage still follows the element");
+  }
+  assert.ok(saved.stages.find((s) => s.kind === "travel").elementAssets, "the saved recipe itself is not changed");
+});

@@ -2,6 +2,7 @@ import { uuid } from "../core/uuid.mjs";
 import { linkStartModes } from '../engines/playback/choreography.mjs';
 import {libraryItem, mergeMedia, appendMedia, mediaGroups, safeMediaFile, visualReference, title, mediaType, matchingMediaVariant, mediaVariantChoices, mediaVariantFacets, tokenFxAssets, mediaFolderSources} from '../engines/media/media-library-model.mjs';
 import {validateRecipe, MAX_STAGES} from '../core/model.mjs';
+import {keepPickedAsset} from '../catalogs/shared/element-choice.mjs';
 import {bundledSounds} from '../engines/media/bundled-sounds.mjs';
 import {patchDOM, reconcileChildren} from './dom-patch.mjs';
 import {RecipePreview} from '../engines/preview/recipe-preview.mjs';
@@ -478,7 +479,7 @@ export class MediaLibrary {
         if(Number.isFinite(duration)&&duration>0)stage.duration=Math.min(60000,Math.max(100,Math.round(duration)));
       } else {
         if(['sound','motion','sprite','tokenfx','scenefx'].includes(stage.kind))throw Error('Select an effect stage or add an effect stage.');
-        stage.assets=[this.file??item.key??item.file];
+        stage.assets=[this.file??item.key??item.file];keepPickedAsset(stage);
         // A one-off clip plays for its own length (unless the stage loops on a token).
         const clip=Number(this.w.root.querySelector('video[data-library-preview]')?.duration)*1000;
         if(['cast','impact','template'].includes(stage.kind)&&!stage.persist&&Number.isFinite(clip)&&clip>0)stage.duration=Math.min(30000,Math.max(100,Math.round(clip)));

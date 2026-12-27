@@ -28,6 +28,7 @@ import {
 } from "../core/model.mjs";
 import { finishersPageHTML, finisherSettingsHTML } from "./finisher-ui.mjs";
 import { presetFinisher } from "../engines/finishers/finisher-presets.mjs";
+import { keepPickedAsset } from "../catalogs/shared/element-choice.mjs";
 import { linkFinisher, addFinisherName, removeFinisherName, linkFinisherItem, unlinkFinisherItem } from "../engines/finishers/finisher-model.mjs";
 import { runFinisherTour, TOUR_PRACTICE_ID } from "./finisher-tour.mjs";
 import { motionPose, motionDirection, poseTransform } from "../engines/motion/motion.mjs";
@@ -2541,6 +2542,7 @@ export class Workspace {
                 .map((v) => v.trim())
                 .filter(Boolean)
             : t.value;
+    if (key === "assets") keepPickedAsset(s);
     if (key === 'matchScope') {
       if (isWideScope(s.matchScope)) {
         s.itemUuid = '';
@@ -3236,9 +3238,8 @@ export class Workspace {
       }
       if (action === "choose-asset") {
         const r = this.edit();
-        r.stages[Math.min(this.stageIndex, r.stages.length - 1)].assets = [
-          b.dataset.key,
-        ];
+        const picked = keepPickedAsset(r.stages[Math.min(this.stageIndex, r.stages.length - 1)]);
+        picked.assets = [b.dataset.key];
         this.page = "recipes";
         this.render();
         return;

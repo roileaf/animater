@@ -7,6 +7,7 @@
 - **The GM decides what players read.** Monster damage, for players shows the number, a word (Scratched, Wounded, Crushed) or nothing. Show monster conditions to players and Show misses can be turned off. What the system keeps secret stays secret: players see no Miss while the system hides attack results from them, which D&D 5e does unless its Attack Result Visibility is changed.
 - **Floating text styles.** A window sets the lettering, font, movement, colour, size and time of each kind of damage and each condition, with a live preview.
 - **Draw Steel 1.2.** The system changed how an ability's chat card names its targets and their tiers, so Animater lost both for abilities used on targets. It reads the new cards now.
+- **Your own animation for Elemental Blast plays (PF2e).** A blast given another animation still played the built-in one for its element, which the editor never showed. The animation you pick now plays in every element, for blasts already saved too, and a tint you set on an ability that takes its element is no longer replaced.
 
 ## 4.25.25
 

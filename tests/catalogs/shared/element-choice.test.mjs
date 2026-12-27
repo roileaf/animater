@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyEventElement, markElementChoice, offersElementChoice, twoeEventElement, dnd5eEventElement, normalizeElement } from '../../../scripts/catalogs/shared/element-choice.mjs';
+import { applyEventElement, keepPickedAsset, markElementChoice, offersElementChoice, twoeEventElement, dnd5eEventElement, normalizeElement } from '../../../scripts/catalogs/shared/element-choice.mjs';
 import { validateRecipe } from '../../../scripts/core/model.mjs';
 
 const base = () => validateRecipe({ id: 'orb', name: 'Orb', trigger: 'attack', stages: [
@@ -45,4 +45,14 @@ test('element is read from native rolls and selections', () => {
   assert.equal(dnd5eEventElement({ damage: { parts: [{ types: new Set(['acid', 'fire']) }] } }, [{ options: { type: 'thunder' } }]), 'sonic');
   assert.equal(dnd5eEventElement({ damage: { parts: [{ types: ['fire'] }] } }, []), 'fire');
   assert.equal(dnd5eEventElement({ damage: { parts: [{ types: ['acid', 'fire'] }] } }, []), null);
+});
+test('a stage the GM gave its own animation or tint is left as chosen', () => {
+  const marked = markElementChoice(base(), 'Choose acid, cold, fire, lightning, poison, or thunder.');
+  keepPickedAsset(marked.stages[2]);
+  marked.stages[2].assets = ['jb2a.impact.010.red'];
+  Object.assign(marked.stages[1], { tintEnabled: true, tint: '#123456' });
+  const fire = applyEventElement(validateRecipe(marked), 'fire');
+  assert.deepEqual(fire.stages[2].assets, ['jb2a.impact.010.red'], 'the picked animation plays, not the fire one');
+  assert.equal(fire.stages[2].tintEnabled, false, 'and is not recoloured');
+  assert.equal(fire.stages[1].tint, '#123456', 'a chosen tint stays');
 });

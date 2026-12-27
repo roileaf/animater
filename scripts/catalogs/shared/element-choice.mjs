@@ -53,10 +53,25 @@ export function applyEventElement(recipe, element) {
       const swap = stage.elementAssets?.[chosen], timing = stage.elementTiming?.[chosen];
       // The element's own clip plays its own length and lands when its projectile arrives.
       if (swap?.length) return { ...stage, assets: swap, ...(timing ? { duration: timing.duration, ...(timing.contact ? { contact: timing.contact } : {}) } : {}) };
-      if (stage.elementTint) return { ...stage, tintEnabled: true, colorize: true, tint: hex, hue: 0 };
+      // A tint the GM set on the stage stays.
+      if (stage.elementTint && !stage.tintEnabled) return { ...stage, tintEnabled: true, colorize: true, tint: hex, hue: 0 };
       return stage;
     }),
   };
+}
+
+// A stage whose animation the GM picks plays that animation in every element: it drops the design's own
+// per-element art, which would replace the pick at play time.
+export function keepPickedAsset(stage) {
+  delete stage.elementAssets; delete stage.elementTiming; delete stage.elementTint;
+  return stage;
+}
+// The same for a saved copy whose animation was changed before the editor did that: a stage still holding
+// per-element art, but no longer the design's own animation, was given another one.
+export function keepPickedAssets(recipe, design) {
+  if (!recipe?.stages?.some(s => s.elementAssets)) return recipe;
+  const key = s => (s.assets ?? []).join('|'), own = new Set(design.stages.filter(s => s.elementAssets).map(key));
+  return { ...recipe, stages: recipe.stages.map(s => s.elementAssets && !own.has(key(s)) ? keepPickedAsset({ ...s }) : s) };
 }
 
 // Mark a catalog recipe as element-choice when its native text offers a choice
