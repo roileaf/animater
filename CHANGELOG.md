@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.28.0
+
+- **Moving water is on for every table.** The Everyone switch for Moving water is gone from Animater settings, so a world that had it off shows moving water again. Each screen keeps its own switch (Animater settings, Water, Moving water, My screen), and Animation quality still sets how much of it is drawn: Balanced simpler, Low not at all.
+
 ## 4.27.3
 
 - **A flood is real moving water.** The flood trap now ripples and runs like the rest of the module's water, in the colour you chose, under its own foam and rushing front, in place of painted swirls. With Moving water turned off, it looks as it did before.
