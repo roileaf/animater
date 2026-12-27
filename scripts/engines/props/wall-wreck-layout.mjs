@@ -27,6 +27,7 @@ const FAR_SHARDS = 60, NEAR_SHARDS = 9, FAR_GLINTS = 7, NEAR_GLINTS = 2; // mock
 
 // The planks a door breaks into, at grid 100: length, width, turn off the throw, distance (squares), spin as it lands.
 const PLANKS = [[86, 30, -0.35, 1.25, 0.6], [64, 28, 0.25, 1.65, -0.9], [50, 26, -0.05, 0.85, 1.4]];
+const LONG = 2.5; // squares: a breach longer than this is laid out all along itself, not round its middle
 const GAP_HALF = 11, DOOR_HALF = 9; // half the gap's and the painted door's thickness at grid 100
 
 // The wall's own frame: along it (t, from its first end) and across it toward the far side (n), away from the hitter.
@@ -199,22 +200,26 @@ export function breachWreckLayout(note, grid = 100) {
   const inner = [[0.1, 0.5], [0.9, 0.5], [0.9, 0.2], [0.1, 0.2]].flatMap(([u, v]) => { const p = F.at(L * u, v * half); return [p.x, p.y]; });
   const gap = { poly, inner };
   const stubs = [[-over * 0.5, F.t], [L + over * 0.5, { x: -F.t.x, y: -F.t.y }]].map(([u, inward]) => ({ ...F.at(u, 0), rot: Math.atan2(inward.y, inward.x), len: (10 + rand() * 6) * k }));
-  const scorch = note.mark === "scorch", m = F.at(L / 2, 40 * k), r = Math.max(55, L * 0.45) * k;
-  const base = { gap, stubs, hinges: [], sparks: [], doorHalf: DOOR_HALF * k };
+  const squares = L / (100 * k), long = squares > LONG;
+  const scorch = note.mark === "scorch", m = F.at(L / 2, 40 * k), r = long ? L * 0.5 : Math.max(55, L * 0.45) * k;
+  // (A long one's mark is a strip along it, no deeper than a short one's.)
+  const base = { gap, stubs, hinges: [], sparks: [], doorHalf: DOOR_HALF * k, ...(long ? { long: { t: F.t, n: F.n, len: L } } : {}) }, flat = long ? { squash: (55 * k) / r } : {};
   if (note.material === "wood") {
-    const wood = doorWreckLayout({ ...note, material: "wood" }, seg, grid);
-    return { ...wood, ...base, look: "wood", planks: wood.planks.map((p) => ({ ...p, band: false })), mark: { kind: scorch ? "scorch" : "dust", x: m.x, y: m.y, r } };
+    // A long one is boarded all along: a doorway's worth of planks for every square, no two lying alike.
+    const n = long ? Math.min(24, Math.round(squares)) : 1, loose = seededRandom((note.seed >>> 0) * 991 + 3), turned = (p) => { const a = (loose() - 0.5) * 1.9, u = (loose() - 0.5) * 70 * k, v = (loose() - 0.6) * 60 * k; return { ...p, x: p.x + F.t.x * u + F.n.x * v, y: p.y + F.t.y * u + F.n.y * v, rot: p.rot + a, spin: p.spin + a, len: p.len * (0.65 + loose() * 0.4) }; }, spot = (u) => { const p = F.at(u, 0); return [p.x, p.y]; };
+    const parts = Array.from({ length: n }, (_, i) => doorWreckLayout({ ...note, material: "wood", seed: (note.seed + i * 7919) >>> 0 }, n === 1 ? seg : { c: [...spot((L * i) / n), ...spot((L * (i + 1)) / n)] }, grid));
+    return { ...parts[0], ...base, look: "wood", planks: parts.flatMap((w) => w.planks).map((p) => ({ ...(long ? turned(p) : p), band: false })), splinters: { far: parts.flatMap((w) => w.splinters.far), near: parts.flatMap((w) => w.splinters.near) }, mark: { kind: scorch ? "scorch" : "dust", x: m.x, y: m.y, r, ...flat } };
   }
-  if (note.material === "metal") return { ...base, ...ironBreach(note, F, k), stubTone: IRON_TONES[1], mark: { kind: scorch ? "scorch" : "dust", x: m.x, y: m.y, r } };
+  if (note.material === "metal") return { ...base, ...ironBreach(note, F, k), stubTone: IRON_TONES[1], mark: { kind: scorch ? "scorch" : "dust", x: m.x, y: m.y, r, ...flat } };
   const tones = note.material === "brick" ? BRICK_TONES : STONE_TONES;
-  return { ...base, ...rubbleBreach(note, F, k, tones), stubTone: tones[1], mark: { kind: scorch ? "scorch" : "stone", x: m.x, y: m.y, r } };
+  return { ...base, ...rubbleBreach(note, F, k, tones), stubTone: tones[1], mark: { kind: scorch ? "scorch" : "stone", x: m.x, y: m.y, r, ...flat } };
 }
 
 // A breached stone or brick wall: irregular chunks thrown out of the hole (most far, a few back toward the hitter), chips
 // and dust. Each chunk flies from the wall's line where it stood.
 function rubbleBreach(note, F, k, tones) {
   const rand = seededRandom((note.seed >>> 0) * 613 + 29), L = F.len, squares = L / (100 * k);
-  const count = Math.round(5 + squares * 4 + rand() * 3), planks = [];
+  const count = Math.min(60, Math.round(5 + squares * 4 + rand() * 3)), planks = [];
   for (let i = 0; i < count; i++) {
     const nearSide = i < Math.max(1, Math.round(count * 0.15)), u = L * (0.08 + 0.84 * rand());
     const size = lerp(7, nearSide ? 12 : 19, rand() ** 1.3) * k, sides = 5 + Math.floor(rand() * 3), poly = [];
@@ -242,7 +247,7 @@ function rubbleBreach(note, F, k, tones) {
 // A breached iron wall: two to four bent plates torn out of it (riveted, dented) lying past the wall, iron shards, and a
 // spray of sparks back toward the hitter.
 function ironBreach(note, F, k) {
-  const rand = seededRandom((note.seed >>> 0) * 709 + 17), L = F.len, n = 2 + Math.floor(rand() * 2) + (L > 150 * k ? 1 : 0), planks = [];
+  const rand = seededRandom((note.seed >>> 0) * 709 + 17), L = F.len, squares = L / (100 * k), more = squares > LONG ? Math.round((squares - 1) * 1.4) : 0, n = 2 + Math.floor(rand() * 2) + (L > 150 * k ? 1 : 0) + Math.min(24, more), planks = [];
   for (let i = 0; i < n; i++) {
     const len = lerp(32, 52, rand()) * k, wid = lerp(18, 28, rand()) * k, u = L * ((i + 0.5) / n) + (rand() - 0.5) * 12 * k;
     const d = lerp(18, 70, rand()) * k, at = F.at(u + F.lean * d, d), home = F.at(u, 0), turn = (rand() - 0.5) * 1.6;
@@ -260,7 +265,7 @@ function ironBreach(note, F, k) {
   const far = F.at(L / 2, 4 * k), near = F.at(L / 2, -6 * k);
   const shard = (origin, da, dist, len) => { const s = splinter(origin, F.dir(da), rand, k, { dist, len, tones: IRON_TONES }), lx = (rand() - 0.5) * L * 0.8; return { ...s, pts: s.pts.map((v, j) => v + (j % 2 ? F.t.y : F.t.x) * lx) }; };
   const splinters = {
-    far: Array.from({ length: 12 + Math.floor(rand() * 6) }, () => shard(far, F.lean + (rand() - 0.5) * 1.6, [0.1, 1.0], [4, 9])),
+    far: Array.from({ length: 12 + Math.floor(rand() * 6) + more * 5 }, () => shard(far, F.lean + (rand() - 0.5) * 1.6, [0.1, 1.0], [4, 9])),
     near: Array.from({ length: 1 + Math.floor(rand() * 3) }, () => shard(near, Math.PI + (rand() - 0.5) * 2, [0.05, 0.3], [3, 5])),
   };
   return { look: "iron", planks, sparks, splinters };

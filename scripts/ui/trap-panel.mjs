@@ -2,7 +2,7 @@
 // sheet's window both show these (region-panel-sections.mjs, hazard-window.mjs).
 import { BLAST_TYPES } from "../engines/motion/energy-blast.mjs";
 import { TRAP_KINDS, FORMS, METALS, COLOURS, LIQUIDS, trapKind, makesWalls, metalFree, liquidRuns, trapDefaults, cleanTrap } from "../engines/traps/trap-model.mjs";
-import { MOST, doesName, doesOf } from "../engines/traps/trap-switch.mjs";
+import { HOLES, MOST, doesName, doesOf, holeSize } from "../engines/traps/trap-switch.mjs";
 import { element, button, icon, tip, row, seg, toggle, range } from "./region-panel-sections.mjs";
 import { choice } from "./region-steps-ui.mjs";
 
@@ -96,7 +96,7 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
   return { trap: picks, goes, wall: walls && !onSheet ? wallPart(trap, set, walls) : [], custom };
 }
 
-/** The walls and doors it changes. `walls`: { find(id) { kind, broken } or null when it is gone, picking, pick(), light(id or null),
+/** The walls and doors it changes. `walls`: { find(id) { kind, broken, holed: breaks in a hole } or null when it is gone, picking, pick(), light(id or null),
  *  breaks whether things break in this scene, turnOn() }. */
 function wallPart(trap, set, walls) {
   if (trap.when === "always") return [element("p", "an-trap-note", "A trap that is always on never goes off, so it changes no walls.")];
@@ -105,12 +105,14 @@ function wallPart(trap, set, walls) {
     card.setAttribute("data-wall", change.wall); card.addEventListener("pointerenter", () => walls.light(change.wall)); card.addEventListener("pointerleave", () => walls.light(null));
     leave.setAttribute("data-do", "leave"); leave.setAttribute("aria-label", `Leave ${name.toLowerCase()} ${i + 1} alone`); leave.append(icon("fa-xmark"));
     top.append(element("span", "an-trap-n", String(i + 1)), element("b", "", name), ...(wall?.broken ? [element("small", "", "Broken")] : []), tip(leave, "Leave it alone")); card.append(top);
-    if (wall) { const can = doesOf(wall.kind), now = can.some(([id]) => id === change.does) ? change.does : can[0][0]; card.append(seg(can, now, (does) => set({ changes: list.map((c, n) => (n === i ? { ...c, does } : c)) }), `What happens to ${name.toLowerCase()} ${i + 1}`)); }
+    if (wall) { const can = doesOf(wall.kind), now = can.some(([id]) => id === change.does) ? change.does : can[0][0]; const put = (over) => set({ changes: list.map((c, n) => (n === i ? { ...c, ...over } : c)) });
+      card.append(seg(can, now, (does) => { if (does !== now) put({ does, ...(does === "break" && wall.holed && change.hole === undefined ? { hole: "whole" } : {}) }); }, `What happens to ${name.toLowerCase()} ${i + 1}`));
+      if (now === "break" && wall.holed) { const size = seg(HOLES, holeSize(change), (hole) => put({ hole }), `How much of ${name.toLowerCase()} ${i + 1} breaks`); size.className += " an-trap-hole"; card.append(size); } }
     return card;
   });
   if (list.length < MOST) { const pick = button("", walls.picking ? "an-trap-act an-rp-on" : "an-trap-act", () => walls.pick()); pick.setAttribute("data-do", "pick"); pick.append(icon("fa-crosshairs"), element("span", "", walls.picking ? "Click it on the map…" : list.length ? "Pick another" : "Pick a wall or door")); out.push(pick); }
   if (list.some((c) => c.does === "break")) {
-    out.push(element("p", "an-trap-note", "A wall breaks where you clicked it. It stays broken after a reset, until you repair it."));
+    out.push(element("p", "an-trap-note", `${list.some((c) => c.does === "break" && holeSize(c) !== "whole" && walls.find(c.wall)?.holed) ? "A hole opens where you clicked. " : ""}What breaks stays broken after a reset, until you repair it.`));
     if (!walls.breaks) { const on = button("", "an-trap-act", () => walls.turnOn()); on.setAttribute("data-do", "breakable"); on.append(icon("fa-hammer"), element("span", "", "Turn on Breakable props")); out.push(element("p", "an-trap-note", "Nothing breaks in this scene yet: Breakable props is off."), on); }
   }
   return out;

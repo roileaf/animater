@@ -199,7 +199,7 @@ import { trapToSave } from "./engines/traps/trap-model.mjs";
 import { createTrapShell, createTrapMarks, createTrapTouch, trapArt } from "./shell/traps.mjs";
 import { createTrapWalls } from "./shell/trap-walls.mjs";
 import { createTrapSwitch } from "./shell/trap-switch.mjs";
-import { breakPlan, switchKind } from "./engines/traps/trap-switch.mjs";
+import { breakPlan, holed, switchKind } from "./engines/traps/trap-switch.mjs";
 import { createSlidWalls } from "./engines/traps/slid-walls.mjs";
 import { warmSplash } from "./engines/traps/trap-looks-splash.mjs";
 import { createHazardPlay, TRAP_PLAY } from "./shell/hazard-play.mjs";
@@ -6281,7 +6281,7 @@ const trapSwitch = createTrapSwitch({ id: ID, actingGM, tableOn: () => hotSettin
   breakWall: async (region, wall, change, tokenId) => {
     const scene = region.parent; if (wallWriting.has(wall.id)) return;
     const grid = propGrid(scene), token = scene.tokens?.get(tokenId), b = region.bounds, from = token ? { x: token._source.x + (token.width * grid) / 2, y: token._source.y + (token.height * grid) / 2 } : b ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : null;
-    const plan = breakPlan(wallView(wall), scene, { at: change.at, from, seed: Math.floor(Math.random() * 0x7fffffff), grid });
+    const plan = breakPlan(wallView(wall), scene, { at: change.at, hole: change.hole, from, seed: Math.floor(Math.random() * 0x7fffffff), grid });
     if (!plan) { if (!wall.flags?.[ID]?.breakWall?.broken) trapNotify("Animater: a trap could not break its wall. Breakable props is off in this scene."); return; }
     wallWriting.add(wall.id);
     try { if (plan.split) await writeBreach(scene, wall, plan); else { const { _id, ...update } = plan.update; await wall.update(update, { animater: { wallBreak: true }, sound: false }); } } finally { wallWriting.delete(wall.id); }
@@ -6309,7 +6309,7 @@ const hazardPlay = createHazardPlay({ id: ID, isGM: () => game.user?.isGM === tr
 // What a trap's controls need (ui/trap-panel.mjs), in the region panel and on a hazard's sheet: its pictures, the GM's own traps, files and recipes.
 const trapThumbs = createTrapThumbs({ PIXI: globalThis.PIXI, renderer: () => canvas.app.renderer, ready: (program) => drawableNow(canvas.app.renderer, program) });
 const trapPanel = (redraw) => { const mine = (hotSetting("myTraps") ?? []).filter((m) => m?.trap), keep = (list) => Promise.resolve(game.settings.set(ID, "myTraps", list)).then(redraw), ask = foundry.applications.api.DialogV2; return {
-  walls: { find: (wallId) => { const wall = canvas.scene?.walls?.get(wallId); return wall ? { kind: switchKind(wallView(wall)), broken: !!wall.flags?.[ID]?.breakWall?.broken } : null; }, get picking() { return trapShell.picking; }, pick: () => trapShell.pickWall(regionPanel.doc), light: (wallId) => trapShell.light(wallId),
+  walls: { find: (wallId) => { const wall = canvas.scene?.walls?.get(wallId); return wall ? { kind: switchKind(wallView(wall)), holed: holed(wallView(wall)), broken: !!wall.flags?.[ID]?.breakWall?.broken } : null; }, get picking() { return trapShell.picking; }, pick: () => trapShell.pickWall(regionPanel.doc), light: (wallId) => trapShell.light(wallId),
     breaks: canvas?.scene?.flags?.[ID]?.breakableProps === true && canvas.scene.flags[ID].breakWalls !== false, turnOn: () => void canvas.scene.update({ [`flags.${ID}.breakableProps`]: true, [`flags.${ID}.breakWalls`]: true }).then(redraw) },
   thumb: (trap) => trapThumbs.thumb(trap, redraw), mine, recipes: recipes().map((r) => [r.id, r.name || "Unnamed recipe"]),
   pickFile: (type, current, callback) => { const Picker = foundry.applications.apps?.FilePicker?.implementation ?? globalThis.FilePicker; void new Picker({ type, current, callback }).render(true); },

@@ -6,15 +6,19 @@ import { windowLike } from "../props/wall-break-bulk.mjs";
 import { onLevel } from "../props/prop-pick.mjs";
 
 export const MOST = 8;
+/** How much of a wall breaks: all of it, or a hole this many squares wide. A pick from before there was a choice has none: one square. */
+export const HOLES = Object.freeze([["whole", "Whole wall"], [1, "1 sq"], [2, "2 sq"], [3, "3 sq"]]);
+export const holeSize = (change) => (HOLES.some(([id]) => id === change?.hole) ? change.hole : 1);
+const squaresOf = (change) => (holeSize(change) === "whole" ? Infinity : holeSize(change));
 const DOES = Object.freeze({ wall: Object.freeze([["break", "Breaks"], ["slide", "Slides open"]]), door: Object.freeze([["open", "Opens"], ["shut", "Shuts"], ["break", "Breaks"]]) });
 const EVERY = new Set(Object.values(DOES).flat().map(([id]) => id)), PASSES = ["move", "sight", "light", "sound"], REACH = 0.5;
 const point = (p) => (Number.isFinite(p?.x) && Number.isFinite(p?.y) ? { x: p.x, y: p.y } : null);
 const own = (wall) => wall?.flags?.animater ?? {}, broken = (wall) => !!own(wall).breakWall?.broken;
 
-/** The picks saved on a trap made whole: [{ wall: its id, does, at: where it was clicked or null }], one for each wall. */
+/** The picks saved on a trap made whole: [{ wall: its id, does, at: where it was clicked or null, hole: HOLES, where it says }], one for each wall. */
 export function cleanChanges(raw) {
   const out = [];
-  for (const c of Array.isArray(raw) ? raw : []) if (typeof c?.wall === "string" && c.wall && EVERY.has(c.does) && !out.some((o) => o.wall === c.wall) && out.length < MOST) out.push({ wall: c.wall, does: c.does, at: point(c.at) });
+  for (const c of Array.isArray(raw) ? raw : []) if (typeof c?.wall === "string" && c.wall && EVERY.has(c.does) && !out.some((o) => o.wall === c.wall) && out.length < MOST) out.push({ wall: c.wall, does: c.does, at: point(c.at), ...(HOLES.some(([id]) => id === c.hole) ? { hole: c.hole } : {}) });
   return out;
 }
 /** "door" or "wall"; a broken door is still the door it was. */
@@ -27,7 +31,9 @@ export const doesNow = (wall, does) => (doesFor(wall).some(([id]) => id === does
 
 export const doesName = (does) => Object.values(DOES).flat().find(([id]) => id === does)?.[1] ?? "";
 /** The hole a picked wall will break open: [x, y, x, y], or null for one that opens some other way. */
-export const holeOf = (wall, { does, at }, grid) => (switchKind(wall) === "wall" && !windowLike(wall) && doesNow(wall, does) === "break" ? breachSplit(wall.c, at ?? wallMid(wall), { grid }).gap : null);
+export const holeOf = (wall, { does, at, hole }, grid) => (holed(wall) && doesNow(wall, does) === "break" ? breachSplit(wall.c, at ?? wallMid(wall), { grid, squares: squaresOf({ hole }) }).gap : null);
+/** Whether it breaks open in a hole: a door and a window break whole. */
+export const holed = (wall) => switchKind(wall) === "wall" && !windowLike(wall);
 
 /** The walls that can be picked: on this level, whole, and not made by a trap. */
 export const pickable = (walls, level) => (walls ?? []).filter((w) => Array.isArray(w?.c) && !own(w).trapOf && !broken(w) && !own(w).breakWall?.breachOf && onLevel(w.levels, level));
@@ -40,7 +46,7 @@ export function pickAt(p, walls, grid, level) {
 
 /** How a picked wall breaks: { note, update } and, for a plain one, the { split } of its breach. Null where it cannot. The pick is the
  *  GM's word that this one may, whatever it is marked. */
-export function breakPlan(wall, scene, { at = null, from = null, seed = 0, grid = 100 } = {}) {
+export function breakPlan(wall, scene, { at = null, hole = 1, from = null, seed = 0, grid = 100 } = {}) {
   if (!wall || broken(wall)) return null;
   const said = own(wall).breakWall ?? {}, view = { ...wall, flags: { ...wall.flags, animater: { ...own(wall), breakWall: { ...said, wall: "yes", door: said.door === "never" ? undefined : said.door, wallMaterial: said.wallMaterial ?? "stone", ...(windowLike(wall) ? { window: "yes" } : {}) } } } };
   const traits = wallTraits(view, scene); if (!traits.kind) return null;
@@ -48,7 +54,7 @@ export function breakPlan(wall, scene, { at = null, from = null, seed = 0, grid 
   // (A blow from on the wall's own line runs straight across it.)
   const cutAngle = Math.hypot(dx, dy) > 1e-6 ? Math.atan2(dy, dx) : Math.atan2(x2 - x1, -(y2 - y1)), note = wallNote({ seed, cutAngle, from: blow, kind: traits.kind, material: traits.material });
   if (traits.kind !== "wall") return { note, update: wallBreakUpdate(wall, note) };
-  const split = breachSplit(wall.c, hit, { grid }), whole = { ...note, gap: split.gap };
+  const split = breachSplit(wall.c, hit, { grid, squares: squaresOf({ hole }) }), whole = { ...note, gap: split.gap };
   return { note: whole, split, update: wallBreachUpdate(wall, whole, split, null) };
 }
 

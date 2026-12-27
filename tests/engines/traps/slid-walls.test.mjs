@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { wallPainted } from "../../../scripts/engines/motion/wall-looks.mjs";
 import { createSlidWalls, slidesFor, slabAt } from "../../../scripts/engines/traps/slid-walls.mjs";
 
 test("a slab starts and stops gently and never goes past its end", () => {
@@ -14,4 +15,8 @@ test("a wall is off its place from when it goes until it is shut again, and its 
   slid.shut("a", { moving: true }); slid.tick(0.5); assert.equal(slid.has("a"), true, "still on its way"); assert.deepEqual(home, []);
   slid.tick(2); assert.deepEqual(home, [["a", false]]); assert.equal(sets.at(-1), 0); assert.equal(gone, 0, "it stays under the painted wall");
   slid.tick(0.7); assert.equal(gone, 1); assert.equal(slid.size, 0); assert.equal(home.length, 1);
+});
+test("a painted wall broken from end to end is not painted; one with a hole in it still is, either side", () => {
+  const painted = (over) => wallPainted({ c: [0, 0, 400, 0], door: 0, animater: { material: "brick", ...over } });
+  assert.equal(painted({}), true); assert.equal(painted({ breakWall: { broken: { gap: [0, 0, 400, 0] } } }), false); assert.equal(painted({ breakWall: { broken: { gap: [400, 0, 500, 0] } } }), true);
 });

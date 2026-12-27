@@ -4188,6 +4188,8 @@ body.an-scrubbing, body.an-scrubbing * { cursor: ew-resize !important; user-sele
 .an-trap-wall-top small { color: var(--rp-dim); }
 .an-trap-n { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: #17181c; background: var(--rp-gold); font-size: 11px; font-weight: 700; }
 .an-region-panel .an-rp-body > .an-trap-note { padding: 5px 0 3px; }
+.an-region-panel .an-trap-hole { margin-top: 5px; }
+.an-region-panel .an-trap-hole button { flex: 1 1 auto; padding-inline: 6px; }
 .an-region-panel .an-trap-leave { padding: 0 3px; color: var(--rp-dim); }
 .an-region-panel .an-trap-leave:hover { color: #e0705f; }
 .an-region-panel .an-trap-foot { display: flex; gap: 6px; padding: 9px 10px 4px; }

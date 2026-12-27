@@ -39,6 +39,8 @@ export function wallPainted(wall) {
   // A doorway and a window are both gaps in the stone: the run stops at one side and picks up at the other, and what
   // fills the gap is painted by its own engine. Painted as wall as well, a window had stone laid over it.
   if (wall.door || wall.animater?.window) return false;
+  // One broken down from end to end is not there: its wreck lies in its place (props/wall-breach.mjs).
+  if (String(wall.animater?.breakWall?.broken?.gap) === String(wall.c)) return false;
   const [x1, y1, x2, y2] = wall.c;
   if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2)) return false;
   return Math.hypot(x2 - x1, y2 - y1) >= 1;

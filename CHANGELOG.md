@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A trap can bring down a whole wall.** A wall set to Breaks now falls from end to end. You can also pick a hole 1, 2 or 3 squares wide, which opens where you clicked. The orange on the map shows how much will go. Traps you already set up keep their one-square hole until you change it.
+- Long broken walls leave rubble, planks or plates along their whole length.
+- A painted wall that breaks from end to end is no longer still painted over its rubble.
+
 ## 4.28.2
 
 - **A trap can change a wall.** Open Changes a wall in any trap's panel and click a wall or a door on the map, up to eight of them. When the trap goes off a wall breaks where you clicked it or slides open, and a door opens, shuts or breaks. Reset the trap and slid walls and doors go back as they were; a broken wall stays broken until you repair it.

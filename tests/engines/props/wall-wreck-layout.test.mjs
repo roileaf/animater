@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { doorWreckLayout, windowWreckLayout, wallWreckTargets, wallLevelBase, DOOR_COLOUR, SPLINTER_TONES, GLASS_TONES } from "../../../scripts/engines/props/wall-wreck-layout.mjs";
+import { doorWreckLayout, windowWreckLayout, wallWreckTargets, wallLevelBase, DOOR_COLOUR, SPLINTER_TONES, GLASS_TONES, breachWreckLayout } from "../../../scripts/engines/props/wall-wreck-layout.mjs";
 
 // Door fixtures (R8: a later window test uses its own names).
 const doorWall = { id: "d1", c: [300, 200, 400, 200] };
@@ -255,4 +255,12 @@ test("cracks: seeded from the wall alone, ink lines with a pale edge lying on th
   assert.equal(doorCrackLayout(w, 1, 100, "reinforced").edge, doorCrackLayout(w, 1, 100, "wood").edge);
   assert.equal(crackSeed("d1"), crackSeed("d1"));
   assert.ok(Number.isInteger(crackSeed("anything")));
+});
+test("a long breach is laid out all along itself, its mark no deeper than a short one's", () => {
+  for (const material of ["stone", "brick", "wood", "metal"]) {
+    const L = breachWreckLayout({ seed: 5, cutAngle: Math.PI / 2, from: { x: 400, y: -100 }, kind: "wall", material, mark: "dust", gap: [0, 0, 800, 0] }, 100);
+    for (const [a, b] of [[-100, 270], [270, 530], [530, 900]]) { assert.ok(L.planks.some((p) => p.x > a && p.x < b), `${material} pieces ${a}`); assert.ok(L.splinters.far.some((s) => s.pts[0] > a && s.pts[0] < b), `${material} splinters ${a}`); }
+    assert.ok(L.mark.r * L.mark.squash <= 56); assert.equal(L.long.len, 800);
+  }
+  assert.equal(breachWreckLayout({ seed: 5, cutAngle: 0, from: { x: 0, y: 0 }, kind: "wall", material: "stone", mark: "dust", gap: [0, 0, 100, 0] }, 100).long, undefined);
 });

@@ -2,7 +2,7 @@
 // it (engines/traps/traps.mjs) because the region changed. Only a GM sees where an unsprung one is.
 import { cleanTrap, trapToSave, trapStateOf, nextState, setsOff, trapKind, trapEnds } from "../engines/traps/trap-model.mjs";
 import { dividerEnds } from "../engines/traps/trap-walls.mjs";
-import { pickAt, pickable, holeOf, doesFor, MOST } from "../engines/traps/trap-switch.mjs";
+import { pickAt, pickable, holeOf, holed, doesFor, MOST } from "../engines/traps/trap-switch.mjs";
 import { readWallNote } from "../engines/props/wall-break.mjs";
 import { trapPlace } from "./trap-place.mjs";
 import { moveSince, walkedLegs, squaresEntered } from "../engines/regions/thin-ice.mjs";
@@ -56,7 +56,7 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
       // (A door's number stands beside it, on the trap's side: Foundry's own door button is on its middle.)
       const mid = { x: (x1 + x2) / 2, y: (y1 + y2) / 2 }, long = Math.hypot(x2 - x1, y2 - y1) || 1, side = wall.door ? 0.55 * grid * (((middle.x - mid.x) * -(y2 - y1) + (middle.y - mid.y) * (x2 - x1)) >= 0 ? 1 : -1) / long : 0;
       return [{ n: i + 1, c: wall.c, at: { x: mid.x - (y2 - y1) * side, y: mid.y + (x2 - x1) * side }, gap, lit: lit === c.wall, from: middle }]; });
-    const hover = picking?.hover, pick = picking ? { walls: pickable(all, levelHere()).map((w) => w.c), hover: hover && { ...hover, gap: holeOf(hover.wall, { does: "break", at: hover.at }, grid) } } : null;
+    const hover = picking?.hover, pick = picking ? { walls: pickable(all, levelHere()).map((w) => w.c), hover: hover && { ...hover, gap: holeOf(hover.wall, { hole: "whole", ...t.trap.changes.find((c) => c.wall === hover.wall.id), does: "break", at: hover.at }, grid) } } : null;
     return { ring: grips.length === 1 ? { ...grips[0], r: t.trap.mouth / 2 } : null, ends: grips.length === 2 ? grips : null, changes, pick };
   };
 
@@ -172,7 +172,7 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
     e.preventDefault(); e.stopImmediatePropagation(); if (e.button !== 0) { stopPicking(); return; }
     const doc = picking.doc, trap = trapOf(doc), hit = trap && pickAt(pointer.at(e), wallsHere(), gridOf(doc), levelHere()); if (!hit) return;
     const { wall, at } = hit, had = trap.changes.some((c) => c.wall === wall.id); picking = null;
-    if (had || trap.changes.length < MOST) saveTrap(doc, trapToSave({ ...trap, changes: had ? trap.changes.map((c) => (c.wall === wall.id ? { ...c, at } : c)) : [...trap.changes, { wall: wall.id, does: doesFor(wall)[0][0], at }] }));
+    if (had || trap.changes.length < MOST) saveTrap(doc, trapToSave({ ...trap, changes: had ? trap.changes.map((c) => (c.wall === wall.id ? { ...c, at } : c)) : [...trap.changes, { wall: wall.id, does: doesFor(wall)[0][0], at, ...(holed(wall) ? { hole: "whole" } : {}) }] }));
     refresh(); picked();
   };
   const key = (e) => { if (e.key === "Escape" && picking) { e.preventDefault(); e.stopImmediatePropagation(); stopPicking(); } };

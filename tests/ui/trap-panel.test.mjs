@@ -122,3 +122,12 @@ test("its walls stay when the look changes, and one of the GM's own is still kno
   click(by(parts.trap, "data-trap", "darts")); assert.deepEqual(saved.at(-1).changes, changes); click(by(parts.trap, "data-mine", "0")); assert.deepEqual(saved.at(-1).changes, changes);
   assert.equal(by(open({ kind: "pit", changes }, { mine: [{ name: "M", trap: { kind: "pit" } }] }).parts.trap, "data-mine", "0").attrs["aria-pressed"], "true");
 });
+test("a wall that breaks says how much of it, and one switched to breaking starts with all of it", () => {
+  const find = (id) => ({ a: { kind: "wall", holed: true }, w: { kind: "wall", holed: false }, d: { kind: "door", holed: false } })[id] ?? null, walls = wallsHere({ find });
+  const { parts, saved } = open({ kind: "plate", changes: [{ wall: "a", does: "break", hole: "whole" }, { wall: "w", does: "break" }, { wall: "d", does: "break" }] }, { walls });
+  const cards = all(parts.wall).filter((n) => n.attrs["data-wall"]); assert.deepEqual(cards.map((c) => text([c]).includes("Whole wall")), [true, false, false]); assert.ok(!text(parts.wall).includes("where you clicked"));
+  click(all([cards[0]]).find((n) => n.textContent === "2 sq")); assert.deepEqual(saved.at(-1).changes[0], { wall: "a", does: "break", at: null, hole: 2 });
+  const slides = open({ kind: "plate", changes: [{ wall: "a", does: "slide" }] }, { walls }); assert.ok(!text(slides.parts.wall).includes("Whole wall"));
+  click(all(slides.parts.wall).find((n) => n.textContent === "Breaks")); assert.equal(slides.saved.at(-1).changes[0].hole, "whole");
+  assert.ok(text(open({ kind: "plate", changes: [{ wall: "a", does: "break" }] }, { walls }).parts.wall).includes("where you clicked"));
+});

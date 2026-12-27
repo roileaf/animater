@@ -207,8 +207,8 @@ const picker = (over = {}) => {
   return { ...s, saved, send, told, region: s.scene.regions[0] };
 };
 test("a click on a wall picks it where it was clicked, and the picking is over", () => {
-  const s = picker(); s.shell.showing(s.region); s.shell.pickWall(s.region); assert.equal(s.shell.picking, true); s.send("pointermove", { x: 490, y: 120 }); assert.equal(s.drawn.at(-1)[0].pick.hover.wall.id, "a");
-  assert.equal(s.send("pointerdown", { x: 490, y: 120 }), true); assert.deepEqual(s.saved, [{ kind: "spikes", changes: [{ wall: "a", does: "break", at: { x: 500, y: 120 } }] }]); assert.equal(s.shell.picking, false);
+  const s = picker(); s.shell.showing(s.region); s.shell.pickWall(s.region); assert.equal(s.shell.picking, true); s.send("pointermove", { x: 490, y: 120 }); assert.equal(s.drawn.at(-1)[0].pick.hover.wall.id, "a"); assert.deepEqual(s.drawn.at(-1)[0].pick.hover.gap, [500, 0, 500, 400]);
+  assert.equal(s.send("pointerdown", { x: 490, y: 120 }), true); assert.deepEqual(s.saved, [{ kind: "spikes", changes: [{ wall: "a", does: "break", at: { x: 500, y: 120 }, hole: "whole" }] }]); assert.equal(s.shell.picking, false);
 });
 test("a click beside every wall keeps picking; Escape or the right button ends it, and nothing is saved", () => {
   const s = picker(); s.shell.showing(s.region); s.shell.pickWall(s.region); s.send("pointerdown", { x: 50, y: 50 }); assert.equal(s.shell.picking, true); assert.equal(s.send("keydown", null, { key: "Escape" }), true); assert.equal(s.shell.picking, false);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { doesFor, doesNow, cleanChanges, breakPlan, movedUpdate, movedBack, pickAt, pickable } from "../../../scripts/engines/traps/trap-switch.mjs";
+import { doesFor, doesNow, cleanChanges, breakPlan, holeOf, movedUpdate, movedBack, pickAt, pickable } from "../../../scripts/engines/traps/trap-switch.mjs";
 import { cleanTrap, trapToSave, trapUpdate, trapDefaults } from "../../../scripts/engines/traps/trap-model.mjs";
 import { readWallNote, wallRestoreUpdate } from "../../../scripts/engines/props/wall-break.mjs";
 
@@ -57,4 +57,11 @@ test("a slid wall broken meanwhile stays broken, and is repaired to what it was 
 test("the click picks the nearest wall within half a square, never a trap's own, a broken one or half of one", () => {
   const list = [wall(), wall({ id: "n", c: [0, 60, 400, 60] }), wall({ id: "cage", c: [0, 40, 400, 40], flags: { animater: { trapOf: "r" } } }), wall({ id: "half", c: [0, 41, 400, 41], flags: { animater: { breakWall: { breachOf: "q" } } } }), wall({ id: "up", c: [0, 42, 400, 42], levels: ["attic"] })];
   assert.deepEqual(pickable(list, "ground").map((w) => w.id), ["w", "n"]); const p = pickAt({ x: 100, y: 38 }, list, 100, "ground"); assert.equal(p.wall.id, "n"); assert.deepEqual(p.at, { x: 100, y: 60 }); assert.equal(pickAt({ x: 100, y: 180 }, list, 100, "ground"), null);
+});
+test("a wall breaks from end to end or in a hole of 1 to 3 squares; a pick from before there was a choice keeps its one square", () => {
+  const at = { x: 200, y: 0 }, gap = (hole) => breakPlan(wall(), scene(), { at, hole, seed: 1 }).split.gap;
+  assert.deepEqual(gap("whole"), [0, 0, 400, 0]); assert.deepEqual(gap(undefined), [150, 0, 250, 0]); assert.deepEqual(gap(2), [100, 0, 300, 0]); assert.deepEqual(gap(3), [50, 0, 350, 0]);
+  for (const hole of ["whole", undefined, 1, 2, 3]) assert.deepEqual(holeOf(wall(), { does: "break", at, hole }, 100), gap(hole));
+  const whole = breakPlan(wall(), scene(), { hole: "whole", seed: 1 }); assert.deepEqual([whole.split.parts, whole.update.move, whole.update.sight], [[], 0, 0]);
+  assert.deepEqual(cleanChanges([{ wall: "a", does: "break", hole: "whole" }, { wall: "b", does: "break", hole: 9 }, { wall: "c", does: "break", hole: 2 }]).map((c) => c.hole), ["whole", undefined, 2]);
 });

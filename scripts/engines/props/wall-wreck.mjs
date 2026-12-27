@@ -163,15 +163,16 @@ export function createWallWreckage({ PIXI, layer, grid, playSound = () => {} }) 
   }
 
   // Splinters from where the door stood to where they lie, a small hop and a shadow each; settled, drawn once.
-  function splinterDrawer(g, list, origin) {
+  // (`from`: a point, or what gives each its own.)
+  function splinterDrawer(g, list, from) {
     const items = list.map((s, i) => {
       let cx = 0, cy = 0;
       for (let j = 0; j < 8; j += 2) { cx += s.pts[j] / 4; cy += s.pts[j + 1] / 4; }
-      return { s, cx, cy, dur: 600 * (0.7 + ((i * 7) % 10) * 0.06) };
+      return { s, cx, cy, origin: typeof from === "function" ? from(cx, cy) : from, dur: 600 * (0.7 + ((i * 7) % 10) * 0.06) };
     });
     return (ms) => {
       g.clear();
-      for (const { s, cx, cy, dur } of items) {
+      for (const { s, cx, cy, origin, dur } of items) {
         const r = span(ms, 0, dur), u = outQuart(r), lift = Math.sin(Math.PI * r) * 10;
         const ox = lerp(origin.x, cx, u) - cx, oy = lerp(origin.y, cy, u) - cy - lift;
         const pts = s.pts.map((v, j) => v + (j % 2 ? oy : ox));
@@ -182,19 +183,21 @@ export function createWallWreckage({ PIXI, layer, grid, playSound = () => {} }) 
   }
 
   // Dust (or smoke, from a fire) billowing out of the far side of the doorway, gone by the end.
-  function puffDrawer(g, mid, n, k, mark, seed) {
+  function puffDrawer(g, mid, n, k, mark, seed, len = 0) {
     const tones = mark === "scorch" ? [0x5a524a, 0x6d6660] : mark === "stone" ? [0xa59b8a, 0xbdb3a2] : [0x9d8b6e, 0xb3a184];
     const along = { x: -n.y, y: n.x };
-    const list = [0, 1, 2, 3].map((i) => ({
-      x: mid.x + along.x * (i - 1.5) * 22 * k + n.x * 12 * k, y: mid.y + along.y * (i - 1.5) * 22 * k + n.y * 12 * k,
-      vx: (along.x * (i - 1.5) * 12 + n.x * (50 + i * 6)) * k, vy: (along.y * (i - 1.5) * 12 + n.y * (50 + i * 6)) * k, at: i * 25, seed: (seed >>> 0) * 13 + 50 + i,
-    }));
+    // (All along a long breach, `len` px of it.)
+    const count = len ? Math.min(24, Math.round(len / (42 * k))) : 4, step = len ? len / count : 22 * k;
+    const list = Array.from({ length: count }, (_, i) => { const rnd = seededRandom((seed >>> 0) * 17 + 90 + i), off = i - (count - 1) / 2 + (len ? (rnd() - 0.5) * 0.9 : 0), side = len ? (rnd() - 0.5) * 40 : off * 12, out = len ? 18 + rnd() * 60 : 50 + i * 6; return {
+      x: mid.x + along.x * off * step + n.x * 12 * k, y: mid.y + along.y * off * step + n.y * 12 * k,
+      vx: (along.x * side + n.x * out) * k, vy: (along.y * side + n.y * out) * k, at: len ? rnd() * 160 : i * 25, big: len ? 0.7 + rnd() * 0.8 : 1, seed: (seed >>> 0) * 13 + 50 + i,
+    }; });
     return (ms) => {
       g.clear();
       for (const p of list) {
         const r = span(ms, p.at, 900);
         if (r <= 0 || r >= 1) continue;
-        const u = outCubic(r), rr = lerp(12, 34, u) * k, x = p.x + p.vx * u, y = p.y + p.vy * u, a = 0.4 * (r < 0.15 ? r / 0.15 : 1 - (r - 0.15) / 0.85);
+        const u = outCubic(r), rr = lerp(12, 34, u) * k * p.big, x = p.x + p.vx * u, y = p.y + p.vy * u, a = 0.4 * (r < 0.15 ? r / 0.15 : 1 - (r - 0.15) / 0.85);
         const rnd = seededRandom(p.seed);
         tones.forEach((c, i) => {
           const s = 1 - i * 0.28;
@@ -255,7 +258,7 @@ export function createWallWreckage({ PIXI, layer, grid, playSound = () => {} }) 
   function doorLook(d, note, entry, box, { grid, k, mid, animate }) {
     const wall = note.kind === "wall", L = wall ? breachWreckLayout(note, grid) : doorWreckLayout(note, d, grid), [x1, y1, x2, y2] = wall ? note.gap : d.c;
     box.addChild(drawGap(L, k));
-    const mark = paintMark(PIXI, flatMark(L.mark.kind, { ...L.mark, squash: 0.6, angle: Math.atan2(y2 - y1, x2 - x1) }, seededRandom((note.seed >>> 0) * 31 + 9)), entry.textures);
+    const mark = paintMark(PIXI, flatMark(L.mark.kind, { squash: 0.6, ...L.mark, angle: Math.atan2(y2 - y1, x2 - x1) }, seededRandom((note.seed >>> 0) * 31 + 9)), entry.textures);
     box.addChild(mark);
 
     const shadows = new PIXI.Container(), boards = new PIXI.Container();
@@ -278,13 +281,15 @@ export function createWallWreckage({ PIXI, layer, grid, playSound = () => {} }) 
     };
 
     const chips = new PIXI.Graphics(); box.addChild(chips);
-    const far = splinterDrawer(chips, L.splinters.far, mid), nearG = new PIXI.Graphics(); box.addChild(nearG);
-    const near = splinterDrawer(nearG, L.splinters.near, mid);
+    // Out of a long breach each flies from the wall where it stood, not from the middle.
+    const origin = L.long ? (x, y) => { const u = (x - mid.x) * L.long.t.x + (y - mid.y) * L.long.t.y; return { x: mid.x + L.long.t.x * u, y: mid.y + L.long.t.y * u }; } : mid;
+    const far = splinterDrawer(chips, L.splinters.far, origin), nearG = new PIXI.Graphics(); box.addChild(nearG);
+    const near = splinterDrawer(nearG, L.splinters.near, origin);
     let dust = null, puffs = null, sparkG = null;
     if (animate) {
       const n = { x: (L.mark.x - mid.x) / (40 * k), y: (L.mark.y - mid.y) / (40 * k) }; // toward the far side
       dust = new PIXI.Graphics(); box.addChild(dust);
-      puffs = puffDrawer(dust, mid, n, k, L.mark.kind, note.seed);
+      puffs = puffDrawer(dust, mid, n, k, L.mark.kind, note.seed, L.long?.len);
       // A metal door's sparks: short hot streaks off the hit, yellow cooling to red as they fade.
       if (L.sparks?.length) { sparkG = new PIXI.Graphics(); sparkG.blendMode = PIXI.BLEND_MODES?.ADD ?? 1; box.addChild(sparkG); }
     }
