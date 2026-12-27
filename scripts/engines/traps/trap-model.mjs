@@ -1,6 +1,7 @@
 // What a trap is (flags.animater.trap on a region), the state it is in (flags.animater.trapState) and who sets it off.
 // Pure: nothing here knows Foundry or draws.
 import { BLAST_TYPES } from "../motion/energy-blast.mjs";
+import { cleanChanges } from "./trap-switch.mjs";
 
 // The looks: `uses` names the settings each one reads, and the panel shows only those.
 export const TRAP_KINDS = Object.freeze([
@@ -62,6 +63,7 @@ export const COLOURS = Object.freeze({
 const FRESH = Object.freeze({
   metal: "steel", colour: "blue", energy: "fire", bottom: "spikes", amount: 2, speed: 1, when: "step", by: "any", wait: 0, after: "stays", empty: true, pause: false,
   rest: 3, from: null, sound: "own", soundFile: "", volume: 70, shake: true, recipe: "", art: "", enter: "grows", form: "", mouth: 0.4, ends: null, liquid: "#8e1414", thick: true, leaves: true,
+  changes: Object.freeze([]), // the walls and doors it changes (trap-switch.mjs)
 });
 const STARTS = Object.freeze({
   net: { metal: "wood" }, jet: { colour: "orange" }, rune: { colour: "orange", energy: "fire" }, gas: { colour: "green" },
@@ -82,7 +84,7 @@ const CHECKS = {
   from: point, ends: (v) => (Array.isArray(v) && v.length === 2 && v.every(point) ? v.map(point) : null),
   sound: oneOf("own", "file", "none"), soundFile: text, volume: between(0, 100), shake: oneOf(true, false), recipe: text, art: text,
   enter: oneOf("now", "grows", "drops", "slides"), mouth: between(0.4, 6),
-  liquid: (v, d) => (/^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : d), thick: oneOf(true, false), leaves: oneOf(true, false),
+  liquid: (v, d) => (/^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : d), thick: oneOf(true, false), leaves: oneOf(true, false), changes: cleanChanges,
 };
 /** A saved trap made whole: every setting there and within bounds. Null where there is none, or its look is unknown. */
 export function cleanTrap(raw) {

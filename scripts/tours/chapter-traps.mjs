@@ -8,6 +8,7 @@ import { ID } from "../core/model.mjs";
 import { PRACTICE_FLAG } from "../shell/cutscene-practice-scene.mjs";
 import { kindFlags } from "../ui/region-panel-model.mjs";
 import { trapDefaults } from "../engines/traps/trap-model.mjs";
+import { WALL_THICK } from "../engines/motion/wall-paint.mjs";
 import { point, piece, resetPracticeTokens, panelOn, freshField, openSection, panelSeg, panelChoose, walkTo, lookAt, onPractice, openSheet, asidePosition, dialogAside, closeApp, waitFor, PANEL, CLEAR } from "./tour-kit.mjs";
 import { demoKit, clickIf, chooseIf, onField } from "./tour-demo.mjs";
 import { optionStep } from "./tour-options.mjs";
@@ -22,6 +23,8 @@ const FLOOR = Object.freeze({ type: "rectangle", x: 1200, y: 700, width: 300, he
 const MIDDLE = Object.freeze({ x: FLOOR.x + FLOOR.width / 2, y: FLOOR.y + FLOOR.height / 2 });
 const FIELD = Object.freeze({ x: 1000, y: 700, width: 600, height: 300 });
 const FIELD_MID = Object.freeze({ x: FIELD.x + FIELD.width / 2, y: FIELD.y + FIELD.height / 2 });
+// A practice wall between the trap and Brute, for the step that slides one open; it goes with the step.
+const BEHIND = Object.freeze([1500, 700, 1500, 1000]);
 const DO = (action) => `${PANEL} [data-do="${action}"]`;
 const LOOK = (kind) => `${PANEL} [data-trap="${kind}"]`;
 
@@ -93,6 +96,24 @@ const SETUP = [
         await clickIf(hand, DO("reset"));
         await hand.pause(900);
       });
+    } },
+  { kind: "setup", say: "<b>Changes a wall</b> gives the trap a wall or a door to work: click one on the map, then have it break, slide open or shut. Reset puts it back, unless it broke.",
+    show: async (hand, ctx) => {
+      if (!(await staged(ctx, trapDefaults("plate")))) return;
+      const [wall = null] = (await safe("the practice wall", () => piece(ctx, "Wall", "trap-wall", [{ c: [...BEHIND], flags: { [ID]: { material: "dressed", age: 0, thick: WALL_THICK } } }]))) ?? [];
+      if (!wall) return;
+      try {
+        const doc = await floor(ctx, { ...trapDefaults("plate"), changes: [{ wall: wall.id, does: "slide", at: null }] });
+        await onPanel(hand, ctx, doc, async () => {
+          if (!(await openSection(hand, "trapWall"))) return;
+          await point(hand, DO("pick"));
+          await hand.pause(1200);
+          await clickIf(hand, DO("setOff"));
+          await hand.pause(3000);
+          await clickIf(hand, DO("reset"));
+          await hand.pause(2400);
+        });
+      } finally { if ([...(ctx.scene?.walls ?? [])].some((w) => w.id === wall.id)) await safe("taking the practice wall away", () => ctx.scene.deleteEmbeddedDocuments("Wall", [wall.id])); }
     } },
   { kind: "setup", say: "<b>Customize</b> changes what it is made of, its colour, speed and sound, or shows a picture of your own. Save as my trap keeps the result for other regions.",
     show: async (hand, ctx) => {

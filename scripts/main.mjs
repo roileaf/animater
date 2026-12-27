@@ -198,6 +198,9 @@ import { createTrapThumbs } from "./shell/trap-thumbs.mjs";
 import { trapToSave } from "./engines/traps/trap-model.mjs";
 import { createTrapShell, createTrapMarks, createTrapTouch, trapArt } from "./shell/traps.mjs";
 import { createTrapWalls } from "./shell/trap-walls.mjs";
+import { createTrapSwitch } from "./shell/trap-switch.mjs";
+import { breakPlan, switchKind } from "./engines/traps/trap-switch.mjs";
+import { createSlidWalls } from "./engines/traps/slid-walls.mjs";
 import { warmSplash } from "./engines/traps/trap-looks-splash.mjs";
 import { createHazardPlay, TRAP_PLAY } from "./shell/hazard-play.mjs";
 import { hazardLookFor } from "./catalogs/pf2e/hazard-looks.mjs";
@@ -6272,7 +6275,27 @@ const trapRecipe = (id, { source, targets, at, from, audience }) => {
 const trapWalls = createTrapWalls({ id: ID, actingGM, tableOn: () => hotSetting("trapsHazards") !== false, areasOf: regionAreas, pointInPolygon: (p, area) => pointInPolygon(p, area),
   arrived: (region, tokenId) => { const token = region.parent === canvas?.scene ? canvas.tokens?.get(tokenId) : null, to = token?.document?._source; return !to || Math.hypot(token.x - to.x, token.y - to.y) < 2; },
   wallData: ({ c, solid }, region) => { const none = CONST.EDGE_SENSE_TYPES?.NONE ?? 0, all = CONST.EDGE_SENSE_TYPES?.NORMAL ?? 20, sense = solid ? all : none; return { c, move: CONST.WALL_MOVEMENT_TYPES.NORMAL, sight: sense, light: sense, sound: sense, levels: [...(region.levels ?? [])], flags: { [ID]: { trapOf: region.id, solid } } }; } });
-const trapShell = createTrapShell({ walls: trapWalls, id: ID, engine: traps, isGM: () => game.user?.isGM === true, actingGM, tableOn: () => hotSetting("trapsHazards") !== false, screenOn: () => bothSettingsOn("trapsHazards"), scene: () => canvas?.scene, regionsHere, areasOf: regionAreas, pointInPolygon: (p, area) => pointInPolygon(p, area),
+// The walls and doors the GM picked for a trap to change (shell/trap-switch.mjs), and a slid one as it is seen (engines/traps/slid-walls.mjs).
+const trapSwitch = createTrapSwitch({ id: ID, actingGM, tableOn: () => hotSetting("trapsHazards") !== false, view: (wall) => wallView(wall), clean: (update) => withDeletes(update, propDel()),
+  arrived: (region, tokenId) => trapWalls.arrived(region, tokenId),
+  breakWall: async (region, wall, change, tokenId) => {
+    const scene = region.parent; if (wallWriting.has(wall.id)) return;
+    const grid = propGrid(scene), token = scene.tokens?.get(tokenId), b = region.bounds, from = token ? { x: token._source.x + (token.width * grid) / 2, y: token._source.y + (token.height * grid) / 2 } : b ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : null;
+    const plan = breakPlan(wallView(wall), scene, { at: change.at, from, seed: Math.floor(Math.random() * 0x7fffffff), grid });
+    if (!plan) { if (!wall.flags?.[ID]?.breakWall?.broken) trapNotify("Animater: a trap could not break its wall. Breakable props is off in this scene."); return; }
+    wallWriting.add(wall.id);
+    try { if (plan.split) await writeBreach(scene, wall, plan); else { const { _id, ...update } = plan.update; await wall.update(update, { animater: { wallBreak: true }, sound: false }); } } finally { wallWriting.delete(wall.id); }
+  } });
+const trapSlidLow = floorLayer("trapSlid", 647);
+const slidWalls = createSlidWalls({ PIXI: globalThis.PIXI, layers: () => ({ low: trapSlidLow(), mid: trapMid(), high: trapHigh(), glow: glowRootOf() }), grid: () => canvas.grid?.size ?? 100, reduced: () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true,
+  sound: (at) => void playUnder("trap", at, { file: "modules/animater/assets/sounds/traps/boulders-381645.ogg", volume: 0.45, reach: 12, rate: 0.8, gmAlways: true }),
+  picture: (wallId) => buildings.wallPicture(canvas.scene?.walls?.get(wallId)), home: () => { buildings.touch(); buildings.soon(); } });
+const drawSlid = (doc, moving) => { if (doc?.parent !== canvas?.scene) return; if (doc.flags?.[ID]?.trapMoved?.does === "slide" && wallViewed(doc) && !doc.flags[ID].breakWall?.broken) slidWalls.open(doc.id, [...doc.c], { moving }); else slidWalls.shut(doc.id, { moving }); };
+Hooks.on("updateWall", (doc, change, options) => { try { drawSlid(doc, options?.animater?.trapSwitch === true); } catch (error) { console.warn("Animater | a slid wall", error); } });
+Hooks.on("deleteWall", (doc) => slidWalls.shut(doc.id));
+Hooks.on("canvasReady", () => { slidWalls.clear(); for (const doc of canvas.scene?.walls ?? []) if (doc.flags?.[ID]?.trapMoved) { try { drawSlid(doc, false); } catch (error) { console.warn("Animater | a slid wall", error); } } });
+Hooks.on("canvasTearDown", () => slidWalls.clear());
+const trapShell = createTrapShell({ walls: trapWalls, switches: trapSwitch, wallsHere: () => (canvas?.scene?.walls?.contents ?? []).map((wall) => wallView(wall)), levelHere: () => canvas?.level?.id, picked: () => { if (regionPanel.isOpen) regionPanel.redraw(); }, id: ID, engine: traps, isGM: () => game.user?.isGM === true, actingGM, tableOn: () => hotSetting("trapsHazards") !== false, screenOn: () => bothSettingsOn("trapsHazards"), scene: () => canvas?.scene, regionsHere, areasOf: regionAreas, pointInPolygon: (p, area) => pointInPolygon(p, area),
   marks: createTrapMarks({ PIXI: globalThis.PIXI, root: () => canvas.interface, grid: () => canvas.grid?.size ?? 100 }), saveTrap: (doc, trap) => void doc.update({ [`flags.${ID}.trap`]: trap }, { render: false }).then(() => { if (regionPanel.doc === doc) regionPanel.redraw(); }), pause: () => { if (!game.paused) game.togglePause(true, { broadcast: true }); }, gmHere: () => !!game.users?.activeGM,
   playRecipe: (id, { tokenId, at, from, here }) => { if (!here) { trapNotify("Animater: a trap went off on another scene. Its recipe plays only while you view that scene."); return; } const token = canvas.tokens?.get(tokenId); trapRecipe(id, { source: token ?? null, targets: token ? [token] : [], at, from }); },
   pointer: { view: () => canvas?.app?.view, at: (e) => { const r = canvas.app.view.getBoundingClientRect(), t = canvas.stage.worldTransform; return { x: (e.clientX - r.left - t.tx) / t.a, y: (e.clientY - r.top - t.ty) / t.d }; } } });
@@ -6286,9 +6309,11 @@ const hazardPlay = createHazardPlay({ id: ID, isGM: () => game.user?.isGM === tr
 // What a trap's controls need (ui/trap-panel.mjs), in the region panel and on a hazard's sheet: its pictures, the GM's own traps, files and recipes.
 const trapThumbs = createTrapThumbs({ PIXI: globalThis.PIXI, renderer: () => canvas.app.renderer, ready: (program) => drawableNow(canvas.app.renderer, program) });
 const trapPanel = (redraw) => { const mine = (hotSetting("myTraps") ?? []).filter((m) => m?.trap), keep = (list) => Promise.resolve(game.settings.set(ID, "myTraps", list)).then(redraw), ask = foundry.applications.api.DialogV2; return {
+  walls: { find: (wallId) => { const wall = canvas.scene?.walls?.get(wallId); return wall ? { kind: switchKind(wallView(wall)), broken: !!wall.flags?.[ID]?.breakWall?.broken } : null; }, get picking() { return trapShell.picking; }, pick: () => trapShell.pickWall(regionPanel.doc), light: (wallId) => trapShell.light(wallId),
+    breaks: canvas?.scene?.flags?.[ID]?.breakableProps === true && canvas.scene.flags[ID].breakWalls !== false, turnOn: () => void canvas.scene.update({ [`flags.${ID}.breakableProps`]: true, [`flags.${ID}.breakWalls`]: true }).then(redraw) },
   thumb: (trap) => trapThumbs.thumb(trap, redraw), mine, recipes: recipes().map((r) => [r.id, r.name || "Unnamed recipe"]),
   pickFile: (type, current, callback) => { const Picker = foundry.applications.apps?.FilePicker?.implementation ?? globalThis.FilePicker; void new Picker({ type, current, callback }).render(true); },
-  saveMine: async (trap) => { if (mine.length >= 60) { ui.notifications?.warn("Animater: you have 60 traps of your own already. Delete one first."); return; } const name = (await ask.prompt({ window: { title: "Save as my trap" }, content: '<label>Name <input name="name" type="text" maxlength="40" autofocus></label>', ok: { label: "Save", callback: (_e, b) => b.form.elements.name.value.trim() }, rejectClose: false })); if (name) await keep([...mine, { name, trap: trapToSave({ ...trap, from: null, ends: null }) }]); },
+  saveMine: async (trap) => { if (mine.length >= 60) { ui.notifications?.warn("Animater: you have 60 traps of your own already. Delete one first."); return; } const name = (await ask.prompt({ window: { title: "Save as my trap" }, content: '<label>Name <input name="name" type="text" maxlength="40" autofocus></label>', ok: { label: "Save", callback: (_e, b) => b.form.elements.name.value.trim() }, rejectClose: false })); if (name) await keep([...mine, { name, trap: trapToSave({ ...trap, from: null, ends: null, changes: [] }) }]); },
   dropMine: async (i) => { if (await ask.confirm({ window: { title: "Delete my trap" }, content: `<p>Delete “${foundry.utils.escapeHTML(mine[i].name)}” from your traps? Regions that use it keep it.</p>`, rejectClose: false })) await keep(mine.filter((_, n) => n !== i)); } }; };
 Hooks.on("updateRegion", (doc, change) => { if (doc === regionPanel.doc && (change?.flags?.[ID]?.trapState || `flags.${ID}.trapState` in (change ?? {}))) regionPanel.redraw(); });
 Hooks.on("canvasTearDown", () => { trapTouch.clear(); });
@@ -10054,7 +10079,7 @@ function skyTick() {
   skyMark("blasts, drips, rivers, night");
   if (energyBlasts.busy) energyBlasts.tick(seconds);
   if (blastReactions.busy) blastReactions.tick(seconds);
-  trapShell.tick(seconds); trapWater.tick(seconds, { view: viewNow, lights: floorLightSources, mostLights: floorLevel.lights }); if (trapTouch.busy) trapTouch.tick(seconds);
+  trapShell.tick(seconds); if (slidWalls.busy) slidWalls.tick(seconds); trapWater.tick(seconds, { view: viewNow, lights: floorLightSources, mostLights: floorLevel.lights }); if (trapTouch.busy) trapTouch.tick(seconds);
   try { bossPresence.tick(seconds); if (bossFlinches.size) tickBossFlinches(seconds); } catch (error) { console.warn("Animater | boss moment failed a frame", error); }
   if (drips.count) { drips.tick(seconds, dripLanded); tickPools(); }
   else if (poolSound) tickPools();
@@ -17938,6 +17963,7 @@ const buildings = createPaintedBuildings({
   ID,
   floorLayer,
   painting: paintedWallsOn,
+  slid: (wallId) => slidWalls.has(wallId),
   underground: () => undergroundScene(),
   season: () => seasonNow(),
   weather: () => weatherNow(),

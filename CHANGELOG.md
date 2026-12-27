@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A trap can change a wall.** Open Changes a wall in any trap's panel and click a wall or a door on the map, up to eight of them. When the trap goes off a wall breaks where you clicked it or slides open, and a door opens, shuts or breaks. Reset the trap and slid walls and doors go back as they were; a broken wall stays broken until you repair it.
 - **A trap can pause the game.** Turn on Pause game when triggered, under Goes off in the trap's panel, and the game pauses for everyone the moment it goes off. Whoever set it off stops on that square, however far they were headed.
 - **A cage that really holds.** It drops round its region and puts real walls on the map: nobody walks through the bars, and everyone sees through them. Whoever sets it off stops inside. Reset or disarm it and the walls are gone, and whoever was in it walks free.
 - **A dividing wall.** Stone slams down across a room and stops feet, sight, light and sound, or a portcullis comes down that can be seen through. Drag its two ends on the map while the trap's panel is open; hold Shift to put one off the grid.

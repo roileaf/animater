@@ -65,6 +65,7 @@ export function createTrapWalls({ id, actingGM, tableOn, areasOf, pointInPolygon
     },
     /** The region is gone: so are its walls. */
     drop(region) { forget(region); if (region?.parent && actingGM(region.parent) && (ofRegion(region.parent, region.id).length || working.has(keyOf(region)))) return settle(region); return undefined; },
+    arrived,
     up: (region) => ofRegion(region?.parent, region?.id).length > 0,
   };
 }

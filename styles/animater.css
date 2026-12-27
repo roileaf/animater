@@ -4181,6 +4181,15 @@ body.an-scrubbing, body.an-scrubbing * { cursor: ew-resize !important; user-sele
 .an-region-panel .an-trap-act:hover { border-color: var(--rp-gold); }
 .an-region-panel .an-trap-act.an-trap-go { color: #f0d59d; border-color: var(--rp-gold); background: var(--rp-gold-bg); }
 .an-region-panel .an-trap-act:disabled { opacity: 0.4; cursor: default; border-color: var(--rp-line); }
+.an-trap-wall { margin: 6px 0; padding: 7px 8px 8px; background: rgba(255, 255, 255, 0.025); border: 1px solid var(--rp-line); border-radius: 7px; }
+.an-trap-wall:hover { border-color: var(--rp-gold); }
+.an-trap-wall-top { display: flex; align-items: center; gap: 7px; padding-bottom: 6px; }
+.an-trap-wall-top b { flex: 1; font-weight: 600; }
+.an-trap-wall-top small { color: var(--rp-dim); }
+.an-trap-n { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: #17181c; background: var(--rp-gold); font-size: 11px; font-weight: 700; }
+.an-region-panel .an-rp-body > .an-trap-note { padding: 5px 0 3px; }
+.an-region-panel .an-trap-leave { padding: 0 3px; color: var(--rp-dim); }
+.an-region-panel .an-trap-leave:hover { color: #e0705f; }
 .an-region-panel .an-trap-foot { display: flex; gap: 6px; padding: 9px 10px 4px; }
 .an-region-panel .an-trap-note { margin: 0; padding: 2px 10px 10px; font-size: 11px; color: var(--rp-dim); }
 /* A hazard's looks (ui/hazard-window.mjs): the region panel's own controls, in a window. */

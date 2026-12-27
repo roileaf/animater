@@ -217,6 +217,7 @@ const trapPart = (part) => (c) => { const own = c.own.trap ? cleanTrap(c.own.tra
 export const SECTIONS = {
   trap: trapPart('trap'),
   trapGoes: trapPart('goes'),
+  trapWall: trapPart('wall'),
   trapLook: trapPart('custom'),
   decor: decorSection,
   height: heightSection,

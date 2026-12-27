@@ -161,7 +161,7 @@ export const CHAPTERS = Object.freeze([
     surfaces: ["scene.breaking", "tile.prop", "wall.breakable", "hud.propBreak", "door.rightClick"],
   }, BREAKABLES_STEPS),
   chapter("fire-smoke-ice", "map", "Fire spreading, smoke and ice", "fa-solid fa-fire", 4, { surfaces: ["light.smoke"] }, FIRE_SMOKE_ICE_STEPS),
-  chapter("traps", "map", "Traps and hazards", "fa-solid fa-burst", 3, { rows: ["trapsHazards"], regionSections: ["trap", "trapGoes", "trapLook"], surfaces: ["panel.hazard"] }, TRAPS_STEPS),
+  chapter("traps", "map", "Traps and hazards", "fa-solid fa-burst", 3, { rows: ["trapsHazards"], regionSections: ["trap", "trapGoes", "trapWall", "trapLook"], surfaces: ["panel.hazard"] }, TRAPS_STEPS),
   chapter("ground-marks", "map", "Ground marks and tracks", "fa-solid fa-shoe-prints", 6, {
     rows: ["groundMarks", "elementReactions", "marksChangeFloor", "movementFeel", "movementGmPerception", "quietSneaking", "heardSteps", "oldTracks", "floorCover", "regionSteps"],
     tools: ["toolClearGroundMarks"],

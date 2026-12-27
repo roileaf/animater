@@ -10,6 +10,19 @@ import { paintRunPicture, runSeed } from './wall-paint.mjs';
 export const PAINT_PER_STEP = 2;      // runs painted per tick: enough to fill a map in a second or two, small enough not to stutter
 export const PICTURE_MOST = 2048;     // the biggest a run's picture may be on a side
 
+/** One run's picture, { canvas, box }: its own look over the scene's. */
+export function runPicture(run, look, { grid = 100, make = undefined } = {}) {
+  // The scene's weather, with whatever this run says for itself over it: the years on a wall were chosen when it
+  // was laid, so one ruin can stand among walls that are kept.
+  const wear = { ...look, ...(run.look ?? {}) };
+  return paintRunPicture(run.points, run.material, {
+    grid, seed: runSeed(run.key), join: run.join ?? null, thick: run.thick, height: run.height, closed: run.closed === true, lit: wear.lit ?? null, tint: run.tint ?? null,
+    snow: wear.snow ?? 0, moss: wear.moss ?? 0, soot: wear.soot ?? 0, ruin: wear.ruin ?? 0,
+    // The picture of wall it is covered with, when it has one and it has arrived (roof-cover.mjs).
+    cover: wear.cover ?? null,
+  }, make, PICTURE_MOST);
+}
+
 export function createPaintedWalls({ PIXI, root, grid = () => 100, make = undefined, render = null } = {}) {
   const art = new Map(); // key -> { sprite, texture, run }
   let queue = [], look = {}, alpha = 1;
@@ -30,15 +43,7 @@ export function createPaintedWalls({ PIXI, root, grid = () => 100, make = undefi
   const paint = (run) => {
     const where = host();
     if (!where || !PIXI?.Sprite || !PIXI?.Texture) return false;
-    // The scene's weather, with whatever this run says for itself over it: the years on a wall were chosen when it
-    // was laid, so one ruin can stand among walls that are kept.
-    const wear = { ...look, ...(run.look ?? {}) };
-    const picture = paintRunPicture(run.points, run.material, {
-      grid: grid(), seed: runSeed(run.key), join: run.join ?? null, thick: run.thick, height: run.height, closed: run.closed === true, lit: wear.lit ?? null, tint: run.tint ?? null,
-      snow: wear.snow ?? 0, moss: wear.moss ?? 0, soot: wear.soot ?? 0, ruin: wear.ruin ?? 0,
-      // The picture of wall it is covered with, when it has one and it has arrived (roof-cover.mjs).
-      cover: wear.cover ?? null,
-    }, make, PICTURE_MOST);
+    const picture = runPicture(run, look, { grid: grid(), make });
     if (!picture) return false;
     dropOne(run.key);
     let texture = null;

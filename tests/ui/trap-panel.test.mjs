@@ -15,7 +15,7 @@ const open = (trap, over = {}) => { const saved = [], mine = []; const parts = t
 test("a region with only a trap reads as a trap; a lava room with one stays lava", () => {
   assert.equal(regionKindOf({ trap: { kind: "pit" } }, undefined), "trap"); assert.equal(regionKindOf({ floor: "", trap: { kind: "pit" } }, "water"), "trap");
   assert.equal(regionKindOf({ floor: "lava", trap: { kind: "pit" } }, "lava"), "lava"); assert.equal(regionKindOf({ trap: { kind: "pit" } }, "water"), "water"); assert.equal(regionKindOf({ indoors: true, trap: { kind: "pit" } }), "indoors");
-  assert.deepEqual(panelSections("trap", { trap: { kind: "pit" } }).map((s) => s.id), ["trap", "trapGoes", "trapLook"]);
+  assert.deepEqual(panelSections("trap", { trap: { kind: "pit" } }).map((s) => s.id), ["trap", "trapGoes", "trapWall", "trapLook"]);
   assert.ok(panelSections("lava", { floor: "lava", trap: { kind: "pit" } }, "lava").some((s) => s.id === "trapGoes"));
 });
 test("None takes the trap off; going from trap to ground keeps it", () => {
@@ -92,4 +92,33 @@ test("a cage and a dividing wall are never always on, and say nothing of being e
 test("a named liquid is as thick as it should be; any other colour keeps what was chosen", () => {
   const { parts, saved } = open({ kind: "splash", thick: true }); click(by(parts.custom, "aria-label", "Water")); assert.deepEqual([saved[0].liquid, saved[0].thick], ["#4f8fb8", false]);
   change(by(parts.custom, "aria-label", "Any other colour"), "#ff00aa"); assert.deepEqual([saved[1].liquid, saved[1].thick], ["#ff00aa", true]);
+});
+
+const wallsHere = (over = {}) => { const said = []; return { said, find: (id) => ({ a: { kind: "wall" }, d: { kind: "door" }, b: { kind: "wall", broken: true } })[id] ?? null, picking: false, pick: () => said.push("pick"), light: (id) => said.push(["light", id]), breaks: true, turnOn: () => said.push("on"), ...over }; };
+test("Changes a wall comes with every trap, says what it does, and is not offered by itself", () => {
+  assert.deepEqual(panelSections("trap", { trap: { kind: "pit" } }).map((s) => s.id), ["trap", "trapGoes", "trapWall", "trapLook"]); assert.ok(panelSections("lava", { floor: "lava", trap: { kind: "pit" } }, "lava").some((s) => s.id === "trapWall"));
+  assert.equal(moreSections("lava", { floor: "lava" }).some((s) => s.id === "trapWall"), false);
+  assert.equal(summaryOf("trapWall", { trap: { kind: "pit" } }), "none"); assert.equal(summaryOf("trapWall", { trap: { kind: "pit", changes: [{ wall: "a", does: "slide" }, { wall: "d", does: "open" }] } }), "slides open · opens"); assert.equal(summaryOf("trapWall", { trap: { kind: "pit", changes: ["a", "b", "c"].map((wall) => ({ wall, does: "slide" })) } }), "3 walls");
+});
+test("each picked wall has its own choices and can be left alone again", () => {
+  const walls = wallsHere(), { parts, saved } = open({ kind: "plate", changes: [{ wall: "a", does: "break" }, { wall: "d", does: "open" }] }, { walls });
+  const cards = all(parts.wall).filter((n) => n.attrs["data-wall"]); assert.equal(cards.length, 2); assert.ok(text([cards[0]]).includes("Slides open") && !text([cards[0]]).includes("Shuts")); assert.ok(text([cards[1]]).includes("Shuts") && !text([cards[1]]).includes("Slides open"));
+  click(all([cards[0]]).find((n) => n.textContent === "Slides open")); assert.deepEqual(saved.at(-1).changes.map((c) => c.does), ["slide", "open"]);
+  click(by([cards[0]], "data-do", "leave")); assert.deepEqual(saved.at(-1).changes.map((c) => c.wall), ["d"]);
+  click(by(parts.wall, "data-do", "pick")); assert.equal(walls.said.at(-1), "pick");
+});
+test("it says what a broken or a deleted wall is, offers Breakable props only when something is to break, and says so while picking", () => {
+  const off = wallsHere({ breaks: false }), slides = open({ kind: "plate", changes: [{ wall: "a", does: "slide" }] }, { walls: off }), breaks = open({ kind: "plate", changes: [{ wall: "a", does: "break" }] }, { walls: off });
+  assert.equal(by(slides.parts.wall, "data-do", "breakable"), undefined); click(by(breaks.parts.wall, "data-do", "breakable")); assert.deepEqual(off.said, ["on"]);
+  const odd = text(open({ kind: "plate", changes: [{ wall: "gone", does: "slide" }, { wall: "b", does: "break" }] }, { walls: wallsHere() }).parts.wall); assert.ok(odd.includes("Deleted wall")); assert.ok(odd.includes("Broken"));
+  assert.ok(text(open({ kind: "plate" }, { walls: wallsHere({ picking: true }) }).parts.wall).includes("Click it on the map"));
+});
+test("a full list picks no more, and one that is always on changes nothing", () => {
+  const full = open({ kind: "plate", changes: Array.from({ length: 8 }, (_, i) => ({ wall: `w${i}`, does: "slide" })) }, { walls: wallsHere() }); assert.equal(by(full.parts.wall, "data-do", "pick"), undefined);
+  const always = open({ kind: "gas", when: "always" }, { walls: wallsHere() }); assert.equal(by(always.parts.wall, "data-do", "pick"), undefined); assert.ok(text(always.parts.wall).includes("never goes off"));
+});
+test("its walls stay when the look changes, and one of the GM's own is still known as such", () => {
+  const changes = [{ wall: "a", does: "slide", at: null }], { parts, saved } = open({ kind: "plate", changes }, { walls: wallsHere(), mine: [{ name: "M", trap: { kind: "pit" } }] });
+  click(by(parts.trap, "data-trap", "darts")); assert.deepEqual(saved.at(-1).changes, changes); click(by(parts.trap, "data-mine", "0")); assert.deepEqual(saved.at(-1).changes, changes);
+  assert.equal(by(open({ kind: "pit", changes }, { mine: [{ name: "M", trap: { kind: "pit" } }] }).parts.trap, "data-mine", "0").attrs["aria-pressed"], "true");
 });

@@ -197,3 +197,41 @@ test("a cage put back does not shut again on whoever is still in it, only on one
   s.fire("moveToken", t, { id: "m2", origin: { x: 200, y: 0, width: 1, height: 1, elevation: 0 }, passed: { waypoints: [{ x: 300, y: 0, width: 1, height: 1, elevation: 0, action: "walk" }] } }); assert.equal(s.own().trapState.is, "armed"); assert.equal(step(s, t, [300, 0], [400, 0]), true);
   s.fire("moveToken", t, { id: "m3", origin: { x: 400, y: 0, width: 1, height: 1, elevation: 0 }, passed: { waypoints: [{ x: 300, y: 0, width: 1, height: 1, elevation: 0, action: "walk" }] } }); assert.equal(s.own().trapState.is, "sprung");
 });
+
+// ---- Picking a wall on the map
+const picker = (over = {}) => {
+  const listeners = {}, saved = [], had = globalThis.window; globalThis.window = { addEventListener: (n, f) => (listeners[n] ??= []).push(f) }; const view = {}, told = [];
+  const walls = [{ id: "a", c: [500, 0, 500, 400], door: 0, levels: [], flags: {} }];
+  const s = stand({ more: { pointer: { view: () => view, at: (e) => e.at }, saveTrap: (doc, trap) => saved.push(trap), wallsHere: () => walls, picked: () => told.push(1), ...over } }); globalThis.window = had;
+  const send = (n, at, more = {}) => { let stopped = false; const e = { target: view, button: 0, at, preventDefault() {}, stopImmediatePropagation() { stopped = true; }, ...more }; for (const f of listeners[n] ?? []) f(e); return stopped; };
+  return { ...s, saved, send, told, region: s.scene.regions[0] };
+};
+test("a click on a wall picks it where it was clicked, and the picking is over", () => {
+  const s = picker(); s.shell.showing(s.region); s.shell.pickWall(s.region); assert.equal(s.shell.picking, true); s.send("pointermove", { x: 490, y: 120 }); assert.equal(s.drawn.at(-1)[0].pick.hover.wall.id, "a");
+  assert.equal(s.send("pointerdown", { x: 490, y: 120 }), true); assert.deepEqual(s.saved, [{ kind: "spikes", changes: [{ wall: "a", does: "break", at: { x: 500, y: 120 } }] }]); assert.equal(s.shell.picking, false);
+});
+test("a click beside every wall keeps picking; Escape or the right button ends it, and nothing is saved", () => {
+  const s = picker(); s.shell.showing(s.region); s.shell.pickWall(s.region); s.send("pointerdown", { x: 50, y: 50 }); assert.equal(s.shell.picking, true); assert.equal(s.send("keydown", null, { key: "Escape" }), true); assert.equal(s.shell.picking, false);
+  s.shell.pickWall(s.region); s.send("pointerdown", { x: 490, y: 9 }, { button: 2 }); assert.equal(s.shell.picking, false); assert.deepEqual(s.saved, []); assert.equal(s.send("keydown", null, { key: "Escape" }), false);
+});
+test("a click in the panel is left to it; the panel closed ends the picking", () => { const s = picker(); s.shell.showing(s.region); s.shell.pickWall(s.region); assert.equal(s.send("pointerdown", { x: 490, y: 9 }, { target: {} }), false); assert.equal(s.shell.picking, true); s.shell.showing(null); assert.equal(s.shell.picking, false); });
+test("a wall picked before is only moved to the new place, with what it did kept", () => {
+  const s = picker(); s.region.flags.animater.trap = { kind: "spikes", changes: [{ wall: "a", does: "slide", at: { x: 500, y: 1 } }] }; s.shell.showing(s.region); s.shell.pickWall(s.region); s.send("pointerdown", { x: 500, y: 300 }); assert.deepEqual(s.saved[0].changes, [{ wall: "a", does: "slide", at: { x: 500, y: 300 } }]);
+});
+test("the picked walls are marked only while that trap's panel is open", () => {
+  const s = picker(); s.region.flags.animater.trap = { kind: "spikes", changes: [{ wall: "a", does: "break", at: { x: 500, y: 100 } }, { wall: "gone", does: "slide" }] }; s.shell.refresh(); assert.equal(s.drawn.at(-1)[0].changes, null);
+  s.shell.showing(s.region); const [m] = s.drawn.at(-1)[0].changes; assert.equal(s.drawn.at(-1)[0].changes.length, 1); assert.deepEqual([m.n, m.c, m.at, m.gap], [1, [500, 0, 500, 400], { x: 500, y: 100 }, [500, 50, 500, 150]]);
+});
+test("the walls it changes are told of every change of the region", () => {
+  const said = [], s = stand({ more: { switches: { match: (d, o) => said.push(["match", o.off]), matchAll: () => said.push(["all"]), drop: () => said.push(["drop"]) } } }); assert.deepEqual(said, [["all"]]);
+  s.shell.act(s.scene.regions[0], "setOff"); assert.deepEqual(said.at(-1), ["match", true]); s.fire("updateRegion", s.scene.regions[0], { name: "x" }); assert.deepEqual(said.at(-1), ["match", false]); s.fire("deleteRegion", s.scene.regions[0]); assert.deepEqual(said.at(-1), ["drop"]);
+});
+test("a door's number stands beside it, on the trap's side, where Foundry's own door button does not cover it", () => {
+  const door = { id: "d", c: [500, 0, 500, 100], door: 1, levels: [], flags: {} }, s = picker({ wallsHere: () => [door] }); s.region.flags.animater.trap = { kind: "spikes", changes: [{ wall: "d", does: "open" }] }; s.shell.showing(s.region);
+  assert.deepEqual(s.drawn.at(-1)[0].changes[0].at, { x: 445, y: 50 });
+});
+test("a wall already broken is numbered at its hole, and no new one is marked", () => {
+  const broken = { seed: 1, cutAngle: 0, from: { x: 0, y: 0 }, kind: "wall", material: "stone", mark: "dust", gap: [500, 100, 500, 200] }, wall = { id: "a", c: [500, 0, 500, 100], door: 0, levels: [], flags: { animater: { breakWall: { broken } } } };
+  const s = picker({ wallsHere: () => [wall] }); s.region.flags.animater.trap = { kind: "spikes", changes: [{ wall: "a", does: "break", at: { x: 500, y: 150 } }] }; s.shell.showing(s.region);
+  const [m] = s.drawn.at(-1)[0].changes; assert.deepEqual([m.at, m.gap], [{ x: 500, y: 150 }, null]);
+});

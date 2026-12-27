@@ -39,7 +39,7 @@ const post = (c, metal, size) => tex(c, `wallpost${metal}${size}`, size, size, (
   g.strokeStyle = m.edge; g.lineWidth = 0.5; g.beginPath(); g.moveTo(o, o); g.lineTo(s - o, s - o); g.moveTo(s - o, o); g.lineTo(o, s - o); g.stroke(); wear(g, s, s, seeded(7), 24, '#fff', m.edge);
 });
 // Dressed blocks, two rows, no two alike.
-const masonry = (c, v) => tex(c, `wallstone${v}`, 100, 34, (g) => {
+export const masonry = (c, v) => tex(c, `wallstone${v}`, 100, 34, (g) => {
   const rng = seeded(31 + v * 17); g.fillStyle = STONE.edge; g.fillRect(0, 0, 100, 34);
   for (let row = 0; row < 2; row++) { let x = 0; while (x < 100) { let w = 22 + rng() * 20; if (100 - x - w < 14) w = 100 - x; const y = 1.3 + row * 16.2, h = 15, k = rng();
     const l = g.createLinearGradient(x, y, x + w * 0.35, y + h); l.addColorStop(0, STONE.light); l.addColorStop(0.3, STONE.mid); l.addColorStop(1, STONE.dark); g.fillStyle = l; g.beginPath(); const q = 1.6, a = x + 0.7, b = x + w - 0.7; g.moveTo(a + q, y); g.lineTo(b - q * (0.5 + k), y + k * 0.7); g.lineTo(b, y + h - q); g.lineTo(b - q, y + h); g.lineTo(a + q * k, y + h - 0.4); g.lineTo(a, y + q); g.closePath(); g.fill();
@@ -53,7 +53,7 @@ const floorCracks = (c, v) => tex(c, `wallcrack${v}`, 100, 110, (g) => {
 });
 
 // Pieces laid end to end from a to b, each stretched a little to fit, its lit side always toward the light (up and left).
-const lay = (PIXI, into, a, b, pick, { h = null, far = 100 } = {}) => {
+export const lay = (PIXI, into, a, b, pick, { h = null, far = 100 } = {}) => {
   const dx = b.x - a.x, dy = b.y - a.y, long = Math.hypot(dx, dy); if (long < 1) return; const n = Math.max(1, Math.round(long / far)), turn = Math.atan2(dy, dx), lit = Math.cos(turn) * 0.8 - Math.sin(turn) * 0.6 >= 0 ? 1 : -1;
   for (let i = 0; i < n; i++) { const s = sprite(PIXI, pick(i)), k = (i + 0.5) / n; s.position.set(a.x + dx * k, a.y + dy * k); s.rotation = turn; s.scale.set((long / n + 0.4) / 100, lit * (h ?? 1)); into.addChild(s); }
 };

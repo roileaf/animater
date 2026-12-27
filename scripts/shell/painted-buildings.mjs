@@ -7,7 +7,7 @@
 // read rather than a file you have to search: whether painting is on, the sun, the season, the weather, the wind
 // the sky is blowing, whether the scene is underground, and a layer to draw into.
 
-import { createPaintedWalls } from '../engines/motion/painted-walls.mjs';
+import { createPaintedWalls, runPicture } from '../engines/motion/painted-walls.mjs';
 import { createPaintedDoors } from '../engines/motion/painted-doors.mjs';
 import { createPaintedWindows } from '../engines/motion/painted-windows.mjs';
 import { createPaintedRoofs } from '../engines/motion/painted-roofs.mjs';
@@ -42,6 +42,7 @@ const EAVE_STEP = -0.08, LIGHT_BLOCKS = 20;
  * - `sky()` what the sky is actually blowing: `{ seen, wind, windAngle }`
  * - `skyColour()` the colour of the light falling out of the sky now, `[r, g, b]` from 0 to 1
  * - `sunCasts()` whether the sun is casting shadows on this scene now
+ * - `slid(id)` whether a trap has this wall slid open: it is drawn by the trap meanwhile, not here
  */
 export function createPaintedBuildings(ctx) {
   const { ID, floorLayer } = ctx;
@@ -130,7 +131,8 @@ export function createPaintedBuildings(ctx) {
   const dressing = createPaintedDressing({ PIXI, root: floorLayer('paintedDressing'), shadeRoot: floorLayer('paintedDressingShade'), grid: gridNow });
 
   // The scene's walls as the engines want them: plain records, our own flags and nothing of Foundry's.
-  const wallList = () => (globalThis.canvas?.walls?.placeables ?? []).map((w) => ({ id: w.id, c: w.document.c, door: w.document.door, ds: w.document.ds, move: w.document.move, animater: w.document.flags?.[ID] ?? null }));
+  const recordOf = (doc) => ({ id: doc.id, c: doc.c, door: doc.door, ds: doc.ds, move: doc.move, animater: doc.flags?.[ID] ?? null });
+  const wallList = () => (globalThis.canvas?.walls?.placeables ?? []).map((w) => recordOf(w.document));
   const wallScene = () => ({ underground: ctx.underground() });
 
   let dirty = false, were = false, saw = null, from = '', told = false;
@@ -219,23 +221,32 @@ export function createPaintedBuildings(ctx) {
   /** Is this stretch of wall a partition — a wall with rooms on both sides? */
   const insideWall = (points) => { const a = outsideAir(); return a ? partition(points, { grid: gridNow(), bounds: a.bounds, outside: a.outside }) : false; };
 
+  // The runs of these walls as they are to be painted now.
+  const runsOf = (list, said, season, lit, litKey) => wallRuns(list, said).map((run) => {
+    // A wall inside a house is a stud wall between two rooms, not the stone holding the weather out: thinner, lower,
+    // and passing under the walls that do hold it out.
+    const thin = insideWall(run.points);
+    const thick = thin ? Math.max(0.05, (run.thick ?? WALL_THICK) * PARTITION_THIN) : run.thick;
+    // A wall covered with a picture is drawn flat on its line, with no side showing under a lifted top. That side is
+    // ours, not the picture's, and under somebody else's art it read as a strip of shadow painted on the wall (Roi:
+    // "is it part of the asset? can we remove it... we have our own shadow engine"). The height is the cast
+    // shadows' to show.
+    const height = run.cover ? 0 : thin ? WALL_LIFT * PARTITION_THIN : undefined;
+    return { ...run, thick, height, under: thin, key: `${run.key}${thin ? ':p' : ''}${litKey}${coverKey(run)}`, look: { ...wallLook({ ...said, age: run.age }, { season }), lit, cover: run.cover ? covers.get(run.cover) : null } };
+  });
+  /** One painted wall's own picture as it stands now, { canvas, box }, or null for a wall Animater does not paint. */
+  const wallPicture = (doc) => {
+    if (!on() || !doc) return null;
+    const said = wallScene(), season = ctx.season(), lit = sunLit(), [run] = runsOf([recordOf(doc)], said, season, lit, sunKey());
+    return run ? runPicture(run, { ...wallLook(said, { season }), lit }, { grid: gridNow() }) : null;
+  };
+
   const rebuild = () => {
     dirty = false;
     if (!on()) { walls.drop(); doors.drop(); windows.drop(); roofs.drop(); dressing.drop(); return; }
     const said = wallScene(), season = ctx.season(), list = wallList();
     const lit = sunLit(), litKey = sunKey();
-    // A wall inside a house is a stud wall between two rooms, not the stone holding the weather out: thinner, lower,
-    // and passing under the walls that do hold it out.
-    const runs = wallRuns(list, said).map((run) => {
-      const thin = insideWall(run.points);
-      const thick = thin ? Math.max(0.05, (run.thick ?? WALL_THICK) * PARTITION_THIN) : run.thick;
-      // A wall covered with a picture is drawn flat on its line, with no side showing under a lifted top. That side is
-      // ours, not the picture's, and under somebody else's art it read as a strip of shadow painted on the wall (Roi:
-      // "is it part of the asset? can we remove it... we have our own shadow engine"). The height is the cast
-      // shadows' to show.
-      const height = run.cover ? 0 : thin ? WALL_LIFT * PARTITION_THIN : undefined;
-      return { ...run, thick, height, under: thin, key: `${run.key}${thin ? ':p' : ''}${litKey}${coverKey(run)}`, look: { ...wallLook({ ...said, age: run.age }, { season }), lit, cover: run.cover ? covers.get(run.cover) : null } };
-    });
+    const runs = runsOf(ctx.slid ? list.filter((w) => !ctx.slid(w.id)) : list, said, season, lit, litKey);
     saw = { walls: list.length, runs: runs.length, season, said };
     from = wallsNow();
     walls.populate({ runs, look: { ...wallLook(said, { season }), lit } });
@@ -612,7 +623,7 @@ export function createPaintedBuildings(ctx) {
     /** The painted roofs' container ("animater.paintedRoofs" under canvas.interface), or null before any is drawn. */
     roofLayer: () => (roofRoot && !roofRoot.destroyed ? roofRoot : null),
     /** The scene's walls as the engines want them. The map painting bar wants this too. */
-    wallList,
+    wallList, wallPicture,
     /** Which way the light is coming from, and the key a picture painted under it is kept by. */
     sunLit, sunKey, roofSuffix,
     /** The feast day, if any: the calendar's, or the one the GM called by hand. */

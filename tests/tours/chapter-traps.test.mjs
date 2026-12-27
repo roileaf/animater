@@ -23,11 +23,11 @@ function trapWorld() {
   return { ...w, hand, did, panel, trap: () => w.scene.regions.find((r) => r.flags?.animater?.tourPiece === 'trap') };
 }
 
-test('the traps chapter claims its row and its three sections, and covers the row', () => {
+test('the traps chapter claims its row and its four sections, and covers the row', () => {
   const chapter = chapterById('traps');
   assert.equal(chapter.steps, TRAPS_STEPS); assert.equal(chapter.group, 'map');
   assert.deepEqual([...chapter.claims.rows], ['trapsHazards']);
-  assert.deepEqual([...chapter.claims.regionSections], ['trap', 'trapGoes', 'trapLook']);
+  assert.deepEqual([...chapter.claims.regionSections], ['trap', 'trapGoes', 'trapWall', 'trapLook']);
   assert.deepEqual([...chapter.claims.surfaces], ['panel.hazard']);
   const sheet = TRAPS_STEPS.find((s) => s.say?.includes('hazard\'s own sheet')); assert.equal(sheet.when({ systemId: 'pf2e' }), true); assert.equal(sheet.when({ systemId: 'dnd5e' }), false);
   assert.deepEqual(TRAPS_STEPS.filter((s) => s.kind === 'option').map((s) => [s.row, s.field]), expectedOptions(['trapsHazards']));
@@ -43,6 +43,15 @@ test('its steps run twice over, write only on the practice scene, and save no tr
     for (const sel of ['.an-rp-kind[aria-label="Trap"]', '[data-trap="pit"]', '[data-do="setOff"]', '[data-do="reset"]', '.an-rp-seg[aria-label="When"] button[data-value="say"]']) assert.ok(clicks.includes(`${PANEL} ${sel}`), sel);
     assert.ok(!clicks.some((s) => typeof s === 'string' && s.includes('data-do="save"')), 'Save as my trap is only pointed at');
     assert.equal(w.panel.open, false);
+  } finally { w.restore(); }
+});
+test('the wall step picks a practice wall for the trap, slides it, and takes the wall away', async () => {
+  const w = trapWorld();
+  try {
+    const step = TRAPS_STEPS.find((s) => s.say?.includes('Changes a wall')), seen = [], click = w.hand.click;
+    w.hand.click = async (sel, ...rest) => { if (String(sel).includes('data-do="setOff"')) seen.push([w.trap().flags.animater.trap.changes[0], w.scene.walls.map((q) => q.id)]); return click(sel, ...rest); };
+    await step.show(w.hand, w.ctx);
+    assert.equal(seen.length, 1); assert.equal(seen[0][0].does, 'slide'); assert.ok(seen[0][1].includes(seen[0][0].wall)); assert.equal([...w.scene.walls].length, 0);
   } finally { w.restore(); }
 });
 test('every step starts with the trap armed again and Aria outside it', async () => {

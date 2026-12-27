@@ -2,12 +2,13 @@
 // sheet's window both show these (region-panel-sections.mjs, hazard-window.mjs).
 import { BLAST_TYPES } from "../engines/motion/energy-blast.mjs";
 import { TRAP_KINDS, FORMS, METALS, COLOURS, LIQUIDS, trapKind, makesWalls, metalFree, liquidRuns, trapDefaults, cleanTrap } from "../engines/traps/trap-model.mjs";
+import { MOST, doesName, doesOf } from "../engines/traps/trap-switch.mjs";
 import { element, button, icon, tip, row, seg, toggle, range } from "./region-panel-sections.mjs";
 import { choice } from "./region-steps-ui.mjs";
 
 const COLOUR_NAMES = { green: "Green", violet: "Violet", blue: "Blue", cyan: "Cyan", red: "Red", gold: "Gold", orange: "Orange", white: "White" };
 // Kept from one look to the next: when it goes off, and what the GM chose to go with it.
-const KEPT = ["when", "by", "wait", "after", "empty", "pause", "rest", "speed", "volume", "recipe", "shake"];
+const KEPT = ["when", "by", "wait", "after", "empty", "pause", "rest", "speed", "volume", "recipe", "shake", "changes"];
 const fileName = (path) => decodeURIComponent(String(path ?? "").split("/").pop());
 const PLAIN_PICTURE = /\.(webp|png|jpe?g|gif|avif|svg)(\?|$)/i;
 
@@ -18,14 +19,14 @@ const tile = (name, picture, on, pick, key, value) => {
 };
 
 /**
- * The three parts of a trap's controls, each a list of elements: { trap, goes, custom }. `trap` is a whole one (trap-model.mjs cleanTrap)
+ * The parts of a trap's controls, each a list of elements: { trap, goes, wall, custom }. `trap` is a whole one (trap-model.mjs cleanTrap)
  * or null; save(trap) takes a whole one. `mine` [{ name, trap }] the GM's own, saveMine(trap) and dropMine(index); pickFile(type, now,
  * done) asks for a file; `recipes` [[id, name]]; thumb(trap) a look's picture, or null until it is drawn. `onSheet`: for a hazard's
  * sheet, which decides itself when it goes off and where from. `remove`: takes the trap off, where the kind of region does not.
  */
-export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropMine = () => {}, pickFile = () => {}, recipes = [], thumb = () => null, onSheet = false, remove = null }) {
+export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropMine = () => {}, pickFile = () => {}, recipes = [], thumb = () => null, onSheet = false, remove = null, walls = null }) {
   const set = (change) => save({ ...trap, ...change }), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const picks = [], own = mine.map((m) => cleanTrap(m.trap)), ownNow = trap ? own.findIndex((m) => same(m, trap)) : -1;
+  const picks = [], own = mine.map((m) => cleanTrap(m.trap)), changes = trap?.changes ?? [], ownNow = trap ? own.findIndex((m) => same({ ...m, changes }, trap)) : -1;
   for (const group of ["Traps", "Hazards"]) {
     const grid = element("div", "an-trap-looks");
     for (const k of TRAP_KINDS.filter((q) => q.group === group && !(onSheet && makesWalls(q.id)))) {
@@ -40,11 +41,11 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
       if (!own[i]) return;
       const box = element("div", "an-trap-mine"), drop = button("", "an-trap-drop", (e) => { e?.stopPropagation?.(); dropMine(i); });
       drop.setAttribute("data-drop", String(i)); drop.setAttribute("aria-label", `Delete ${m.name}`); drop.append(icon("fa-xmark"));
-      box.append(tile(m.name, own[i].kind === "own" ? (PLAIN_PICTURE.test(own[i].art) ? own[i].art : null) : thumb(own[i]), i === ownNow, () => save(own[i]), "data-mine", i), drop); grid.append(box);
+      box.append(tile(m.name, own[i].kind === "own" ? (PLAIN_PICTURE.test(own[i].art) ? own[i].art : null) : thumb(own[i]), i === ownNow, () => save({ ...own[i], changes }), "data-mine", i), drop); grid.append(box);
     });
     picks.push(element("div", "an-rp-group", "Mine"), grid);
   }
-  if (!trap) return { trap: picks, goes: [], custom: [] };
+  if (!trap) return { trap: picks, goes: [], wall: [], custom: [] };
   if (remove) { const b = button("", "an-trap-act", remove); b.setAttribute("data-do", "remove"); b.append(icon("fa-xmark"), element("span", "", "Take the trap off")); picks.push(b); }
 
   const goes = [];
@@ -92,7 +93,27 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
   custom.push(row("Also play", choice([["", "No recipe"], ...(trap.recipe && !recipes.some(([id]) => id === trap.recipe) ? [[trap.recipe, "A recipe that is gone"]] : []), ...recipes], trap.recipe, "Also play", (recipe) => set({ recipe }))));
   custom.push(toggle("Shakes the screen", trap.shake, (shake) => set({ shake })));
   const keep = button("", "an-trap-act", () => saveMine(trap)); keep.setAttribute("data-do", "save"); keep.append(icon("fa-bookmark"), element("span", "", "Save as my trap")); custom.push(keep);
-  return { trap: picks, goes, custom };
+  return { trap: picks, goes, wall: walls && !onSheet ? wallPart(trap, set, walls) : [], custom };
+}
+
+/** The walls and doors it changes. `walls`: { find(id) { kind, broken } or null when it is gone, picking, pick(), light(id or null),
+ *  breaks whether things break in this scene, turnOn() }. */
+function wallPart(trap, set, walls) {
+  if (trap.when === "always") return [element("p", "an-trap-note", "A trap that is always on never goes off, so it changes no walls.")];
+  const list = trap.changes, out = list.map((change, i) => {
+    const wall = walls.find(change.wall), card = element("div", "an-trap-wall"), top = element("div", "an-trap-wall-top"), leave = button("", "an-trap-leave", () => { walls.light(null); set({ changes: list.filter((_, n) => n !== i) }); }), name = !wall ? "Deleted wall" : wall.kind === "door" ? "Door" : "Wall";
+    card.setAttribute("data-wall", change.wall); card.addEventListener("pointerenter", () => walls.light(change.wall)); card.addEventListener("pointerleave", () => walls.light(null));
+    leave.setAttribute("data-do", "leave"); leave.setAttribute("aria-label", `Leave ${name.toLowerCase()} ${i + 1} alone`); leave.append(icon("fa-xmark"));
+    top.append(element("span", "an-trap-n", String(i + 1)), element("b", "", name), ...(wall?.broken ? [element("small", "", "Broken")] : []), tip(leave, "Leave it alone")); card.append(top);
+    if (wall) { const can = doesOf(wall.kind), now = can.some(([id]) => id === change.does) ? change.does : can[0][0]; card.append(seg(can, now, (does) => set({ changes: list.map((c, n) => (n === i ? { ...c, does } : c)) }), `What happens to ${name.toLowerCase()} ${i + 1}`)); }
+    return card;
+  });
+  if (list.length < MOST) { const pick = button("", walls.picking ? "an-trap-act an-rp-on" : "an-trap-act", () => walls.pick()); pick.setAttribute("data-do", "pick"); pick.append(icon("fa-crosshairs"), element("span", "", walls.picking ? "Click it on the map…" : list.length ? "Pick another" : "Pick a wall or door")); out.push(pick); }
+  if (list.some((c) => c.does === "break")) {
+    out.push(element("p", "an-trap-note", "A wall breaks where you clicked it. It stays broken after a reset, until you repair it."));
+    if (!walls.breaks) { const on = button("", "an-trap-act", () => walls.turnOn()); on.setAttribute("data-do", "breakable"); on.append(icon("fa-hammer"), element("span", "", "Turn on Breakable props")); out.push(element("p", "an-trap-note", "Nothing breaks in this scene yet: Breakable props is off."), on); }
+  }
+  return out;
 }
 
 /** Set off, Reset and Disarm, and the one thing the GM should know. */
