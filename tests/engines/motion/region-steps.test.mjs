@@ -447,6 +447,7 @@ test('water a step turns on fills along its front, and water it turns off drains
 
 test('a fill runs 0 to 1 over its seconds; a drain ends with the water gone', () => {
   assert.deepEqual(waterFill(null, 5), { on: 0, mix: 1, gone: false });
+  assert.deepEqual(waterFill({ mix: 1.2 }, 5), { on: 1, mix: 1.2, gone: false }, 'one driven from outside is always filling, to where it is told');
   assert.deepEqual(waterFill({ out: false, since: 10, seconds: 4 }, 11), { on: 1, mix: 0.25, gone: false });
   assert.deepEqual(waterFill({ out: false, since: 10, seconds: 4 }, 20), { on: 0, mix: 1, gone: false });
   assert.deepEqual(waterFill({ out: true, since: 10, seconds: 4 }, 12), { on: -1, mix: 0.5, gone: false });

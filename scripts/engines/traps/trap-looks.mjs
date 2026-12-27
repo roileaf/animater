@@ -104,10 +104,10 @@ const LOOKS = {
       g.restore(); if (cfg.bottom !== 'water') dim(g);
     });
     const well = sprite(PIXI, deep, 0, 0); box.addChild(well);
-    // Water moves (pit-water.mjs), over the painted water, which shows where it cannot be drawn. The mouth's shadow falls on both.
+    // Water moves (trap-water.mjs), over the painted water, which shows where it cannot be drawn. The mouth's shadow falls on both.
     if (cfg.bottom === 'water') {
       const pool = new PIXI.Container(), d = Math.min(W, H) * 0.23, [x0, y0, x1, y1] = [r.x + d, r.y + d, r.x + W - d, r.y + H - d].map((v) => v * c.s); pool.position.set(-r.x, -r.y); pool.scale.set(1 / c.s);
-      box.addChild(pool, sprite(PIXI, tex(c, `pitshade${W}x${H}`, W, H, dim), 0, 0)); c.leaving = c.pool?.({ root: pool, areas: [[x0, y0, x1, y0, x1, y1, x0, y1]] });
+      box.addChild(pool, sprite(PIXI, tex(c, `pitshade${W}x${H}`, W, H, dim), 0, 0)); c.leaving = c.pool?.({ root: pool, areas: [[x0, y0, x1, y0, x1, y1, x0, y1]] }).remove;
     }
     const leaf = tex(c, `leaf${W}x${H}${cfg.metal}`, W / 2, H, (g, w, h) => { const rng = seeded(9), planks = Math.max(2, Math.round(w / 24)); for (let i = 0; i < planks; i++) { const x = i * w / planks, v = 0.88 + rng() * 0.26; g.fillStyle = `rgb(${104 * v},${76 * v},${47 * v})`; g.fillRect(x, 0, w / planks, h); for (let k = 0; k < 70; k++) { g.strokeStyle = rng() < 0.55 ? 'rgba(38,24,12,.3)' : 'rgba(205,165,112,.22)'; g.lineWidth = 0.35; const a = x + rng() * w / planks, y = rng() * h; g.beginPath(); g.moveTo(a, y); g.lineTo(a + (rng() - 0.5), y + 8 + rng() * 40); g.stroke(); } g.fillStyle = 'rgba(16,9,4,.85)'; g.fillRect(x - 0.6, 0, 1.2, h); g.fillStyle = 'rgba(226,190,138,.3)'; g.fillRect(x + 0.7, 0, 0.6, h); }
       for (const y of [h * 0.16, h * 0.84]) { g.fillStyle = m.edge; g.fillRect(0, y - 7, w, 14); g.fillStyle = m.mid; g.fillRect(0, y - 6, w, 12); g.fillStyle = m.light; g.fillRect(0, y - 6, w, 1.2); g.fillStyle = m.dark; g.fillRect(0, y + 4.4, w, 1.6); for (let x = 10; x < w; x += 22) { g.fillStyle = m.edge; g.beginPath(); g.arc(x + 0.5, y + 0.6, 2.6, 0, 7); g.fill(); g.fillStyle = m.light; g.beginPath(); g.arc(x, y, 1.9, 0, 7); g.fill(); } } g.strokeStyle = '#140c05'; g.lineWidth = 1.4; g.strokeRect(0.7, 0.7, w - 1.4, h - 1.4); });

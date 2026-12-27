@@ -939,6 +939,8 @@ const dimmedLights = (entry, colors) => {
 const boxOf = (areas) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const area of areas) for (let i = 0; i + 1 < area.length; i += 2) { x0 = Math.min(x0, area[i]); x1 = Math.max(x1, area[i]); y0 = Math.min(y0, area[i + 1]); y1 = Math.max(y1, area[i + 1]); } return Number.isFinite(x0) ? { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) } : null; };
 // A soft shape held inside the sharp one (pure): a blur spreads past a region's edge and over any hole narrower than itself, so each point has the less of the two. Gives its `data`, and `peak` (0-1) the most any point holds, as a narrow stream never reaches full.
 export const heldInside = (soft, sharp) => { const data = new Uint8Array(soft.length); let most = 0; for (let i = 0; i < soft.length; i++) { const v = Math.min(soft[i], sharp[i]); data[i] = v; if (v > most) most = v; } return { data, peak: Math.max(0.05, most / 255) }; };
+// A shape blurred by some width, drawn in by about as much all round (pure): what is thinner than that is gone.
+const drawnIn = (soft) => Uint8Array.from(soft, (v) => Math.min(255, Math.max(0, (v / 255 - 0.72) / 0.2 * 255)));
 // Takes what stands over the water out of its shape (pure), `inset` cells short of its edge all round: a painted floor lies over the water, so the water runs on under its edge and no seam shows. `data` changed in place.
 export const takenOut = (data, cut, w, h, inset = 0) => { for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) { let least = cut[i]; for (let n = 1; n <= inset && least > 0; n++) { least = Math.min(least, x >= n ? cut[i - n] : 255, x + n < w ? cut[i + n] : 255, y >= n ? cut[i - n * w] : 255, y + n < h ? cut[i + n * w] : 255); } if (least > 0) data[i] = Math.min(data[i], 255 - least); } return data; };
 // The region's shape on a small canvas, its holes left out, blurred by `blur` px; its coverage, one number a pixel.
@@ -946,8 +948,9 @@ export const shapeOf = (areas, box, k, blur, beyond = null) => {
   const w = Math.max(2, Math.ceil(box.w * k)), h = Math.max(2, Math.ceil(box.h * k)), room = Math.ceil(blur * 3), canvas = document.createElement('canvas'); canvas.width = w + room * 2; canvas.height = h + room * 2; // (Room round it: a blur stops at the edge of what it is drawn on, which would make a shore of the map's edge.)
   const x = canvas.getContext('2d', { willReadFrequently: true }); x.filter = blur > 0 ? `blur(${blur}px)` : 'none'; x.fillStyle = '#fff'; x.beginPath();
   const trace = (points) => { x.moveTo((points[0] - box.x) * k + room, (points[1] - box.y) * k + room); for (let i = 2; i + 1 < points.length; i += 2) x.lineTo((points[i] - box.x) * k + room, (points[i + 1] - box.y) * k + room); x.closePath(); };
-  for (const area of areas) { trace(area); for (const hole of area.holes ?? []) trace(hole); }
-  x.fill('evenodd');
+  // (`apart`: shapes that lie over one another and are one water together, a flood's stream and its region.)
+  for (const area of areas) { trace(area); for (const hole of area.holes ?? []) trace(hole); if (areas.apart) { x.fill('evenodd'); x.beginPath(); } }
+  if (!areas.apart) x.fill('evenodd');
   if (beyond) { const far = Math.max(w, h) * 4; x.beginPath(); x.rect(-far, -far, w + far * 2, h + far * 2); x.rect((beyond.x - box.x) * k + room, (beyond.y - box.y) * k + room, beyond.width * k, beyond.height * k); x.fill('evenodd'); }
   const data = x.getImageData(room, room, w, h).data, one = new Uint8Array(w * h);
   for (let i = 0; i < one.length; i++) one[i] = data[i * 4 + 3];
@@ -1128,8 +1131,9 @@ export const seaWindOf = (seaWaves, wind) => SEA_WINDS[seaWaves] ?? wind;
 export const seaCalmFloor = (seaWaves) => (seaWaves === 'calm' ? 0.12 : 0.45);
 export const swellLength = (wind) => 0.6+ 1.7 * Math.min(1, Math.max(0, Number(wind) || 0));
 // Where a fill or a drain stands at `now` (seconds, pure): `on` 1 filling, -1 draining, 0 neither; `mix` how far along its front, 0 to 1;
-// `gone` drained away, nothing left to draw. `fill`: { out, since, seconds } as a spec carries it, or none.
+// `gone` drained away, nothing left to draw. `fill`: { out, since, seconds } as a spec carries it, or none; or { mix }, moved along by whoever gave it.
 export function waterFill(fill, now) {
+  if (Number.isFinite(fill?.mix)) return { on: 1, mix: fill.mix, gone: false };
   if (!fill || !(fill.seconds > 0)) return { on: 0, mix: 1, gone: false };
   const mix = Math.min(1, Math.max(0, (now - fill.since) / fill.seconds));
   if (mix >= 1) return { on: 0, mix: 1, gone: !!fill.out };
@@ -1183,7 +1187,7 @@ export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => 
     // (What stands over it only hides it, sharply: the water, its waves and its shores run on beneath as if nothing were there.)
     if (!box) return null;
     // Where it is (red), how far in from its bank (green), and for the sea how far from its shore (blue).
-    const k = Math.min(0.25, 1024 / Math.max(box.w, box.h)), hard = spec.edge === 0, crisp = shapeOf(spec.areas, box, k, hard ? 0 : spec.bed ? Math.max(2, size * k * (spec.bed.edge ?? 1) * 0.35) : 2), sharp = spec.bed ? shapeOf(spec.areas, box, k, hard ? 0 : 1) : crisp, held = heldInside(crisp.data, sharp.data), wide = shapeOf(spec.areas, box, k, size * k * 0.36), pixels = new Uint8ClampedArray(crisp.w * crisp.h * 4);
+    const k = Math.min(0.25, 1024 / Math.max(box.w, box.h)), hard = spec.edge === 0, crisp = shapeOf(spec.areas, box, k, hard ? 0 : spec.bed ? Math.max(2, size * k * (spec.bed.edge ?? 1) * 0.35) : 2), sharp = spec.bed ? shapeOf(spec.areas, box, k, hard ? 0 : 1) : crisp, held = spec.inset ? { data: drawnIn(shapeOf(spec.areas, box, k, size * k * spec.inset).data), peak: 1 } : heldInside(crisp.data, sharp.data), wide = shapeOf(spec.areas, box, k, size * k * 0.36), pixels = new Uint8ClampedArray(crisp.w * crisp.h * 4);
     const blurs = motion.sea ? seaBlurs(shoreFits(spec.areas, size, spec.map), size) : null, shore = motion.sea ? shapeOf(spec.areas, box, k, k * blurs.shore, spec.map) : null;
     for (const o of overs) if (o.cut !== false) takenOut(held.data, shapeOf(o.areas, box, k, o.painted ? 0 : 1).data, crisp.w, crisp.h, o.painted ? 2 : 0);
     // A rock the GM outlined by hand: the water skips it, cut out as drawn, and it heaps no white water (rockPicture leaves it out).
@@ -1271,6 +1275,7 @@ export function createWaterEngine({ PIXI, root, grid = () => 100, ready = () => 
       rings.set([x, y, clock, size], slot * 4); ringKeeps[slot] = keep; nextRing = (slot + 1) % MOST_RINGS;
     },
     has: (id) => known.has(id),
+    drawn: (id) => known.get(id)?.mesh.renderable === true,
     clear() { for (const entry of known.values()) drop(entry); known.clear(); floorNow = null; rings.fill(-99); },
     // Whether this draws the water at a point, so that what swims there is drawn in it, under the surface, rather than on top.
     holds(x, y) {
