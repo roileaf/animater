@@ -80,15 +80,17 @@ export function createFloatingText({
   // system's own text show instead would tell them.
   const systemSetting = (key) => table().settings.get(table().system.id, key);
   const viewer = (token, isGM = table().user.isGM === true, playerOwned = token.actor?.hasPlayerOwner === true) => ({
-    isGM, playerOwned, misses: read("floatingTextMisses", true) !== false && (isGM || !resultsHidden(table().system.id, systemSetting, playerOwned)),
+    isGM, playerOwned, numbers: !numbersOff(), misses: read("floatingTextMisses", true) !== false && (isGM || !resultsHidden(table().system.id, systemSetting, playerOwned)),
     monsterDamage: read("floatingTextMonsterDamage", "number"), monsterConditions: read("floatingTextMonsterConditions", true) !== false, styles: stylesNow(),
   });
+  // Numbers turned off are off for everyone, the GM too, and the system's own do not come back in their place.
+  const numbersOff = () => Boolean(stage && read("floatingText", false) && foundryAllows()) && read("floatingTextNumbers", true) === false;
   // The GM's choice holds on a screen that draws none of ours, too: what it keeps from this viewer (the number itself,
   // or a condition) is not for the system's own text to say either.
   const choosing = () => Boolean(stage && read("floatingText", false) && foundryAllows() && table().user.isGM !== true);
-  const keepsNumbers = () => choosing() && read("floatingTextMonsterDamage", "number") !== "number";
+  const keepsNumbers = () => numbersOff() || (choosing() && read("floatingTextMonsterDamage", "number") !== "number");
   const keepsConditions = () => choosing() && read("floatingTextMonsterConditions", true) === false;
-  const isKept = (fact, token) => token.actor?.hasPlayerOwner !== true && (fact.kind === "condition" ? keepsConditions() : keepsNumbers());
+  const isKept = (fact, token) => (fact.kind !== "condition" && numbersOff()) || token.actor?.hasPlayerOwner !== true && (fact.kind === "condition" ? keepsConditions() : keepsNumbers());
   function emit(fact) {
     const token = tokenOf(fact.tokenId);
     if (!token) return false;

@@ -261,6 +261,10 @@ const OPTIONS = [
       await hand.pause(2400);
     }
   }))),
+  opt("floatingText", "floatingTextNumbers", (hand, ctx) => offOn(hand, ctx, "floatingTextNumbers", () => onField(async () => {
+    float(ctx, { kind: "damage", type: "fire", amount: 18, max: 40 }, { asPlayer: true });
+    await hand.pause(2400);
+  }))),
   opt("floatingText", "floatingTextMonsterDamage", (hand, ctx) => each(hand, ctx, "floatingTextMonsterDamage", ["number", "word", "none"], () => onField(async () => {
     float(ctx, { kind: "damage", type: "fire", amount: 18, max: 40 }, { asPlayer: true });
     await hand.pause(2400);

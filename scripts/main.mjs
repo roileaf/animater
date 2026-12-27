@@ -17432,8 +17432,13 @@ Hooks.once("init", () => {
     scope: "client", config: true, type: Boolean, default: true,
     onChange: () => floatingText.clear(),
   });
+  registerSetting("floatingTextNumbers", {
+    name: "Damage and healing numbers",
+    hint: "Off: nobody sees damage or healing over any creature, the GM included, and the system's own numbers stay away too. Conditions and misses still show.",
+    scope: "world", config: true, type: Boolean, default: true,
+  });
   registerSetting("floatingTextMonsterDamage", {
-    name: "Monster damage, for players",
+    name: "Monster damage and healing, for players",
     hint: "What players read when a monster is hurt or healed: the number, a word for how bad it was (Scratched, Wounded, Crushed), or nothing. Misses still show.",
     scope: "world", config: true, type: String, default: "number", choices: { number: "Numbers", word: "Words", none: "Nothing" },
   });

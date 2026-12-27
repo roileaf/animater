@@ -41,6 +41,20 @@ test("a player's own character shows its numbers whatever monsters show", async 
   const t = table({ isGM: false, playerOwned: true, settings: { floatingTextMonsterDamage: "none", floatingTextMonsterConditions: false } }); await hit(t);
   assert.equal(t.shown[0].text, "7");
 });
+test("numbers turned off for the table: nobody reads one, on any creature or from the system, and the rest still shows", async () => {
+  for (const over of [{ isGM: true }, { isGM: true, playerOwned: true }, { isGM: false }, { isGM: false, playerOwned: true }]) for (const floatingTextLocal of [true, false]) {
+    const t = table({ ...over, settings: { floatingTextNumbers: false, floatingTextLocal } }), why = JSON.stringify({ ...over, floatingTextLocal });
+    await hit(t); t.token.showFloatyText(4); await settle();
+    assert.deepEqual([t.shown.length, t.native], [0, []], why);
+    t.token.showFloatyText({ create: { slug: "prone", name: "Prone", system: {} } }); await settle();
+    t.text.attack({ type: "attack", id: "x", sceneId: "s", targetOutcomes: { t: "failure" } });
+    assert.deepEqual(t.shown.map((v) => v.text), floatingTextLocal ? ["Prone", "Miss"] : [], why);
+    assert.equal(t.native.length, floatingTextLocal ? 0 : 1, "conditions go back to the system on a screen without ours");
+  }
+  const off = table({ settings: { floatingText: false, floatingTextNumbers: false } }); await hit(off); assert.deepEqual(off.native, [-7], "floating text off: all the system's own");
+  const styles = table({ settings: { floatingTextNumbers: false } }), fact = { kind: "damage", type: "fire", amount: 20, max: 40 };
+  assert.deepEqual([styles.text.test("t", fact), styles.text.test("t", fact, undefined, { asPlayer: true })], [true, false], "the style window can still try one");
+});
 test("a miss shows here once and is sent to the others; a private one is not", () => {
   const t = table(), ev = { type: "attack", id: "chat:1", sceneId: "s", targetOutcomes: { t: "failure" } };
   t.text.attack(ev); t.text.attack(ev); t.text.attack({ ...ev, id: "chat:2", private: true });

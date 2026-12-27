@@ -95,7 +95,7 @@ export function describeFloat(fact, viewer) {
     if (!text || !(full || viewer.monsterConditions)) return null;
     return view(conditionStyleId(fact.slug, fact.damageType), text, { list: true, event: fact.event, from: fact.from ?? null, to: fact.to ?? null });
   }
-  if (!(fact.amount > 0)) return null;
+  if (viewer.numbers === false || !(fact.amount > 0)) return null;
   const mode = full ? "number" : viewer.monsterDamage;
   if (mode === "none") return null;
   const power = powerOf(fact.amount, fact.max), words = mode === "word";
