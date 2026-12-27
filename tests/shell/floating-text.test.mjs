@@ -28,7 +28,7 @@ test("off, off on this screen, off in Foundry, or no visuals at all: nothing is 
   }
 });
 test("PF2e RPG Numbers keeps the numbers; conditions stay ours", async () => {
-  const t = table({ modules: ["pf2e-rpg-numbers"] }); await hit(t); t.token.showFloatyText({ create: { slug: "prone", name: "Prone", system: {} } }); await settle();
+  const t = table({ modules: ["pf2e-rpg-numbers"] }); await hit(t); t.token.showFloatyText({ create: { type: "condition", slug: "prone", name: "Prone", system: {} } }); await settle();
   assert.deepEqual([t.shown.map((v) => v.text), t.native], [["Prone"], [-7]]);
 });
 test("a setting changed in play counts for the next text", async () => {
@@ -46,7 +46,7 @@ test("numbers turned off for the table: nobody reads one, on any creature or fro
     const t = table({ ...over, settings: { floatingTextNumbers: false, floatingTextLocal } }), why = JSON.stringify({ ...over, floatingTextLocal });
     await hit(t); t.token.showFloatyText(4); await settle();
     assert.deepEqual([t.shown.length, t.native], [0, []], why);
-    t.token.showFloatyText({ create: { slug: "prone", name: "Prone", system: {} } }); await settle();
+    t.token.showFloatyText({ create: { type: "condition", slug: "prone", name: "Prone", system: {} } }); await settle();
     t.text.attack({ type: "attack", id: "x", sceneId: "s", targetOutcomes: { t: "failure" } });
     assert.deepEqual(t.shown.map((v) => v.text), floatingTextLocal ? ["Prone", "Miss"] : [], why);
     assert.equal(t.native.length, floatingTextLocal ? 0 : 1, "conditions go back to the system on a screen without ours");
@@ -129,7 +129,7 @@ test("a miss the system hides from players shows on a GM's screen only", () => {
   for (const [systemId, system] of [["dnd5e", { attackRollVisibility: "hideAC" }], ["pf2e", { metagame_showResults: true }]]) { const t = table({ systemId, system, isGM: false }); t.text.attack(missOf("chat:1")); assert.equal(t.shown.length, 1, systemId); }
 });
 test("a number the GM keeps from players never falls back to the system's own text", async () => {
-  const prone = { create: { slug: "prone", name: "Prone", system: {} } };
+  const prone = { create: { type: "condition", slug: "prone", name: "Prone", system: {} } };
   for (const [name, over] of [["off on their screen", { settings: { floatingTextLocal: false } }], ["no visuals", { quality: "off" }], ["not drawable yet", { drawable: false }], ["a drawing error", { drawable: "throws" }]]) for (const kept of ["word", "none"]) {
     const t = table({ ...over, isGM: false, settings: { ...over.settings, floatingTextMonsterDamage: kept, floatingTextMonsterConditions: false } });
     await hit(t); t.token.showFloatyText(prone); await settle(); assert.deepEqual(t.native, [], `${name}, ${kept}`);

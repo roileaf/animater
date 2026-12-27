@@ -23,9 +23,14 @@ export function installFloatSource({ systemId, CONFIG, hooks, localize = (k) => 
   const recalled = (entry) => { const last = entry.kind === "hp" ? lastHp.get(entry.actor) : null; return last && Date.now() - last.at < AFTER_HOOK_MS ? last.options : null; };
 
   // `finish(options, doc)` turns what the call told us into facts, once the hook has said the rest (or never came).
+  // Null: nothing to say, and the system is not to say it either.
   const settle = (entry, options, doc) => {
     let drawn = false;
-    try { for (const fact of entry.finish(options ?? {}, doc ?? null)) if (emit(fact) !== false) { drawn = true; entry.drew?.(fact); } }
+    try {
+      const facts = entry.finish(options ?? {}, doc ?? null);
+      if (!facts) return;
+      for (const fact of facts) if (emit(fact) !== false) { drawn = true; entry.drew?.(fact); }
+    }
     catch (error) { if (!drawn) console.warn("Animater | floating text fell back to the system's own", error); }
     if (!drawn) entry.original();
   };
@@ -79,7 +84,10 @@ export function installFloatSource({ systemId, CONFIG, hooks, localize = (k) => 
       const [event, given] = Object.entries(arg ?? {})[0] ?? [];
       if (!given || (!isGM() && given.system?.unidentified)) return undefined;
       hold("item", { ...back, finish: (options, item) => {
-        const doc = item ?? given, value = numberOrNull(given.value), before = numberOrNull(options.conditionValue);
+        const doc = item ?? given;
+        // Effects are bookkeeping ("Demoralize Immunity 10 minutes"): only conditions are named.
+        if (doc.type !== "condition") return null;
+        const value = numberOrNull(given.value), before = numberOrNull(options.conditionValue);
         const changed = item && value != null && before != null && before !== value;
         return [{
           tokenId, kind: "condition", slug: doc.slug ?? doc.system?.slug ?? null, name: given.name, damageType: doc.system?.persistent?.damageType ?? null,
@@ -91,12 +99,13 @@ export function installFloatSource({ systemId, CONFIG, hooks, localize = (k) => 
     listen(["hp", "item"]);
   }
 
-  // D&D 5e, Daggerheart and Draw Steel float an effect's name from the effect itself.
-  function effects({ empty = false } = {}) {
+  // D&D 5e, Daggerheart and Draw Steel float an effect's name from the effect itself. One that gives a condition has a
+  // status; the rest are bookkeeping, and stay quiet.
+  function effects() {
     if (!wrap(CONFIG.ActiveEffect?.documentClass?.prototype, "_displayScrollingStatus", (original) => function (enabled) {
       const tokens = conditions() ? this.target?.getActiveTokens?.(true) : null;
       if (!tokens) return original.call(this, enabled);
-      if (this.isConcealed || !(empty || this.statuses?.size || this.system?.changes?.length)) return undefined;
+      if (this.isConcealed || !this.statuses?.size) return undefined;
       const tokenIds = tokens.filter(seen).map((t) => t.document?.id ?? t.id), level = numberOrNull(this.system?.level);
       if (!tokenIds.length) return undefined;
       // Read now: D&D 5e gives the effect the name of the level it leaves for just as long as this call takes.
@@ -142,7 +151,7 @@ export function installFloatSource({ systemId, CONFIG, hooks, localize = (k) => 
       }
       return rest.length ? original.call(this, rest) : undefined;
     })) listen(["hp"]);
-    effects({ empty: true });
+    effects();
   }
 
   function drawSteel() {
