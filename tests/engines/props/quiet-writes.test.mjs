@@ -83,3 +83,12 @@ test("the composition is pure and tells nothing it is given", () => {
   assert.equal(scene(changes, options), true);
   assert.deepEqual([JSON.stringify(changes), JSON.stringify(options)], before);
 });
+
+test("a trap going off or resetting is a quiet save; with anything else in the same update it is a real edit", () => {
+  const region = { documentName: "Region" }, note = { animater: { trap: true } }, state = { is: "sprung", n: 1, token: null };
+  for (const change of [{ _id: "r", "flags.animater.trapState": state }, { flags: { animater: { trapState: state } } }]) assert.equal(quietSave(region, change, note), true);
+  assert.equal(quietSave(region, { flags: { animater: { trapState: state } } }, {}), false);
+  assert.equal(quietSave(region, { flags: { animater: { trapState: state } }, shapes: [] }, note), false);
+  assert.equal(quietSave(region, { flags: { animater: { trapState: state, trap: { kind: "pit" } } } }, note), false);
+  assert.equal(quietSave(region, { flags: { animater: { trapState: state }, other: { a: 1 } } }, note), false);
+});

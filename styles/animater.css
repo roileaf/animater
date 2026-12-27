@@ -4159,6 +4159,29 @@ body.an-scrubbing, body.an-scrubbing * { cursor: ew-resize !important; user-sele
 .an-region-panel .an-rp-more:hover { color: var(--rp-gold); }
 .an-region-panel .an-rp-add-sections { padding: 0 10px 8px; }
 .an-region-panel .an-rp-add button { display: inline-flex; align-items: center; gap: 5px; }
+/* A trap (scripts/ui/trap-panel.mjs): its looks as pictures, its colours, and its buttons under everything. */
+.an-region-panel .an-trap-looks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.an-region-panel .an-trap-look { display: block; position: relative; width: 100%; min-width: 0; text-align: center; background: #17181c; border: 1px solid var(--rp-line); border-radius: 6px; overflow: hidden; }
+.an-region-panel .an-trap-look img, .an-region-panel .an-trap-blank { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border: 0; }
+.an-region-panel .an-trap-blank { display: grid; place-items: center; font-size: 20px; color: var(--rp-dim); }
+.an-region-panel .an-trap-name { display: block; padding: 3px 1px 4px; font-size: 10.5px; color: var(--rp-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.an-region-panel .an-trap-look:hover .an-trap-name { color: var(--rp-text); }
+.an-region-panel .an-trap-look.an-rp-on { border-color: var(--rp-gold); box-shadow: 0 0 0 1px var(--rp-gold); }
+.an-region-panel .an-trap-look.an-rp-on .an-trap-name { color: var(--rp-gold); }
+.an-region-panel .an-trap-mine { position: relative; min-width: 0; }
+.an-region-panel .an-trap-drop { position: absolute; top: 2px; right: 2px; display: grid; place-items: center; width: 18px; height: 18px; font-size: 10px; background: rgba(10, 10, 12, 0.8); border-radius: 4px; }
+.an-region-panel .an-trap-drop:hover { color: #e0705f; }
+.an-region-panel .an-trap-colours { display: flex; flex-wrap: wrap; gap: 6px; }
+.an-region-panel .an-trap-colours button { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 2px solid #15161a; box-shadow: 0 0 0 1px var(--rp-line); }
+.an-region-panel .an-trap-colours button.an-rp-on { box-shadow: 0 0 0 2px var(--rp-gold); }
+.an-region-panel .an-trap-act { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-width: 0; padding: 6px 8px; background: var(--rp-soft); border: 1px solid var(--rp-line); border-radius: 6px; }
+.an-region-panel .an-trap-act span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.an-region-panel .an-rp-body > .an-trap-act { margin-top: 8px; }
+.an-region-panel .an-trap-act:hover { border-color: var(--rp-gold); }
+.an-region-panel .an-trap-act.an-trap-go { color: #f0d59d; border-color: var(--rp-gold); background: var(--rp-gold-bg); }
+.an-region-panel .an-trap-act:disabled { opacity: 0.4; cursor: default; border-color: var(--rp-line); }
+.an-region-panel .an-trap-foot { display: flex; gap: 6px; padding: 9px 10px 4px; }
+.an-region-panel .an-trap-note { margin: 0; padding: 2px 10px 10px; font-size: 11px; color: var(--rp-dim); }
 
 /* A blast of the GM's own: the JB2A animation it plays, previewed at the top, and the list to pick it from. */
 .animater-blast-edit .animater-blast-preview { display: block; width: 100%; height: 130px; margin: 0 0 8px; object-fit: contain; background: #1b1c20; border-radius: 6px; }

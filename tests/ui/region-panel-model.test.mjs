@@ -32,7 +32,7 @@ test('every kind switches to every other kind', () => {
 });
 
 test('the seven kinds, with their icons and labels', () => {
-  assert.deepEqual(REGION_KINDS.map(([id]) => id), ['none', 'water', 'ground', 'indoors', 'cave', 'lava'], 'a dock is Ground with Over water on');
+  assert.deepEqual(REGION_KINDS.map(([id]) => id), ['none', 'water', 'ground', 'indoors', 'cave', 'lava', 'trap'], 'a dock is Ground with Over water on');
   assert.deepEqual(REGION_KINDS.find(([id]) => id === 'cave'), ['cave', 'fa-mountain', 'Cave']);
 });
 
@@ -207,9 +207,10 @@ test('a section set off its defaults always shows; the others wait under More se
   assert.ok(ids('ground', { floor: 'stone', cavern: 'webs' }).includes('air'), 'room dressing lives in Air');
   const more = (kind, own = {}) => moreSections(kind, own).map((s) => s.id);
   assert.ok(more('cave', { cavern: 'mist' }).includes('look'), 'Cave offers Look');
+  assert.ok(more('cave', { cavern: 'mist' }).includes('trap'), 'any kind can hold a trap');
   assert.ok(more('cave', { cavern: 'mist' }).includes('steps'));
   assert.ok(!more('cave', { cavern: 'mist', tokenshade: 'Haunted' }).includes('look'), 'not when it already shows');
-  assert.deepEqual(more('ground', {}), ['drips']);
+  assert.deepEqual(more('ground', {}), ['drips', 'trap']);
   assert.ok(!more('water', {}).includes('drips'), 'water holds its drips in its own section');
   for (const s of moreSections('deck', {})) assert.ok(s.icon && s.title, s.id);
   // Every optional section is either shown or offered, for every kind.

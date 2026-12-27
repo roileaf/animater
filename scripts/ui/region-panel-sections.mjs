@@ -17,6 +17,8 @@ const COVER_CHOICES = [['', 'As the scene'], ['off', 'Off'], ['light', 'Light'],
 import { ROOM_DRESSING, kindFlags } from './region-panel-model.mjs';
 import { DECOR_DEFAULT_KINDS, freshDecor } from '../engines/motion/decor-regions.mjs';
 import { DECOR_KINDS } from '../engines/motion/decor-paint.mjs';
+import { cleanTrap, trapUpdate } from '../engines/traps/trap-model.mjs';
+import { trapSections } from './trap-panel.mjs';
 import { decorPropRows, DECOR_PROP_SHORT } from './decor-prop-options.mjs';
 import { readHeight, readRamp, CROSSING_KINDS, HEIGHT_MAX, heightName } from '../engines/regions/heights.mjs';
 import { thinIceOn, iceHoldsOf, SIZES } from '../engines/regions/thin-ice.mjs';
@@ -31,22 +33,22 @@ export const icon = (name, className = '') => { const i = element('i', `fa-solid
 export const tip = (node, text) => { if (text) node.setAttribute('data-tooltip', text); return node; };
 const percent = (v) => `${Math.round(v * 100)}%`;
 // A name on the left, its control on the right (`wide`: the control under its name, for a long row of buttons).
-const row = (label, control, hint, wide = false) => { const r = element('div', wide ? 'an-rp-row an-rp-wide' : 'an-rp-row'); r.append(element('span', '', label), control); return tip(r, hint); };
+export const row = (label, control, hint, wide = false) => { const r = element('div', wide ? 'an-rp-row an-rp-wide' : 'an-rp-row'); r.append(element('span', '', label), control); return tip(r, hint); };
 // A row of buttons, one of them chosen: [value, label] options.
-const seg = (options, current, pick, label) => {
+export const seg = (options, current, pick, label) => {
   const box = element('div', 'an-rp-seg'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', label);
   for (const [value, text] of options) { const on = value === current, b = button(text, on ? 'an-rp-on' : '', () => { if (!on) pick(value); }); b.setAttribute('aria-pressed', String(on)); b.setAttribute('data-value', String(value)); box.append(b); }
   return box;
 };
 // A switch, with its words beside it.
-const toggle = (label, on, change, hint) => {
+export const toggle = (label, on, change, hint) => {
   const r = element('div', 'an-rp-tog'), sw = button('', on ? 'an-rp-sw an-rp-on' : 'an-rp-sw', () => change(!on));
   sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', String(on)); sw.setAttribute('aria-label', label);
   r.append(element('span', '', label), sw);
   return tip(r, hint);
 };
 // A slider saved when let go, so a drag does not redraw the region at every step. Saves a number.
-const range = (label, bounds, value, words, change, step, hint, name = label) => {
+export const range = (label, bounds, value, words, change, step, hint, name = label) => {
   const box = element('div', 'an-rp-range'), slider = element('input'), shown = element('span', 'an-rp-value');
   slider.type = 'range'; slider.min = String(bounds.min); slider.max = String(bounds.max); slider.step = String(step); slider.value = String(value);
   slider.setAttribute('aria-label', name);
@@ -211,7 +213,11 @@ const rockParts = ({ doc, own, act, markRocks, close }) => {
   return parts;
 };
 
+const trapPart = (part) => (c) => { const own = c.own.trap ? cleanTrap(c.own.trap) : null; return trapSections({ ...(c.trap ?? {}), trap: own, save: (trap) => c.act({ trap: trapUpdate(c.own.trap, trap) }), remove: c.kind === 'trap' ? null : () => c.act({ '-=trap': null, '-=trapState': null }) })[part]; };
 export const SECTIONS = {
+  trap: trapPart('trap'),
+  trapGoes: trapPart('goes'),
+  trapLook: trapPart('custom'),
   decor: decorSection,
   height: heightSection,
   water(c) {

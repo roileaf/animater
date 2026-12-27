@@ -188,6 +188,11 @@ import { installTourSettings } from "./shell/tour-settings.mjs";
 import { ringTextures } from "./shell/ring-texture.mjs";
 import { installTourLocal, tourSequence } from "./shell/tour-local.mjs";
 import { actingGM, actingGMId, tourSpares } from "./shell/tour-acting.mjs";
+import { createTraps } from "./engines/traps/traps.mjs";
+import { fieldPrograms } from "./engines/traps/trap-fields.mjs";
+import { createTrapThumbs } from "./shell/trap-thumbs.mjs";
+import { trapToSave } from "./engines/traps/trap-model.mjs";
+import { createTrapShell, createTrapMarks, createTrapTouch, trapArt } from "./shell/traps.mjs";
 import { isTouring, onTourChange } from "./shell/tour-session.mjs";
 import { makePractice } from "./shell/practice-docs.mjs";
 import { registerTourDemo } from "./shell/tour-demos.mjs";
@@ -5540,7 +5545,7 @@ const liftedSoon = () => { clearTimeout(liftedTimer); liftedTimer = setTimeout((
 // (Not for a write that only stores a decoration's break: that changes nothing a lifted thing takes.)
 for (const hook of ["createTile", "updateTile", "createRegion", "updateRegion", "deleteRegion"]) Hooks.on(hook, (first, changes, options) => { if (first?.parent === canvas?.scene && !quietSave(first, changes, options)) liftedSoon(); });
 Hooks.on("canvasReady", () => { liftedSoon(); });
-const regionPanel = createRegionPanel({ brush: (doc) => startDecorBrush(doc), markRocks: (doc) => void startRockCheck(doc), repairDecor: (doc) => repairDecorRegionAsk(doc), lifted: (doc) => liftedIn(doc).length, refreezeIce: (doc) => refreezeIceAsk(doc), cliffWalls: { get: () => heightsSceneOn("walls"), set: (on) => void canvas.scene?.update({ [`flags.${ID}.cliffWalls`]: on }) }, addCrossing: (kind) => { startDecorBrush(); decorBrushing?.bar?.setCrossing?.(kind); }, cliffView: { get: () => (cliffsTopDown() ? "topdown" : "side"), set: (v) => void canvas.scene?.update({ [`flags.${ID}.cliffView`]: v === "topdown" ? "topdown" : "side" }) }, shows: outlinePanelRegion, flagsOf: stepFlagsOf, save: saveStepFlags, edit: openSteps, season: regionTakesSeason, fireSpreads: () => canvas.scene?.flags?.[ID]?.fireSpreads === true, texture: (own) => showsTexture(own, canvas.scene?.flags?.[ID]?.floorTextures), presets: () => tokenFx.getPresets("tokenshade").map((p) => p.name).filter((n) => !/^[a-z]/.test(n)).sort((a, b) => a.localeCompare(b)), weathers: () => WEATHERS.map((w) => [w, weatherLabel(w)]), configure: (doc) => doc.sheet?.render({ force: true }), remove: (doc) => doc.deleteDialog?.(), hole: (doc) => startRegionHole(doc), confirm: (text) => foundry.applications.api.DialogV2.confirm({ window: { title: "Animater: None" }, content: `<p>${foundry.utils.escapeHTML?.(text) ?? text}</p>`, rejectClose: false }).then((yes) => yes === true) });
+const regionPanel = createRegionPanel({ brush: (doc) => startDecorBrush(doc), trap: { act: (doc, action) => trapShell.act(doc, action), panel: (redraw) => trapPanel(redraw) }, markRocks: (doc) => void startRockCheck(doc), repairDecor: (doc) => repairDecorRegionAsk(doc), lifted: (doc) => liftedIn(doc).length, refreezeIce: (doc) => refreezeIceAsk(doc), cliffWalls: { get: () => heightsSceneOn("walls"), set: (on) => void canvas.scene?.update({ [`flags.${ID}.cliffWalls`]: on }) }, addCrossing: (kind) => { startDecorBrush(); decorBrushing?.bar?.setCrossing?.(kind); }, cliffView: { get: () => (cliffsTopDown() ? "topdown" : "side"), set: (v) => void canvas.scene?.update({ [`flags.${ID}.cliffView`]: v === "topdown" ? "topdown" : "side" }) }, shows: (doc) => { outlinePanelRegion(doc); trapShell.showing(doc); }, flagsOf: stepFlagsOf, save: saveStepFlags, edit: openSteps, season: regionTakesSeason, fireSpreads: () => canvas.scene?.flags?.[ID]?.fireSpreads === true, texture: (own) => showsTexture(own, canvas.scene?.flags?.[ID]?.floorTextures), presets: () => tokenFx.getPresets("tokenshade").map((p) => p.name).filter((n) => !/^[a-z]/.test(n)).sort((a, b) => a.localeCompare(b)), weathers: () => WEATHERS.map((w) => [w, weatherLabel(w)]), configure: (doc) => doc.sheet?.render({ force: true }), remove: (doc) => doc.deleteDialog?.(), hole: (doc) => startRegionHole(doc), confirm: (text) => foundry.applications.api.DialogV2.confirm({ window: { title: "Animater: None" }, content: `<p>${foundry.utils.escapeHTML?.(text) ?? text}</p>`, rejectClose: false }).then((yes) => yes === true) });
 Hooks.on("updateRegion", (doc, change) => { const flags = change?.flags?.[ID]; if (flags && "step" in flags) refreshStepsWindow(doc.id); });
 // With a region's panel open, a left-drag inside that region moves it: its outline follows the pointer, and on letting go the
 // region is moved by as much (its decorations, heights and crossings go with it, by their own hooks). Shift lays it off the grid.
@@ -6232,6 +6237,32 @@ Hooks.on("canvasTearDown", () => { blastReactions.clear(); });
 const energyBlasts = createEnergyBlasts({ PIXI: globalThis.PIXI, floor: floorLayer("blastFloor", 490), above: floorLayer("blastAbove", 770), glow: glowRootOf, map: () => mapFloor(), render: (mesh, options) => canvas.app.renderer.render(mesh, options), markSeconds: () => { try { return Number(hotSetting("floorBloodSeconds")) || 120; } catch { return 120; } },
   warmProgram: (program) => { const renderer = canvas?.app?.renderer; if (!parallelCompile(renderer)) return false; void warmPrograms(renderer, [program]).catch(() => {}); return true; } });
 Hooks.on("canvasTearDown", () => { energyBlasts.clear(); });
+// Traps and hazards (engines/traps/, shell/traps.mjs): a region that goes off under whoever walks in, or when the GM says.
+const trapLow = floorLayer("trapLow", 645), trapUnder = floorLayer("trapUnder", 691), trapMid = floorLayer("trapMid", 771), trapHigh = floorLayer("trapHigh", 772);
+const trapNotify = (text) => { if (game.user?.isGM) ui.notifications?.warn(text); };
+const trapTouch = createTrapTouch({ draw: (...a) => blastReactions.play(...a), body: () => conditionBody, drawnToken: (id) => canvas.tokens?.get(id) });
+const trapTokens = () => (canvas.tokens?.placeables ?? []).filter((t) => t.visible).map((t) => { const s = canvas.grid?.size ?? 100, w = t.w || s, h = t.h || s, cells = []; for (let x = s / 2; x < w; x += s) for (let y = s / 2; y < h; y += s) cells.push({ x: t.x + x, y: t.y + y }); return { id: t.id, x: t.x + w / 2, y: t.y + h / 2, w, mesh: t.mesh, cells }; });
+const traps = createTraps({ PIXI: globalThis.PIXI, layers: (kind) => ({ low: trapLow(), mid: kind === "spikes" ? trapUnder() : trapMid(), high: trapHigh(), glow: glowRootOf() }), grid: () => canvas.grid?.size ?? 100, tokens: trapTokens, view: () => viewNow(),
+  ready: (program) => drawableNow(canvas?.app?.renderer, program), react: trapTouch.react, reducedMotion: () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true,
+  blast: (x, y, radius, kind) => energyBlasts.play({ x, y, radius, kind, grid: canvas.grid?.size ?? 100, seed: x + y }), sound: (trap, at) => { const file = trap.sound === "file" ? trap.soundFile : null; if (file) void playUnder("trap", at, { file, volume: trap.volume / 100, reach: 12, gmAlways: true }); },
+  shake: (strength, at) => cameraShake.tremor({ at, weight: 9, sceneId: canvas.scene?.id, seed: `trap:${at.x}:${at.y}`, scale: 1.2 * strength }), art: (src) => trapArt(src, { load: foundry.canvas?.loadTexture ?? globalThis.loadTexture, cloneVideo: (source) => game.video.cloneTexture(source), notify: trapNotify }),
+  warn: (error) => { console.warn("Animater | a trap stopped", error); trapNotify("Animater: one trap could not be drawn and was stopped (see the console)."); } });
+const trapShell = createTrapShell({ id: ID, engine: traps, isGM: () => game.user?.isGM === true, actingGM, tableOn: () => hotSetting("trapsHazards") !== false, screenOn: () => bothSettingsOn("trapsHazards"), scene: () => canvas?.scene, regionsHere, areasOf: regionAreas, pointInPolygon: (p, area) => pointInPolygon(p, area),
+  marks: createTrapMarks({ PIXI: globalThis.PIXI, root: () => canvas.interface, grid: () => canvas.grid?.size ?? 100 }), saveTrap: (doc, trap) => void doc.update({ [`flags.${ID}.trap`]: trap }, { render: false }),
+  playRecipe: (id, { tokenId }) => { const recipe = findRecipe(id), token = canvas.tokens?.get(tokenId); if (!recipe) { trapNotify("Animater: a trap's recipe no longer exists."); return; } void Promise.resolve(playTest(recipe, { source: token ?? null, targets: token ? [token] : [] })).catch((error) => console.warn("Animater | a trap's recipe", error)); },
+  pointer: { view: () => canvas?.app?.view, at: (e) => { const r = canvas.app.view.getBoundingClientRect(), t = canvas.stage.worldTransform; return { x: (e.clientX - r.left - t.tx) / t.a, y: (e.clientY - r.top - t.ty) / t.d }; } } });
+trapShell.install();
+// What a trap's controls need (ui/trap-panel.mjs), in the region panel and on a hazard's sheet: its pictures, the GM's own traps, files and recipes.
+const trapThumbs = createTrapThumbs({ PIXI: globalThis.PIXI, renderer: () => canvas.app.renderer, ready: (program) => drawableNow(canvas.app.renderer, program) });
+const trapPanel = (redraw) => { const mine = (hotSetting("myTraps") ?? []).filter((m) => m?.trap), keep = (list) => Promise.resolve(game.settings.set(ID, "myTraps", list)).then(redraw), ask = foundry.applications.api.DialogV2; return {
+  thumb: (trap) => trapThumbs.thumb(trap, redraw), mine, recipes: recipes().map((r) => [r.id, r.name || "Unnamed recipe"]),
+  pickFile: (type, current, callback) => { const Picker = foundry.applications.apps?.FilePicker?.implementation ?? globalThis.FilePicker; void new Picker({ type, current, callback }).render(true); },
+  saveMine: async (trap) => { if (mine.length >= 60) { ui.notifications?.warn("Animater: you have 60 traps of your own already. Delete one first."); return; } const name = (await ask.prompt({ window: { title: "Save as my trap" }, content: '<label>Name <input name="name" type="text" maxlength="40" autofocus></label>', ok: { label: "Save", callback: (_e, b) => b.form.elements.name.value.trim() }, rejectClose: false })); if (name) await keep([...mine, { name, trap: trapToSave({ ...trap, from: null }) }]); },
+  dropMine: async (i) => { if (await ask.confirm({ window: { title: "Delete my trap" }, content: `<p>Delete “${foundry.utils.escapeHTML(mine[i].name)}” from your traps? Regions that use it keep it.</p>`, rejectClose: false })) await keep(mine.filter((_, n) => n !== i)); } }; };
+Hooks.on("updateRegion", (doc, change) => { if (doc === regionPanel.doc && (change?.flags?.[ID]?.trapState || `flags.${ID}.trapState` in (change ?? {}))) regionPanel.redraw(); });
+Hooks.on("canvasTearDown", () => { trapTouch.clear(); });
+// (Its shaders compile ahead, in the background, on a scene that has a trap.)
+Hooks.on("canvasReady", () => { try { const renderer = canvas.app.renderer; if (parallelCompile(renderer) && bothSettingsOn("trapsHazards") && regionsHere().some((r) => r.flags?.[ID]?.trap)) void warmPrograms(renderer, fieldPrograms(PIXI)).catch(() => {}); } catch { /* the first one prepares them */ } });
 Hooks.on("canvasReady", () => { try { if (blastsOn()) energyBlasts.warm(); } catch { /* the first blast prepares it */ } });
 // Boss arrivals and defeats (engines/showcase/boss-presence.mjs): a token flagged as a boss arrives the way it moves and dies
 // the way it was killed. Every screen plays its own moment from one packet; the lights and the token are changed here only.
@@ -9985,6 +10016,7 @@ function skyTick() {
   skyMark("blasts, drips, rivers, night");
   if (energyBlasts.busy) energyBlasts.tick(seconds);
   if (blastReactions.busy) blastReactions.tick(seconds);
+  trapShell.tick(seconds); if (trapTouch.busy) trapTouch.tick(seconds);
   try { bossPresence.tick(seconds); if (bossFlinches.size) tickBossFlinches(seconds); } catch (error) { console.warn("Animater | boss moment failed a frame", error); }
   if (drips.count) { drips.tick(seconds, dripLanded); tickPools(); }
   else if (poolSound) tickPools();
@@ -16420,6 +16452,7 @@ Hooks.once("init", () => {
   for(const kind of DS_KINDS)registerSetting(dsSettingKey(kind),{scope:'world',config:false,type:Object,default:normalizeDsCatalogState(),onChange:()=>persistentStates?.schedule()});
   for (const key of ["conditionCatalog", "effectCatalog"])
     registerSetting(key, { scope: "world", config: false, type: Object, default: normalizeStateCatalogState(), onChange: () => persistentStates?.schedule() });
+  registerSetting("myTraps", { scope: "world", config: false, type: Array, default: [] });
   registerSetting("weaponCatalog", { scope: "world", config: false, type: Object, default: normalizeWeaponCatalogState() });
   for (const [key, catalog] of Object.entries(ABILITY_CATALOGS))
     registerSetting(key, { scope: "world", config: false, type: Object, default: catalog.normalizeState() });
@@ -16686,6 +16719,7 @@ Hooks.once("init", () => {
   skyPair("roomSmoke", "roomSmokeLocal", "Smoke in the air", "In an underground scene, the fires' smoke gathers in their rooms in slow rolling layers, lit by the fires, never through a wall or a shut door, and streams out through the open doors along the draft toward the way out.");
   skyPair("vermin", "verminLocal", "Rats and bats", "In an underground scene (Scene configuration → Animater: underground, or cave or hall acoustics) whose Cave life is turned on (Animals panel, off until you turn it on), rats scurry along the walls, keeping out of the light and scattering from anyone who comes close, and a few bats flit high overhead. A few walls are gnawed through: a rat that has been in one room a while slips into a hole and comes up out of another, somewhere else on the map.");
   skyPair("paintedWalls", "paintedWallsLocal", "Painted walls", "Animater paints the walls you give a material — in a wall's own configuration, or by laying them with the Map painting bar's Walls tab — as dressed stone, fieldstone, brick, timber, palisade, adobe, hewn or living rock — in the same hand as its decorations, with moss along the foot the light misses, snow on the side it comes from, soot, and the tops beginning to go once they are old enough. Walls that meet are painted as one run, so a corner has no seam, and a doorway is the gap the stone leaves. Walls without a material stay as Foundry draws them.", "");
+  skyPair("trapsHazards", "trapsHazardsLocal", "Traps and hazards", "A region can hold a trap (its right-click panel → Trap): spikes, darts, a pit, a flame jet, gas and more, set off when someone walks in or when the GM says. Players see nothing until it goes off. A show only: no damage and no saves.");
   skyPair("drips", "dripsLocal", "Dripping water", "Where a region is marked as dripping (the region's right-click panel → Drips), water drips into dark, glistening puddles, each drop sending out a ring.");
   skyPair("torchDraft", "torchDraftLocal", "Flames in the draft", "Where the air moves (\"Drafts\"), the flames of fire lights lean with it and flicker harder; when a door opens on their way out they gutter for a few seconds, then settle.");
   skyPair("caveMist", "caveMistLocal", "Cavern mist", "Where a region is marked as mist (the region's right-click panel → Cave), low mist hugs the floor and drifts; walking through parts it, the trail closing slowly behind.");
@@ -19148,6 +19182,8 @@ Hooks.once("ready", () => {
     // An energy blast set off without the aim ring (GM only): { kind (one of BLAST_TYPES), x, y (scene pixels), squares }, on
     // every screen on this scene, as the Energy blast button's click sets one off. True when it went off.
     energyBlast: ({ kind = "fire", x, y, squares = 2 } = {}) => { if (!game.user?.isGM || !canvas?.ready || !blastsOn() || !BLAST_TYPES.some((t) => t.id === kind) || !Number.isFinite(x) || !Number.isFinite(y)) return false; fireBlast({ x, y }, kind, squares * canvas.grid.size); return true; },
+    // Set off, reset, disarm or arm a region's trap ("setOff", "reset", "disarm", "arm"): a GM only.
+    trap: (regionId, action) => trapShell.api(regionId, action),
     moments: () => clone(MOMENTS),
     creatureShowcase:tokenId=>clone(showcaseTools.snapshot(tokenId)),
     bossEntrance:(tokenId,options)=>showcaseTools.playBoss(tokenId,options),

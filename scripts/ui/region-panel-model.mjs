@@ -5,6 +5,7 @@ import { REGION_ANIMAL_GROUPS, regionAnimalCounts, regionHasAnimals, animalSizeO
 import { weatherLabel } from '../engines/motion/sky-weather.mjs';
 import { readHeight, readRamp, CROSSING_KINDS } from '../engines/regions/heights.mjs';
 import { thinIceOn } from '../engines/regions/thin-ice.mjs';
+import { cleanTrap, trapKind } from '../engines/traps/trap-model.mjs';
 
 // The animals' size lives with the animals (it is read as they are placed); the panel's slider reads it from here.
 export { animalSizeOf, ANIMAL_SIZE } from '../engines/motion/region-animals.mjs';
@@ -19,6 +20,7 @@ export const REGION_KINDS = Object.freeze([
   ['indoors', 'fa-house', 'Indoors'],
   ['cave', 'fa-mountain', 'Cave'],
   ['lava', 'fa-fire', 'Lava'],
+  ['trap', 'fa-burst', 'Trap'],
 ].map((k) => Object.freeze(k)));
 
 // Whether a flag is set to anything but its default (unset, empty, off, or a set of nothing but those).
@@ -33,6 +35,8 @@ const dressed = (own) => ROOM_DRESSING.some(([k]) => k && k === own?.cavern);
 // A region with no Animater setting at all is None (unless its name makes it water, as Animater reads names).
 export function regionKindOf(own = {}, floor) {
   if (!Object.values(own ?? {}).some(set) && !['water', 'lava', 'cavern'].includes(floor)) return 'none';
+  // (A trap with no floor of its own is only that; on a floor, or in water by its name, it is a trap lying there.)
+  if (own?.trap && !own.floor && !own.cavern && !own.overWater && own.indoors !== true && (own.floor === '' || !['water', 'lava', 'cavern'].includes(floor))) return 'trap';
   if (floor === 'lava') return 'lava';
   if (floor === 'cavern' || caveHasMenu(stepFlags(own ?? {})) || (!floor && own?.cavern && own.cavern !== 'lava')) return 'cave';
   if (own?.overWater) return 'deck';
@@ -71,6 +75,7 @@ export function kindFlags(kind, own = {}) {
     // (A deck is built of something to stand on: never water, lava or a cave's bare rock.)
     case 'deck': return { ...out, overWater: true, floor: f && !['water', 'lava', 'cavern'].includes(f) ? f : 'wood' };
     case 'lava': return { ...out, floor: 'lava' };
+    case 'trap': return { ...out, floor: '', overWater: false, ...(own?.cavern ? { cavern: '' } : {}), ...(own?.trap ? {} : { trap: { kind: 'spikes' } }) };
     default: return { ...out, floor: f && f !== 'water' && f !== 'lava' && f !== 'cavern' ? f : 'grass', overWater: false };
   }
 }
@@ -79,6 +84,7 @@ const TITLES = {
   water: ['fa-water', 'Water'], ground: ['fa-seedling', 'Ground'], cavern: ['fa-gem', 'Cavern'], drips: ['fa-droplet', 'Drips'],
   deck: ['fa-seedling', 'Ground'], steps: ['fa-shoe-prints', 'Steps'], animals: ['fa-paw', 'Animals'], air: ['fa-cloud-sun', 'Air'], look: ['fa-palette', 'Look'],
   decor: ['fa-tree', 'Decorations'], height: ['fa-mountain', 'Height'],
+  trap: ['fa-burst', 'Trap or hazard'], trapGoes: ['fa-shoe-prints', 'Goes off'], trapLook: ['fa-sliders', 'Customize'],
 };
 const ORDER = {
   none: [],
@@ -88,6 +94,7 @@ const ORDER = {
   cave: ['cavern', 'decor', 'drips', 'air', 'animals'],
   deck: ['deck', 'steps', 'look'],
   lava: ['steps', 'air', 'look'],
+  trap: ['trap', 'trapGoes', 'trapLook'],
 };
 
 // The sections any kind can hold, and whether a region's flags use each: one that does always shows, whatever the kind,
@@ -102,6 +109,7 @@ const IN_USE = {
   decor: (own) => own.decor?.on === true || own.decor?.canBreak === true,
   // (Map painting's Heights: a raised part, or a crossing between heights.)
   height: (own) => readHeight(own) !== null || readRamp(own) !== null,
+  trap: (own) => !!own.trap, trapGoes: (own) => !!own.trap, trapLook: (own) => !!own.trap,
 };
 // Sections a kind holds inside another of its own (water's drips sit in its water section).
 const HELD = { water: ['drips'] };
@@ -117,12 +125,14 @@ export function panelSections(kind, own = {}, floor, added = []) {
   const ids = [...base, ...extra].sort((a, b) => (b === 'height') - (a === 'height')), first = ids[0] === 'height' ? 'height' : kind === 'ground' && regionHasAnimals(own) ? 'animals' : ids[0], shown = floor || floorOfKind(kind);
   return ids.map((id) => sectionOf(id, own, shown, id === first));
 }
+// (A trap's other two come with the trap.)
+const NOT_OFFERED = ['height', 'trapGoes', 'trapLook'];
 // The sections a kind can still add (the "More sections" line): each { id, icon, title }.
 export function moreSections(kind, own = {}, added = []) {
   if (kind === 'none') return [];
   const shown = panelSections(kind, own, undefined, added).map((s) => s.id);
   // (Height is never offered: a region is raised or made a crossing on Map painting's Heights tab.)
-  return Object.keys(IN_USE).filter((id) => id !== 'height' && !shown.includes(id) && !HELD[kind]?.includes(id)).map((id) => ({ id, icon: TITLES[id][0], title: TITLES[id][1] }));
+  return Object.keys(IN_USE).filter((id) => !NOT_OFFERED.includes(id) && !shown.includes(id) && !HELD[kind]?.includes(id)).map((id) => ({ id, icon: TITLES[id][0], title: TITLES[id][1] }));
 }
 
 // A roof: Foundry's Suppress Weather behavior on the region, which is what keeps the weather, the sun and the sky's light
@@ -190,6 +200,8 @@ export function summaryOf(id, own = {}, floor) {
       const m = stepMenu(own, floor);
       return m.steps.length ? `${m.steps[m.current] ?? m.steps[0]} (${m.current + 1} of ${m.steps.length})${m.hidden ? ' · hidden' : ''}` : 'None';
     }
+    case 'trap': return trapKind(own?.trap?.kind)?.name ?? 'None';
+    case 'trapGoes': { const t = cleanTrap(own?.trap); return !t ? '' : t.when === 'always' ? 'always on' : `${{ step: 'stepped on', say: 'when I say' }[t.when]} · ${{ stays: 'stays', reset: 'resets', once: 'works once' }[t.after]}`; }
     case 'air': return own?.regionWeather ? weatherLabel(own.regionWeather) : 'As the scene';
     case 'decor': {
       if (own?.decor?.on !== true) return own?.decor?.canBreak === true ? 'Lifted things break' : 'None';

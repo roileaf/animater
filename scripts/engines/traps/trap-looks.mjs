@@ -127,7 +127,7 @@ const LOOKS = {
   own(c) {
     const { PIXI, r, layers, cfg } = c, box = new PIXI.Container(); layers.mid.addChild(box); let s = null;
     // The GM's picture or video, once it is loaded (`art`: a promise of its texture; none: nothing to show).
-    void Promise.resolve(cfg.art ? c.art?.(cfg.art) : null).then((texture) => { if (!texture || c.gone) return; s = sprite(PIXI, texture); s.position.set(r.x + r.w / 2, r.y + r.h / 2); s.alpha = 0; box.addChild(s); }).catch(() => {});
+    void Promise.resolve(cfg.art ? c.art?.(cfg.art) : null).then((texture) => { if (!texture) return; if (texture.trapOwn) { const free = () => texture.destroy(true); if (c.gone) { free(); return; } c.freed = free; } if (c.gone) return; s = sprite(PIXI, texture); s.position.set(r.x + r.w / 2, r.y + r.h / 2); s.alpha = 0; box.addChild(s); }).catch(() => {});
     return { hit: 0.1, touch: 'jolt', set(t, back) { box.visible = t > 0; if (!s?.texture?.baseTexture?.valid) return; const k = Math.min(r.w / s.texture.width, r.h / s.texture.height), e = out3(t / 0.3); s.alpha = clamp(t * 6) * (1 - back); s.scale.set(k * (cfg.enter === 'drops' ? 2 - e : cfg.enter === 'grows' ? e : 1)); s.position.y = r.y + r.h / 2 - (cfg.enter === 'slides' ? (1 - e) * r.h : 0); } };
   },
 };

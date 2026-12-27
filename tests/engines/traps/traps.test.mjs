@@ -84,10 +84,12 @@ test("a hazard sheet's trap plays once where it is told and takes itself away", 
   s.engine.playOnce({ trap: { ...trapDefaults("spikes"), rest: 1 }, box: { x: 0, y: 0, w: 200, h: 200 }, inside: () => true }); s.run(0.5); assert.equal(s.said("react").length, 1);
   s.run(6); assert.equal(s.engine.busy, false); assert.equal(s.looks[0].gone, true);
 });
-test("a trap changed by the GM can be tried here without going off", () => {
-  const s = stand(); s.engine.sync([region("r", { kind: "spikes" })]); s.engine.preview("r"); s.run(0.5); assert.ok(s.last()[0] > 0); s.run(6); assert.equal(s.engine.busy, false);
-});
 test("a trap taken off its region goes at once, and its creatures are let go", () => {
   const s = stand(), t = { id: "a", x: 50, y: 50, w: 100, mesh: mesh() }; s.tokens.push(t);
   s.engine.sync([region("r", { kind: "pit" }, { is: "sprung", n: 1 })]); s.run(1); assert.ok(t.mesh.scale.x < 1); s.engine.sync([]); assert.equal(t.mesh.scale.x, 1); assert.equal(s.looks[0].gone, true);
+});
+test("a big creature is caught by any of the squares it stands on", () => {
+  const s = stand(); s.tokens.push({ id: "big", x: 250, y: 100, w: 200, mesh: mesh(), cells: [{ x: 150, y: 50 }, { x: 250, y: 50 }] });
+  s.engine.sync([region("r", { kind: "spikes" })]); s.engine.sync([region("r", { kind: "spikes" }, { is: "sprung", n: 1, token: "big" })]); s.run(0.5);
+  assert.deepEqual(s.said("react"), [["react", "jolt", "big", true]]);
 });

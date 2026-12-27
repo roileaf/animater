@@ -68,6 +68,19 @@ export function trapToSave(trap) {
   return { kind: clean.kind, ...Object.fromEntries(Object.keys(CHECKS).filter((k) => JSON.stringify(clean[k]) !== JSON.stringify(base[k])).map((k) => [k, clean[k]])) };
 }
 
+/** What to write over a saved trap: as trapToSave, with every setting saved before written too, since Foundry adds to what is saved
+ *  and never takes a setting away by itself. */
+export function trapUpdate(was, trap) {
+  const out = trapToSave(trap), clean = cleanTrap(trap);
+  if (out && was) for (const key of Object.keys(was)) if (!(key in out) && key in clean) out[key] = clean[key];
+  return out;
+}
+
+// How long a look goes on by itself, in seconds; the others stay as they are.
+const LASTS = Object.freeze({ jet: 1.9, gas: 7, arcs: 2.6, haunt: 6 });
+/** Seconds until a trap that has gone off has played itself out. */
+export const trapEnds = (trap) => (LASTS[trap?.kind] ?? 0) / (trap?.speed || 1);
+
 const STATES = ["armed", "sprung", "spent", "off"];
 /** A region's state from its flags: `n` counts the times it has gone off, and each screen plays it when that changes. */
 export function trapStateOf(own) {

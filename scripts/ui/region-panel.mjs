@@ -6,6 +6,8 @@ import { REGION_KINDS, regionKindOf, kindFlags, panelSections, moreSections, dec
 import { stepTabs, titled } from './region-steps-ui.mjs';
 import { SECTIONS, element, button, icon } from './region-panel-sections.mjs';
 import { floated } from './float-panel.mjs';
+import { trapFoot } from './trap-panel.mjs';
+import { cleanTrap, trapStateOf } from '../engines/traps/trap-model.mjs';
 
 const FLOOR_ICONS = Object.freeze({ cavern: 'fa-gem', lava: 'fa-fire', water: 'fa-water', ice: 'fa-icicles', snow: 'fa-snowflake', wood: 'fa-tree', sand: 'fa-umbrella-beach', grass: 'fa-seedling', dirt: 'fa-mountain', mud: 'fa-droplet', stone: 'fa-cubes' });
 
@@ -21,9 +23,10 @@ const FLOOR_ICONS = Object.freeze({ cavern: 'fa-gem', lava: 'fa-fire', water: 'f
  * `lifted(doc)` how many things lifted from the map stand in the region (they break with its decorations).
  * `markRocks(doc)` checks the rocks a river breaks on, on the map (rock-marking.mjs).
  * `shows(doc | null)` hears which region it shows now (null once closed), to outline it on the map.
+ * `trap` { act(doc, action), panel(redraw) }: a trap's buttons, and what its sections need (trap-panel.mjs).
  * Its heading drags it about the screen; it stays where it is put until it closes.
  */
-export function createRegionPanel({ flagsOf, save, edit, roof = { has: hasRoof, set: setRoof }, texture = () => false, season = () => false, fireSpreads = () => false, presets = () => [], weathers = () => [], confirm = async () => true, configure = null, remove = null, hole = null, shows = () => {}, brush = null, repairDecor = null, lifted = null, refreezeIce = null, cliffWalls = null, addCrossing = null, cliffView = null, markRocks = null }) {
+export function createRegionPanel({ flagsOf, save, edit, roof = { has: hasRoof, set: setRoof }, texture = () => false, season = () => false, fireSpreads = () => false, presets = () => [], weathers = () => [], confirm = async () => true, configure = null, remove = null, hole = null, shows = () => {}, trap = null, brush = null, repairDecor = null, lifted = null, refreezeIce = null, cliffWalls = null, addCrossing = null, cliffView = null, markRocks = null }) {
   let shown = null;
   const tell = (doc) => { if (doc === shown) return; shown = doc; try { shows(doc); } catch { /* an outline never breaks the panel */ } };
   let box = null, open_ = null, saving = 0, drag = null;
@@ -84,12 +87,12 @@ export function createRegionPanel({ flagsOf, save, edit, roof = { has: hasRoof, 
       line.setAttribute('aria-expanded', String(on)); line.setAttribute('data-more', key); line.append(icon(on ? 'fa-caret-down' : 'fa-caret-right'), element('span', '', label));
       return on ? [line, ...build()] : [line];
     };
-    const c = { doc, own, floor, kind, at: open_.at ?? null, act, toFloor, roofed: !!roof.has(doc), setRoof: setRoofNow, more, texture, season, fireSpreads, presets, weathers, close, edit, saving: () => saving > 0, brush, repairDecor, lifted, refreezeIce, cliffWalls, addCrossing, cliffView, markRocks };
+    const c = { doc, own, floor, kind, trap: trap?.panel?.(draw), at: open_.at ?? null, act, toFloor, roofed: !!roof.has(doc), setRoof: setRoofNow, more, texture, season, fireSpreads, presets, weathers, close, edit, saving: () => saving > 0, brush, repairDecor, lifted, refreezeIce, cliffWalls, addCrossing, cliffView, markRocks };
 
     const head = element('div', 'an-rp-head'), shut = button('', 'an-rp-close', close);
     shut.setAttribute('aria-label', 'Close'); shut.append(icon('fa-xmark'));
     head.setAttribute('data-tooltip', 'Drag to move'); head.addEventListener('pointerdown', startDrag);
-    head.append(icon('fa-draw-polygon', 'an-rp-gold'), element('b', '', doc.name || `${titled(floor)} region`));
+    head.append(icon('fa-draw-polygon', 'an-rp-gold'), element('b', '', doc.name || (kind === 'trap' ? 'Trap' : `${titled(floor)} region`)));
     // Roi: deleting the region, a click away too (`remove(doc)`, Foundry's own Delete Region? question).
     if (remove) { const bin = button('', 'an-rp-close an-rp-delete', () => { close(); remove(doc); }); bin.setAttribute('aria-label', 'Delete region'); bin.setAttribute('data-tooltip', 'Delete this region'); bin.append(icon('fa-trash')); head.append(bin); }
     // Roi: "a button to make a hole in the region on the right side of the delete button". The panel goes, and the hole
@@ -149,6 +152,9 @@ export function createRegionPanel({ flagsOf, save, edit, roof = { has: hasRoof, 
       }));
       parts.push(foot);
     }
+    // A trap's own buttons, under everything.
+    const trapHere = trap && kind !== 'none' ? cleanTrap(own.trap) : null;
+    if (trapHere) parts.push(...trapFoot({ trap: trapHere, state: trapStateOf(own), act: (action) => run(() => trap.act(doc, action)) }));
     box.replaceChildren(...parts);
     place();
   };
@@ -170,6 +176,8 @@ export function createRegionPanel({ flagsOf, save, edit, roof = { has: hasRoof, 
     },
     close,
     get isOpen() { return !!box; },
+    /** Draw it again from the region as it now is (its trap went off). */
+    redraw: () => draw(),
     // The region shown, if any.
     get doc() { return open_?.doc ?? null; },
   };

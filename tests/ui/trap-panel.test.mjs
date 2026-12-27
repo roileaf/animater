@@ -1,0 +1,71 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { regionKindOf, kindFlags, panelSections, moreSections, summaryOf } from "../../scripts/ui/region-panel-model.mjs";
+import { TRAP_KINDS, cleanTrap, trapDefaults, trapUpdate } from "../../scripts/engines/traps/trap-model.mjs";
+import { trapSections, trapFoot } from "../../scripts/ui/trap-panel.mjs";
+
+const make = (tag) => ({ tagName: tag.toUpperCase(), className: "", textContent: "", children: [], attrs: {}, listeners: {}, style: {}, append(...k) { for (const c of k) if (typeof c === "object") this.children.push(c); }, setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return this.attrs[k] ?? null; }, addEventListener(t, f) { (this.listeners[t] ??= []).push(f); } });
+globalThis.document = { createElement: make };
+const walk = function* (n) { yield n; for (const c of n.children ?? []) yield* walk(c); };
+const all = (nodes) => nodes.flatMap((n) => [...walk(n)]), text = (nodes) => all(nodes).map((n) => n.textContent).join("|");
+const by = (nodes, k, v) => all(nodes).find((n) => n.attrs[k] === v), click = (n) => { for (const f of n.listeners.click ?? []) f({ stopPropagation() {} }); };
+const change = (n, v) => { n.value = v; for (const f of n.listeners.change ?? []) f(); };
+const open = (trap, over = {}) => { const saved = [], mine = []; const parts = trapSections({ trap: trap ? cleanTrap(trap) : null, save: (t) => saved.push(t), mine: [], saveMine: (t) => mine.push(t), dropMine: (i) => mine.push(["drop", i]), pickFile: (type, was, done) => done(`pick.${type}`), recipes: [["r1", "Boom"]], thumb: () => null, ...over }); return { parts, saved, mine }; };
+
+test("a region with only a trap reads as a trap; a lava room with one stays lava", () => {
+  assert.equal(regionKindOf({ trap: { kind: "pit" } }, undefined), "trap"); assert.equal(regionKindOf({ floor: "", trap: { kind: "pit" } }, "water"), "trap");
+  assert.equal(regionKindOf({ floor: "lava", trap: { kind: "pit" } }, "lava"), "lava"); assert.equal(regionKindOf({ trap: { kind: "pit" } }, "water"), "water"); assert.equal(regionKindOf({ indoors: true, trap: { kind: "pit" } }), "indoors");
+  assert.deepEqual(panelSections("trap", { trap: { kind: "pit" } }).map((s) => s.id), ["trap", "trapGoes", "trapLook"]);
+  assert.ok(panelSections("lava", { floor: "lava", trap: { kind: "pit" } }, "lava").some((s) => s.id === "trapGoes"));
+});
+test("None takes the trap off; going from trap to ground keeps it", () => {
+  const own = { floor: "", trap: { kind: "pit" }, trapState: { is: "off", n: 0, token: null } };
+  assert.equal(kindFlags("none", own)["-=trap"], null); assert.equal(kindFlags("none", own)["-=trapState"], null);
+  assert.ok(!("trap" in kindFlags("ground", own))); assert.equal(regionKindOf({ ...own, ...kindFlags("ground", own) }, "grass"), "ground");
+  const made = kindFlags("trap", { floor: "lava", cavern: "webs", indoors: true, overWater: true }); assert.deepEqual(made.trap, { kind: "spikes" }); assert.equal(regionKindOf(made, "grass"), "trap");
+  assert.ok(!("trap" in kindFlags("trap", { floor: "grass", trap: { kind: "pit" } })));
+});
+test("other kinds are offered only the trap itself under More sections", () => {
+  assert.deepEqual(moreSections("lava", { floor: "lava" }).map((s) => s.id).filter((id) => id.startsWith("trap")), ["trap"]);
+  assert.equal(moreSections("lava", { floor: "lava", trap: { kind: "pit" } }).some((s) => s.id.startsWith("trap")), false);
+});
+test("the headings say what it is and when it goes off", () => {
+  assert.equal(summaryOf("trap", { trap: { kind: "jet" } }), "Flame jet"); assert.equal(summaryOf("trapGoes", { trap: { kind: "jet", after: "reset" } }), "stepped on · resets");
+  assert.equal(summaryOf("trapGoes", { trap: { kind: "jet", when: "always" } }), "always on"); assert.equal(summaryOf("trap", {}), "None");
+});
+test("each look shows only the settings it uses", () => {
+  const names = { metal: "Made of", colour: "Colour", energy: "Bursts into", bottom: "At the bottom", from: "Comes from", art: "Picture", enter: "Appears" };
+  for (const k of TRAP_KINDS) { const said = text(open({ kind: k.id }).parts.custom); for (const [use, name] of Object.entries(names)) assert.equal(said.includes(name), k.uses.includes(use), `${k.id}: ${name}`); assert.equal(/How many|Strength/.test(said), k.uses.includes("amount"), k.id); }
+});
+test("always on hides who, waits and afterwards", () => {
+  const step = text(open({ kind: "gas" }).parts.goes), always = text(open({ kind: "gas", when: "always" }).parts.goes);
+  for (const word of ["Anyone", "Waits first", "Afterwards"]) { assert.ok(step.includes(word)); assert.ok(!always.includes(word)); }
+  assert.ok(!step.includes("Resets after")); assert.ok(text(open({ kind: "gas", after: "reset" }).parts.goes).includes("Resets after")); assert.ok(!text(open({ kind: "gas", when: "say" }).parts.goes).includes("Anyone"));
+});
+test("picking a look starts it from that look's own settings, keeping when it goes off", () => {
+  const { parts, saved } = open({ kind: "spikes", metal: "rust", after: "once", by: "pc" }); click(by(parts.trap, "data-trap", "gas"));
+  assert.deepEqual(saved, [{ ...trapDefaults("gas"), after: "once", by: "pc" }]);
+});
+test("saving my trap stores it; picking it puts it on the region; deleting it does not pick it", () => {
+  const a = open({ kind: "pit", metal: "rust" }); click(by(a.parts.custom, "data-do", "save")); assert.equal(a.mine[0].metal, "rust");
+  const b = open({ kind: "spikes" }, { mine: [{ name: "Old pit", trap: { kind: "pit", metal: "rust", speed: 99 } }] }); click(by(b.parts.trap, "data-mine", "0")); assert.deepEqual(b.saved, [cleanTrap({ kind: "pit", metal: "rust", speed: 99 })]);
+  click(by(b.parts.trap, "data-drop", "0")); assert.deepEqual(b.mine, [["drop", 0]]); assert.equal(b.saved.length, 1);
+});
+test("choosing a sound file asks for one, and it is shown", () => {
+  const { parts, saved } = open({ kind: "pit" }); change(by(parts.custom, "aria-label", "Sound"), "file"); assert.equal(saved[0].sound, "file"); assert.equal(saved[0].soundFile, "pick.audio");
+  assert.ok(text(open({ kind: "pit", sound: "file", soundFile: "worlds/x/boom.ogg" }).parts.custom).includes("boom.ogg"));
+});
+test("a hazard sheet's trap has no when, and a trapless region only the picker", () => {
+  assert.deepEqual(open({ kind: "pit" }, { onSheet: true }).parts.goes, []); assert.ok(!text(open({ kind: "darts" }, { onSheet: true }).parts.custom).includes("Drag the ring")); const none = open(null); assert.ok(none.parts.trap.length); assert.deepEqual([none.parts.goes, none.parts.custom], [[], []]);
+});
+test("Reset is off until it has gone off; Disarm reads Arm once disarmed", () => {
+  const foot = (is, trap = { kind: "pit" }) => { const did = [], nodes = trapFoot({ trap: cleanTrap(trap), state: { is }, act: (a) => did.push(a) }); return { did, nodes, get: (d) => by(nodes, "data-do", d) }; };
+  assert.equal(foot("armed").get("reset").disabled, true); assert.equal(foot("sprung").get("reset").disabled, false); assert.equal(foot("sprung").get("setOff").disabled, true); assert.equal(foot("armed").get("setOff").disabled, false);
+  const off = foot("off"); assert.ok(text(off.nodes).includes("Arm") && !text(off.nodes).includes("Disarm")); click(off.get("arm")); assert.deepEqual(off.did, ["arm"]);
+  assert.equal(foot("armed", { kind: "gas", when: "always" }).get("setOff").disabled, true);
+  assert.ok(text(foot("armed").nodes).includes("Players see nothing until it goes off. Someone reading Foundry's own data could still find it."));
+});
+test("a setting put back to its usual value is written, as Foundry only adds to what is saved", () => {
+  assert.deepEqual(trapUpdate({ kind: "pit", metal: "rust", speed: 2 }, cleanTrap({ kind: "pit", speed: 1.5 })), { kind: "pit", metal: "dark", speed: 1.5 });
+  assert.deepEqual(trapUpdate(undefined, cleanTrap({ kind: "pit" })), { kind: "pit" });
+});

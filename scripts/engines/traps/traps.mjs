@@ -7,12 +7,14 @@ const FIELDS = new Set(["jet", "gas", "arcs", "haunt"]);
 export const buildLook = (o) => (FIELDS.has(o.kind) ? buildFieldLook(o) : buildPaintedLook(o));
 // Touches that go on for as long as the trap does: whoever walks in is taken, whoever walks out is let go.
 const HOLDING = new Set(["fall", "burn", "shock", "choke", "chill"]);
+// (A big creature is in a trap with any of the squares it stands on: `cells`, their middles.)
+const stands = (k, inside) => (k.cells ?? [k]).some((p) => inside(p.x, p.y));
 const BACK = 0.7, SEEN_WITHIN = 2, LONG_AGO = 60;
 // A creature down a pit: this small and this dark.
 const DEEP = 0.54, FALL = 0.55, DARK = [0x5c, 0x56, 0x50];
 
 /**
- * layers(kind) gives { low, mid, high, glow }; tokens() the creatures as drawn now, [{ id, x, y, w, mesh }]; react(touch,
+ * layers(kind) gives { low, mid, high, glow }; tokens() the creatures as drawn now, [{ id, x, y, w, mesh, cells }]; react(touch,
  * token, on) and sound(trap, at) and shake(strength, at) and blast(x, y, radius, energy) are the outside's; warn(error, id) hears of a
  * look that failed. sync(list) takes every trap of the scene ({ id, trap, state, areas, box, inside, from }); a region whose
  * state's `n` has gone up goes off here.
@@ -65,7 +67,7 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
     const { trap, box, inside } = e.spec;
     if (e.is === "coming") {
       const who = e.came.tokenId ? tokens().find((t) => t.id === e.came.tokenId) : null;
-      if (who && clock < e.came.by && !inside(who.x, who.y)) return;
+      if (who && clock < e.came.by && !stands(who, inside)) return;
       go(e, clock + trap.wait);
     }
     if (e.is === "going" && clock < e.began) return;
@@ -82,7 +84,7 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
       if (first && look.shake && trap.shake && !e.quiet && !reducedMotion()) shake(look.shake, { x: box.x + box.w / 2, y: box.y + box.h / 2 });
       const holding = HOLDING.has(look.touch), on = trap.when === "always" || t < Math.min(look.lasts, holding ? Infinity : look.settles);
       if (holding || first || (look.again && on && t >= e.next)) {
-        const here = tokens().filter((k) => inside(k.x, k.y)), ids = new Set(here.map((k) => k.id));
+        const here = tokens().filter((k) => stands(k, inside)), ids = new Set(here.map((k) => k.id));
         for (const id of [...e.caught.keys()]) if (!ids.has(id) || (holding && !on)) release(e, id);
         if (!holding) e.caught.clear();
         if (on || first) for (const k of here) take(e, k);
@@ -114,8 +116,6 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
     },
     /** A hazard's own action: its trap where it is told, once, and gone again. */
     playOnce({ trap, box, inside = () => true, areas = [], from = null, tokenId = null }) { const e = entry({ id: `once-${count++}`, trap, box, inside, areas, from, state: { is: "sprung", n: 1 } }); e.single = true; once.add(e); start(e, tokenId); },
-    /** The GM trying a trap on this screen alone. */
-    preview(id) { const e = all.get(id); if (!e || e.broken || e.spec.trap.when === "always" || ["sprung", "spent"].includes(e.state)) return false; const o = entry({ ...e.spec, id: `try-${id}` }); o.single = true; for (const x of [...once]) if (x.id === o.id) { stop(x); once.delete(x); } once.add(o); start(o); return true; },
     tick(seconds) {
       clock += Math.min(0.1, Math.max(0, seconds));
       for (const e of [...all.values(), ...once]) { if (e.is === "idle" || (!active(e) && !e.caught.size)) continue; try { run(e); } catch (error) { fail(e, error); } }

@@ -5,7 +5,7 @@
 // views, the ground looks, the blood, the drafts — and the smoke round's own room walk. All of that is right when a GM
 // has really edited the map, and all of it is waste when the write was a feature talking to itself.
 //
-// Five such voices, and they are quiet:
+// Six such voices, and they are quiet:
 //   - Foundry keeps the game's clock in a setting, so every tick of it arrives as a setting saved.
 //   - A decoration break storing or clearing its own flag on a region (decor-break.mjs decorOnlySave).
 //   - The smoke round putting its own cells back on the scene (smoke-round.mjs smokeOnlySave) and its own concealment
@@ -14,6 +14,7 @@
 //     every few hundred milliseconds while the GM edits a timeline.
 //   - One GM keeping what the scene should remember (keptOnlySave): the blood that stays, the burrow holes and the old
 //     tracks, every 15 to 30 seconds while anything bleeds, digs or walks. Each screen draws those from its own hooks.
+//   - A trap going off, resetting or being disarmed (trapOnlySave): shell/traps.mjs redraws the trap itself.
 //
 // This lived spelled out in main.mjs, where the only thing that could check it was a source-text regex — three of them,
 // in three different suites — and the test that cared most re-implemented the composition instead of using it, so a
@@ -42,6 +43,16 @@ export function keptOnlySave(changes, options) {
   return keys.every((k) => k.startsWith("flags.animater.") && KEPT_OWN.has(k.slice("flags.animater.".length).split(".")[0].replace(/^-=/, "")));
 }
 
+// A region write of only what state its trap is in, marked as the trap's own. Anything riding along is a real edit.
+export function trapOnlySave(changes, options) {
+  if (options?.animater?.trap !== true) return false;
+  const keys = Object.keys(changes ?? {}).filter((k) => k !== "_id" && k !== "_stats");
+  if (keys.length !== 1) return false;
+  if (keys[0] !== "flags") return keys[0] === "flags.animater.trapState" || keys[0].startsWith("flags.animater.trapState.");
+  const scopes = Object.keys(changes.flags ?? {}), own = Object.keys(changes.flags?.animater ?? {});
+  return scopes.length === 1 && own.length === 1 && own[0] === "trapState";
+}
+
 // Foundry's own clock, saved as a setting. `first` is the setting, not a document, so it has no documentName.
 export const isClockSave = (first) => first?.key === "core.time";
 
@@ -50,7 +61,7 @@ export const isClockSave = (first) => first?.key === "core.time";
 // reader below knows its own shapes). True: a feature talking to itself, so the rebuilds may skip it. Pure.
 export function quietSave(first, changes, options) {
   if (isClockSave(first)) return true;
-  if (first?.documentName === "Region") return decorOnlySave(changes, options) || smokeRegionSave(first, changes, options);
+  if (first?.documentName === "Region") return decorOnlySave(changes, options) || trapOnlySave(changes, options) || smokeRegionSave(first, changes, options);
   if (first?.documentName === "Scene") return smokeOnlySave(changes, options) || cutsceneOnlySave(changes, options) || keptOnlySave(changes, options);
   return false;
 }

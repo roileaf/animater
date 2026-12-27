@@ -1,0 +1,93 @@
+// The panel's controls for a trap or hazard: which look, when it goes off, and the look's own settings. A region's panel and a hazard
+// sheet's window both show these (region-panel-sections.mjs, hazard-window.mjs).
+import { BLAST_TYPES } from "../engines/motion/energy-blast.mjs";
+import { TRAP_KINDS, METALS, COLOURS, trapKind, trapDefaults, cleanTrap } from "../engines/traps/trap-model.mjs";
+import { element, button, icon, tip, row, seg, toggle, range } from "./region-panel-sections.mjs";
+import { choice } from "./region-steps-ui.mjs";
+
+const COLOUR_NAMES = { green: "Green", violet: "Violet", blue: "Blue", cyan: "Cyan", red: "Red", gold: "Gold", orange: "Orange", white: "White" };
+// Kept from one look to the next: when it goes off, and what the GM chose to go with it.
+const KEPT = ["when", "by", "wait", "after", "rest", "speed", "volume", "recipe", "shake"];
+const fileName = (path) => decodeURIComponent(String(path ?? "").split("/").pop());
+const PLAIN_PICTURE = /\.(webp|png|jpe?g|gif|avif|svg)(\?|$)/i;
+
+const tile = (name, picture, on, pick, key, value) => {
+  const b = button("", on ? "an-trap-look an-rp-on" : "an-trap-look", pick); b.setAttribute(key, String(value)); b.setAttribute("aria-label", name); b.setAttribute("aria-pressed", String(on));
+  if (picture) { const img = element("img"); img.src = picture; img.alt = ""; b.append(img); } else { const blank = element("span", "an-trap-blank"); blank.append(icon("fa-image")); b.append(blank); }
+  b.append(element("span", "an-trap-name", name)); return b;
+};
+
+/**
+ * The three parts of a trap's controls, each a list of elements: { trap, goes, custom }. `trap` is a whole one (trap-model.mjs cleanTrap)
+ * or null; save(trap) takes a whole one. `mine` [{ name, trap }] the GM's own, saveMine(trap) and dropMine(index); pickFile(type, now,
+ * done) asks for a file; `recipes` [[id, name]]; thumb(trap) a look's picture, or null until it is drawn. `onSheet`: for a hazard's
+ * sheet, which decides itself when it goes off and where from. `remove`: takes the trap off, where the kind of region does not.
+ */
+export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropMine = () => {}, pickFile = () => {}, recipes = [], thumb = () => null, onSheet = false, remove = null }) {
+  const set = (change) => save({ ...trap, ...change }), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const picks = [], own = mine.map((m) => cleanTrap(m.trap)), ownNow = trap ? own.findIndex((m) => same(m, trap)) : -1;
+  for (const group of ["Traps", "Hazards"]) {
+    const grid = element("div", "an-trap-looks");
+    for (const k of TRAP_KINDS.filter((q) => q.group === group)) {
+      const start = trapDefaults(k.id), picture = k.id === "own" ? (trap?.kind === "own" && PLAIN_PICTURE.test(trap.art) ? trap.art : null) : thumb(start);
+      grid.append(tile(k.name, picture, trap?.kind === k.id && ownNow < 0, () => { if (trap?.kind !== k.id || ownNow >= 0) save({ ...start, ...(trap ? Object.fromEntries(KEPT.map((key) => [key, trap[key]])) : {}) }); }, "data-trap", k.id));
+    }
+    picks.push(element("div", "an-rp-group", group), grid);
+  }
+  if (mine.length) {
+    const grid = element("div", "an-trap-looks");
+    mine.forEach((m, i) => {
+      if (!own[i]) return;
+      const box = element("div", "an-trap-mine"), drop = button("", "an-trap-drop", (e) => { e?.stopPropagation?.(); dropMine(i); });
+      drop.setAttribute("data-drop", String(i)); drop.setAttribute("aria-label", `Delete ${m.name}`); drop.append(icon("fa-xmark"));
+      box.append(tile(m.name, own[i].kind === "own" ? (PLAIN_PICTURE.test(own[i].art) ? own[i].art : null) : thumb(own[i]), i === ownNow, () => save(own[i]), "data-mine", i), drop); grid.append(box);
+    });
+    picks.push(element("div", "an-rp-group", "Mine"), grid);
+  }
+  if (!trap) return { trap: picks, goes: [], custom: [] };
+  if (remove) { const b = button("", "an-trap-act", remove); b.setAttribute("data-do", "remove"); b.append(icon("fa-xmark"), element("span", "", "Take the trap off")); picks.push(b); }
+
+  const goes = [];
+  if (!onSheet) {
+    const always = trap.when === "always";
+    goes.push(row("When", seg([["step", "Stepped on"], ["say", "I say"], ["always", "Always"]], trap.when, (when) => set({ when }), "When")));
+    if (trap.when === "step") goes.push(row("By", seg([["any", "Anyone"], ["pc", "Player characters"]], trap.by, (by) => set({ by }), "By"), "Player characters: any creature a player owns. Hidden creatures, and those flying, never set one off."));
+    if (!always) {
+      goes.push(row("Afterwards", seg([["stays", "Stays"], ["reset", "Resets"], ["once", "Once only"]], trap.after, (after) => set({ after }), "Afterwards")));
+      goes.splice(-1, 0, range("Waits first", { min: 0, max: 3 }, trap.wait, (v) => (v ? `${v} s` : "none"), (wait) => set({ wait }), 0.5));
+      if (trap.after === "reset") goes.push(range("Resets after", { min: 1, max: 20 }, trap.rest, (v) => `${v} s`, (rest) => set({ rest }), 1));
+    }
+  }
+
+  const uses = trapKind(trap.kind).uses, custom = [], energy = ["gas", "haunt", "jet", "arcs"].includes(trap.kind);
+  const file = (label, now, type, take) => { const b = button("", "an-trap-act", () => pickFile(type, now, take)); b.append(icon("fa-folder-open"), element("span", "", now ? fileName(now) : label)); return b; };
+  if (uses.includes("art")) custom.push(row("Picture", file("Picture or video…", trap.art, "imagevideo", (art) => set({ art }))));
+  if (uses.includes("enter")) custom.push(row("Appears", seg([["now", "At once"], ["grows", "Grows"], ["drops", "Drops"], ["slides", "Slides"]], trap.enter, (enter) => set({ enter }), "Appears")));
+  if (uses.includes("metal")) custom.push(row("Made of", choice(Object.entries(METALS).map(([id, m]) => [id, m.name]), trap.metal, "Made of", (metal) => set({ metal }))));
+  if (uses.includes("bottom")) custom.push(row("At the bottom", seg([["bare", "Bare"], ["spikes", "Spikes"], ["water", "Water"]], trap.bottom, (bottom) => set({ bottom }), "At the bottom")));
+  if (uses.includes("energy")) custom.push(row("Bursts into", choice(BLAST_TYPES.map((t) => [t.id, t.name]), trap.energy, "Bursts into", (e) => set({ energy: e }))));
+  if (uses.includes("colour")) {
+    const box = element("div", "an-trap-colours"); box.setAttribute("role", "group"); box.setAttribute("aria-label", "Colour");
+    for (const [id, [body]] of Object.entries(COLOURS)) { const b = button("", trap.colour === id ? "an-rp-on" : "", () => set({ colour: id })); b.style.background = body; b.setAttribute("aria-label", COLOUR_NAMES[id]); b.setAttribute("aria-pressed", String(trap.colour === id)); box.append(tip(b, COLOUR_NAMES[id])); }
+    custom.push(row("Colour", box));
+  }
+  if (uses.includes("amount")) { const name = energy ? "Strength" : "How many"; custom.push(row(name, seg(energy ? [[1, "Light"], [2, "Medium"], [3, "Heavy"]] : [[1, "Few"], [2, "Some"], [3, "Many"]], trap.amount, (amount) => set({ amount }), name))); }
+  if (uses.includes("from") && !onSheet) custom.push(row("Comes from", element("span", "", "Drag the ring on the map")));
+  custom.push(range("Speed", { min: 0.5, max: 2 }, trap.speed, (v) => `${Math.round(v * 100)}%`, (speed) => set({ speed }), 0.1));
+  const askSound = () => pickFile("audio", trap.soundFile, (soundFile) => set({ sound: "file", soundFile }));
+  custom.push(row("Sound", choice([["own", "Its own"], ["file", "Choose a file…"], ["none", "None"]], trap.sound, "Sound", (sound) => { if (sound === "file" && !trap.soundFile) askSound(); else set({ sound }); })));
+  if (trap.sound === "file") custom.push(row("Sound file", file("Choose…", trap.soundFile, "audio", (soundFile) => set({ soundFile }))));
+  if (trap.sound !== "none") custom.push(range("Volume", { min: 0, max: 100 }, trap.volume, (v) => `${v}%`, (volume) => set({ volume }), 5));
+  custom.push(row("Also play", choice([["", "No recipe"], ...(trap.recipe && !recipes.some(([id]) => id === trap.recipe) ? [[trap.recipe, "A recipe that is gone"]] : []), ...recipes], trap.recipe, "Also play", (recipe) => set({ recipe }))));
+  custom.push(toggle("Shakes the screen", trap.shake, (shake) => set({ shake })));
+  const keep = button("", "an-trap-act", () => saveMine(trap)); keep.setAttribute("data-do", "save"); keep.append(icon("fa-bookmark"), element("span", "", "Save as my trap")); custom.push(keep);
+  return { trap: picks, goes, custom };
+}
+
+/** Set off, Reset and Disarm, and the one thing the GM should know. */
+export function trapFoot({ trap, state, act }) {
+  const box = element("div", "an-trap-foot"), always = trap.when === "always", off = state.is === "off";
+  const add = (action, glyph, text, on, main = false) => { const b = button("", main ? "an-trap-act an-trap-go" : "an-trap-act", () => { if (on) act(action); }); b.disabled = !on; b.setAttribute("data-do", action); b.append(icon(glyph), element("span", "", text)); box.append(b); };
+  add("setOff", "fa-bolt", "Set off", state.is === "armed" && !always, true); add("reset", "fa-rotate-left", "Reset", (state.is === "sprung" || state.is === "spent") && !always); add(off ? "arm" : "disarm", off ? "fa-lock-open" : "fa-lock", off ? "Arm" : "Disarm", true);
+  return [box, element("p", "an-trap-note", "Players see nothing until it goes off. Someone reading Foundry's own data could still find it.")];
+}
