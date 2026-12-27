@@ -70,8 +70,9 @@ const LOOKS = {
       const cut = new PIXI.Graphics(); cut.beginFill(0x080706, 0.9).drawRoundedRect(-3, -reach + 6, 6, reach * 2 - 12, 3).endFill(); cut.lineStyle(0.8, 0xd8cbb0, 0.35).moveTo(3.4, -reach + 9).lineTo(3.4, reach - 9); low.addChild(cut);
       const shade = sprite(PIXI, steel); shade.tint = 0; low.addChild(shade); const ghosts = Array.from({ length: 5 }, () => { const s = sprite(PIXI, steel); box.addChild(s); return s; }), arm = new PIXI.Graphics(), s = sprite(PIXI, steel); box.addChild(arm, s); list.push({ cut, shade, ghosts, arm, s, phase: i % 2 ? Math.PI : 0 });
     }
-    return { settles: 14, hit: 0.24, touch: 'jolt', again: 0.62, set(t, back) {
-      const swing = (at, p) => { const drop = out3(at / 0.25), die = cfg.when === 'always' ? 1 : Math.exp(-Math.max(0, at - 1.6) * 0.55); return Math.cos(at * 5 + p) * drop * die; };
+    const stays = cfg.when === 'always' || cfg.after === 'stays';
+    return { settles: stays ? Infinity : 14, hit: 0.24, touch: 'jolt', again: 0.62, set(t, back) {
+      const swing = (at, p) => { const drop = out3(at / 0.25), die = stays ? 1 : Math.exp(-Math.max(0, at - 1.6) * 0.55); return Math.cos(at * 5 + p) * drop * die; };
       for (const b of list) { const on = t > 0 && back < 1; b.cut.visible = on || c.ghost; b.shade.visible = b.s.visible = b.arm.visible = on; b.ghosts.forEach((g) => { g.visible = on; }); if (!on) continue; const v = swing(t, b.phase), y = v * reach, high = v * v, k = (0.8 + 0.42 * high) * (1 - back * 0.4);
         b.s.position.set(0, y); b.s.scale.set(k); b.s.alpha = 1 - back; b.shade.position.set(8 + 26 * high, y + 10 + 24 * high); b.shade.scale.set(k * 0.94); b.shade.alpha = (0.5 - 0.22 * high) * (1 - back);
         b.ghosts.forEach((g, i) => { const w = swing(Math.max(0, t - (i + 1) * 0.016), b.phase); g.position.set(0, w * reach); g.scale.set((0.8 + 0.42 * w * w)); g.alpha = 0.2 * (1 - i / 5) * (1 - back) * clamp(Math.abs(w - v) * 9); });

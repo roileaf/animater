@@ -5,7 +5,7 @@ import { buildFieldLook } from "./trap-fields.mjs";
 
 const FIELDS = new Set(["jet", "gas", "arcs", "haunt", "flood", "quicksand", "shriek"]);
 // Looks that never rest while they are on: nothing is worked out for one out of view.
-const RESTLESS = new Set([...FIELDS, "swarm", "time"]);
+const RESTLESS = new Set([...FIELDS, "swarm", "time", "blade"]);
 export const buildLook = (o) => (FIELDS.has(o.kind) ? buildFieldLook(o) : buildPaintedLook(o));
 // Touches that go on for as long as the trap does: whoever walks in is taken, whoever walks out is let go.
 const HOLDING = new Set(["fall", "burn", "shock", "choke", "chill"]);
@@ -59,7 +59,7 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
   const make = (e) => {
     if (e.look) return e.look;
     const { trap, box, inside, areas, from } = e.spec;
-    return (e.look = build({ PIXI, kind: trap.kind, trap, box, inside, areas, from: trap.from ?? from ?? null, layers: layers(trap.kind), grid: grid(), seed: e.seed, ready, art, ...more, blast: (...a) => { if (!e.quiet) blast(...a); } }));
+    return (e.look = build({ PIXI, kind: trap.kind, trap, box, inside, areas, from: trap.from ?? from ?? null, layers: layers(trap.kind), grid: grid(), seed: e.seed, single: e.single === true, ready, art, ...more, blast: (...a) => { if (!e.quiet) blast(...a); } }));
   };
   // Off it goes: at once, or as soon as whoever set it off is seen to stand there (Foundry saves a step before it is walked).
   const start = (e, tokenId = null) => { if (e.look) stop(e); e.is = "coming"; e.quiet = false; e.came = { tokenId, by: clock + SEEN_WITHIN }; };

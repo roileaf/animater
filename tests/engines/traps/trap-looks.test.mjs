@@ -54,3 +54,7 @@ test("a big region never asks for hundreds of pieces a frame", () => {
   assert.ok(leaves(layers.mid).length < 200); look.destroy();
   for (const form of ["things", "insects"]) { const s = build("swarm", { box: { x: 0, y: 0, w: 4000, h: 4000 } }, { amount: 3, form }); assert.ok(leaves(s.layers.high).length <= 420); s.look.destroy(); }
 });
+test("a blade that stays keeps swinging; one that resets comes to rest", () => {
+  const widest = (after) => { const { look, layers } = build("blade", {}, { after }), blade = layers.high.children[0].children[0].children.at(-1); let far = 0; for (let t = 40; t < 42; t += 0.05) { look.set(t, 0, t); far = Math.max(far, Math.abs(blade.position.y)); } return far; };
+  assert.ok(widest("stays") > 100); assert.ok(widest("reset") < 1);
+});

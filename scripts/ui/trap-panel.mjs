@@ -53,7 +53,7 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
     goes.push(row("When", seg([["step", "Stepped on"], ["say", "I say"], ["always", "Always"]], trap.when, (when) => set({ when }), "When")));
     if (trap.when === "step") goes.push(row("By", seg([["any", "Anyone"], ["pc", "Player characters"]], trap.by, (by) => set({ by }), "By"), "Player characters: any creature a player owns. Hidden creatures, and those flying, never set one off."));
     if (!always) {
-      goes.push(row("Afterwards", seg([["stays", "Stays"], ["reset", "Resets"], ["once", "Once only"]], trap.after, (after) => set({ after }), "Afterwards")));
+      goes.push(row("Afterwards", seg([["stays", "Stays"], ["reset", "Resets"], ["once", "Once only"]], trap.after, (after) => set({ after }), "Afterwards"), "Stays: it keeps going (flames burn, the blade swings) until you reset it."));
       goes.splice(-1, 0, range("Waits first", { min: 0, max: 3 }, trap.wait, (v) => (v ? `${v} s` : "none"), (wait) => set({ wait }), 0.5));
       if (trap.after === "reset") goes.push(range("Resets after", { min: 1, max: 20 }, trap.rest, (v) => `${v} s`, (rest) => set({ rest }), 1));
     }

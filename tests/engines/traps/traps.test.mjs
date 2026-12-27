@@ -108,3 +108,8 @@ test("a creature sinks only as far, and as slowly, as the look says", () => {
     s.engine.sync([region("r", { kind: "quicksand" })]); s.engine.sync([region("r", { kind: "quicksand" }, { is: "sprung", n: 1 })]); s.run(0.8); const soon = t.mesh.scale.x; s.run(3); return [soon, t.mesh.scale.x]; };
   const [soon, end] = sunk({ deep: 0.8, takes: 2 }), [pitSoon, pitEnd] = sunk({}); assert.ok(Math.abs(end - 0.8) < 1e-6); assert.ok(soon > 0.9); assert.ok(pitEnd < 0.8 && pitSoon < soon);
 });
+test("a look is told when it is a hazard's one action, not a trap of the map", () => {
+  const told = [], s = stand({ build: (o) => { told.push(o.single); return { hit: 0.1, lasts: 1, settles: 1, set() {}, destroy() {} }; } });
+  s.engine.sync([region("r", {})]); s.engine.sync([region("r", {}, { is: "sprung", n: 1 })]); s.run(0.2);
+  s.engine.playOnce({ trap: trapDefaults("jet"), box: { x: 0, y: 0, w: 200, h: 200 } }); s.run(0.2); assert.deepEqual(told, [false, true]);
+});

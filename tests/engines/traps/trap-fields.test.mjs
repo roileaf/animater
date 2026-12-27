@@ -35,6 +35,9 @@ test("a flood runs away from where it comes from, under the creatures, and drain
   const { look, mesh, layers } = build("flood", { from: { x: -300, y: 100 } }); assert.deepEqual(mesh.shader.uniforms.uDir, [1, 0]); look.set(1, 0, 1); assert.ok(visible({ low: layers.low }) > 0); assert.equal(visible({ mid: layers.mid, high: layers.high, glow: layers.glow }), 0);
   const amount = (after) => { const { look: l, mesh: m } = build("flood", {}, { after }); l.set(12, 0, 12); return m.shader.uniforms.uAmt; }; assert.equal(amount("reset"), 0); assert.equal(amount("stays"), 1);
 });
-test("a shriek is over in a moment, and goes on where it is always on", () => {
-  const shown = (when) => { const { look, mesh } = build("shriek", {}, { when }); look.set(6, 0, 6); return mesh.visible; }; assert.equal(shown("step"), false); assert.equal(shown("always"), true);
+for (const kind of ["jet", "shriek"]) test(`${kind}: over in a moment, but goes on where it stays or is always on`, () => {
+  const shown = (trap, over = {}) => { const { look, mesh } = build(kind, over, trap); look.set(60, 0, 60); return [mesh.visible, look.lasts === Infinity]; };
+  for (const after of ["reset", "once"]) assert.deepEqual(shown({ after }), [false, false]);
+  assert.deepEqual(shown({ after: "stays" }), [true, true]); assert.equal(shown({ after: "reset", when: "always" })[0], true);
+  assert.deepEqual(shown({ after: "stays" }, { single: true }), [false, false], "a hazard's one action is over by itself");
 });
