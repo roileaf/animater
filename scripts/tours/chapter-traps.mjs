@@ -25,6 +25,8 @@ const FIELD = Object.freeze({ x: 1000, y: 700, width: 600, height: 300 });
 const FIELD_MID = Object.freeze({ x: FIELD.x + FIELD.width / 2, y: FIELD.y + FIELD.height / 2 });
 // A practice wall between the trap and Brute, for the step that slides one open; it goes with the step.
 const BEHIND = Object.freeze([1500, 700, 1500, 1000]);
+// Blades between the plate and Brute, for the step where one trap sets off another; they go with the step.
+const BLADES = Object.freeze({ type: "rectangle", x: 1500, y: 700, width: 200, height: 300 });
 const DO = (action) => `${PANEL} [data-do="${action}"]`;
 const LOOK = (kind) => `${PANEL} [data-trap="${kind}"]`;
 
@@ -114,6 +116,22 @@ const SETUP = [
           await hand.pause(2400);
         });
       } finally { if ([...(ctx.scene?.walls ?? [])].some((w) => w.id === wall.id)) await safe("taking the practice wall away", () => ctx.scene.deleteEmbeddedDocuments("Wall", [wall.id])); }
+    } },
+  { kind: "setup", say: "<b>Sets off others</b> links traps: step on this plate and the blades beyond it swing. Give each its own wait, and a row of them goes off one after another.",
+    show: async (hand, ctx) => {
+      if (!(await staged(ctx, trapDefaults("plate")))) return;
+      const [blades = null] = (await safe("the practice blades", () => piece(ctx, "Region", "trap-blades", [{ name: "Practice blades", shapes: [{ ...BLADES }], flags: { [ID]: { ...kindFlags("trap"), trap: { ...trapDefaults("blade"), when: "say" } } } }]))) ?? [];
+      if (!blades) return;
+      try {
+        const doc = await floor(ctx, { ...trapDefaults("plate"), sets: [blades.id] });
+        await onPanel(hand, ctx, doc, async () => {
+          if (!(await openSection(hand, "trapSets"))) return;
+          await point(hand, DO("pickTrap"));
+          await hand.pause(1200);
+          await clickIf(hand, DO("setOff"));
+          await hand.pause(4200);
+        });
+      } finally { if ([...(ctx.scene?.regions ?? [])].some((r) => r.id === blades.id)) await safe("taking the practice blades away", () => ctx.scene.deleteEmbeddedDocuments("Region", [blades.id])); }
     } },
   { kind: "setup", say: "<b>Customize</b> changes what it is made of, its colour, speed and sound, or shows a picture of your own. Save as my trap keeps the result for other regions.",
     show: async (hand, ctx) => {

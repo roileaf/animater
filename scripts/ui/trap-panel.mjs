@@ -1,14 +1,17 @@
 // The panel's controls for a trap or hazard: which look, when it goes off, and the look's own settings. A region's panel and a hazard
 // sheet's window both show these (region-panel-sections.mjs, hazard-window.mjs).
 import { BLAST_TYPES } from "../engines/motion/energy-blast.mjs";
-import { TRAP_KINDS, FORMS, METALS, COLOURS, LIQUIDS, trapKind, makesWalls, metalFree, liquidRuns, trapDefaults, cleanTrap } from "../engines/traps/trap-model.mjs";
+import { TRAP_KINDS, FORMS, METALS, COLOURS, LIQUIDS, MOST_SETS, trapKind, makesWalls, metalFree, liquidRuns, trapDefaults, cleanTrap } from "../engines/traps/trap-model.mjs";
+import { keepsSounding } from "../engines/traps/trap-loops.mjs";
 import { HOLES, MOST, doesName, doesOf, holeSize } from "../engines/traps/trap-switch.mjs";
 import { element, button, icon, tip, row, seg, toggle, range } from "./region-panel-sections.mjs";
 import { choice } from "./region-steps-ui.mjs";
 
 const COLOUR_NAMES = { green: "Green", violet: "Violet", blue: "Blue", cyan: "Cyan", red: "Red", gold: "Gold", orange: "Orange", white: "White" };
 // Kept from one look to the next: when it goes off, and what the GM chose to go with it.
-const KEPT = ["when", "by", "wait", "after", "empty", "pause", "rest", "speed", "volume", "recipe", "shake", "changes"];
+const KEPT = ["when", "by", "wait", "after", "empty", "pause", "rest", "speed", "volume", "recipe", "shake", "changes", "sets", "heard", "heardFor"];
+/** What marks one of the other traps, in the panel and on the map. */
+export const letterOf = (i) => String.fromCharCode(65 + i);
 const fileName = (path) => decodeURIComponent(String(path ?? "").split("/").pop());
 const PLAIN_PICTURE = /\.(webp|png|jpe?g|gif|avif|svg)(\?|$)/i;
 
@@ -19,14 +22,14 @@ const tile = (name, picture, on, pick, key, value) => {
 };
 
 /**
- * The parts of a trap's controls, each a list of elements: { trap, goes, wall, custom }. `trap` is a whole one (trap-model.mjs cleanTrap)
+ * The parts of a trap's controls, each a list of elements: { trap, goes, wall, sets, custom }. `trap` is a whole one (trap-model.mjs cleanTrap)
  * or null; save(trap) takes a whole one. `mine` [{ name, trap }] the GM's own, saveMine(trap) and dropMine(index); pickFile(type, now,
  * done) asks for a file; `recipes` [[id, name]]; thumb(trap) a look's picture, or null until it is drawn. `onSheet`: for a hazard's
  * sheet, which decides itself when it goes off and where from. `remove`: takes the trap off, where the kind of region does not.
  */
-export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropMine = () => {}, pickFile = () => {}, recipes = [], thumb = () => null, onSheet = false, remove = null, walls = null }) {
+export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropMine = () => {}, pickFile = () => {}, recipes = [], thumb = () => null, onSheet = false, remove = null, walls = null, traps = null }) {
   const set = (change) => save({ ...trap, ...change }), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const picks = [], own = mine.map((m) => cleanTrap(m.trap)), changes = trap?.changes ?? [], ownNow = trap ? own.findIndex((m) => same({ ...m, changes }, trap)) : -1;
+  const picks = [], own = mine.map((m) => cleanTrap(m.trap)), here = { changes: trap?.changes ?? [], sets: trap?.sets ?? [] }, ownNow = trap ? own.findIndex((m) => same({ ...m, ...here }, trap)) : -1;
   for (const group of ["Traps", "Hazards"]) {
     const grid = element("div", "an-trap-looks");
     for (const k of TRAP_KINDS.filter((q) => q.group === group && !(onSheet && makesWalls(q.id)))) {
@@ -41,11 +44,11 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
       if (!own[i]) return;
       const box = element("div", "an-trap-mine"), drop = button("", "an-trap-drop", (e) => { e?.stopPropagation?.(); dropMine(i); });
       drop.setAttribute("data-drop", String(i)); drop.setAttribute("aria-label", `Delete ${m.name}`); drop.append(icon("fa-xmark"));
-      box.append(tile(m.name, own[i].kind === "own" ? (PLAIN_PICTURE.test(own[i].art) ? own[i].art : null) : thumb(own[i]), i === ownNow, () => save({ ...own[i], changes }), "data-mine", i), drop); grid.append(box);
+      box.append(tile(m.name, own[i].kind === "own" ? (PLAIN_PICTURE.test(own[i].art) ? own[i].art : null) : thumb(own[i]), i === ownNow, () => save({ ...own[i], ...here }), "data-mine", i), drop); grid.append(box);
     });
     picks.push(element("div", "an-rp-group", "Mine"), grid);
   }
-  if (!trap) return { trap: picks, goes: [], wall: [], custom: [] };
+  if (!trap) return { trap: picks, goes: [], wall: [], sets: [], custom: [] };
   if (remove) { const b = button("", "an-trap-act", remove); b.setAttribute("data-do", "remove"); b.append(icon("fa-xmark"), element("span", "", "Take the trap off")); picks.push(b); }
 
   const goes = [];
@@ -85,15 +88,20 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
   if (uses.includes("leaves")) custom.push(row("Then they", seg([[true, "Slither off"], [false, "Stay"]], trap.leaves, (leaves) => set({ leaves }), "Then they")));
   if (uses.includes("ends")) custom.push(row("Falls along", element("span", "", "Drag its two ends on the map"), "Hold Shift to put an end off the grid."));
   if (uses.includes("from") && !onSheet) custom.push(row("Comes from", element("span", "", "Drag the ring on the map")), range("Circle size", { min: 0.4, max: 6 }, trap.mouth, (v) => `${v} squares`, (mouth) => set({ mouth: Math.round(mouth * 10) / 10 }), 0.2));
+  if (uses.includes("turn")) custom.push(range("Turned", { min: 0, max: 345 }, trap.turn % 360, (v) => `${v}°`, (turn) => set({ turn }), 15, "It turns with its region already. This turns it further."));
   custom.push(range("Speed", { min: 0.5, max: 2 }, trap.speed, (v) => `${Math.round(v * 100)}%`, (speed) => set({ speed }), 0.1));
   const askSound = () => pickFile("audio", trap.soundFile, (soundFile) => set({ sound: "file", soundFile }));
   custom.push(row("Sound", choice([["own", "Its own"], ["file", "Choose a file…"], ["none", "None"]], trap.sound, "Sound", (sound) => { if (sound === "file" && !trap.soundFile) askSound(); else set({ sound }); })));
   if (trap.sound === "file") custom.push(row("Sound file", file("Choose…", trap.soundFile, "audio", (soundFile) => set({ soundFile }))));
   if (trap.sound !== "none") custom.push(range("Volume", { min: 0, max: 100 }, trap.volume, (v) => `${v}%`, (volume) => set({ volume }), 5));
+  if (!onSheet && trap.sound !== "none" && keepsSounding(trap)) {
+    custom.push(row("Heard", seg([["always", "All the time"], ["once", "Once"], ["for", "A while"]], trap.heard, (heard) => set({ heard }), "Heard"), "Only its sound stops. The trap keeps going."));
+    if (trap.heard === "for") custom.push(range("Falls silent after", { min: 1, max: 60 }, trap.heardFor, (v) => `${v} s`, (heardFor) => set({ heardFor }), 1));
+  }
   custom.push(row("Also play", choice([["", "No recipe"], ...(trap.recipe && !recipes.some(([id]) => id === trap.recipe) ? [[trap.recipe, "A recipe that is gone"]] : []), ...recipes], trap.recipe, "Also play", (recipe) => set({ recipe }))));
   custom.push(toggle("Shakes the screen", trap.shake, (shake) => set({ shake })));
   const keep = button("", "an-trap-act", () => saveMine(trap)); keep.setAttribute("data-do", "save"); keep.append(icon("fa-bookmark"), element("span", "", "Save as my trap")); custom.push(keep);
-  return { trap: picks, goes, wall: walls && !onSheet ? wallPart(trap, set, walls) : [], custom };
+  return { trap: picks, goes, wall: walls && !onSheet ? wallPart(trap, set, walls) : [], sets: traps && !onSheet ? setsPart(trap, set, traps) : [], custom };
 }
 
 /** The walls and doors it changes. `walls`: { find(id) { kind, broken, holed: breaks in a hole } or null when it is gone, picking, pick(), light(id or null),
@@ -115,6 +123,20 @@ function wallPart(trap, set, walls) {
     out.push(element("p", "an-trap-note", `${list.some((c) => c.does === "break" && holeSize(c) !== "whole" && walls.find(c.wall)?.holed) ? "A hole opens where you clicked. " : ""}What breaks stays broken after a reset, until you repair it.`));
     if (!walls.breaks) { const on = button("", "an-trap-act", () => walls.turnOn()); on.setAttribute("data-do", "breakable"); on.append(icon("fa-hammer"), element("span", "", "Turn on Breakable props")); out.push(element("p", "an-trap-note", "Nothing breaks in this scene yet: Breakable props is off."), on); }
   }
+  return out;
+}
+
+/** The other traps it sets off. `traps`: { find(id) { name, look, always } or null when it is gone, picking, pick(), light(id or null) }. */
+function setsPart(trap, set, traps) {
+  if (trap.when === "always") return [element("p", "an-trap-note", "A trap that is always on never goes off, so it sets off no others.")];
+  const out = trap.sets.map((id, i) => {
+    const other = traps.find(id), name = other ? other.name : "Deleted trap", card = element("div", "an-trap-wall an-trap-other"), top = element("div", "an-trap-wall-top"), leave = button("", "an-trap-leave", () => { traps.light(null); set({ sets: trap.sets.filter((q) => q !== id) }); });
+    card.setAttribute("data-sets", id); card.addEventListener("pointerenter", () => traps.light(id)); card.addEventListener("pointerleave", () => traps.light(null));
+    leave.setAttribute("data-do", "unset"); leave.setAttribute("aria-label", `Leave ${name} alone`); leave.append(icon("fa-xmark"));
+    top.append(element("span", "an-trap-n", letterOf(i)), element("b", "", name), ...(other ? [element("small", "", other.always ? "always on" : other.look)] : []), tip(leave, "Leave it alone")); card.append(top); return card;
+  });
+  if (out.length < MOST_SETS) { const pick = button("", traps.picking ? "an-trap-act an-rp-on" : "an-trap-act", () => traps.pick()); pick.setAttribute("data-do", "pickTrap"); pick.append(icon("fa-crosshairs"), element("span", "", traps.picking ? "Click it on the map…" : out.length ? "Pick another" : "Pick a trap")); out.push(pick); }
+  if (trap.sets.length) out.push(element("p", "an-trap-note", "They go off right after it. For a chain, give each its own Waits first. Resetting this one leaves them as they are."));
   return out;
 }
 

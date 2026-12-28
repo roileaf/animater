@@ -4184,7 +4184,8 @@ body.an-scrubbing, body.an-scrubbing * { cursor: ew-resize !important; user-sele
 .an-trap-wall { margin: 6px 0; padding: 7px 8px 8px; background: rgba(255, 255, 255, 0.025); border: 1px solid var(--rp-line); border-radius: 7px; }
 .an-trap-wall:hover { border-color: var(--rp-gold); }
 .an-trap-wall-top { display: flex; align-items: center; gap: 7px; padding-bottom: 6px; }
-.an-trap-wall-top b { flex: 1; font-weight: 600; }
+.an-trap-other .an-trap-wall-top { padding-bottom: 0; }
+.an-trap-wall-top b { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
 .an-trap-wall-top small { color: var(--rp-dim); }
 .an-trap-n { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: #17181c; background: var(--rp-gold); font-size: 11px; font-weight: 700; }
 .an-region-panel .an-rp-body > .an-trap-note { padding: 5px 0 3px; }

@@ -64,6 +64,8 @@ const FRESH = Object.freeze({
   metal: "steel", colour: "blue", energy: "fire", bottom: "spikes", amount: 2, speed: 1, when: "step", by: "any", wait: 0, after: "stays", empty: true, pause: false,
   rest: 3, from: null, sound: "own", soundFile: "", volume: 70, shake: true, recipe: "", art: "", enter: "grows", form: "", mouth: 0.4, ends: null, liquid: "#8e1414", thick: true, leaves: true,
   turn: 0, // degrees a look with a direction of its own is turned, on top of its region's tilt
+  heard: "always", heardFor: 5, // how long the sound of one that keeps going does (trap-loops.mjs), and the seconds of "for"
+  sets: Object.freeze([]), // the regions whose traps it sets off (shell/traps.mjs)
   changes: Object.freeze([]), // the walls and doors it changes (trap-switch.mjs)
 });
 const STARTS = Object.freeze({
@@ -78,6 +80,8 @@ const oneOf = (...list) => (v, d) => (list.includes(v) ? v : d);
 const between = (a, b) => (v, d) => (typeof v === "number" && Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d);
 const point = (p) => (Number.isFinite(p?.x) && Number.isFinite(p?.y) ? { x: p.x, y: p.y } : null);
 const text = (v, d) => (typeof v === "string" ? v.slice(0, 500) : d);
+/** The most other traps one sets off. */
+export const MOST_SETS = 8;
 const CHECKS = {
   metal: oneOf(...Object.keys(METALS)), colour: oneOf(...Object.keys(COLOURS)), energy: oneOf(...BLAST_TYPES.map((t) => t.id)),
   bottom: oneOf("bare", "spikes", "water", "snakes"), amount: oneOf(1, 2, 3), speed: between(0.5, 2), when: oneOf("step", "say", "always"),
@@ -85,6 +89,7 @@ const CHECKS = {
   from: point, ends: (v) => (Array.isArray(v) && v.length === 2 && v.every(point) ? v.map(point) : null),
   sound: oneOf("own", "file", "none"), soundFile: text, volume: between(0, 100), shake: oneOf(true, false), recipe: text, art: text,
   enter: oneOf("now", "grows", "drops", "slides"), mouth: between(0.4, 6), turn: between(0, 360),
+  heard: oneOf("always", "once", "for"), heardFor: between(1, 60), sets: (v) => [...new Set((Array.isArray(v) ? v : []).filter((q) => typeof q === "string" && q))].slice(0, MOST_SETS),
   liquid: (v, d) => (/^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : d), thick: oneOf(true, false), leaves: oneOf(true, false), changes: cleanChanges,
 };
 /** A saved trap made whole: every setting there and within bounds. Null where there is none, or its look is unknown. */

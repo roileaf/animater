@@ -168,3 +168,8 @@ test("a region that goes off as a cage makes real walls through main.mjs, on the
   for (const fn of hooks.get("updateRegion")) { try { fn(doc, { shapes: [] }, {}, "gm1"); } catch { /* another listener's business */ } } await new Promise((r) => setImmediate(r));
   const made = scene.writes.find((w) => w.type === "Wall")?.creates; assert.ok(made, "walls are made"); assert.equal(made.length, 4); assert.ok(made.every((w) => w.move === 20 && w.sight === 0 && w.light === 0 && w.sound === 0 && w.levels[0] === "level0" && w.flags.animater.trapOf === "r"));
 });
+test("the panel is told of the traps one sets off, by name, and the acting screen waits for whoever stepped there", async () => {
+  const main = (await import("node:fs")).readFileSync(new URL("../../scripts/main.mjs", import.meta.url), "utf8");
+  assert.match(main, /import \{[^}]*\bcleanTrap\b[^}]*\btrapKind\b[^}]*\} from "\.\/engines\/traps\/trap-model\.mjs"/);
+  assert.match(main, /traps: \{ find: [^\n]*trapShell\.pickTrap\(regionPanel\.doc\)[^\n]*trapShell\.light\(regionId\)/); assert.match(main, /arrived: \(region, tokenId\) => trapWalls\.arrived\(region, tokenId\), picked:/); assert.match(main, /changes: \[\], sets: \[\] \}/);
+});

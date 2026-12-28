@@ -235,3 +235,45 @@ test("a wall already broken is numbered at its hole, and no new one is marked", 
   const s = picker({ wallsHere: () => [wall] }); s.region.flags.animater.trap = { kind: "spikes", changes: [{ wall: "a", does: "break", at: { x: 500, y: 150 } }] }; s.shell.showing(s.region);
   const [m] = s.drawn.at(-1)[0].changes; assert.deepEqual([m.at, m.gap], [{ x: 500, y: 150 }, null]);
 });
+
+// ---- Traps that set off others
+const chain = (traps, over = {}) => {
+  const s = stand({ regions: (r) => Object.entries(traps).map(([id, trap], i) => r(id, typeof trap.kind === "string" ? { trap } : trap, box(i * 300, 0, 200, 200))), ...over }), settle = () => new Promise((r) => setImmediate(r));
+  const is = () => Object.fromEntries(s.scene.regions.map((r) => [r.id, r.flags.animater.trapState?.is ?? "armed"]));
+  // Runs the timers in order until `ms`, as a clock would.
+  let at = 0, seen = 0; const due = [], take = () => { while (seen < s.timers.length) { const t = s.timers[seen++]; due.push({ t, at: at + t.ms }); } };
+  const until = async (ms) => { for (;;) { await settle(); take(); due.sort((a, b) => a.at - b.at); const i = due.findIndex((d) => d.at <= ms && !d.t.off); if (i < 0) break; const [d] = due.splice(i, 1); at = d.at; d.t.fn(); } at = ms; };
+  return { ...s, is, until, off: (id) => s.shell.act(s.scene.regions.find((r) => r.id === id), "setOff") };
+};
+test("a plate stepped on sets off the traps picked for it, and no others", async () => {
+  const s = chain({ plate: { kind: "plate", sets: ["blade", "gone"] }, blade: { kind: "blade", when: "say" }, pit: { kind: "pit" } }); s.walk(s.token(), [-100, 0], [0, 0]); assert.deepEqual(s.is(), { plate: "sprung", blade: "armed", pit: "armed" });
+  await s.until(3000); assert.deepEqual(s.is(), { plate: "sprung", blade: "sprung", pit: "armed" }); assert.equal(s.scene.regions[1].flags.animater.trapState.token, null, "nobody stepped on the blade");
+});
+test("each waits first, so a row of them goes off one after another", async () => {
+  const s = chain({ a: { kind: "plate", sets: ["b"], wait: 1 }, b: { kind: "spikes", sets: ["c"], wait: 2 }, c: { kind: "spikes" } }); s.off("a"); await s.until(900); assert.equal(s.is().b, "armed"); await s.until(1500); assert.deepEqual([s.is().b, s.is().c], ["sprung", "armed"]); await s.until(3000); assert.equal(s.is().c, "armed"); await s.until(4000); assert.equal(s.is().c, "sprung");
+});
+test("traps that set off each other go off once each, even those that reset by themselves", async () => {
+  const s = chain({ a: { kind: "spikes", sets: ["b"], after: "reset", rest: 1 }, b: { kind: "spikes", sets: ["a", "b"], wait: 3, after: "reset", rest: 1 } }); s.off("a"); await s.until(60000);
+  assert.deepEqual(s.scene.regions.map((r) => r.flags.animater.trapState.n), [1, 1]);
+});
+test("one disarmed, spent or always on is not set off by another", async () => {
+  const s = chain({ a: { kind: "plate", sets: ["b", "c", "d"] }, b: { trap: { kind: "spikes" }, trapState: { is: "off", n: 2 } }, c: { trap: { kind: "spikes", after: "once" }, trapState: { is: "spent", n: 1 } }, d: { kind: "gas", when: "always" } }); const was = s.writes.length; s.off("a"); await s.until(3000); assert.equal(s.writes.length, was + 1);
+});
+test("reset while it still waits, it sets nothing off; reset later, the others stay as they are", async () => {
+  const s = chain({ a: { kind: "plate", sets: ["b"], wait: 2 }, b: { kind: "blade" } }); s.off("a"); await s.until(1000); s.shell.act(s.scene.regions[0], "reset"); await s.until(5000); assert.equal(s.is().b, "armed");
+  s.off("a"); await s.until(9000); s.shell.act(s.scene.regions[0], "reset"); await s.until(12000); assert.deepEqual(s.is(), { a: "armed", b: "sprung" });
+});
+test("the others wait for the creature to be seen on the plate, two seconds at most", async () => {
+  let there = false; const s = chain({ a: { kind: "plate", sets: ["b"] }, b: { kind: "blade" } }, { more: { arrived: () => there } }); s.walk(s.token(), [-100, 0], [0, 0]); await s.until(1500); assert.equal(s.is().b, "armed"); there = true; await s.until(2100); assert.equal(s.is().b, "sprung");
+  const never = chain({ a: { kind: "plate", sets: ["b"] }, b: { kind: "blade" } }, { more: { arrived: () => false } }); never.walk(never.token(), [-100, 0], [0, 0]); await never.until(2700); assert.equal(never.is().b, "sprung");
+});
+const trapPicker = (sets) => { const s = picker(); s.scene.regions.push({ ...s.region, id: "b", uuid: "s.b", name: "Blades", area: box(600, 0, 200, 200), flags: { animater: { trap: { kind: "blade" } } } }, { ...s.region, id: "g", uuid: "s.g", area: box(900, 0, 100, 100), flags: { animater: { floor: "grass" } } }); if (sets) s.region.flags.animater.trap = { kind: "spikes", sets }; s.shell.showing(s.region); return s; };
+test("a click on another trap picks it, and one on itself, on plain ground or beside them all does not", () => {
+  const s = trapPicker(); s.shell.pickTrap(s.region); assert.equal(s.shell.pickingTrap, true); assert.equal(s.shell.picking, false); assert.equal(s.drawn.at(-1)[0].pickTraps.length, 1);
+  for (const at of [{ x: 250, y: 50 }, { x: 950, y: 50 }, { x: 1500, y: 50 }]) { s.send("pointerdown", at); assert.equal(s.shell.pickingTrap, true); } assert.deepEqual(s.saved, []);
+  s.send("pointermove", { x: 650, y: 50 }); assert.equal(s.drawn.at(-1)[0].sets.at(-1).lit, true); s.send("pointerdown", { x: 650, y: 50 }); assert.deepEqual(s.saved, [{ kind: "spikes", sets: ["b"] }]); assert.equal(s.shell.pickingTrap, false);
+});
+test("a trap picked already is not picked twice, and Escape ends the picking", () => { const s = trapPicker(["b"]); s.shell.pickTrap(s.region); s.send("pointerdown", { x: 650, y: 50 }); assert.deepEqual(s.saved, []); assert.equal(s.shell.pickingTrap, false); s.shell.pickTrap(s.region); s.send("keydown", null, { key: "Escape" }); assert.equal(s.shell.pickingTrap, false); });
+test("the traps it sets off are marked with letters while its panel is open", () => {
+  const s = trapPicker(["gone", "b"]), [m, ...rest] = s.drawn.at(-1)[0].sets; assert.equal(rest.length, 0); assert.deepEqual([m.n, m.at, m.lit], ["B", { x: 700, y: 100 }, false]); s.shell.light("b"); assert.equal(s.drawn.at(-1)[0].sets[0].lit, true); s.shell.showing(null); assert.equal(s.drawn.at(-1)[0].sets, null);
+});

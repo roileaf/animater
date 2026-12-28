@@ -38,3 +38,8 @@ test("a broken saved state reads as armed", () => {
   assert.deepEqual(trapStateOf({ trapState: { is: "melted", n: "x", token: 5 } }), { is: "armed", n: 0, token: null });
   assert.deepEqual(trapStateOf(undefined), { is: "armed", n: 0, token: null });
 });
+test("a turn, how long it is heard and the traps it sets off are kept within bounds, and an old trap has none of them", () => {
+  const old = cleanTrap({ kind: "blade" }); assert.deepEqual([old.turn, old.heard, old.heardFor, old.sets], [0, "always", 5, []]);
+  const t = cleanTrap({ kind: "blade", turn: 999, heard: "loud", heardFor: 0, sets: ["a", "a", 7, "", null, ..."bcdefghijk"] }); assert.equal(t.turn, 360); assert.equal(t.heard, "always"); assert.equal(t.heardFor, 1); assert.deepEqual(t.sets, [..."abcdefgh"]);
+  assert.deepEqual(trapToSave({ ...old, turn: 90, heard: "for", heardFor: 12, sets: ["a"] }), { kind: "blade", turn: 90, heard: "for", heardFor: 12, sets: ["a"] }); assert.deepEqual(cleanTrap({ kind: "blade", sets: { 0: "a" } }).sets, []);
+});

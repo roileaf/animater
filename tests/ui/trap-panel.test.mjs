@@ -15,7 +15,7 @@ const open = (trap, over = {}) => { const saved = [], mine = []; const parts = t
 test("a region with only a trap reads as a trap; a lava room with one stays lava", () => {
   assert.equal(regionKindOf({ trap: { kind: "pit" } }, undefined), "trap"); assert.equal(regionKindOf({ floor: "", trap: { kind: "pit" } }, "water"), "trap");
   assert.equal(regionKindOf({ floor: "lava", trap: { kind: "pit" } }, "lava"), "lava"); assert.equal(regionKindOf({ trap: { kind: "pit" } }, "water"), "water"); assert.equal(regionKindOf({ indoors: true, trap: { kind: "pit" } }), "indoors");
-  assert.deepEqual(panelSections("trap", { trap: { kind: "pit" } }).map((s) => s.id), ["trap", "trapGoes", "trapWall", "trapLook"]);
+  assert.deepEqual(panelSections("trap", { trap: { kind: "pit" } }).map((s) => s.id), ["trap", "trapGoes", "trapWall", "trapSets", "trapLook"]);
   assert.ok(panelSections("lava", { floor: "lava", trap: { kind: "pit" } }, "lava").some((s) => s.id === "trapGoes"));
 });
 test("None takes the trap off; going from trap to ground keeps it", () => {
@@ -34,7 +34,7 @@ test("the headings say what it is and when it goes off", () => {
   assert.equal(summaryOf("trapGoes", { trap: { kind: "jet", when: "always" } }), "always on"); assert.equal(summaryOf("trap", {}), "None");
 });
 test("each look shows only the settings it uses", () => {
-  const names = { metal: "Made of", colour: "Colour", energy: "Bursts into", bottom: "At the bottom", from: "Comes from", art: "Picture", enter: "Appears", form: "Shape", liquid: "Liquid", leaves: "Then they", ends: "Falls along" }, stone = ["divider", "plate"];
+  const names = { metal: "Made of", colour: "Colour", energy: "Bursts into", bottom: "At the bottom", from: "Comes from", art: "Picture", enter: "Appears", form: "Shape", liquid: "Liquid", leaves: "Then they", ends: "Falls along", turn: "Turned" }, stone = ["divider", "plate"];
   for (const k of TRAP_KINDS) { const said = text(open({ kind: k.id }).parts.custom); for (const [use, name] of Object.entries(names)) assert.equal(said.includes(name), k.uses.includes(use) && !(use === "metal" && stone.includes(k.id)), `${k.id}: ${name}`); assert.equal(/How many|Strength/.test(said), k.uses.includes("amount"), k.id); }
 });
 test("a plant's jaws are made of no metal", () => { assert.ok(text(open({ kind: "jaws" }).parts.custom).includes("Made of")); assert.ok(!text(open({ kind: "jaws", form: "plant" }).parts.custom).includes("Made of")); });
@@ -96,7 +96,7 @@ test("a named liquid is as thick as it should be; any other colour keeps what wa
 
 const wallsHere = (over = {}) => { const said = []; return { said, find: (id) => ({ a: { kind: "wall" }, d: { kind: "door" }, b: { kind: "wall", broken: true } })[id] ?? null, picking: false, pick: () => said.push("pick"), light: (id) => said.push(["light", id]), breaks: true, turnOn: () => said.push("on"), ...over }; };
 test("Changes a wall comes with every trap, says what it does, and is not offered by itself", () => {
-  assert.deepEqual(panelSections("trap", { trap: { kind: "pit" } }).map((s) => s.id), ["trap", "trapGoes", "trapWall", "trapLook"]); assert.ok(panelSections("lava", { floor: "lava", trap: { kind: "pit" } }, "lava").some((s) => s.id === "trapWall"));
+  assert.deepEqual(panelSections("trap", { trap: { kind: "pit" } }).map((s) => s.id), ["trap", "trapGoes", "trapWall", "trapSets", "trapLook"]); assert.ok(panelSections("lava", { floor: "lava", trap: { kind: "pit" } }, "lava").some((s) => s.id === "trapWall"));
   assert.equal(moreSections("lava", { floor: "lava" }).some((s) => s.id === "trapWall"), false);
   assert.equal(summaryOf("trapWall", { trap: { kind: "pit" } }), "none"); assert.equal(summaryOf("trapWall", { trap: { kind: "pit", changes: [{ wall: "a", does: "slide" }, { wall: "d", does: "open" }] } }), "slides open · opens"); assert.equal(summaryOf("trapWall", { trap: { kind: "pit", changes: ["a", "b", "c"].map((wall) => ({ wall, does: "slide" })) } }), "3 walls");
 });
@@ -130,4 +130,25 @@ test("a wall that breaks says how much of it, and one switched to breaking start
   const slides = open({ kind: "plate", changes: [{ wall: "a", does: "slide" }] }, { walls }); assert.ok(!text(slides.parts.wall).includes("Whole wall"));
   click(all(slides.parts.wall).find((n) => n.textContent === "Breaks")); assert.equal(slides.saved.at(-1).changes[0].hole, "whole");
   assert.ok(text(open({ kind: "plate", changes: [{ wall: "a", does: "break" }] }, { walls }).parts.wall).includes("where you clicked"));
+});
+
+const others = (over = {}) => { const said = []; return { said, find: (id) => ({ b: { name: "Blades", look: "Swinging blade" }, w: { name: "Fog", look: "Gas", always: true } })[id] ?? null, picking: false, pick: () => said.push("pick"), light: (id) => said.push(["light", id]), ...over }; };
+test("Sets off others lists the traps picked, each with its letter, and lets one go again", () => {
+  const traps = others(), { parts, saved } = open({ kind: "plate", sets: ["b", "gone", "w"] }, { traps }), cards = all(parts.sets).filter((n) => n.attrs["data-sets"]); assert.equal(cards.length, 3);
+  assert.ok(text([cards[0]]).includes("A") && text([cards[0]]).includes("Blades") && text([cards[0]]).includes("Swinging blade")); assert.ok(text([cards[1]]).includes("Deleted trap")); assert.ok(text([cards[2]]).includes("always on"));
+  click(by([cards[0]], "data-do", "unset")); assert.deepEqual(saved.at(-1).sets, ["gone", "w"]); click(by(parts.sets, "data-do", "pickTrap")); assert.equal(traps.said.at(-1), "pick");
+  assert.ok(text(open({ kind: "plate" }, { traps: others({ picking: true }) }).parts.sets).includes("Click it on the map"));
+});
+test("a full list picks no more, one always on sets nothing off, and a hazard's sheet has none of it", () => {
+  assert.equal(by(open({ kind: "plate", sets: [..."abcdefgh"] }, { traps: others() }).parts.sets, "data-do", "pickTrap"), undefined); assert.ok(text(open({ kind: "gas", when: "always" }, { traps: others() }).parts.sets).includes("never goes off")); assert.deepEqual(open({ kind: "plate" }, { traps: others(), onSheet: true }).parts.sets, []);
+  assert.equal(summaryOf("trapSets", { trap: { kind: "pit" } }), "none"); assert.equal(summaryOf("trapSets", { trap: { kind: "pit", sets: ["a"] } }), "1 trap"); assert.equal(summaryOf("trapSets", { trap: { kind: "pit", sets: ["a", "b"] } }), "2 traps");
+});
+test("the traps it sets off stay when the look changes, and one of the GM's own is still known as such", () => {
+  const { parts, saved } = open({ kind: "pit", sets: ["b"], heard: "once" }); click(by(parts.trap, "data-trap", "blade")); assert.deepEqual(saved[0].sets, ["b"]); assert.equal(saved[0].heard, "once");
+  const mine = open({ kind: "pit", metal: "rust", sets: ["b"] }, { mine: [{ name: "Old", trap: { kind: "pit", metal: "rust" } }] }); assert.equal(by(mine.parts.trap, "data-mine", "0").attrs["aria-pressed"], "true");
+});
+test("how long it is heard is asked only of a trap whose sound goes on", () => {
+  const said = (trap, over) => text(open(trap, over).parts.custom); assert.ok(said({ kind: "blade" }).includes("Heard")); assert.ok(said({ kind: "gas", when: "always" }).includes("Heard"));
+  for (const t of [{ kind: "spikes" }, { kind: "blade", after: "once" }, { kind: "blade", sound: "none" }]) assert.ok(!said(t).includes("Heard"), JSON.stringify(t)); assert.ok(!said({ kind: "blade" }, { onSheet: true }).includes("Heard"));
+  assert.ok(!said({ kind: "blade" }).includes("Falls silent after")); assert.ok(said({ kind: "blade", heard: "for" }).includes("Falls silent after"));
 });

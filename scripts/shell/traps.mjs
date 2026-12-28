@@ -1,6 +1,6 @@
 // Traps and hazards in Foundry: the acting GM's screen decides that a trap went off and saves it on the region; every screen plays
 // it (engines/traps/traps.mjs) because the region changed. Only a GM sees where an unsprung one is.
-import { cleanTrap, trapToSave, trapStateOf, nextState, setsOff, trapKind, trapEnds } from "../engines/traps/trap-model.mjs";
+import { cleanTrap, trapToSave, trapStateOf, nextState, setsOff, trapKind, trapEnds, MOST_SETS } from "../engines/traps/trap-model.mjs";
 import { aboveOf } from "../engines/traps/trap-lie.mjs";
 import { dividerEnds } from "../engines/traps/trap-walls.mjs";
 import { pickAt, pickable, holeOf, holed, doesFor, MOST } from "../engines/traps/trap-switch.mjs";
@@ -10,6 +10,8 @@ import { moveSince, walkedLegs, squaresEntered } from "../engines/regions/thin-i
 
 // A step is saved before it is seen to be taken: each screen may wait this long for the creature to arrive (traps.mjs SEEN_WITHIN).
 const ARRIVES = 2, MOVES_KEPT = 8;
+// Seconds from a trap going off to the others it sets off, once whoever stepped on it is seen there; how often that is looked for (ms).
+const PASSES_ON = 0.35, LOOK = 100;
 // One that stops when empty: this long after the last creature left, and never before it has been going for a moment.
 const LEAVES = 1, SEEN_FOR = 1.5;
 // How long the walker's own screen takes a cage it stepped into to have gone off, before the GM's says so (ms).
@@ -22,9 +24,9 @@ export const trapSource = (trap, box, grid) => trap.from ?? aboveOf(box, grid);
 
 /**
  * tableOn() and screenOn() the two switches; scene() and regionsHere() what is on view; areasOf(region) its outline; marks { draw(list),
- * clear() } the GM's own marks; playRecipe(id, { tokenId, at, from, here }) (`here`: its scene is the one on view); saveTrap(region, trap); pause() the game for everyone; gmHere() whether a GM is there to set one off; walls the real ones of a cage or a dividing wall (trap-walls.mjs); switches the picked ones it changes (trap-switch.mjs); wallsHere() the walls of the scene on view as the breaking rules read them, levelHere() its level; picked() the picking of one is over; pointer { view(), at(event) } for what is dragged.
+ * clear() } the GM's own marks; playRecipe(id, { tokenId, at, from, here }) (`here`: its scene is the one on view); saveTrap(region, trap); pause() the game for everyone; gmHere() whether a GM is there to set one off; walls the real ones of a cage or a dividing wall (trap-walls.mjs); switches the picked ones it changes (trap-switch.mjs); wallsHere() the walls of the scene on view as the breaking rules read them, levelHere() its level; arrived(region, tokenId) whether that creature is seen to stand there; picked() the picking of one is over; pointer { view(), at(event) } for what is dragged.
  */
-export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, actingGM, tableOn, screenOn, scene, regionsHere, areasOf, pointInPolygon, marks, playRecipe = () => {}, saveTrap = () => {}, pause = () => {}, gmHere = () => true, walls = null, switches = null, wallsHere = () => [], levelHere = () => undefined, picked = () => {}, pointer = null,
+export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, actingGM, tableOn, screenOn, scene, regionsHere, areasOf, pointInPolygon, marks, playRecipe = () => {}, saveTrap = () => {}, pause = () => {}, gmHere = () => true, walls = null, switches = null, wallsHere = () => [], levelHere = () => undefined, arrived = () => true, picked = () => {}, pointer = null,
   later = (fn, ms) => setTimeout(fn, ms), cancel = (n) => clearTimeout(n), now = () => Date.now() }) {
   const walked = new Map(), resets = new Map(), empties = new Map(), visited = new Map(), began = new Map();
   let shown = null, dragging = null, picking = null, lit = null;
@@ -49,17 +51,25 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
   };
   // What the GM drags of the trap whose panel is open: where darts come from, or the two ends of a dividing wall.
   const gripsOf = (trap, box, grid) => { const uses = trapKind(trap.kind).uses; return uses.includes("from") ? [trapSource(trap, box, grid)] : uses.includes("ends") ? dividerEnds(trap, box, grid) : []; };
+  const centre = (box) => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 }), pickableTraps = (id) => listed.filter((q) => q.id !== id && q.trap.when !== "always");
   const marksOf = (t, grid) => {
     const grips = shown?.id === t.id ? gripsOf(t.trap, t.box, grid).map((p, i) => (dragging?.id === t.id && dragging.which === i ? dragging.to : p)) : [];
-    if (shown?.id !== t.id) return { ring: null, ends: null, changes: null, pick: null };
+    if (shown?.id !== t.id) return { ring: null, ends: null, changes: null, pick: null, sets: null, pickTraps: null };
     const all = t.trap.changes.length || picking ? wallsHere() : [], middle = { x: t.box.x + t.box.w / 2, y: t.box.y + t.box.h / 2 };
     const changes = t.trap.changes.flatMap((c, i) => { const wall = all.find((w) => w.id === c.wall); if (!wall) return []; const gone = readWallNote(wall.flags?.[id]?.breakWall?.broken), gap = gone ? null : holeOf(wall, c, grid), [x1, y1, x2, y2] = gone?.gap ?? gap ?? wall.c; 
       // (A door's number stands beside it, on the trap's side: Foundry's own door button is on its middle.)
       const mid = { x: (x1 + x2) / 2, y: (y1 + y2) / 2 }, long = Math.hypot(x2 - x1, y2 - y1) || 1, side = wall.door ? 0.55 * grid * (((middle.x - mid.x) * -(y2 - y1) + (middle.y - mid.y) * (x2 - x1)) >= 0 ? 1 : -1) / long : 0;
       return [{ n: i + 1, c: wall.c, at: { x: mid.x - (y2 - y1) * side, y: mid.y + (x2 - x1) * side }, gap, lit: lit === c.wall, from: middle }]; });
-    const hover = picking?.hover, pick = picking ? { walls: pickable(all, levelHere()).map((w) => w.c), hover: hover && { ...hover, gap: holeOf(hover.wall, { hole: "whole", ...t.trap.changes.find((c) => c.wall === hover.wall.id), does: "break", at: hover.at }, grid) } } : null;
-    return { ring: grips.length === 1 ? { ...grips[0], r: t.trap.mouth / 2 } : null, ends: grips.length === 2 ? grips : null, changes, pick };
+    const hover = picking?.hover, pick = picking?.what === "wall" ? { walls: pickable(all, levelHere()).map((w) => w.c), hover: hover && { ...hover, gap: holeOf(hover.wall, { hole: "whole", ...t.trap.changes.find((c) => c.wall === hover.wall.id), does: "break", at: hover.at }, grid) } } : null;
+    return { ring: grips.length === 1 ? { ...grips[0], r: t.trap.mouth / 2 } : null, ends: grips.length === 2 ? grips : null, changes, pick, ...setsMarks(t, middle) };
   };
+
+  // The other traps it sets off, each with its letter, and while one is picked all that can be.
+  const setsMarks = (t, from) => {
+    const mark = (id, n, on) => { const other = listed.find((q) => q.id === id); return other ? [{ n, areas: other.areas, at: centre(other.box), from, lit: on }] : []; };
+    return { sets: [...t.trap.sets.flatMap((id, i) => mark(id, String.fromCharCode(65 + i), lit === id)), ...(picking?.what === "trap" && picking.hover ? mark(picking.hover, null, true) : [])], pickTraps: picking?.what === "trap" ? pickableTraps(t.id).map((q) => q.areas) : null };
+  };
+  const trapUnder = (p) => pickableTraps(picking.doc.id).filter((q) => q.inside(p.x, p.y)).sort((a, b) => a.box.w * a.box.h - b.box.w * b.box.h)[0]?.id ?? null;
 
   // A trap told to reset does so by itself: some seconds after it went off, and never before it has finished or been seen.
   const resetSoon = (doc) => {
@@ -92,13 +102,24 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
   };
   const watchAll = (at) => { for (const doc of at?.regions ?? []) if (own(doc).trap) { try { watch(doc); } catch { /* one broken region never stops the others */ } } };
 
+  // The other traps this one sets off, once it has itself gone off and whoever stepped on it is seen there. `through`: the traps this
+  // came by, which are not set off again, so a ring of them goes round once.
+  const passOn = (doc, trap, n, tokenId, through) => {
+    const next = trap.sets.filter((id) => !through.has(id)); if (!next.length) return;
+    let waited = 0;
+    const others = () => { const state = stateOf(doc); if (state.n !== n || !["sprung", "spent"].includes(state.is) || !tableOn()) return;
+      for (const other of [...(doc.parent.regions ?? [])].filter((r) => next.includes(r.id))) { try { if (trapOf(other)?.when !== "always") act(other, "setOff", null, through); } catch { /* one broken region never saves the others */ } } };
+    const look = () => { if (tokenId && waited < ARRIVES * 1000 && !arrived(doc, tokenId)) { waited += LOOK; later(look, LOOK); return; } later(others, (trap.wait + PASSES_ON / trap.speed) * 1000); };
+    look();
+  };
+
   /** Set off, reset, disarm or arm a trap (a GM's only). True when that changed it. */
-  function act(doc, action, tokenId = null) {
+  function act(doc, action, tokenId = null, through = []) {
     const trap = trapOf(doc); if (!trap || !doc.parent || !isGM()) return false;
     const next = nextState(stateOf(doc), action, trap, tokenId); if (!next) return false;
     if (action === "setOff") began.set(keyOf(doc), { n: next.n, at: now() });
     // (The options are made afresh for each write: Foundry writes to them.)
-    Promise.resolve(doc.parent.updateEmbeddedDocuments("Region", [{ _id: doc.id, [`flags.${id}.trapState`]: next }], { animater: { trap: true } })).catch((error) => console.warn("Animater | trap not saved", error));
+    Promise.resolve(doc.parent.updateEmbeddedDocuments("Region", [{ _id: doc.id, [`flags.${id}.trapState`]: next }], { animater: { trap: true } })).then(() => { if (action === "setOff") passOn(doc, trap, next.n, tokenId, new Set([...through, doc.id])); }).catch((error) => console.warn("Animater | trap not saved", error));
     if (action === "setOff" && trap.pause) pause();
     if (action === "setOff" && trap.recipe) { const place = placeOf(doc); if (place) later(() => playRecipe(trap.recipe, { tokenId, at: { x: place.box.x + place.box.w / 2, y: place.box.y + place.box.h / 2 }, from: trapSource(trap, place.box, Number(doc.parent.grid?.size) || 100), here: doc.parent === scene() }), trap.wait * 1000); }
     return true;
@@ -168,10 +189,17 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
   // their middles, unless Shift is held.
   const gridOf = (doc) => Number(doc.parent?.grid?.size) || 100, gripsAt = (doc) => { const place = placeOf(doc), trap = trapOf(doc); return place && trap ? gripsOf(trap, place.box, gridOf(doc)) : []; };
   const stopPicking = () => { if (!picking) return; picking = null; refresh(); picked(); };
+  const pickNext = (doc, what) => { const was = picking?.what; stopPicking(); if (was === what) return; picking = { doc, what, hover: null }; refresh(); picked(); };
   const choose = (e) => {
     if (e.target !== pointer.view()) return;
     e.preventDefault(); e.stopImmediatePropagation(); if (e.button !== 0) { stopPicking(); return; }
-    const doc = picking.doc, trap = trapOf(doc), hit = trap && pickAt(pointer.at(e), wallsHere(), gridOf(doc), levelHere()); if (!hit) return;
+    const doc = picking.doc, trap = trapOf(doc);
+    if (picking.what === "trap") {
+      const id = trap && trapUnder(pointer.at(e)); if (!id) return; picking = null;
+      if (!trap.sets.includes(id) && trap.sets.length < MOST_SETS) saveTrap(doc, trapToSave({ ...trap, sets: [...trap.sets, id] }));
+      refresh(); picked(); return;
+    }
+    const hit = trap && pickAt(pointer.at(e), wallsHere(), gridOf(doc), levelHere()); if (!hit) return;
     const { wall, at } = hit, had = trap.changes.some((c) => c.wall === wall.id); picking = null;
     if (had || trap.changes.length < MOST) saveTrap(doc, trapToSave({ ...trap, changes: had ? trap.changes.map((c) => (c.wall === wall.id ? { ...c, at } : c)) : [...trap.changes, { wall: wall.id, does: doesFor(wall)[0][0], at, ...(holed(wall) ? { hole: "whole" } : {}) }] }));
     refresh(); picked();
@@ -184,7 +212,7 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
     const which = grips.length > 1 && far(grips[1]) < far(grips[0]) ? 1 : 0; if (far(grips[which]) > gridOf(shown) * (grips.length > 1 ? 0.3 : Math.max(0.4, trapOf(shown).mouth / 2))) return;
     e.preventDefault(); e.stopImmediatePropagation(); dragging = { id: shown.id, doc: shown, which, ends: grips.length > 1, to: grips[which] };
   };
-  const move = (e) => { if (picking) { const hover = e.target === pointer.view() ? pickAt(pointer.at(e), wallsHere(), gridOf(picking.doc), levelHere()) : null; if (hover || picking.hover) { picking.hover = hover; refreshMarks(); } return; } if (!dragging) return; e.preventDefault(); e.stopImmediatePropagation(); const at = pointer.at(e), step = dragging.ends && !e.shiftKey ? gridOf(dragging.doc) / 2 : 1; dragging.to = { x: Math.round(at.x / step) * step, y: Math.round(at.y / step) * step }; dragging.moved = true; refresh(); };
+  const move = (e) => { if (picking) { const hover = e.target !== pointer.view() ? null : picking.what === "trap" ? trapUnder(pointer.at(e)) : pickAt(pointer.at(e), wallsHere(), gridOf(picking.doc), levelHere()); if (hover || picking.hover) { picking.hover = hover; refreshMarks(); } return; } if (!dragging) return; e.preventDefault(); e.stopImmediatePropagation(); const at = pointer.at(e), step = dragging.ends && !e.shiftKey ? gridOf(dragging.doc) / 2 : 1; dragging.to = { x: Math.round(at.x / step) * step, y: Math.round(at.y / step) * step }; dragging.moved = true; refresh(); };
   const up = (e) => { if (!dragging) return; e.stopImmediatePropagation(); const { doc, to, which, ends, moved } = dragging, trap = trapOf(doc), box = placeOf(doc)?.box, both = ends ? gripsAt(doc).map((p, i) => (i === which ? to : p)) : null; dragging = null;
     if (!trap || !box || !moved) { refresh(); return; }
     if (!both) { saveTrap(doc, trapToSave({ ...trap, from: to })); return; }
@@ -197,10 +225,13 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
     /** The region whose panel is open (or null): what can be dragged of it, and the walls it changes, are shown. */
     showing(doc) { if (picking && picking.doc !== doc) picking = null; shown = doc ?? null; dragging = null; lit = null; refresh(); },
     /** The next wall clicked on the map is one this region's trap changes. Asked again, it is called off. */
-    pickWall(doc) { if (picking) { stopPicking(); return; } picking = { doc, hover: null }; refresh(); picked(); },
-    get picking() { return !!picking; },
-    /** One of the picked walls stands out (or none). */
-    light(wallId) { if (lit === wallId) return; lit = wallId; refreshMarks(); },
+    pickWall(doc) { pickNext(doc, "wall"); },
+    get picking() { return picking?.what === "wall"; },
+    /** The next other trap clicked on the map is one this region's sets off, the same way. */
+    pickTrap(doc) { pickNext(doc, "trap"); },
+    get pickingTrap() { return picking?.what === "trap"; },
+    /** One of the picked walls or traps stands out (or none). */
+    light(which) { if (lit === which) return; lit = which; refreshMarks(); },
     api(regionId, action) { const doc = [...(scene()?.regions ?? [])].find((r) => r.id === regionId); return !!doc && act(doc, action); },
     tick(seconds) { if (engine.busy) engine.tick(seconds); },
     install() {
@@ -239,6 +270,7 @@ export function createTrapMarks({ PIXI, root, grid }) {
       while (far > 0) { const d = Math.min(left, far); if (pen) g.moveTo(x, y).lineTo(x + ux * d, y + uy * d); x += ux * d; y += uy * d; far -= d; left -= d; if (left <= 1e-6) { pen = !pen; left = pen ? on : off; } }
     }
   };
+  const badge = (m) => { const s = grid(); if (!m.n) return; g.lineStyle(0).beginFill(0x17181c).drawCircle(m.at.x, m.at.y, s * 0.21).endFill().beginFill(0xe8c56a).drawCircle(m.at.x, m.at.y, s * 0.17).endFill(); const n = new PIXI.Text(String(m.n), { fontFamily: "Signika", fontSize: 48, fontWeight: "700", fill: 0x17181c }); n.anchor.set(0.5); n.scale.set(s * 0.23 / 48); n.position.set(m.at.x, m.at.y); g.addChild(n); };
   return {
     clear,
     draw(list) {
@@ -253,8 +285,11 @@ export function createTrapMarks({ PIXI, root, grid }) {
         for (const m of [...(t.changes ?? []), ...(t.pick?.hover ? [{ c: t.pick.hover.wall.c, gap: t.pick.hover.gap, lit: true }] : [])]) {
           if (m.from) dashes([m.from.x, m.from.y, m.at.x, m.at.y], s * 0.1, s * 0.1, 0xe8c56a, s / 40, false);
           line(m.c, s / (m.lit ? 7 : 11), 0xe8c56a, m.lit ? 0.9 : 0.6); if (m.gap) line(m.gap, s / 4.5, 0xd97a4a, 0.75);
-          if (m.n) { g.lineStyle(0).beginFill(0x17181c).drawCircle(m.at.x, m.at.y, s * 0.21).endFill().beginFill(0xe8c56a).drawCircle(m.at.x, m.at.y, s * 0.17).endFill(); const n = new PIXI.Text(String(m.n), { fontFamily: "Signika", fontSize: 48, fontWeight: "700", fill: 0x17181c }); n.anchor.set(0.5); n.scale.set(s * 0.23 / 48); n.position.set(m.at.x, m.at.y); g.addChild(n); }
-        }
+          badge(m); }
+        // The traps it sets off, the same way with letters; all that can be are tinted while one is picked.
+        const tint = (areas, colour, alpha) => { g.lineStyle(0); for (const a of areas) { g.beginFill(colour, alpha).drawPolygon(Array.from(a)); for (const h of a.holes ?? []) g.beginHole().drawPolygon(Array.from(h)).endHole(); g.endFill(); } };
+        for (const areas of t.pickTraps ?? []) tint(areas, 0xe8c56a, 0.16);
+        for (const m of t.sets ?? []) { if (m.lit) tint(m.areas, 0xe8c56a, 0.3); dashes([m.from.x, m.from.y, m.at.x, m.at.y], s * 0.1, s * 0.1, 0xe8c56a, s / 40, false); badge(m); }
         if (t.ring) { g.lineStyle({ width: s / 14, color: 0x1a1408, alpha: 0.7 }).drawCircle(t.ring.x, t.ring.y, s * t.ring.r); g.lineStyle({ width: s / 28, color: 0xe8c56a, alpha: 1 }).drawCircle(t.ring.x, t.ring.y, s * t.ring.r).beginFill(0xe8c56a).drawCircle(t.ring.x, t.ring.y, s * 0.05).endFill(); }
       }
     },

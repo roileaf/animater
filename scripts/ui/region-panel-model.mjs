@@ -85,7 +85,7 @@ const TITLES = {
   water: ['fa-water', 'Water'], ground: ['fa-seedling', 'Ground'], cavern: ['fa-gem', 'Cavern'], drips: ['fa-droplet', 'Drips'],
   deck: ['fa-seedling', 'Ground'], steps: ['fa-shoe-prints', 'Steps'], animals: ['fa-paw', 'Animals'], air: ['fa-cloud-sun', 'Air'], look: ['fa-palette', 'Look'],
   decor: ['fa-tree', 'Decorations'], height: ['fa-mountain', 'Height'],
-  trap: ['fa-burst', 'Trap or hazard'], trapGoes: ['fa-shoe-prints', 'Goes off'], trapWall: ['fa-block-brick', 'Changes a wall'], trapLook: ['fa-sliders', 'Customize'],
+  trap: ['fa-burst', 'Trap or hazard'], trapGoes: ['fa-shoe-prints', 'Goes off'], trapWall: ['fa-block-brick', 'Changes a wall'], trapSets: ['fa-link', 'Sets off others'], trapLook: ['fa-sliders', 'Customize'],
 };
 const ORDER = {
   none: [],
@@ -95,7 +95,7 @@ const ORDER = {
   cave: ['cavern', 'decor', 'drips', 'air', 'animals'],
   deck: ['deck', 'steps', 'look'],
   lava: ['steps', 'air', 'look'],
-  trap: ['trap', 'trapGoes', 'trapWall', 'trapLook'],
+  trap: ['trap', 'trapGoes', 'trapWall', 'trapSets', 'trapLook'],
 };
 
 // The sections any kind can hold, and whether a region's flags use each: one that does always shows, whatever the kind,
@@ -110,7 +110,7 @@ const IN_USE = {
   decor: (own) => own.decor?.on === true || own.decor?.canBreak === true,
   // (Map painting's Heights: a raised part, or a crossing between heights.)
   height: (own) => readHeight(own) !== null || readRamp(own) !== null,
-  trap: (own) => !!own.trap, trapGoes: (own) => !!own.trap, trapWall: (own) => !!own.trap, trapLook: (own) => !!own.trap,
+  trap: (own) => !!own.trap, trapGoes: (own) => !!own.trap, trapWall: (own) => !!own.trap, trapSets: (own) => !!own.trap, trapLook: (own) => !!own.trap,
 };
 // Sections a kind holds inside another of its own (water's drips sit in its water section).
 const HELD = { water: ['drips'] };
@@ -127,7 +127,7 @@ export function panelSections(kind, own = {}, floor, added = []) {
   return ids.map((id) => sectionOf(id, own, shown, id === first));
 }
 // (A trap's others come with the trap.)
-const NOT_OFFERED = ['height', 'trapGoes', 'trapWall', 'trapLook'];
+const NOT_OFFERED = ['height', 'trapGoes', 'trapWall', 'trapSets', 'trapLook'];
 // The sections a kind can still add (the "More sections" line): each { id, icon, title }.
 export function moreSections(kind, own = {}, added = []) {
   if (kind === 'none') return [];
@@ -203,6 +203,7 @@ export function summaryOf(id, own = {}, floor) {
     }
     case 'trap': return trapKind(own?.trap?.kind)?.name ?? 'None';
     case 'trapWall': { const list = cleanTrap(own?.trap)?.changes ?? []; return !list.length ? 'none' : list.length > 2 ? `${list.length} walls` : list.map((c) => doesName(c.does).toLowerCase()).join(' · '); }
+    case 'trapSets': { const n = cleanTrap(own?.trap)?.sets.length ?? 0; return n ? `${n} ${n === 1 ? 'trap' : 'traps'}` : 'none'; }
     case 'trapGoes': { const t = cleanTrap(own?.trap); return !t ? '' : t.when === 'always' ? 'always on' : `${{ step: 'stepped on', say: 'when I say' }[t.when]} · ${{ stays: 'stays', reset: 'resets', once: 'works once' }[t.after]}`; }
     case 'air': return own?.regionWeather ? weatherLabel(own.regionWeather) : 'As the scene';
     case 'decor': {

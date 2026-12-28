@@ -82,7 +82,11 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
     if (e.is === "going" && clock < e.began) return;
     const look = make(e), t = e.is === "back" ? e.held : (clock - e.began) * trap.speed;
     const middle = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
-    if (e.is === "going" && !e.single && keepsSounding(trap)) { e.sounded = true; if (!e.hums) { e.hums = true; hum(e.id, trap, middle); } }
+    if (e.is === "going" && !e.single && keepsSounding(trap) && trap.heard !== "once") {
+      // (One heard for some seconds is not heard again by a screen that sees it later.)
+      e.sounded = true; const on = trap.heard !== "for" || (!e.quiet && clock - e.began < trap.heardFor);
+      if (!on) quiet(e); else if (!e.hums) { e.hums = true; hum(e.id, trap, middle); }
+    }
     else if (e.is === "going" && !e.sounded) { e.sounded = true; if (!e.quiet) sound(trap, middle); }
     e.back = e.is === "back" ? Math.min(1, (clock - e.backAt) / BACK) : 0;
     const still = e.is === "going" && done(e, t), unseen = e.is === "going" && restless(trap) && !onView(box) && !(trap.from && onView({ ...trap.from, w: 0, h: 0 }));
@@ -119,7 +123,7 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
         e.spec = spec; e.key = key; all.set(spec.id, e);
         const n = spec.state.n, went = !!was && n !== e.n, wasSprung = ["sprung", "spent"].includes(e.state) || e.is !== "idle";
         e.n = n; e.state = spec.state.is; if (e.broken) continue; if (fresh) prepare(spec.trap);
-        if (always) { if (spec.state.is === "off") { if (e.is === "going") putBack(e); } else if (e.is === "idle" || e.is === "back") { stop(e); e.quiet = false; e.sounded = true; go(e, clock); } continue; }
+        if (always) { if (spec.state.is === "off") { if (e.is === "going") putBack(e); } else if (e.is === "idle" || e.is === "back") { stop(e); e.quiet = false; e.sounded = !(keepsSounding(spec.trap) && spec.trap.heard === "once"); go(e, clock); } continue; }
         if (sprung && went) { e.sounded = false; start(e, spec.state.token); } else if (sprung && (fresh || !wasSprung)) settled(e);
         else if (!sprung && wasSprung && e.is !== "back") putBack(e);
       }

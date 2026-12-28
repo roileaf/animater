@@ -23,11 +23,11 @@ function trapWorld() {
   return { ...w, hand, did, panel, trap: () => w.scene.regions.find((r) => r.flags?.animater?.tourPiece === 'trap') };
 }
 
-test('the traps chapter claims its row and its four sections, and covers the row', () => {
+test('the traps chapter claims its row and its five sections, and covers the row', () => {
   const chapter = chapterById('traps');
   assert.equal(chapter.steps, TRAPS_STEPS); assert.equal(chapter.group, 'map');
   assert.deepEqual([...chapter.claims.rows], ['trapsHazards']);
-  assert.deepEqual([...chapter.claims.regionSections], ['trap', 'trapGoes', 'trapWall', 'trapLook']);
+  assert.deepEqual([...chapter.claims.regionSections], ['trap', 'trapGoes', 'trapWall', 'trapSets', 'trapLook']);
   assert.deepEqual([...chapter.claims.surfaces], ['panel.hazard']);
   const sheet = TRAPS_STEPS.find((s) => s.say?.includes('hazard\'s own sheet')); assert.equal(sheet.when({ systemId: 'pf2e' }), true); assert.equal(sheet.when({ systemId: 'dnd5e' }), false);
   assert.deepEqual(TRAPS_STEPS.filter((s) => s.kind === 'option').map((s) => [s.row, s.field]), expectedOptions(['trapsHazards']));
@@ -63,5 +63,14 @@ test('every step starts with the trap armed again and Aria outside it', async ()
     const order = [], update = doc.update; doc.update = async function (c) { order.push(['trap', aria.x]); return update.call(this, c); };
     await TRAPS_STEPS[0].show(w.hand, w.ctx);
     assert.equal(order[0][1], 1000, 'she is home before it is armed'); assert.deepEqual(doc.flags.animater.trapState, { is: 'armed', n: 3, token: null });
+  } finally { w.restore(); }
+});
+test('the step on setting off others has a plate and blades of its own, and takes the blades away', async () => {
+  const w = trapWorld();
+  try {
+    const step = TRAPS_STEPS.find((s) => s.say?.includes('Sets off others')), seen = [], click = w.hand.click;
+    w.hand.click = async (sel, ...rest) => { if (String(sel).includes('data-do="setOff"')) seen.push([w.trap().flags.animater.trap, w.scene.regions.map((r) => [r.id, r.flags.animater.trap?.kind])]); return click(sel, ...rest); };
+    await step.show(w.hand, w.ctx);
+    assert.equal(seen.length, 1); assert.equal(seen[0][0].kind, 'plate'); assert.equal(Object.fromEntries(seen[0][1])[seen[0][0].sets[0]], 'blade'); assert.equal([...w.scene.regions].length, 1);
   } finally { w.restore(); }
 });

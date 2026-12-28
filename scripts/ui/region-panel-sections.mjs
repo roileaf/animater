@@ -218,6 +218,7 @@ export const SECTIONS = {
   trap: trapPart('trap'),
   trapGoes: trapPart('goes'),
   trapWall: trapPart('wall'),
+  trapSets: trapPart('sets'),
   trapLook: trapPart('custom'),
   decor: decorSection,
   height: heightSection,
