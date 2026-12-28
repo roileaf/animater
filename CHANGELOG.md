@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.29.0
+
+- **Traps follow a tilted region.** A trap in a rotated region now lies along its tilt and fits it, instead of being drawn upright and too big. A cage's walls and a dividing wall turn with it. Traps you already have in tilted regions change to match.
+- **Turn a trap.** Swinging blades, the hammer, the snapping jaws and your own picture have a Turned slider under Customize, so blades can swing across a corridor or along it.
+- **Choose how long a trap is heard.** Under Customize, Heard plays the sound of a trap that keeps going all the time, once, or for 1 to 60 seconds. The animation carries on in silence.
+- **Traps set off other traps.** Open Sets off others in any trap's panel and click up to eight more on the map: step on a plate and the blades beyond it swing. Give each its own Waits first and they go off one after another. Resetting the first leaves the others as they are. The welcome tour shows it.
+- Thanks Kameleau for all four.
+
 ## 4.28.4
 
 - **Creatures with several looks cost less to draw.** Foundry draws each creature twice, and most looks now run only once, so a crowded fight with many conditions runs smoother. Thanks Cameron.
