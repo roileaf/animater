@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Creatures with several looks cost less to draw.** Foundry draws each creature twice, and most looks now run only once, so a crowded fight with many conditions runs smoother. Thanks Cameron.
+
 ## 4.28.3
 
 - **A trap can bring down a whole wall.** A wall set to Breaks now falls from end to end. You can also pick a hole 1, 2 or 3 squares wide, which opens where you clicked. The orange on the map shows how much will go. Traps you already set up keep their one-square hole until you change it.

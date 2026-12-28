@@ -160,7 +160,7 @@ void main() {
 
 // Illusory duplicates drifting around the creature, which stays crisp on top.
 const images = {
-  type: 'images', order: 180,
+  type: 'images', order: 180, cutsVoid: true,
   defaults: { time: 0, nbImage: 4, alphaImg: 0.6, alphaChr: 0.5, blend: 4, ampX: 0.1, ampY: 0.1 },
   timeScale: 1 / 0.001 / 1000,
   uniforms: {
@@ -191,10 +191,7 @@ void main() {
 
 // Moves, turns and squashes the art inside the filter, so the token itself never moves.
 const transform = {
-  type: 'transform', order: 100,
-  // An idle breath or sway barely moves the outline; a leap, a spin or a shrink does (engine.mjs cutsVoid).
-  cutsVoid: p => Math.max(Math.abs(f(p.translationX)), Math.abs(f(p.translationY))) > 0.06 || Math.abs(f(p.rotation)) > 6
-    || Math.abs(clamp(p.scaleX, 0.05, 10) - 1) > 0.12 || Math.abs(clamp(p.scaleY, 0.05, 10) - 1) > 0.12,
+  type: 'transform', order: 100, cutsVoid: true,
   defaults: { translationX: 0, translationY: 0, rotation: 0, scaleX: 1, scaleY: 1, pivotX: 0.5, pivotY: 0.5 },
   uniforms: {
     uMove: ['vec2', p => [f(p.translationX), f(p.translationY)]], uRotation: ['float', p => f(p.rotation) * Math.PI / 180],

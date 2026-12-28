@@ -43,10 +43,11 @@ export function onScreen(box, view, pad = 0) {
 }
 // Foundry draws every token a second time, from the token layer, to cut its outline out of what lies over it (its
 // "void", PrimarySpriteMesh._renderVoid) — and runs every filter on the token again to do it, each a pass over a
-// texture of its own. Our looks are left out of that drawing, so the cut is the plain art's outline: a grid line or an
-// aura may show over a glow or a flame beyond the art, which is far cheaper than drawing each look twice.
-// The exceptions take the art away from where it stood (a dissolve, a creature tipped over): left out, they would cut a
-// hole where nothing is drawn. Their spec says `cutsVoid`: true, or a test of the look's current values.
+// texture of its own. Most of our looks are left out of that drawing, so the cut is the plain art's outline: an aura
+// may tint a soft glow beyond the art, which is far cheaper than drawing each look twice.
+// The exceptions say `cutsVoid` in their spec: true, or a test of the look's current values. They take the art from where
+// it stood (a dissolve, a creature tipped over, or a little smaller while weakened), and left out would cut a hole where
+// nothing is drawn; or they paint solid well beyond it (flames, wings), and an aura would show through them.
 export const paintOnly = (f) => f?.spec?.paintOnly === true && !(Number(f.current?.alpha) < 1);
 export function cutsVoid(f) {
   if (!f?.spec) return true; // another module's: drawn as Foundry would

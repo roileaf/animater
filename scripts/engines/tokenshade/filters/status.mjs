@@ -252,7 +252,7 @@ void main() {
 // 5 ally (solid ring, soft fill), 6 caution (dashed ring, blinking), 7 foe (spiked ring).
 // The marker kinds differ in shape as well as colour, so they read without colour vision.
 const baseMark = {
-  type: 'base', order: 10,
+  type: 'base', order: 10, cutsVoid: true,
   defaults: { baseType: 2, color: 0x44dd66, radius: 0.55, alpha: 0.8, time: 0 },
   timeScale: 1,
   uniforms: {

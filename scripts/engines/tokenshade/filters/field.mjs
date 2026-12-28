@@ -8,7 +8,7 @@ const domeScale = p => clamp(0.95 + 0.12 * clamp(p.gridPadding, 0, 6), 1, 1.75) 
 // 1 fire, 2 hexagons, 3 smoke, 4 stone plates, 5 stone crown, 6 wind, 7 arcane, 8 soap film,
 // 9 water (refracts the token), 10 dark plasma, 11 grid, 12 warped space, 13 colour swirl.
 const field = {
-  type: 'field', order: 900,
+  type: 'field', order: 900, cutsVoid: true,
   defaults: { shieldType: 2, gridPadding: 1.5, color: 0xcc00cc, time: 0, blend: 2, intensity: 1, lightAlpha: 0.6, lightSize: 0.5, scale: 1, radius: 1, chromatic: false, alpha: 1 },
   timeScale: 1 / 1.5,
   uniforms: {
@@ -123,7 +123,7 @@ void main() {
 // Shafts of light from an anchor point. alphaDiscard keeps them on the art; otherwise
 // they also spill past it. A share of plain colour keeps them visible on pale art.
 const ray = {
-  type: 'ray', order: 740,
+  type: 'ray', order: 740, cutsVoid: true,
   defaults: { time: 0, color: 0xcf8000, alpha: 0.5, divisor: 24, anchorX: 0, anchorY: 0, alphaDiscard: true },
   timeScale: 2,
   uniforms: {
