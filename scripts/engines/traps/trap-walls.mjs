@@ -1,5 +1,6 @@
 // Which real walls a trap puts on the map once it has landed: bars round a cage, one straight wall for a dividing one.
 // Pure: nothing here knows Foundry or draws.
+import { turned, middleOf } from "./trap-lie.mjs";
 
 // Seconds from a cage or a dividing wall being let go to its landing.
 export const LANDS = 0.34;
@@ -17,9 +18,13 @@ export function sidesOf(points, least = 0) {
   return (corners.length >= 3 ? corners : kept).map(([x, y]) => ({ x, y }));
 }
 
-/** Where a dividing wall falls: where the GM put its ends (measured from the corner of the region's box, so they go where it goes), else on a grid line across the middle of the region's longer side. */
+/** Where a dividing wall falls: where the GM put its ends (measured from the corner of the region's box, so they go where it goes), else on a grid line across the middle of the region's longer side (a tilted one: square across its own middle). */
 export function dividerEnds(trap, box, grid) {
   if (trap?.ends) return trap.ends.map((p) => ({ x: box.x + p.x, y: box.y + p.y }));
+  if (box.tilt) {
+    const t = box.tilt, m = middleOf(t), ends = t.w >= t.h ? [{ x: m.x, y: t.y }, { x: m.x, y: t.y + t.h }] : [{ x: t.x, y: m.y }, { x: t.x + t.w, y: m.y }];
+    return ends.map((p) => turned(p, middleOf(box), t.turn));
+  }
   const line = (from, long) => { const mid = from + long / 2, on = Math.round(mid / grid) * grid; return on > from && on < from + long ? on : mid; };
   if (box.w >= box.h) { const x = line(box.x, box.w); return [{ x, y: box.y }, { x, y: box.y + box.h }]; }
   const y = line(box.y, box.h); return [{ x: box.x, y }, { x: box.x + box.w, y }];

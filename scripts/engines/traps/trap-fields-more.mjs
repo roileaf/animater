@@ -50,14 +50,14 @@ function floodWay({ r, from, inside, cfg }) {
 // The moving water in a flood (trap-water.mjs): its region and the stream on its way there, drawn in a little, as the flood draws its own edges.
 function floodPool(c, way) {
   if (!c.pool) return null;
-  const { r, s } = c, m = [r.x + r.w / 2, r.y + r.h / 2], f = way.dir, at = (a, b) => [(m[0] + (f[0] * a - f[1] * b) * G) * s, (m[1] + (f[1] * a + f[0] * b) * G) * s], start = way.x * f[0] + way.y * f[1], end = way.begins + way.wide * 0.5, long = Math.max(way.begins - start, 0.001);
+  const { r } = c, m = [r.x + r.w / 2, r.y + r.h / 2], f = way.dir, at = (a, b) => c.onMap([m[0] + (f[0] * a - f[1] * b) * G, m[1] + (f[1] * a + f[0] * b) * G]), start = way.x * f[0] + way.y * f[1], end = way.begins + way.wide * 0.5, long = Math.max(way.begins - start, 0.001);
   const wide = (a) => { const k = clamp((a - start) / long); return mix(way.r, way.wide, k * k * (3 - 2 * k)); }, along = Array.from({ length: 13 }, (_, i) => start + Math.max(0, end - start) * i / 12);
-  const circle = Array.from({ length: 24 }, (_, i) => [(m[0] + (way.x + Math.cos(i / 24 * 2 * Math.PI) * way.r) * G) * s, (m[1] + (way.y + Math.sin(i / 24 * 2 * Math.PI) * way.r) * G) * s]).flat();
-  const region = c.boxed ? [[r.x, r.y, r.x + r.w, r.y, r.x + r.w, r.y + r.h, r.x, r.y + r.h].map((v) => v * s)] : c.areas.map((a) => Object.assign(Array.from(a, (v) => v * s), { holes: a.holes.map((h) => h.map((v) => v * s)) }));
+  const circle = Array.from({ length: 24 }, (_, i) => c.onMap([m[0] + (way.x + Math.cos(i / 24 * 2 * Math.PI) * way.r) * G, m[1] + (way.y + Math.sin(i / 24 * 2 * Math.PI) * way.r) * G])).flat();
+  const region = c.boxed ? [c.onMap([r.x, r.y, r.x + r.w, r.y, r.x + r.w, r.y + r.h, r.x, r.y + r.h])] : c.areas.map((a) => Object.assign(c.onMap(a), { holes: a.holes.map(c.onMap) }));
   const areas = Object.assign([...region, circle, [...along.flatMap((a) => at(a, -wide(a))), ...[...along].reverse().flatMap((a) => at(a, wide(a)))]], { apart: true });
-  const root = new c.PIXI.Container(); root.scale.set(1 / s); c.layers.low.addChild(root);
+  const root = c.mapped(new c.PIXI.Container()); c.layers.low.addChild(root);
   const shade = [0.27, 0.4, 0.42], own = COLOURS[c.cfg.colour][0], colour = [1, 3, 5].map((i, n) => Math.round(mix(parseInt(own.slice(i, i + 2), 16) / 255, shade[n], 0.58) * 0.75 * 255) / 255);
-  const pool = c.pool({ root, areas, inset: 0.25, kind: 'river', angle: Math.atan2(f[1], f[0]), current: 0.9, colour, from: { x: at(start, 0)[0], y: at(start, 0)[1] }, reach: way.far + 0.8 });
+  const pool = c.pool({ root, areas, inset: 0.25, kind: 'river', angle: Math.atan2(f[1], f[0]) + c.turn, current: 0.9, colour, from: { x: at(start, 0)[0], y: at(start, 0)[1] }, reach: way.far + 0.8 });
   c.leaving = pool.remove; return pool;
 }
 /** Their looks, made with the shader file's own overRegion. */

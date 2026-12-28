@@ -60,7 +60,7 @@ const LOOKS = {
     } };
   },
   blade(c) {
-    const { PIXI, r, layers, cfg } = c, m = METALS[cfg.metal], long = r.w >= r.h, n = clamp(Math.round((long ? r.w : r.h) / G * [0.5, 1, 1.5][cfg.amount - 1]), 1, 5), reach = (long ? r.h : r.w) / 2 + 26, list = [];
+    const { PIXI, r, layers, cfg } = c, m = METALS[cfg.metal], long = c.long, n = clamp(Math.round((long ? r.w : r.h) / G * [0.5, 1, 1.5][cfg.amount - 1]), 1, 5), reach = (long ? r.h : r.w) / 2 + 26, list = [];
     // A pendulum hung over the middle of the region, seen down its length: the blade is a thin lens, nearer and larger at
     // the ends of its swing.
     const steel = tex(c, `blade${cfg.metal}`, 26, 124, (g, w, h) => {
@@ -78,7 +78,7 @@ const LOOKS = {
     return { settles: stays ? Infinity : 14, hit: 0.24, touch: 'jolt', again: 0.62, set(t, back) {
       const swing = (at, p) => { const drop = out3(at / 0.25), die = stays ? 1 : Math.exp(-Math.max(0, at - 1.6) * 0.55); return Math.cos(at * 5 + p) * drop * die; };
       for (const b of list) { const on = t > 0 && back < 1; b.cut.visible = on || c.ghost; b.shade.visible = b.s.visible = b.arm.visible = on; b.ghosts.forEach((g) => { g.visible = on; }); if (!on) continue; const v = swing(t, b.phase), y = v * reach, high = v * v, k = (0.8 + 0.42 * high) * (1 - back * 0.4);
-        b.s.position.set(0, y); b.s.scale.set(k); b.s.alpha = 1 - back; b.shade.position.set(8 + 26 * high, y + 10 + 24 * high); b.shade.scale.set(k * 0.94); b.shade.alpha = (0.5 - 0.22 * high) * (1 - back);
+        b.s.position.set(0, y); b.s.scale.set(k); b.s.alpha = 1 - back; const off = c.cast(8 + 26 * high, 10 + 24 * high); b.shade.position.set(off.x, y + off.y); b.shade.scale.set(k * 0.94); b.shade.alpha = (0.5 - 0.22 * high) * (1 - back);
         b.ghosts.forEach((g, i) => { const w = swing(Math.max(0, t - (i + 1) * 0.016), b.phase); g.position.set(0, w * reach); g.scale.set((0.8 + 0.42 * w * w)); g.alpha = 0.2 * (1 - i / 5) * (1 - back) * clamp(Math.abs(w - v) * 9); });
         b.arm.clear().lineStyle(6.4, parseInt(m.edge.slice(1), 16), 1 - back).moveTo(0, 0).lineTo(0, y * 0.92).lineStyle(4.4, parseInt(m.dark.slice(1), 16), 1 - back).moveTo(0, 0).lineTo(0, y * 0.92).lineStyle(1, parseInt(m.light.slice(1), 16), 0.7 * (1 - back)).moveTo(-1.2, 0).lineTo(-1.2, y * 0.92); b.arm.lineStyle(0).beginFill(parseInt(m.edge.slice(1), 16), 1 - back).drawCircle(0, 0, 7).endFill().beginFill(parseInt(m.mid.slice(1), 16), 1 - back).drawCircle(-0.6, -0.8, 5).endFill();
       }
@@ -111,8 +111,8 @@ const LOOKS = {
     const well = sprite(PIXI, deep, 0, 0); box.addChild(well);
     // Water moves (trap-water.mjs), over the painted water, which shows where it cannot be drawn. The mouth's shadow falls on both.
     if (cfg.bottom === 'water') {
-      const pool = new PIXI.Container(), d = Math.min(W, H) * 0.23, [x0, y0, x1, y1] = [r.x + d, r.y + d, r.x + W - d, r.y + H - d].map((v) => v * c.s); pool.position.set(-r.x, -r.y); pool.scale.set(1 / c.s);
-      box.addChild(pool, sprite(PIXI, tex(c, `pitshade${W}x${H}`, W, H, dim), 0, 0)); c.leaving = c.pool?.({ root: pool, areas: [[x0, y0, x1, y0, x1, y1, x0, y1]] }).remove;
+      const pool = new PIXI.Container(), d = Math.min(W, H) * 0.23, [x0, y0, x1, y1] = [r.x + d, r.y + d, r.x + W - d, r.y + H - d]; c.mapped(pool, r.x, r.y);
+      box.addChild(pool, sprite(PIXI, tex(c, `pitshade${W}x${H}`, W, H, dim), 0, 0)); c.leaving = c.pool?.({ root: pool, areas: [c.onMap([x0, y0, x1, y0, x1, y1, x0, y1])] }).remove;
     }
     const snakes = cfg.bottom === 'snakes' ? pitSnakes(c, box) : null;
     const leaf = tex(c, `leaf${W}x${H}${cfg.metal}`, W / 2, H, (g, w, h) => { const rng = seeded(9), planks = Math.max(2, Math.round(w / 24)); for (let i = 0; i < planks; i++) { const x = i * w / planks, v = 0.88 + rng() * 0.26; g.fillStyle = `rgb(${104 * v},${76 * v},${47 * v})`; g.fillRect(x, 0, w / planks, h); for (let k = 0; k < 70; k++) { g.strokeStyle = rng() < 0.55 ? 'rgba(38,24,12,.3)' : 'rgba(205,165,112,.22)'; g.lineWidth = 0.35; const a = x + rng() * w / planks, y = rng() * h; g.beginPath(); g.moveTo(a, y); g.lineTo(a + (rng() - 0.5), y + 8 + rng() * 40); g.stroke(); } g.fillStyle = 'rgba(16,9,4,.85)'; g.fillRect(x - 0.6, 0, 1.2, h); g.fillStyle = 'rgba(226,190,138,.3)'; g.fillRect(x + 0.7, 0, 0.6, h); }
@@ -143,7 +143,7 @@ const LOOKS = {
     const { PIXI, r, layers, cfg } = c, box = new PIXI.Container(); layers.mid.addChild(box); let s = null;
     // The GM's picture or video, once it is loaded (`art`: a promise of its texture; none: nothing to show).
     void Promise.resolve(cfg.art ? c.art?.(cfg.art) : null).then((texture) => { if (!texture) return; if (texture.trapOwn) { const free = () => texture.destroy(true); if (c.gone) { free(); return; } c.freed = free; } if (c.gone) return; s = sprite(PIXI, texture); s.position.set(r.x + r.w / 2, r.y + r.h / 2); s.alpha = 0; box.addChild(s); }).catch(() => {});
-    return { hit: 0.1, touch: 'jolt', set(t, back) { box.visible = t > 0; if (!s?.texture?.baseTexture?.valid) return; const k = Math.min(r.w / s.texture.width, r.h / s.texture.height), e = out3(t / 0.3); s.alpha = clamp(t * 6) * (1 - back); s.scale.set(k * (cfg.enter === 'drops' ? 2 - e : cfg.enter === 'grows' ? e : 1)); s.position.y = r.y + r.h / 2 - (cfg.enter === 'slides' ? (1 - e) * r.h : 0); } };
+    return { hit: 0.1, touch: 'jolt', set(t, back) { box.visible = t > 0; if (!s?.texture?.baseTexture?.valid) return; const fit = (w, h) => Math.min(w / s.texture.width, h / s.texture.height), q = Math.sin((cfg.turn ?? 0) * Math.PI / 180) ** 2, k = mix(fit(c.w0, c.h0), fit(c.h0, c.w0), q), e = out3(t / 0.3); s.alpha = clamp(t * 6) * (1 - back); s.scale.set(k * (cfg.enter === 'drops' ? 2 - e : cfg.enter === 'grows' ? e : 1)); s.position.y = r.y + r.h / 2 - (cfg.enter === 'slides' ? (1 - e) * r.h : 0); } };
   },
 };
 /** A painted look on a region: { hit (seconds until it reaches a creature), touch (how it takes one), again (it strikes again

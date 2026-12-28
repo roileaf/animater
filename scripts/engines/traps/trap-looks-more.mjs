@@ -52,7 +52,7 @@ const FLYERS = [['chair', 0.62], ['stool', 0.42], ['bucket', 0.36], ['candles', 
 
 export const MORE_LOOKS = {
   hammer(c) {
-    const { PIXI, r, layers, cfg } = c, m = METALS[cfg.metal], head = HEADS[cfg.form] ? cfg.form : 'hammer', size = clamp(Math.min(r.w, r.h) * 0.8, 70, 260), at = { x: r.x + r.w / 2, y: r.y + r.h / 2 }, reach = Math.max(r.w / 2 + 18, size * 0.85);
+    const { PIXI, r, layers, cfg } = c, m = METALS[cfg.metal], head = HEADS[cfg.form] ? cfg.form : 'hammer', size = clamp(c.size * 0.8, 70, 260), at = { x: r.x + r.w / 2, y: r.y + r.h / 2 }, reach = Math.max(r.w / 2 + 18, size * 0.85);
     const art = tex(c, `head${head}${cfg.metal}`, 100, 100, (g) => HEADS[head](g, m)), crack = sprite(PIXI, cracks(c)), shade = sprite(PIXI, art), armShade = new PIXI.Graphics(), arm = new PIXI.Graphics(), s = sprite(PIXI, art), pin = sprite(PIXI, tex(c, `pin${cfg.metal}`, 40, 40, (g) => { block(g, m, 6, 4, 28, 32, 4, 4); rivet(g, m, 20, 20, 6); }));
     crack.position.set(at.x, at.y); crack.scale.set(size / 118); shade.tint = 0; const px = at.x - reach; pin.position.set(px, at.y); layers.low.addChild(crack, armShade, shade, pin); layers.high.addChild(arm, s);
     const puffs = dust(c, layers.mid, [[at.x, at.y, 0.3, 16]], { size: size / 105 }), land = 0.3, wide = size * 0.13;
@@ -61,13 +61,13 @@ export const MORE_LOOKS = {
     return { settles: 3, hit: land, touch: 'crush', shake: 1, set(t, back) {
       puffs(t); const gone = clamp((t - land - lies) / lifts), on = t > 0 && back < 1 && gone < 1; pin.visible = (t > 0 && back < 1) || c.ghost; pin.alpha = 1 - back; for (const p of [s, arm, armShade, shade]) p.visible = on; crack.visible = t > land; crack.alpha = 1 - back; if (!on) return;
       // It stands on its arm at first, near the eye and over its pin, then falls over to lie across the middle.
-      const k = clamp(t / land), hop = Math.exp(-Math.max(0, t - land) * 7) * Math.abs(Math.sin(Math.max(0, t - land) * 16)) * 0.16, rise = Math.max(back, gone) ** 2, down = mix(k ** 2.4, 0.1, rise) - hop * 0.5, a = down * Math.PI / 2, x = px + Math.sin(a) * reach, z = 1 + Math.cos(a) * 0.62, fade = clamp(t * 14) * (1 - Math.max(back ** 3, clamp((gone - 0.55) / 0.45))), high = Math.cos(a);
-      s.position.set(x, at.y - high * 14); s.scale.set(size / 100 * z); s.alpha = fade; shade.position.set(x + 5 + high * 34, at.y + 7 + high * 46); shade.scale.set(size / 100 * (1 + high * 0.2)); shade.alpha = (0.6 - 0.35 * high) * fade;
-      const end = x - size * 0.2 * z; arm.clear(); armShade.clear(); if (end > px) for (const [w, col] of [[wide * 1.35, m.edge], [wide, m.dark], [wide * 0.62, m.mid], [wide * 0.14, m.light]]) arm.lineStyle(w * (1 + high * 0.3), hex(col), fade).moveTo(px, at.y - (w === wide * 0.14 ? wide * 0.2 : 0)).lineTo(end + 4, at.y - high * 14 - (w === wide * 0.14 ? wide * 0.2 : 0)); if (end > px) armShade.lineStyle(wide * 1.3, 0x000000, 0.4 * fade).moveTo(px + 3, at.y + 6).lineTo(end + high * 34, at.y + 7 + high * 46);
+      const k = clamp(t / land), hop = Math.exp(-Math.max(0, t - land) * 7) * Math.abs(Math.sin(Math.max(0, t - land) * 16)) * 0.16, rise = Math.max(back, gone) ** 2, down = mix(k ** 2.4, 0.1, rise) - hop * 0.5, a = down * Math.PI / 2, x = px + Math.sin(a) * reach, z = 1 + Math.cos(a) * 0.62, fade = clamp(t * 14) * (1 - Math.max(back ** 3, clamp((gone - 0.55) / 0.45))), high = Math.cos(a), near = c.cast(3, 6), far = c.cast(5 + high * 34, 7 + high * 46), end0 = c.cast(high * 34, 7 + high * 46);
+      s.position.set(x, at.y - high * 14); s.scale.set(size / 100 * z); s.alpha = fade; shade.position.set(x + far.x, at.y + far.y); shade.scale.set(size / 100 * (1 + high * 0.2)); shade.alpha = (0.6 - 0.35 * high) * fade;
+      const end = x - size * 0.2 * z; arm.clear(); armShade.clear(); if (end > px) for (const [w, col] of [[wide * 1.35, m.edge], [wide, m.dark], [wide * 0.62, m.mid], [wide * 0.14, m.light]]) arm.lineStyle(w * (1 + high * 0.3), hex(col), fade).moveTo(px, at.y - (w === wide * 0.14 ? wide * 0.2 : 0)).lineTo(end + 4, at.y - high * 14 - (w === wide * 0.14 ? wide * 0.2 : 0)); if (end > px) armShade.lineStyle(wide * 1.3, 0x000000, 0.4 * fade).moveTo(px + near.x, at.y + near.y).lineTo(end + end0.x, at.y + end0.y);
     } };
   },
   jaws(c) {
-    const { PIXI, r, layers, cfg } = c, plant = cfg.form === 'plant', m = METALS[cfg.metal], form = plant ? 'plant' : 'iron', size = Math.min(r.w, r.h) * 0.98, z = size / 200, at = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+    const { PIXI, r, layers, cfg } = c, plant = cfg.form === 'plant', m = METALS[cfg.metal], form = plant ? 'plant' : 'iron', size = c.size * 0.98, z = size / 200, at = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
     const low = new PIXI.Container(), high = new PIXI.Container(); for (const b of [low, high]) { b.position.set(at.x, at.y); b.scale.set(z); if (plant) b.rotation = Math.PI / 2; } layers.low.addChild(low); layers.high.addChild(high);
     const key = plant ? 'plant' : `iron${cfg.metal}`, half = tex(c, `jaw${key}`, 200, 100, (g) => HALVES[form](g, m, false)), outer = plant ? tex(c, 'jawplantback', 200, 100, (g) => HALVES.plant(g, m, true)) : half;
     const under = sprite(PIXI, softDisc(c)); under.scale.set(plant ? 3.1 : 3, plant ? 2.6 : 2.7); under.alpha = 0.6; low.addChild(under);
@@ -79,7 +79,7 @@ export const MORE_LOOKS = {
       low.alpha = high.alpha = c.ghost ? 1 : clamp(t * 40) * (1 - clamp(back * 2 - 1));
       // A plant's lobes lie under the creature, then stand up on either side of it with their lashes crossing over it.
       if (plant) { const lie = clamp(closed / 0.5), stand = clamp((closed - 0.5) / 0.5), folded = closed > 0.5; for (const h of halves) { const into = folded ? high : low; if (h.s.parent !== into) into.addChild(h.s); h.s.texture = folded ? outer : half; h.s.scale.set(1, folded ? -h.side * mix(0.35, 0.8, stand) : h.side * mix(1, 0.3, lie)); h.s.position.set(0, folded ? -h.side * mix(74, 62, stand) : -h.side * 34 * lie); const v = folded && h.side < 0 ? 0xc8c8c8 : 0xffffff; h.s.tint = v; h.shade.scale.set(1.02, h.side * mix(1, 0.72, closed)); h.shade.position.set(6 + up * 7, 7 + up * 4); h.shade.alpha = 0.5; } return; }
-      for (const h of halves) { h.s.scale.set(1 + up * 0.1, h.side * open); h.s.position.set(0, -h.side * up * 5 - up * 3); h.s.texture = closed > 0.62 ? outer : half; const v = Math.round(255 * mix(1, h.side > 0 ? 0.98 : 0.78, closed)); h.s.tint = (v << 16) | (v << 8) | v; h.shade.scale.set(1.02, h.side * mix(1, 0.62, closed)); h.shade.position.set(6 + up * 9, 7 + up * 11); h.shade.alpha = 0.5; }
+      for (const h of halves) { h.s.scale.set(1 + up * 0.1, h.side * open); h.s.position.set(0, -h.side * up * 5 - up * 3); h.s.texture = closed > 0.62 ? outer : half; const v = Math.round(255 * mix(1, h.side > 0 ? 0.98 : 0.78, closed)); h.s.tint = (v << 16) | (v << 8) | v; h.shade.scale.set(1.02, h.side * mix(1, 0.62, closed)); const off = c.cast(6 + up * 9, 7 + up * 11); h.shade.position.set(off.x, off.y); h.shade.alpha = 0.5; }
     } };
   },
   swarm(c) {

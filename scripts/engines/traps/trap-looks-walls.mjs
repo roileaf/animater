@@ -91,7 +91,7 @@ export const WALL_LOOKS = {
     return { settles: 2.2, hit: LAND, touch: 'pin', shake: 0.6, set };
   },
   divider(c) {
-    const { PIXI, layers, cfg } = c, [a, b] = cfg.ends ? cfg.ends.map((p) => ({ x: c.r.x + p.x / c.s, y: c.r.y + p.y / c.s })) : dividerEnds(null, c.r, G), stone = cfg.form !== 'portcullis', solid = new PIXI.Container(), shade = new PIXI.Container(), marks = new PIXI.Container(), at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const { PIXI, layers, cfg } = c, [a, b] = dividerEnds(cfg, c.box, c.grid).map((p) => c.into(p.x / c.s, p.y / c.s)), stone = cfg.form !== 'portcullis', solid = new PIXI.Container(), shade = new PIXI.Container(), marks = new PIXI.Container(), at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     const under = new PIXI.Container(), foot = sprite(PIXI, softDisc(c)), long = Math.hypot(b.x - a.x, b.y - a.y), turn = Math.atan2(b.y - a.y, b.x - a.x); foot.position.set(at.x, at.y); foot.rotation = turn; foot.scale.set(long / 50, stone ? 1.7 : 1.1); under.addChild(foot);
     const build = (into) => { lay(PIXI, into, a, b, stone ? (i) => masonry(c, i % 3) : () => piece(c, 'gate', cfg.metal), { h: stone ? 1.35 : 1 }); if (!stone) for (const p of [a, b]) { const s = sprite(PIXI, post(c, cfg.metal, 42)); s.position.set(p.x, p.y); into.addChild(s); } };
     build(solid); build(shade); darkened(shade); if (stone) lay(PIXI, marks, a, b, (i) => floorCracks(c, i % 2)); layers.low.addChild(marks, under, shade); layers.high.addChild(solid);

@@ -1,6 +1,7 @@
 // Traps and hazards in Foundry: the acting GM's screen decides that a trap went off and saves it on the region; every screen plays
 // it (engines/traps/traps.mjs) because the region changed. Only a GM sees where an unsprung one is.
 import { cleanTrap, trapToSave, trapStateOf, nextState, setsOff, trapKind, trapEnds } from "../engines/traps/trap-model.mjs";
+import { aboveOf } from "../engines/traps/trap-lie.mjs";
 import { dividerEnds } from "../engines/traps/trap-walls.mjs";
 import { pickAt, pickable, holeOf, holed, doesFor, MOST } from "../engines/traps/trap-switch.mjs";
 import { readWallNote } from "../engines/props/wall-break.mjs";
@@ -16,8 +17,8 @@ const SAYS_SO = 3000;
 const NOBODY = new Set(["hazard", "loot"]);
 
 export { trapPlace };
-/** Where darts and flame come from unless the GM says: just past the middle of the region's top edge. */
-export const trapSource = (trap, box, grid) => trap.from ?? { x: box.x + box.w / 2, y: box.y - grid * 0.6 };
+/** Where darts and flame come from. */
+export const trapSource = (trap, box, grid) => trap.from ?? aboveOf(box, grid);
 
 /**
  * tableOn() and screenOn() the two switches; scene() and regionsHere() what is on view; areasOf(region) its outline; marks { draw(list),
@@ -28,13 +29,13 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
   const walked = new Map(), resets = new Map(), empties = new Map(), visited = new Map(), began = new Map();
   let shown = null, dragging = null, picking = null, lit = null;
   const own = (doc) => doc?.flags?.[id] ?? {}, trapOf = (doc) => cleanTrap(own(doc).trap), stateOf = (doc) => trapStateOf(own(doc));
-  const keyOf = (doc) => doc.uuid ?? doc.id;
+  const keyOf = (doc) => doc.uuid ?? doc.id, placeOf = (doc) => trapPlace(areasOf(doc), pointInPolygon, doc.shapes);
 
   let listed = [];
   const refresh = () => {
     const at = scene(), list = [];
     for (const doc of at ? regionsHere() : []) {
-      try { const trap = trapOf(doc); if (!trap) continue; const place = trapPlace(areasOf(doc), pointInPolygon); if (place) list.push({ id: doc.id, trap, state: stateOf(doc), ...place }); }
+      try { const trap = trapOf(doc); if (!trap) continue; const place = placeOf(doc); if (place) list.push({ id: doc.id, trap, state: stateOf(doc), ...place }); }
       catch { /* a broken region never takes the others with it */ }
     }
     engine.sync(screenOn() ? list : []); listed = list; refreshMarks();
@@ -99,7 +100,7 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
     // (The options are made afresh for each write: Foundry writes to them.)
     Promise.resolve(doc.parent.updateEmbeddedDocuments("Region", [{ _id: doc.id, [`flags.${id}.trapState`]: next }], { animater: { trap: true } })).catch((error) => console.warn("Animater | trap not saved", error));
     if (action === "setOff" && trap.pause) pause();
-    if (action === "setOff" && trap.recipe) { const place = trapPlace(areasOf(doc), pointInPolygon); if (place) later(() => playRecipe(trap.recipe, { tokenId, at: { x: place.box.x + place.box.w / 2, y: place.box.y + place.box.h / 2 }, from: trapSource(trap, place.box, Number(doc.parent.grid?.size) || 100), here: doc.parent === scene() }), trap.wait * 1000); }
+    if (action === "setOff" && trap.recipe) { const place = placeOf(doc); if (place) later(() => playRecipe(trap.recipe, { tokenId, at: { x: place.box.x + place.box.w / 2, y: place.box.y + place.box.h / 2 }, from: trapSource(trap, place.box, Number(doc.parent.grid?.size) || 100), here: doc.parent === scene() }), trap.wait * 1000); }
     return true;
   }
 
@@ -165,7 +166,7 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
 
   // The "comes from" ring and the ends of a wall, dragged on the map while the panel is open. The ends keep to the squares and
   // their middles, unless Shift is held.
-  const gridOf = (doc) => Number(doc.parent?.grid?.size) || 100, gripsAt = (doc) => { const place = trapPlace(areasOf(doc), pointInPolygon), trap = trapOf(doc); return place && trap ? gripsOf(trap, place.box, gridOf(doc)) : []; };
+  const gridOf = (doc) => Number(doc.parent?.grid?.size) || 100, gripsAt = (doc) => { const place = placeOf(doc), trap = trapOf(doc); return place && trap ? gripsOf(trap, place.box, gridOf(doc)) : []; };
   const stopPicking = () => { if (!picking) return; picking = null; refresh(); picked(); };
   const choose = (e) => {
     if (e.target !== pointer.view()) return;
@@ -184,7 +185,7 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
     e.preventDefault(); e.stopImmediatePropagation(); dragging = { id: shown.id, doc: shown, which, ends: grips.length > 1, to: grips[which] };
   };
   const move = (e) => { if (picking) { const hover = e.target === pointer.view() ? pickAt(pointer.at(e), wallsHere(), gridOf(picking.doc), levelHere()) : null; if (hover || picking.hover) { picking.hover = hover; refreshMarks(); } return; } if (!dragging) return; e.preventDefault(); e.stopImmediatePropagation(); const at = pointer.at(e), step = dragging.ends && !e.shiftKey ? gridOf(dragging.doc) / 2 : 1; dragging.to = { x: Math.round(at.x / step) * step, y: Math.round(at.y / step) * step }; dragging.moved = true; refresh(); };
-  const up = (e) => { if (!dragging) return; e.stopImmediatePropagation(); const { doc, to, which, ends, moved } = dragging, trap = trapOf(doc), box = trapPlace(areasOf(doc), pointInPolygon)?.box, both = ends ? gripsAt(doc).map((p, i) => (i === which ? to : p)) : null; dragging = null;
+  const up = (e) => { if (!dragging) return; e.stopImmediatePropagation(); const { doc, to, which, ends, moved } = dragging, trap = trapOf(doc), box = placeOf(doc)?.box, both = ends ? gripsAt(doc).map((p, i) => (i === which ? to : p)) : null; dragging = null;
     if (!trap || !box || !moved) { refresh(); return; }
     if (!both) { saveTrap(doc, trapToSave({ ...trap, from: to })); return; }
     // (A wall without a length is none.)

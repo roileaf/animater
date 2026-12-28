@@ -22,7 +22,7 @@ export function createTrapWalls({ id, actingGM, tableOn, areasOf, pointInPolygon
   const same = (region, wall, want) => (!wall.levels || levelsOf(wall) === levelsOf(region)) && JSON.stringify(Array.from(wall.c)) === JSON.stringify(want.c) && (wall.flags?.[id]?.solid === true) === want.solid;
   const wanted = (region) => {
     const at = region.parent, on = [...(at?.regions ?? [])].includes(region) && sprung(region); if (!on || landing.has(keyOf(region))) return [];
-    const place = trapPlace(areasOf(region), pointInPolygon); return place ? trapWalls({ trap: on.trap, ...place, grid: Number(at.grid?.size) || 100 }) : [];
+    const place = trapPlace(areasOf(region), pointInPolygon, region.shapes); return place ? trapWalls({ trap: on.trap, ...place, grid: Number(at.grid?.size) || 100 }) : [];
   };
   // One write at a time for each region: asked again meanwhile, it looks once more when it is done.
   const settle = (region) => {

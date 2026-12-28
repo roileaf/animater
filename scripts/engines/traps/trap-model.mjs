@@ -7,14 +7,14 @@ import { cleanChanges } from "./trap-switch.mjs";
 export const TRAP_KINDS = Object.freeze([
   ["spikes", "Spikes", "Traps", ["metal", "amount"]],
   ["darts", "Darts", "Traps", ["metal", "amount", "from"]],
-  ["blade", "Swinging blade", "Traps", ["metal", "amount"]],
+  ["blade", "Swinging blade", "Traps", ["metal", "amount", "turn"]],
   ["rocks", "Falling rocks", "Traps", ["form", "amount"]],
   ["pit", "Pit", "Traps", ["metal", "bottom"]],
   ["net", "Net", "Traps", ["metal", "amount"]],
   ["jet", "Flame jet", "Traps", ["colour", "amount", "from"]],
   ["rune", "Rune", "Traps", ["colour", "energy"]],
-  ["hammer", "Hammer", "Traps", ["form", "metal"]],
-  ["jaws", "Snapping jaws", "Traps", ["form", "metal"]],
+  ["hammer", "Hammer", "Traps", ["form", "metal", "turn"]],
+  ["jaws", "Snapping jaws", "Traps", ["form", "metal", "turn"]],
   ["cage", "Cage", "Traps", ["metal"]],
   ["divider", "Dividing wall", "Traps", ["form", "metal", "ends"]],
   ["snakes", "Falling snakes", "Traps", ["amount", "leaves"]],
@@ -28,7 +28,7 @@ export const TRAP_KINDS = Object.freeze([
   ["shriek", "Shriek or alarm", "Hazards", ["colour", "amount"]],
   ["swarm", "Swarm", "Hazards", ["form", "amount"]],
   ["time", "Frozen time", "Hazards", ["colour"]],
-  ["own", "My own", "Hazards", ["art", "enter"]],
+  ["own", "My own", "Hazards", ["art", "enter", "turn"]],
 ].map(([id, name, group, uses]) => Object.freeze({ id, name, group, uses: Object.freeze(uses) })));
 export const trapKind = (id) => TRAP_KINDS.find((k) => k.id === id) ?? null;
 /** Whether a look puts real walls on the map while it is sprung (trap-walls.mjs). */
@@ -63,6 +63,7 @@ export const COLOURS = Object.freeze({
 const FRESH = Object.freeze({
   metal: "steel", colour: "blue", energy: "fire", bottom: "spikes", amount: 2, speed: 1, when: "step", by: "any", wait: 0, after: "stays", empty: true, pause: false,
   rest: 3, from: null, sound: "own", soundFile: "", volume: 70, shake: true, recipe: "", art: "", enter: "grows", form: "", mouth: 0.4, ends: null, liquid: "#8e1414", thick: true, leaves: true,
+  turn: 0, // degrees a look with a direction of its own is turned, on top of its region's tilt
   changes: Object.freeze([]), // the walls and doors it changes (trap-switch.mjs)
 });
 const STARTS = Object.freeze({
@@ -83,7 +84,7 @@ const CHECKS = {
   by: oneOf("any", "pc"), wait: between(0, 3), after: oneOf("stays", "reset", "once"), empty: oneOf(true, false), pause: oneOf(true, false), rest: between(1, 20),
   from: point, ends: (v) => (Array.isArray(v) && v.length === 2 && v.every(point) ? v.map(point) : null),
   sound: oneOf("own", "file", "none"), soundFile: text, volume: between(0, 100), shake: oneOf(true, false), recipe: text, art: text,
-  enter: oneOf("now", "grows", "drops", "slides"), mouth: between(0.4, 6),
+  enter: oneOf("now", "grows", "drops", "slides"), mouth: between(0.4, 6), turn: between(0, 360),
   liquid: (v, d) => (/^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : d), thick: oneOf(true, false), leaves: oneOf(true, false), changes: cleanChanges,
 };
 /** A saved trap made whole: every setting there and within bounds. Null where there is none, or its look is unknown. */
