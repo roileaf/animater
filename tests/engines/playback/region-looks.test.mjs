@@ -44,3 +44,24 @@ test('fire creatures shimmer and cold ones breathe mist, from traits, else the n
   assert.equal(natureLook({ name: 'Firefly' }), null, 'whole words only');
   assert.equal(natureLook(), null);
 });
+
+test('a creature with traits is judged by them alone: a word in its name gives it nothing', async () => {
+  const { actorNature } = await import('../../../scripts/engines/playback/region-looks.mjs');
+  const pf = (name, value) => actorNature({ type: 'npc', name, system: { traits: { value } } });
+  assert.equal(pf('Fire-pot Ubanu', ['human', 'humanoid']), null);
+  assert.equal(pf('Jon Snow', ['human', 'humanoid']), null);
+  assert.equal(pf('Fire-pot Ubanu', []), null, 'no traits filled in yet is still a system with traits');
+  assert.equal(pf('Fire Giant', ['fire', 'giant', 'humanoid']), 'Heat shimmer');
+  assert.equal(pf('Tazmura', ['cold']), 'Cold mist');
+});
+test('a system without traits goes by the name, but never for people', async () => {
+  const { actorNature } = await import('../../../scripts/engines/playback/region-looks.mjs');
+  const dnd = (name, value, type = 'npc') => actorNature({ type, name, system: { traits: { size: 'med' }, details: { type: { value } } } });
+  assert.equal(dnd('Fire Elemental', 'elemental'), 'Heat shimmer');
+  assert.equal(dnd('Frost Giant', 'giant'), 'Cold mist');
+  assert.equal(dnd('Fire-pot Ubanu', 'humanoid'), null);
+  assert.equal(dnd('Jon Snow', undefined, 'character'), null);
+  assert.equal(actorNature({ type: 'hero', name: 'Ember', system: {} }), null, 'a Draw Steel hero');
+  assert.equal(actorNature({ type: 'adversary', name: 'Fire Elemental', system: {} }), 'Heat shimmer', 'Daggerheart');
+  assert.equal(actorNature(null), null);
+});

@@ -316,7 +316,7 @@ import { AURAS_OUTSIDE_COMBAT, BLOOD_DROPS, STEPS_OUTSIDE_COMBAT, auraCalm, bloo
 import { AURA_STYLES, createAuraFields } from "./engines/playback/aura-fields.mjs";
 import { cutOutArt } from "./engines/playback/art-crop.mjs";
 import { createTethers, createTetherPreview } from "./engines/playback/tethers.mjs";
-import { REGION_LOOK_FLAG, regionLookWants, syncRegionLooks, natureLook } from "./engines/playback/region-looks.mjs";
+import { REGION_LOOK_FLAG, regionLookWants, syncRegionLooks, actorNature } from "./engines/playback/region-looks.mjs";
 import { lightAround, litKey, litPreset, lightDance } from "./engines/playback/surrounding-light.mjs";
 import { installElectricLooks, electricLookOf, stillElectric } from "./engines/lighting/electric-looks.mjs";
 import { createElectricLamps } from "./engines/motion/electric-lamps.mjs";
@@ -897,7 +897,7 @@ const syncRegionLooksNow = () => {
   try { nature = bothOn("natureLooks"); } catch { /* not registered yet */ }
   const natural = new Map();
   if (nature && presets.length) for (const t of canvas.tokens?.placeables ?? []) {
-    const preset = t.actor ? natureLook({ traits: t.actor.system?.traits?.value ?? [], name: t.actor.name ?? t.document.name }) : null;
+    const preset = actorNature(t.actor, t.actor?.name ?? t.document.name);
     if (preset) natural.set(t.id, { region: "nature", preset });
   }
   syncRegionLooks(natureLooks, natural, {
@@ -16439,7 +16439,7 @@ Hooks.once("init", () => {
     hint:'Marks spells leave on the ground change what creatures walk on: frost is ice underfoot, acid a sludge, fire melts snow to water and burns grass bare, a blast leaves cracked stone. Footsteps and footprints follow. Needs Ground marks on.',
     scope:'world',config:true,type:Boolean,default:true});
   registerSetting("natureLooks",{name:'Heat and cold around creatures',
-    hint:'A fire creature’s air shimmers with heat; a cold one breathes a faint mist. From its traits, else its name. Needs Tokenshade token filters on.',
+    hint:'A fire creature’s air shimmers with heat; a cold one breathes a faint mist. From its traits; in a system without them, from its name, people aside. Needs Tokenshade token filters on.',
     scope:'world',config:true,type:Boolean,default:true,onChange:()=>setTimeout(syncRegionLooksNow,0)});
   registerSetting("heldTorches",{name:'Creatures hold their torches and lanterns',
     hint:'A creature whose own light burns (a light animated as a torch or flame) holds a small burning torch in its square: a flickering flame that leans back as it walks, its smoke rising from the flame. One holding a lantern carries it hanging from its hand instead, swaying. Either way its light comes from what it holds, not its middle. Drawn at Balanced quality or better.',

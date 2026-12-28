@@ -59,3 +59,13 @@ export function natureLook({ traits = [], name = '' } = {}) {
   if (COLD.test(name)) return NATURE_LOOKS.cold;
   return null;
 }
+// The same for an actor of any system. Where creatures have traits (PF2e, SF2e) those alone decide, and elsewhere a
+// person's name says nothing: "Fire-pot Ubanu" is a man with a fire pot.
+const PEOPLE = new Set(['character', 'hero']);
+export function actorNature(actor, name = actor?.name ?? '') {
+  if (!actor) return null;
+  const traits = actor.system?.traits?.value, type = actor.system?.details?.type;
+  if (Array.isArray(traits)) return natureLook({ traits });
+  if (PEOPLE.has(actor.type) || String(type?.value ?? type ?? '').toLowerCase() === 'humanoid') return null;
+  return natureLook({ name });
+}
