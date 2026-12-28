@@ -43,10 +43,17 @@ export function onScreen(box, view, pad = 0) {
 }
 // Foundry draws every token a second time, from the token layer, to cut its outline out of what lies over it (its
 // "void", PrimarySpriteMesh._renderVoid) — and runs every filter on the token again to do it, each a pass over a
-// texture of its own. Only the outline of that second drawing is used. A look that only repaints the art (a tint, a
-// rim, a colour wash: its spec says `paintOnly`) leaves the outline as it was, so it is left out of that drawing: half
-// the passes of the commonest looks. A look that changes the outline (a glow, a tilt, a dissolve) is drawn both times.
+// texture of its own. Our looks are left out of that drawing, so the cut is the plain art's outline: a grid line or an
+// aura may show over a glow or a flame beyond the art, which is far cheaper than drawing each look twice.
+// The exceptions take the art away from where it stood (a dissolve, a creature tipped over): left out, they would cut a
+// hole where nothing is drawn. Their spec says `cutsVoid`: true, or a test of the look's current values.
 export const paintOnly = (f) => f?.spec?.paintOnly === true && !(Number(f.current?.alpha) < 1);
+export function cutsVoid(f) {
+  if (!f?.spec) return true; // another module's: drawn as Foundry would
+  if (f.spec.paintOnly === true) return !paintOnly(f); // a tint that is fading the art out
+  const cuts = f.spec.cutsVoid;
+  return typeof cuts === 'function' ? cuts(f.current ?? {}) === true : cuts === true;
+}
 const leaned = new WeakSet();
 export function leanVoid(mesh) {
   if (!mesh || leaned.has(mesh) || typeof mesh._renderVoid !== 'function') return;
@@ -54,8 +61,8 @@ export function leanVoid(mesh) {
   const draw = mesh._renderVoid;
   mesh._renderVoid = function (...args) {
     const all = this.filters;
-    if (!all?.length || !all.some(paintOnly)) return draw.apply(this, args);
-    const rest = all.filter((f) => !paintOnly(f));
+    if (!all?.length || all.every(cutsVoid)) return draw.apply(this, args);
+    const rest = all.filter(cutsVoid);
     this.filters = rest.length ? rest : null;
     try { return draw.apply(this, args); } finally { this.filters = all; }
   };

@@ -192,6 +192,9 @@ void main() {
 // Moves, turns and squashes the art inside the filter, so the token itself never moves.
 const transform = {
   type: 'transform', order: 100,
+  // An idle breath or sway barely moves the outline; a leap, a spin or a shrink does (engine.mjs cutsVoid).
+  cutsVoid: p => Math.max(Math.abs(f(p.translationX)), Math.abs(f(p.translationY))) > 0.06 || Math.abs(f(p.rotation)) > 6
+    || Math.abs(clamp(p.scaleX, 0.05, 10) - 1) > 0.12 || Math.abs(clamp(p.scaleY, 0.05, 10) - 1) > 0.12,
   defaults: { translationX: 0, translationY: 0, rotation: 0, scaleX: 1, scaleY: 1, pivotX: 0.5, pivotY: 0.5 },
   uniforms: {
     uMove: ['vec2', p => [f(p.translationX), f(p.translationY)]], uRotation: ['float', p => f(p.rotation) * Math.PI / 180],
@@ -212,7 +215,7 @@ void main() {
 // in the middle of its square, its far edge narrowing in perspective, with a dark edge where it meets the ground. Always on the screen's up, whichever
 // way the token faces. `amount` 0 standing, 1 lying.
 const tip = {
-  type: 'tip', order: 950,
+  type: 'tip', order: 950, cutsVoid: p => f(p.amount) > 0.02,
   // Reads the upright art from well above where it lies: never cropped to the screen (filter-factory.mjs autoFit).
   fit: false,
   defaults: { amount: 0 },

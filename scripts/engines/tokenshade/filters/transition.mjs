@@ -18,7 +18,7 @@ float transitionPos(vec2 q, float n) {
 // Dissolve: the creature goes, from its front, leaving the style's particles behind it.
 // style: 1 embers, 2 ash, 3 sparkles, 4 shadow, 5 pixels, 6 melt, 7 leaves, 8 sand, 9 light, 10 shatter.
 const dissolve = {
-  type: 'dissolve', order: 920,
+  type: 'dissolve', order: 920, cutsVoid: p => f(p.amount) > 0.05,
   defaults: { amount: 0.5, style: 1, from: 1, color: 0xff7a1a, edge: 0.6, particles: 1, scale: 1, time: 0 },
   timeScale: 1,
   uniforms: {
