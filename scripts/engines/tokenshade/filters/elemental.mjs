@@ -46,7 +46,7 @@ bool isWhite(vec3 c) { return min(c.r, min(c.g, c.b)) > 0.96; }
 // Flames rising off the silhouette. fireBlend 0 keeps them behind the art; 1 lets tongues
 // lick over it. alphaDiscard keeps the fire on the art only.
 const fire = {
-  type: 'fire', order: 800,
+  type: 'fire', order: 800, cutsVoid: true,
   defaults: { intensity: 1, color: 0xffffff, amplitude: 1, time: 0, blend: 2, fireBlend: 1, alphaDiscard: false },
   timeScale: -1 / 2.4,
   uniforms: {
@@ -110,7 +110,7 @@ void main() {
 // (frost creeping, heat shimmering). chromatic: shifting rainbow flames. dispersion: sparks.
 // fall: the flames hang and drip below the art instead of rising (venom, ooze).
 const xfire = {
-  type: 'xfire', order: 800,
+  type: 'xfire', order: 800, cutsVoid: true,
   defaults: { color: 0, blend: 1, amplitude: 1, dispersion: 0, chromatic: false, inlay: false, scaleX: 1, scaleY: 1, time: 0, alphaDiscard: false, discardThreshold: 0.35, fall: false },
   timeScale: -1 / 1.5,
   uniforms: {
@@ -193,7 +193,7 @@ void main() {
 
 // Arcs of lightning skittering over the body, with a faint charged halo.
 const electric = {
-  type: 'electric', order: 820,
+  type: 'electric', order: 820, cutsVoid: true,
   defaults: { color: 0xffffff, time: 0, blend: 1, intensity: 4 },
   timeScale: 1 / 2,
   uniforms: { uColor: ['vec3', p => rgb(p.color)], uBlend: blendU, uIntensity: ['float', p => clamp(p.intensity, 0, 20)] },
@@ -237,7 +237,7 @@ void main() {
 // Smoke clinging to the body and drifting up (sinking when time runs backward).
 // ground keeps it low: a layer lying around the feet.
 const smoke = {
-  type: 'smoke', order: 780,
+  type: 'smoke', order: 780, cutsVoid: true,
   defaults: { color: 0x9a9a9a, time: 0, blend: 2, dimX: 1, dimY: 1, alpha: 1, ground: false },
   timeScale: 1 / 9 * 2.2,
   uniforms: {
@@ -538,7 +538,7 @@ void main() {
 
 // A spider web strung across the token.
 const web = {
-  type: 'web', order: 770,
+  type: 'web', order: 770, cutsVoid: true,
   defaults: { anchorX: 0.5, anchorY: 0.5, time: 0, color: 0xdddddd, thickness: 1.5, div1: 14, div2: 6, alphaDiscard: false },
   timeScale: 2,
   uniforms: {

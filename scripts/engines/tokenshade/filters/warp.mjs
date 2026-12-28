@@ -160,7 +160,7 @@ void main() {
 
 // Illusory duplicates drifting around the creature, which stays crisp on top.
 const images = {
-  type: 'images', order: 180,
+  type: 'images', order: 180, cutsVoid: true,
   defaults: { time: 0, nbImage: 4, alphaImg: 0.6, alphaChr: 0.5, blend: 4, ampX: 0.1, ampY: 0.1 },
   timeScale: 1 / 0.001 / 1000,
   uniforms: {
@@ -191,7 +191,7 @@ void main() {
 
 // Moves, turns and squashes the art inside the filter, so the token itself never moves.
 const transform = {
-  type: 'transform', order: 100,
+  type: 'transform', order: 100, cutsVoid: true,
   defaults: { translationX: 0, translationY: 0, rotation: 0, scaleX: 1, scaleY: 1, pivotX: 0.5, pivotY: 0.5 },
   uniforms: {
     uMove: ['vec2', p => [f(p.translationX), f(p.translationY)]], uRotation: ['float', p => f(p.rotation) * Math.PI / 180],
@@ -212,7 +212,7 @@ void main() {
 // in the middle of its square, its far edge narrowing in perspective, with a dark edge where it meets the ground. Always on the screen's up, whichever
 // way the token faces. `amount` 0 standing, 1 lying.
 const tip = {
-  type: 'tip', order: 950,
+  type: 'tip', order: 950, cutsVoid: p => f(p.amount) > 0.02,
   // Reads the upright art from well above where it lies: never cropped to the screen (filter-factory.mjs autoFit).
   fit: false,
   defaults: { amount: 0 },

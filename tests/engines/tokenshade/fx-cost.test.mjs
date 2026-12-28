@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TokenFxEngine, presetFilters, onScreen, FX_SCREEN_MARGIN, leanVoid, paintOnly } from '../../../scripts/engines/tokenshade/engine.mjs';
+import { TokenFxEngine, presetFilters, onScreen, FX_SCREEN_MARGIN, leanVoid, paintOnly, cutsVoid } from '../../../scripts/engines/tokenshade/engine.mjs';
+import { PRESETS } from '../../../scripts/engines/tokenshade/presets.mjs';
 import { specFor, resolveParams } from '../../../scripts/engines/tokenshade/filters/index.mjs';
 import { shaderSource } from '../../../scripts/engines/tokenshade/filter-factory.mjs';
 import { lightAround, litPreset } from '../../../scripts/engines/playback/surrounding-light.mjs';
@@ -72,7 +73,7 @@ test('a creature off the screen has its filters switched off, and on again when 
   remove(); other();
 });
 
-test('Foundry\'s second drawing of a token, for its outline, goes without the looks that only repaint it', () => {
+test('Foundry\'s second drawing of a token, for its outline, goes without our looks, but for those that take the art away or paint well beyond it', () => {
   const seen = [];
   const mesh = { filters: null, visible: true, renderable: true, worldAlpha: 1, worldTransform: { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 }, texture: { orig: { width: 80, height: 80 } }, anchor: { x: 0.5, y: 0.5 },
     _renderVoid(renderer) { seen.push((this.filters ?? []).map((f) => f.spec?.type ?? 'theirs')); return renderer; } };
@@ -83,7 +84,7 @@ test('Foundry\'s second drawing of a token, for its outline, goes without the lo
   const lit = engine.apply(token, { name: 'Lit by surroundings', params: [{ filterType: 'lit' }] });
   const glow = engine.apply(token, { name: 'g', params: [{ filterType: 'glow' }] });
   assert.equal(mesh._renderVoid('r'), 'r', 'still Foundry\'s own drawing, with what it returns');
-  assert.deepEqual(seen.pop(), ['theirs', 'glow'], 'the tint is left out; another module\'s filter and a glow, which widens the outline, stay');
+  assert.deepEqual(seen.pop(), ['theirs'], 'our looks are left out, a glow too; another module\'s filter stays');
   assert.deepEqual(mesh.filters.map((f) => f.spec?.type ?? 'theirs'), ['theirs', 'lit', 'glow'], 'and the token keeps all of them for its real drawing');
   glow();
   mesh._renderVoid('r'); assert.deepEqual(seen.pop(), ['theirs']);
@@ -96,9 +97,31 @@ test('Foundry\'s second drawing of a token, for its outline, goes without the lo
   assert.equal(paintOnly({ spec: specFor('adjustment'), current: { alpha: 0.5 } }), false);
   assert.equal(paintOnly({ spec: specFor('glow'), current: {} }), false);
   assert.equal(paintOnly({}), false);
+  // Which looks are still drawn there: those that take the art from where it stood, while they do.
+  const cuts = (type, current = {}) => cutsVoid({ spec: specFor(type), current });
+  assert.equal(cutsVoid({ enabled: true }), true, 'another module\'s filter');
+  assert.equal(cuts('adjustment', { alpha: 0.5 }), true, 'a tint fading the art');
+  assert.equal(cuts('adjustment', { alpha: 1 }), false);
+  for (const type of ['glow', 'orbit', 'fumes', 'blur', 'stain']) assert.equal(cuts(type), false, type);
+  for (const type of ['ascii', 'spriteMask', 'polymorph', 'zapshadow']) assert.equal(cuts(type), true, type);
+  // Painted solid well beyond the art: left out, an aura under the creature would show through its flames.
+  for (const type of ['fire', 'xfire', 'electric', 'smoke', 'web', 'field', 'ray', 'wings', 'base', 'images']) assert.equal(cuts(type), true, type);
+  assert.deepEqual([0, 0.5, 1].map((amount) => cuts('dissolve', { amount })), [false, true, true]);
+  assert.deepEqual([0, 1].map((amount) => cuts('tip', { amount })), [false, true]);
+  // Any move at all: a creature a tenth smaller for as long as it is weakened would wear a pale rim all that time.
+  assert.equal(cuts('transform', { scaleX: 0.94, scaleY: 0.94 }), true);
+  assert.deepEqual([0.3, 0.8].map((amount) => cuts('corrode', { amount })), [false, true], 'corrosion, once it eats through the art');
+  assert.deepEqual([false, true].map((shadowOnly) => cuts('shadow', { shadowOnly })), [false, true]);
+  assert.deepEqual([false, true].map((knockout) => cuts('glow', { knockout })), [false, true]);
   // Wrapped once, and a host with no such drawing (a tile's mesh on an older Foundry, a drawing's shape) is left alone.
   const before = mesh._renderVoid; leanVoid(mesh); assert.equal(mesh._renderVoid, before);
   const plain = {}; leanVoid(plain); assert.equal('_renderVoid' in plain, false);
+});
+
+test('a weakened creature keeps only its shrinking in that second drawing', () => {
+  const weak = PRESETS.find((p) => p.name === 'Weakened').params.map((p) => p.filterType);
+  assert.ok(weak.length > 1 && weak.includes('transform'));
+  assert.deepEqual(weak.filter((type) => cutsVoid({ spec: specFor(type), current: resolveParams(specFor(type), {}) })), ['transform']);
 });
 
 test('the lit look skips creatures hidden from the players, and carriers are not searched for every frame', () => {

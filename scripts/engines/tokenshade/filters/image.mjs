@@ -47,7 +47,7 @@ void main() {
 
 // The art shows only where the mask image is opaque.
 const spriteMask = {
-  type: 'spriteMask', order: 260,
+  type: 'spriteMask', order: 260, cutsVoid: true,
   defaults: { imagePath: '', repeat: false, scaleX: 1, scaleY: 1, translationX: 0, translationY: 0, rotation: 0, alpha: 1, inverse: false, maintainAspectRatio: false },
   textures: { uImage: p => p.imagePath },
   uniforms: { ...placement, uAlpha: ['float', p => clamp(p.alpha, 0, 1)], uInverse: ['bool', p => p.inverse === true] },
@@ -66,7 +66,7 @@ void main() {
 
 // The creature dissolves into another image along a glowing, burning seam.
 const polymorph = {
-  type: 'polymorph', order: 120,
+  type: 'polymorph', order: 120, cutsVoid: true,
   defaults: { imagePath: '', type: 1, progress: 0, magnify: 1, color: 0xb070ff },
   textures: { uImage: p => p.imagePath },
   uniforms: {

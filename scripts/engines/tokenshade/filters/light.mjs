@@ -38,7 +38,7 @@ float innerEdge(float radius) {
 `;
 
 const glow = {
-  type: 'glow', order: 700,
+  type: 'glow', order: 700, cutsVoid: p => p.knockout === true,
   defaults: { outerStrength: 4, innerStrength: 0, color: 0xffffff, distance: 14, alpha: 1, knockout: false },
   uniforms: {
     uOuter: ['float', p => clamp(p.outerStrength, 0, 20)], uInner: ['float', p => clamp(p.innerStrength, 0, 20)],
@@ -143,7 +143,7 @@ void main() {
 };
 
 const shadow = {
-  type: 'shadow', order: 150,
+  type: 'shadow', order: 150, cutsVoid: p => p.shadowOnly === true,
   defaults: { rotation: 45, distance: 8, blur: 3, alpha: 0.6, color: 0x000000, shadowOnly: false, stretch: 0 },
   uniforms: {
     uOffset: ['vec2', p => [Math.cos(deg(p.rotation)) * f(p.distance), Math.sin(deg(p.rotation)) * f(p.distance)]],
@@ -198,7 +198,7 @@ void main() {
 
 // Removes the soft baked-in drop shadows many token artists leave around the figure.
 const zapshadow = {
-  type: 'zapshadow', order: 50,
+  type: 'zapshadow', order: 50, cutsVoid: true,
   defaults: { alphaTolerance: 0.5 },
   uniforms: { uTolerance: ['float', p => clamp(p.alphaTolerance, 0, 1)] },
   reach: () => 0,

@@ -17,7 +17,7 @@ float inward(float R) {
 
 // Corrosion: pits open in the art (through it, at full amount), rimmed with sizzling colour.
 const corrode = {
-  type: 'corrode', order: 370,
+  type: 'corrode', order: 370, cutsVoid: p => p.amount > 0.55,
   defaults: { color: 0x9be04a, amount: 0.5, bubbles: 0.6, time: 0 },
   timeScale: 1,
   uniforms: { uColor: ['vec3', p => rgb(p.color)], uAmount: ['float', p => clamp(p.amount, 0, 1)], uBubbles: ['float', p => clamp(p.bubbles, 0, 1)] },

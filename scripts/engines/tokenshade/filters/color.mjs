@@ -125,7 +125,7 @@ void main() {
 
 // Text-mode art: each cell becomes a procedural glyph whose density follows brightness.
 const ascii = {
-  type: 'ascii', order: 320,
+  type: 'ascii', order: 320, cutsVoid: true,
   defaults: { size: 8, color: 0x33ff66, colorize: false },
   uniforms: { uSize: ['float', p => clamp(p.size, 3, 64)], uColor: ['vec3', p => rgb(p.color)], uColorize: ['bool', p => p.colorize === true] },
   reach: () => 0,

@@ -8,7 +8,7 @@ const f = v => Number(v) || 0;
 // with a scalloped trailing edge (dragons, fiends, bats); 1: feathered, layered feathers ending in notched tips;
 // 2: luminous, feathers of light with a soft glow round them. `span`: reach in token radii; `beat`: how far they lift.
 const wings = {
-  type: 'wings', order: 120,
+  type: 'wings', order: 120, cutsVoid: true,
   defaults: { style: 0, color: 0x5a2a20, boneColor: 0x24120c, span: 1.15, beat: 1, alpha: 1, time: 0 },
   timeScale: 1,
   uniforms: {
