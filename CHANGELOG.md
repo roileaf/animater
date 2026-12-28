@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 4.28.4
 
 - **Creatures with several looks cost less to draw.** Foundry draws each creature twice, and most looks now run only once, so a crowded fight with many conditions runs smoother. Thanks Cameron.
+- **A name no longer sets a person shimmering.** Heat and cold around creatures took the word Fire in "Fire-pot Ubanu" for a fire creature. In PF2e and Starfinder 2e only a creature's traits count now. In other systems the name still does, but not for player characters or D&D 5e humanoids. Thanks Rey.
 
 ## 4.28.3
 
