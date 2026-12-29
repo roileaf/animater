@@ -1,20 +1,13 @@
-// Things that fall on whoever set them off, seen from straight above: spiders on their threads, a log, a lit chandelier, icicles, sand
+// Things that fall on whoever set them off, seen from straight above: spiders on their threads, rats, a log, a lit chandelier, icicles, sand
 // and bones. Each is a function of the seconds since it was let go, as every look is; `marks` and `grit` tell its signs (trap-signs.mjs)
 // where it will land and what crumbles off it first.
-import { G, clamp, mix, out3, seeded, tex, sprite, softDisc, dust } from './trap-paint.mjs';
+import { G, clamp, mix, out3, seeded, tex, sprite, dust } from './trap-paint.mjs';
+import { lifter, caster, near, settle, shadowOf, lay, wayFor, roomiest } from './trap-moves.mjs';
 import { follows } from './trap-looks-snakes.mjs';
+import { rats } from './trap-looks-rats.mjs';
 import { SPIDERS, STEPS, spiderArt, bark, trunkEdge, CUPS, WHEEL, RIM, wheelArt, wheelShade, cupArt, waxTop, waxSide, waxBlot, glowArt, flameArt, chainArt, CONE, coneArt, capArt, shardArt, rime, HEAP, heapArt, lapArt, grains, slipArt, BONES, boneArt } from './trap-falls-art.mjs';
 
 const TAU = Math.PI * 2, STAY = 5, HEAPS = 7;
-/** Where something `z` above the floor is seen: high things lean up and to the left on the map, however the trap is turned. */
-export const lifter = (c) => { const p = c.cast(-22, -62); return (z) => [p.x * z, p.y * z]; };
-/** How far off a shadow lies, as the map sees it. */
-export const caster = (c) => { const a = c.cast(1, 0), b = c.cast(0, 1); return (x, y) => [a.x * x + b.x * y, a.y * x + b.y * y]; };
-export const near = (z) => 1 + z * 0.72;
-/** The little hops of something that has landed, `later` seconds after. */
-export const settle = (later, rate = 8, beat = 14) => Math.exp(-later * rate) * Math.abs(Math.sin(later * beat));
-export const shadowOf = (c, into) => { const s = sprite(c.PIXI, softDisc(c)); into.addChild(s); return s; };
-export const lay = (s, x, y, w, h, alpha, turn = 0) => { s.position.set(x, y); s.scale.set(w / 50, h / 50); s.rotation = turn; s.alpha = alpha; s.visible = alpha > 0.004; };
 const middle = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 // Whether something this far across from its middle lies inside the region there; how far the region goes on from a spot, one way.
 const fits = (c, x, y, far) => { if (!c.inside(x, y)) return false; for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; if (!c.inside(x + Math.cos(a) * far, y + Math.sin(a) * far) || !c.inside(x + Math.cos(a) * far * 0.5, y + Math.sin(a) * far * 0.5)) return false; } return true; };
@@ -27,23 +20,13 @@ function roomFor(c, who) {
   return { x: who.x, y: who.y, size: 90 };
 }
 
-// A way about the floor that comes back to its start, measured by the distance along it.
-const about = (rng, x, y, w, h) => {
-  const k = Math.min(0.5, 70 / Math.max(w, h)) + rng() * 0.4, ox = x + (rng() - 0.5) * 2 * w * (1 - k), oy = y + (rng() - 0.5) * 2 * h * (1 - k), [a, b, d] = [rng() * TAU, rng() * TAU, rng() * TAU], turn = rng() < 0.5 ? 1 : -1, n = 2 + Math.floor(rng() * 2), at = (q) => [ox + w * k * (0.72 * Math.cos(q * turn + a) + 0.28 * Math.sin(q * n + b)), oy + h * k * (0.72 * Math.sin(q * turn + a) + 0.28 * Math.cos(q * n + d))];
-  const pts = Array.from({ length: 361 }, (_, i) => at(i / 360 * TAU)), run = [0]; for (let i = 1; i < 361; i++) run.push(run[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); const long = run[360];
-  return (u) => { const v = ((u % long) + long) % long; let lo = 0, hi = 360; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (run[m] <= v) lo = m; else hi = m; } const f = (v - run[lo]) / (run[hi] - run[lo] || 1); return [mix(pts[lo][0], pts[hi][0], f), mix(pts[lo][1], pts[hi][1], f)]; };
-};
-// On a creature they go round and over it, now nearer its middle, now nearer its edge.
-const overHim = (rng, i, wide) => { const a = rng() * TAU, turn = i % 2 ? 1 : -1; return (u) => { const k = u / 30 / wide * turn + a, q = (24 + 13 * Math.sin(u / 47 + i * 2)) * wide; return [Math.cos(k) * q, Math.sin(k) * q * 0.92]; }; };
-
 function spiders(c) {
   const { PIXI, r, layers, cfg } = c, rng = seeded(c.seed), lift = lifter(c), cast = caster(c), where = follows(c), m = { ...where() }, wide = clamp((m.w ?? G) / G, 0.6, 4), area = clamp(r.w * r.h / 40000, 0.7, 3), n = Math.min(44, Math.round([7, 13, 22][cfg.amount - 1] * area)), stays = !cfg.leaves, threads = new PIXI.Graphics(); layers.high.addChild(threads);
   const starts = [], list = Array.from({ length: n }, (_, i) => {
-    const on = i < Math.min(4, Math.ceil(n / 4)); let way = null; for (let go = 0; go < 30 && !way; go++) { const w = on ? overHim(rng, i, wide) : c.boxed ? about(rng, r.x + r.w / 2, r.y + r.h / 2, r.w * 0.46, r.h * 0.46) : about(rng, r.x + rng() * r.w, r.y + rng() * r.h, r.w * mix(0.3, 0.12, go / 30), r.h * mix(0.3, 0.12, go / 30)); let good = true; if (!on && !c.boxed) for (let u = 0; u < 900; u += 25) if (!c.inside(...w(u))) { good = false; break; } if (good || go === 29) way = w; }
+    const on = !c.ghost && i < Math.min(4, Math.ceil(n / 4)), way = wayFor(c, rng, i, on, wide);
     const coat = [0, 1, 2, 0, 2][i % 5], shade = shadowOf(c, on ? layers.mid : layers.low), s = sprite(PIXI, spiderArt(c, coat, 0)); (on ? layers.mid : layers.low).addChild(s);
-    // (Each lets itself down where there is most room left between the others.)
-    let from = rng() * 800; if (!on) { let best = -1; for (let go = 0; go < 12; go++) { const u = rng() * 800, [x, y] = way(u), d = Math.min(1e6, ...starts.map(([a, b]) => Math.hypot(a - x, b - y))); if (d > best) { best = d; from = u; } } starts.push(way(from)); }
-    return { on, way, coat, s, shade, size: SPIDERS[coat].big * (on ? 0.4 : 0.36 + rng() ** 2 * 0.3), late: i * 0.055 + rng() * 0.16, from, fast: (on ? 34 : 62 + rng() * 50), beat: 2.2 + rng() * 2.2, phase: rng() * TAU, out: rng() * 0.7 - 0.35, legs: Math.floor(rng() * STEPS) };
+    const from = on ? rng() * 800 : roomiest(rng, way, starts);
+    return { on, way, coat, s, shade, size: SPIDERS[coat].big * (on ? 0.4 : 0.36 + rng() ** 2 * 0.3) * (c.ghost ? 1.7 : 1), late: i * 0.055 + rng() * 0.16, from, fast: (on ? 34 : 62 + rng() * 50), beat: 2.2 + rng() * 2.2, phase: rng() * TAU, out: rng() * 0.7 - 0.35, legs: Math.floor(rng() * STEPS) };
   });
   // They run and stop, run and stop: never the even glide of a snake.
   const gone = (q, u) => q.from + q.fast * (u + 0.93 / q.beat * Math.sin(u * q.beat + q.phase));
@@ -202,5 +185,5 @@ function bones(c) {
   } };
 }
 
-const FALLS = { spiders, log, chandelier, icicles, sand, bones };
+const FALLS = { spiders, rats, log, chandelier, icicles, sand, bones };
 export const FALL_LOOKS = { falls: (c) => (FALLS[c.cfg.form] ?? spiders)(c) };

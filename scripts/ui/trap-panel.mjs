@@ -1,7 +1,7 @@
 // The panel's controls for a trap or hazard: which look, when it goes off, and the look's own settings. A region's panel and a hazard
 // sheet's window both show these (region-panel-sections.mjs, hazard-window.mjs).
 import { BLAST_TYPES } from "../engines/motion/energy-blast.mjs";
-import { TRAP_KINDS, FORMS, METALS, COLOURS, LIQUIDS, MOST_SETS, trapKind, makesWalls, metalFree, hasAmount, goesAway, liquidRuns, trapDefaults, cleanTrap } from "../engines/traps/trap-model.mjs";
+import { TRAP_KINDS, FORMS, FORM_NAMES, METALS, COLOURS, LIQUIDS, MOST_SETS, trapKind, makesWalls, metalFree, hasAmount, goesAway, liquidRuns, trapDefaults, cleanTrap } from "../engines/traps/trap-model.mjs";
 import { keepsSounding } from "../engines/traps/trap-loops.mjs";
 import { HOLES, MOST, doesName, doesOf, holeSize } from "../engines/traps/trap-switch.mjs";
 import { element, button, icon, tip, row, seg, toggle, range } from "./region-panel-sections.mjs";
@@ -71,9 +71,9 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
   if (uses.includes("art")) custom.push(row("Picture", file("Picture or video…", trap.art, "imagevideo", (art) => set({ art }))));
   if (uses.includes("enter")) custom.push(row("Appears", seg([["now", "At once"], ["grows", "Grows"], ["drops", "Drops"], ["slides", "Slides"]], trap.enter, (enter) => set({ enter }), "Appears")));
   if (trap.kind === "falls") { const grid = element("div", "an-trap-looks"); for (const [form, name] of FORMS.falls) grid.append(tile(name, thumb({ ...trapDefaults("falls"), form }), trap.form === form, () => { if (trap.form !== form) set({ form }); }, "data-falls", form)); custom.push(element("div", "an-rp-group", "What falls"), grid); }
-  else if (uses.includes("form")) custom.push(row("Shape", seg(FORMS[trap.kind], trap.form, (form) => set({ form }), "Shape")));
+  else if (uses.includes("form")) { const name = FORM_NAMES[trap.kind] ?? "Shape"; custom.push(row(name, seg(FORMS[trap.kind], trap.form, (form) => set({ form }), name))); }
   if (uses.includes("metal") && !metalFree(trap)) custom.push(row("Made of", choice(Object.entries(METALS).map(([id, m]) => [id, m.name]), trap.metal, "Made of", (metal) => set({ metal }))));
-  if (uses.includes("bottom")) custom.push(row("At the bottom", seg([["bare", "Bare"], ["spikes", "Spikes"], ["water", "Water"], ["snakes", "Snakes"]], trap.bottom, (bottom) => set({ bottom }), "At the bottom")));
+  if (uses.includes("bottom")) custom.push(row("At the bottom", seg([["bare", "Bare"], ["spikes", "Spikes"], ["water", "Water"], ["snakes", "Snakes"], ["rats", "Rats"]], trap.bottom, (bottom) => set({ bottom }), "At the bottom")));
   if (uses.includes("energy")) custom.push(row("Bursts into", choice(BLAST_TYPES.map((t) => [t.id, t.name]), trap.energy, "Bursts into", (e) => set({ energy: e }))));
   if (uses.includes("colour")) {
     const box = element("div", "an-trap-colours"); box.setAttribute("role", "group"); box.setAttribute("aria-label", "Colour");
@@ -86,12 +86,18 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
     const any = element("input", liquidRuns(trap.liquid) === null ? "an-rp-on" : ""); any.type = "color"; any.value = trap.liquid; any.setAttribute("aria-label", "Any other colour"); any.addEventListener("change", () => pour(any.value)); box.append(tip(any, "Any other colour"));
     custom.push(row("Liquid", box), row("It is", seg([[true, "Thick"], [false, "Thin"]], trap.thick, (thick) => set({ thick }), "It is"), "The floor is seen through a thin one."));
   }
-  if (hasAmount(trap)) { const sand = trap.form === "sand", name = energy ? "Strength" : sand ? "How much" : "How many"; custom.push(row(name, seg(energy ? [[1, "Light"], [2, "Medium"], [3, "Heavy"]] : sand ? [[1, "Little"], [2, "Some"], [3, "Lots"]] : trap.form === "log" ? [[1, "One"], [2, "Two"], [3, "Three"]] : [[1, "Few"], [2, "Some"], [3, "Many"]], trap.amount, (amount) => set({ amount }), name))); }
+  if (hasAmount(trap)) { const sand = trap.form === "sand", name = energy ? "Strength" : sand ? "How much" : "How many"; custom.push(row(name, seg(energy ? [[1, "Light"], [2, "Medium"], [3, "Heavy"]] : sand ? [[1, "Little"], [2, "Some"], [3, "Lots"]] : trap.form === "log" || trap.kind === "saws" ? [[1, "One"], [2, "Two"], [3, "Three"]] : trap.kind === "mirror" ? [[1, "Two"], [2, "Three"], [3, "Four"]] : [[1, "Few"], [2, "Some"], [3, "Many"]], trap.amount, (amount) => set({ amount }), name))); }
   if (goesAway(trap)) custom.push(row("Then they", seg([[true, trap.kind === "falls" ? "Run off" : "Slither off"], [false, "Stay"]], trap.leaves, (leaves) => set({ leaves }), "Then they")));
   if (uses.includes("ends")) custom.push(row("Falls along", element("span", "", "Drag its two ends on the map"), "Hold Shift to put an end off the grid."));
+  if (uses.includes("way") && !onSheet) {
+    custom.push(row("Its path", element("span", "", "Drag its points on the map"), "Pull a small dot out to bend it. Drop a point on another to take it out. Hold Shift to put a point off the grid. It strikes everyone on its path, outside the region too."));
+    if (trap.way) { const b = button("", "an-trap-act", () => set({ way: null })); b.setAttribute("data-do", "straight"); b.append(icon("fa-rotate-left"), element("span", "", "Straight again")); custom.push(b); }
+  }
+  if (uses.includes("figure")) custom.push(toggle("Draws the statue", trap.figure, (figure) => set({ figure }), "Off: only its breath, for a statue that is on your map already."));
   if (uses.includes("from") && !onSheet) custom.push(row("Comes from", element("span", "", "Drag the ring on the map")), range("Circle size", { min: 0.4, max: 6 }, trap.mouth, (v) => `${v} squares`, (mouth) => set({ mouth: Math.round(mouth * 10) / 10 }), 0.2));
   if (uses.includes("turn")) custom.push(range("Turned", { min: 0, max: 345 }, trap.turn % 360, (v) => `${v}°`, (turn) => set({ turn }), 15, "It turns with its region already. This turns it further."));
-  custom.push(range("Speed", { min: 0.5, max: 2 }, trap.speed, (v) => `${Math.round(v * 100)}%`, (speed) => set({ speed }), 0.1));
+  if (uses.includes("closes")) custom.push(range("Closes in", { min: 1, max: 30 }, trap.closes, (v) => `${v} s`, (closes) => set({ closes }), 1, "How long the walls take to meet. Each creature is crushed when they reach it."));
+  else custom.push(range("Speed", { min: 0.5, max: 2 }, trap.speed, (v) => `${Math.round(v * 100)}%`, (speed) => set({ speed }), 0.1));
   const askSound = () => pickFile("audio", trap.soundFile, (soundFile) => set({ sound: "file", soundFile }));
   custom.push(row("Sound", choice([["own", "Its own"], ["file", "Choose a file…"], ["none", "None"]], trap.sound, "Sound", (sound) => { if (sound === "file" && !trap.soundFile) askSound(); else set({ sound }); })));
   if (trap.sound === "file") custom.push(row("Sound file", file("Choose…", trap.soundFile, "audio", (soundFile) => set({ soundFile }))));

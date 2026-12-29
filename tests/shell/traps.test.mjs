@@ -277,3 +277,26 @@ test("a trap picked already is not picked twice, and Escape ends the picking", (
 test("the traps it sets off are marked with letters while its panel is open", () => {
   const s = trapPicker(["gone", "b"]), [m, ...rest] = s.drawn.at(-1)[0].sets; assert.equal(rest.length, 0); assert.deepEqual([m.n, m.at, m.lit], ["B", { x: 700, y: 100 }, false]); s.shell.light("b"); assert.equal(s.drawn.at(-1)[0].sets[0].lit, true); s.shell.showing(null); assert.equal(s.drawn.at(-1)[0].sets, null);
 });
+// ---- The way a boulder rolls, drawn on the map.
+const path = (trap = {}) => {
+  const heard = {}, was = globalThis.window, view = {}, saved = []; globalThis.window = { addEventListener: (n, f) => { heard[n] = f; } };
+  const s = stand({ trap: { kind: "roll", ...trap }, more: { saveTrap: (_d, t) => saved.push(t), pointer: { view: () => view, at: (e) => ({ x: e.x, y: e.y }) } } }); globalThis.window = was; s.shell.showing(s.scene.regions[0]);
+  const e = (x, y, m) => ({ button: 0, target: view, x, y, preventDefault() {}, stopImmediatePropagation() { this.taken = true; }, ...m }), drag = (a, b, m) => { const d = e(...a); heard.pointerdown(d); heard.pointermove(e(...b, m)); const during = s.drawn.at(-1)[0]; heard.pointerup(e(...b)); return { taken: !!d.taken, during }; };
+  return { ...s, saved, drag, mark: () => s.drawn.at(-1)[0] };
+};
+test("the panel of a rolling boulder shows its way, and nothing of a ring or a wall", () => {
+  const s = path({ way: [{ x: 0, y: 0 }, { x: 400, y: 0 }] }), m = s.mark(); assert.equal(m.ring, null); assert.equal(m.ends, null); assert.deepEqual(m.path.points, [{ x: 200, y: 0 }, { x: 600, y: 0 }]); assert.deepEqual(m.path.mids, [{ x: 400, y: 0 }]); assert.ok(m.path.line.length > 10);
+  s.shell.showing(null); assert.equal(s.mark().path, null);
+});
+test("a point of its way is dragged on the grid, off it with Shift; between two points a bend is pulled out", () => {
+  const s = path({ way: [{ x: 0, y: 0 }, { x: 400, y: 0 }] });
+  assert.equal(s.drag([600, 0], [712, 96]).taken, true); assert.deepEqual(s.saved[0].way, [{ x: 0, y: 0 }, { x: 500, y: 100 }]); s.drag([600, 0], [633, 7], { shiftKey: true }); assert.deepEqual(s.saved[1].way[1], { x: 433, y: 7 });
+  const { during } = s.drag([400, 0], [400, 200]); assert.equal(during.path.points.length, 3); assert.deepEqual(s.saved[2].way, [{ x: 0, y: 0 }, { x: 200, y: 200 }, { x: 400, y: 0 }]); assert.equal(s.drag([500, 0], [500, 50]).taken, false);
+});
+test("a point dropped on another is taken out, but two are always left; a full way takes no more", () => {
+  const s = path({ way: [{ x: 0, y: 0 }, { x: 200, y: 200 }, { x: 400, y: 0 }] }); s.drag([400, 200], [605, 6]); assert.deepEqual(s.saved[0].way, [{ x: 0, y: 0 }, { x: 400, y: 0 }]);
+  const two = path({ way: [{ x: 0, y: 0 }, { x: 400, y: 0 }] }); two.drag([600, 0], [200, 0]); assert.equal(two.saved.length, 0);
+  const full = path({ way: Array.from({ length: 12 }, (_, i) => ({ x: i * 100, y: 0 })) }); assert.deepEqual(full.mark().path.mids, []); assert.equal(full.drag([250, 0], [250, 100]).taken, false);
+});
+test("a boulder nobody has drawn a way for can be dragged at once", () => { const s = path(), p = s.mark().path.points; assert.equal(p.length, 2); s.drag([p[1].x, p[1].y], [900, 300]); assert.deepEqual(s.saved[0].way[1], { x: 700, y: 300 }); });
+test("a boulder that resets waits until it has stopped, however long its way", () => { const of = (x) => { const s = stand({ trap: { kind: "roll", after: "reset", rest: 1, way: [{ x: 0, y: 0 }, { x, y: 0 }] }, state: { is: "sprung", n: 1, token: null } }); return s.timers.at(-1).ms; }; assert.ok(of(4300) > of(430) + 7000); });

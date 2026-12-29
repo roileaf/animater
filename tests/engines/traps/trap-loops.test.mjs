@@ -27,3 +27,9 @@ test("no sound means none, and the GM's own file repeats end to end", async () =
   const s = stand(); s.loops.hum("a", { ...trapDefaults("jet"), sound: "none" }); await s.run(5); assert.equal(s.played.length, 0); assert.equal(s.waiting(), 0);
   const own = stand(4); own.loops.hum("a", { ...trapDefaults("jet"), sound: "file", soundFile: "x.ogg" }); await own.run(9); assert.deepEqual([...new Set(own.played.map((p) => p.file))], ["x.ogg"]); assert.ok(own.played[1].at > 3.5 && own.played[1].at <= 4);
 });
+test("one that begins late is first heard then, with what comes before it; a screen that sees it later hears it at once and nothing before", async () => {
+  const s = stand(); s.loops.hum("a", trapDefaults("tar")); await s.run(1); assert.equal(s.played.length, 1); assert.ok(/tar-bubbles/.test(s.played[0].file)); await s.run(5); assert.ok(s.played[1].at > 1.5); assert.ok(!/tar-bubbles/.test(s.played[1].file)); assert.equal(s.played.filter((p) => /tar-bubbles/.test(p.file)).length, 1);
+  const late = stand(); late.loops.hum("a", trapDefaults("tar"), null, true); await late.run(1); assert.equal(late.played.length, 1); assert.ok(!/tar-bubbles/.test(late.played[0].file));
+  const gone = stand(); gone.loops.hum("a", trapDefaults("tar")); await gone.run(0.5); gone.loops.hush("a"); await gone.run(9); assert.equal(gone.played.length, 1); assert.equal(gone.waiting(), 0);
+});
+test("a pillar, saws and a statue's breath go on being heard", async () => { for (const kind of ["pillar", "saws", "statue"]) { const s = stand(3); s.loops.hum("a", trapDefaults(kind)); await s.run(12); assert.ok(s.played.length >= 4, kind); } });

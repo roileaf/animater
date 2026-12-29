@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { regionKindOf, kindFlags, panelSections, moreSections, summaryOf } from "../../scripts/ui/region-panel-model.mjs";
-import { TRAP_KINDS, cleanTrap, trapDefaults, trapUpdate } from "../../scripts/engines/traps/trap-model.mjs";
+import { TRAP_KINDS, FORM_NAMES, cleanTrap, trapDefaults, trapUpdate } from "../../scripts/engines/traps/trap-model.mjs";
 import { trapSections, trapFoot } from "../../scripts/ui/trap-panel.mjs";
 
 const make = (tag) => ({ tagName: tag.toUpperCase(), className: "", textContent: "", children: [], attrs: {}, listeners: {}, style: {}, append(...k) { for (const c of k) if (typeof c === "object") this.children.push(c); }, setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return this.attrs[k] ?? null; }, addEventListener(t, f) { (this.listeners[t] ??= []).push(f); } });
@@ -35,7 +35,7 @@ test("the headings say what it is and when it goes off", () => {
 });
 test("each look shows only the settings it uses", () => {
   const names = { metal: "Made of", colour: "Colour", energy: "Bursts into", bottom: "At the bottom", from: "Comes from", art: "Picture", enter: "Appears", form: "Shape", liquid: "Liquid", leaves: "Then they", ends: "Falls along", turn: "Turned" }, stone = ["divider", "plate"];
-  for (const k of TRAP_KINDS) { const said = text(open({ kind: k.id }).parts.custom); for (const [use, name] of Object.entries(names)) assert.equal(said.includes(name), k.uses.includes(use) && !(use === "metal" && stone.includes(k.id)) && !(use === "form" && k.id === "falls"), `${k.id}: ${name}`); assert.equal(/How many|Strength/.test(said), k.uses.includes("amount"), k.id); }
+  for (const k of TRAP_KINDS) { const said = text(open({ kind: k.id }).parts.custom); for (const [use, plain] of Object.entries(names)) { const name = use === "form" ? FORM_NAMES[k.id] ?? plain : plain; assert.equal(said.includes(name), k.uses.includes(use) && !(use === "metal" && stone.includes(k.id)) && !(use === "form" && k.id === "falls"), `${k.id}: ${name}`); } assert.equal(/How many|Strength/.test(said), k.uses.includes("amount"), k.id); }
 });
 test("a plant's jaws are made of no metal", () => { assert.ok(text(open({ kind: "jaws" }).parts.custom).includes("Made of")); assert.ok(!text(open({ kind: "jaws", form: "plant" }).parts.custom).includes("Made of")); });
 test("always on hides who, waits and afterwards", () => {
@@ -168,3 +168,10 @@ test("falling things bring their own wait, unless the GM has chosen one", () => 
   const to = (was, kind) => { const { parts, saved } = open(was); click(by(parts.trap, "data-trap", kind)); return saved[0].wait; };
   assert.equal(to({ kind: "spikes" }, "falls"), 1.5); assert.equal(to({ kind: "spikes", wait: 0.5 }, "falls"), 0.5); assert.equal(to({ kind: "falls" }, "spikes"), 0); assert.equal(to({ kind: "falls", wait: 3 }, "spikes"), 3);
 });
+test("a boulder's way is drawn on the map, and can be put straight again", () => {
+  const said = text(open({ kind: "roll" }).parts.custom); assert.ok(said.includes("Its path")); assert.ok(said.includes("Size")); assert.ok(!said.includes("Straight again")); assert.ok(!text(open({ kind: "roll" }, { onSheet: true }).parts.custom).includes("Its path"));
+  const { parts, saved } = open({ kind: "roll", way: [{ x: 0, y: 0 }, { x: 9, y: 9 }] }); click(by(parts.custom, "data-do", "straight")); assert.equal(saved[0].way, null);
+});
+test("a statue already on the map can be left out of the look", () => { const { parts } = open({ kind: "statue" }), said = text(parts.custom); assert.ok(said.includes("Draws the statue")); assert.ok(said.includes("Breathes")); assert.ok(!text(open({ kind: "pillar" }).parts.custom).includes("Draws the statue")); });
+test("the new looks say how many of what, in their own words", () => { const said = (kind) => text(open({ kind }).parts.custom); assert.ok(said("saws").includes("Three")); assert.ok(said("mirror").includes("Four")); assert.ok(said("hands").includes("Many")); assert.ok(said("web").includes("Spider")); assert.ok(said("tar").includes("The spark comes")); });
+test("crushing walls say how long they take to close, in place of a speed", () => { const said = (kind) => text(open({ kind }).parts.custom); assert.ok(said("crush").includes("Closes in")); assert.ok(!said("crush").includes("Speed")); assert.ok(!said("saws").includes("Closes in")); assert.ok(said("saws").includes("Speed")); });

@@ -12,7 +12,7 @@ test("every look has a sound that ships and is in the media library", () => {
   const known = new Set(bundledSounds().map((s) => s.file));
   for (const { id } of TRAP_KINDS) for (const [form] of FORMS[id] ?? [[""]]) {
     const heard = [0, 0.5, 0.999].map((r) => trapSound({ ...trapDefaults(id), form }, () => r)); if (SILENT.includes(id)) { assert.deepEqual(heard, [null, null, null]); continue; }
-    for (const h of heard) { assert.ok(h, `${id} ${form}`); assert.ok(existsSync(disk(h.file)), h.file); assert.ok(known.has(h.file), h.file); assert.ok(h.wait >= 0 && h.wait < 1); }
+    for (const h of heard) { assert.ok(h, `${id} ${form}`); assert.ok(existsSync(disk(h.file)), h.file); assert.ok(known.has(h.file), h.file); assert.ok(h.wait >= 0 && h.wait < (id === "tar" ? 4 : 1)); for (const one of h.also) { assert.ok(existsSync(disk(one.file)), one.file); assert.ok(known.has(one.file), one.file); } }
   }
 });
 test("the GM's own file is used instead, and none is silence", () => {
@@ -25,3 +25,11 @@ test("every file of the folder is credited", () => {
   const credits = readFileSync(disk("assets/sounds/traps/License.txt"), "utf8"); for (const s of bundledSounds().filter((q) => q.file.includes("/sounds/traps/"))) { assert.equal(s.category, "Traps"); assert.ok(credits.includes(s.file.split("/").pop()), s.file); }
   assert.ok(Object.values(TRAP_SOUNDS).flat().length);
 });
+test("a boulder is heard for as long as it rolls, and lands at both ends of its way", () => {
+  const one = trapSound(trapDefaults("roll"), () => 0, 4), fast = trapSound({ ...trapDefaults("roll"), speed: 2 }, () => 0, 4); assert.equal(one.until, 4 - one.wait); assert.equal(fast.until, one.until / 2); assert.ok(one.also.some((a) => Math.abs(a.wait - 4) < 0.2)); assert.ok(one.also.some((a) => a.wait < 1)); assert.equal(trapSound(trapDefaults("pit")).until, null);
+});
+test("walls grind until they meet, however long the GM has them take, and then meet", () => {
+  for (const closes of [1, 3, 20]) for (const speed of [1, 2]) { const s = trapSound({ ...trapDefaults("crush"), closes, speed }, () => 0), grinds = [s, ...s.also.filter((a) => a.file.includes("walls-grind"))]; assert.ok(Math.abs(Math.max(...grinds.map((g) => g.wait + g.until)) - closes) < 0.01, String(closes)); grinds.slice(1).forEach((g, i) => assert.ok(g.wait - grinds[i].wait < 6.2, "no silence between")); assert.ok(s.also.some((a) => a.file.includes("thud") && Math.abs(a.wait - closes) < 0.01)); }
+});
+test("tar bubbles until its spark, whenever that is, and then it burns", () => { const of = (form) => trapSound({ ...trapDefaults("tar"), form }, () => 0), soon = of("soon"), later = of("later"); assert.ok(later.wait > soon.wait + 1); for (const s of [soon, later]) { const [bubbles] = s.also; assert.equal(bubbles.wait, 0); assert.ok(bubbles.until >= s.wait); } });
+test("a statue sounds of what it breathes", () => { const of = (form) => trapSound({ ...trapDefaults("statue"), form }, () => 0).file; assert.equal(new Set(["fire", "frost", "poison"].map(of)).size, 3); });

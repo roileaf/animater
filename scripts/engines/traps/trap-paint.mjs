@@ -2,6 +2,7 @@
 // The looks are drawn as if a square were always this wide; their layers are scaled to the scene's own grid.
 import { turned, middleOf, aboveOf } from './trap-lie.mjs';
 import { trapKind } from './trap-model.mjs';
+import { wayOf } from './trap-way.mjs';
 export const G = 100;
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 export const mix = (a, b, k) => a + (b - a) * k;
@@ -46,7 +47,7 @@ const laid = (trap, lie, about, s) => {
 /** The trap being built, in a square of 100: its layers are containers of its own, scaled to the scene's grid, on the ones given, and
  *  turned with its region: a look draws as if the region stood straight (`r`). `out` and `into` go between there and the map (both in
  *  squares of 100), `long` whether the region is wider than high as the look sees it, `size` the shorter side it has. */
-export function trapContext({ PIXI, trap, box, inside = () => true, areas = null, from = null, layers, grid = 100, seed = 3, blast = null, who = null, thumb = false, canvas = () => document.createElement('canvas'), ...more }) {
+export function trapContext({ PIXI, trap, box, inside = () => true, areas = null, from = null, layers, grid = 100, seed = 3, blast = null, who = null, here = null, thumb = false, canvas = () => document.createElement('canvas'), ...more }) {
   const s = grid / G, about = middleOf({ x: box.x / s, y: box.y / s, w: box.w / s, h: box.h / s }), lie = box.tilt ?? { turn: 0, ...box }, { turn, r } = laid(trap, lie, about, s), a0 = turn * Math.PI / 180;
   const out = turn ? (x, y) => turned({ x, y }, about, turn) : (x, y) => ({ x, y }), into = turn ? (x, y) => turned({ x, y }, about, -turn) : out;
   const o = out(0, 0), own = {}; for (const k of ['low', 'mid', 'high', 'glow']) { const n = own[k] = new PIXI.Container(); n.scale.set(s); n.rotation = a0; n.position.set(o.x * s, o.y * s); layers[k].addChild(n); }
@@ -57,6 +58,9 @@ export function trapContext({ PIXI, trap, box, inside = () => true, areas = null
     from: ((p) => into(p.x / s, p.y / s))(from ?? aboveOf(box, grid)),
     inside: (x, y) => { const p = out(x, y); return inside(p.x * s, p.y * s); }, blast: blast ? (x, y, radius, energy) => { const p = out(x, y); blast(p.x * s, p.y * s, radius * s, energy); } : null,
     who: who ? () => { const w = who(); if (!w) return w; const p = into(w.x / s, w.y / s); return { ...w, x: p.x * s, y: p.y * s }; } : null,
+    // Every creature standing in it now; one of the engine's own, and the way a boulder rolls, in the look's measure.
+    here: () => (here?.() ?? []).map((w) => ({ ...w, ...into(w.x / s, w.y / s), wide: Math.max(0.5, (w.w || grid) / grid) })), seen: (w) => ({ ...into(w.x / s, w.y / s), wide: Math.max(0.5, (w.w || grid) / grid) }),
+    way: trap.kind === 'roll' ? wayOf(trap, box, grid, more.single ? from : null).map((p) => into(p.x / s, p.y / s)) : null,
     // How far off a shadow lies, said as the map sees it (light falls from its upper left, however the trap is turned).
     cast: (x, y) => (turn ? turned({ x, y }, { x: 0, y: 0 }, -turn) : { x, y }),
     // Outlines from the look's own measure to the scene's, and something put on a layer (whose own corner is at `x`, `y`) to be drawn in the scene's.

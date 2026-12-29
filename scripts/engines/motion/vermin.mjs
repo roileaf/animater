@@ -256,11 +256,13 @@ export function drawRatHole(ctx) {
 }
 
 // One rat frame: its four feet at `step` (0–1 of a stride), then its body over them.
-function drawRat(ctx, step) {
+// `coat` its fur from the lit side to the dark; without its `shade` for one that is in the air.
+export const RAT_COAT = ['#6b5a4f', '#4a3d35', '#2b231e'];
+export function drawRat(ctx, step, { coat = RAT_COAT, shade = true } = {}) {
   const cx = RAT_W / 2, cy = RAT_H / 2;
   ctx.save(); ctx.translate(cx, cy);
   // A soft shadow under it, away from the light.
-  ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.beginPath(); ctx.ellipse(3, 3, 22, 9, 0, 0, Math.PI * 2); ctx.fill();
+  if (shade) { ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.beginPath(); ctx.ellipse(3, 3, 22, 9, 0, 0, Math.PI * 2); ctx.fill(); }
   // The feet, diagonal pairs moving together.
   const swing = Math.sin(step * Math.PI * 2) * 3.2;
   ctx.fillStyle = '#9a7e74';
@@ -274,7 +276,7 @@ function drawRat(ctx, step) {
   body.bezierCurveTo(-6, 11.5, 6, 9, 14, 6.8);
   body.bezierCurveTo(20, 6.5, 27, 4.5, 31, 0);
   const grad = ctx.createLinearGradient(-8, -12, 4, 12);
-  grad.addColorStop(0, '#6b5a4f'); grad.addColorStop(0.45, '#4a3d35'); grad.addColorStop(1, '#2b231e');
+  grad.addColorStop(0, coat[0]); grad.addColorStop(0.45, coat[1]); grad.addColorStop(1, coat[2]);
   ctx.fillStyle = grad; ctx.fill(body);
   // Fur: short strokes along the body, lighter on the lit side.
   ctx.save(); ctx.clip(body);

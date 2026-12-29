@@ -6,8 +6,8 @@ import { keepsSounding } from "./trap-loops.mjs";
 
 const FIELDS = new Set(["jet", "gas", "arcs", "haunt", "flood", "quicksand", "shriek"]);
 // Looks that never rest while they are on: nothing is worked out for one out of view.
-const RESTLESS = new Set([...FIELDS, "swarm", "time", "blade", "snakes"]);
-const restless = (trap) => RESTLESS.has(trap.kind) || (trap.kind === "pit" && trap.bottom === "snakes") || (trap.kind === "falls" && trap.form === "spiders");
+const RESTLESS = new Set([...FIELDS, "swarm", "time", "blade", "snakes", "saws", "pillar", "statue", "web", "tar", "mimic", "hands", "mirror", "freeze"]);
+const restless = (trap) => RESTLESS.has(trap.kind) || (trap.kind === "pit" && ["snakes", "rats"].includes(trap.bottom)) || (trap.kind === "falls" && ["spiders", "rats"].includes(trap.form));
 // Whether something is seen of it before it goes off, while it waits (trap-signs.mjs).
 const warns = (trap) => trap.wait > 0 && trap.when !== "always" && !!trap.warn && trap.warn !== "none";
 export const buildLook = (o) => (FIELDS.has(o.kind) ? buildFieldLook(o) : buildPaintedLook(o));
@@ -64,14 +64,14 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
   const make = (e) => {
     if (e.look) return e.look;
     const { trap, box, inside, areas, from } = e.spec;
-    return (e.look = build({ PIXI, kind: trap.kind, trap, box, inside, areas, from: trap.from ?? from ?? null, layers: layers(trap.kind), grid: grid(), seed: e.seed, single: e.single === true, ready, art, who: () => { const id = e.spec.state?.token ?? null; return id ? tokens().find((k) => k.id === id) ?? null : null; }, ...more, blast: (...a) => { if (!e.quiet) blast(...a); } }));
+    return (e.look = build({ PIXI, kind: trap.kind, trap, box, inside, areas, from: trap.from ?? from ?? null, layers: layers(trap.kind), grid: grid(), seed: e.seed, single: e.single === true, ready, art, who: () => { const id = e.spec.state?.token ?? null; return id ? tokens().find((k) => k.id === id) ?? null : null; }, here: () => tokens().filter((k) => stands(k, e.spec.inside)), ...more, blast: (...a) => { if (!e.quiet) blast(...a); } }));
   };
   // Off it goes: at once, or as soon as whoever set it off is seen to stand there (Foundry saves a step before it is walked).
   const start = (e, tokenId = null) => { if (e.look) stop(e); e.is = "coming"; e.quiet = false; e.came = { tokenId, by: clock + SEEN_WITHIN }; };
-  const go = (e, at) => { e.is = "going"; e.began = at; e.struck = false; e.next = 0; };
+  const go = (e, at) => { e.is = "going"; e.began = at; e.struck = false; e.next = 0; e.shook = e.quiet ? Infinity : 0; };
   const settled = (e) => { stop(e); e.quiet = true; go(e, clock - LONG_AGO / e.spec.trap.speed); };
   const putBack = (e) => { quiet(e); if (e.is === "going" && e.look) { e.is = "back"; e.backAt = clock; e.held = (clock - e.began) * e.spec.trap.speed; } else stop(e); };
-  const entry = (spec) => ({ id: spec.id, spec, is: "idle", n: spec.state?.n ?? 0, state: spec.state?.is ?? "armed", caught: new Map(), look: null, back: 0, seed: [...String(spec.id)].reduce((s, c) => (s * 31 + c.charCodeAt(0)) >>> 0, 7) % 9973 });
+  const entry = (spec) => ({ id: spec.id, spec, is: "idle", n: spec.state?.n ?? 0, state: spec.state?.is ?? "armed", caught: new Map(), when: new Map(), look: null, back: 0, seed: [...String(spec.id)].reduce((s, c) => (s * 31 + c.charCodeAt(0)) >>> 0, 7) % 9973 });
   const keyOf = (s) => JSON.stringify([s.trap, s.box, (s.areas ?? []).map((a) => [Array.from(a), a.holes ?? []]), s.from, grid()]);
 
   const run = (e) => {
@@ -88,20 +88,26 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
     if (e.is === "going" && !e.single && keepsSounding(trap) && trap.heard !== "once") {
       // (One heard for some seconds is not heard again by a screen that sees it later.)
       e.sounded = true; const on = trap.heard !== "for" || (!e.quiet && clock - e.began < trap.heardFor);
-      if (!on) quiet(e); else if (!e.hums) { e.hums = true; hum(e.id, trap, middle); }
+      if (!on) quiet(e); else if (!e.hums) { e.hums = true; hum(e.id, trap, middle, e.quiet === true); }
     }
-    else if (e.is === "going" && !e.sounded) { e.sounded = true; if (!e.quiet) sound(trap, middle); }
+    else if (e.is === "going" && !e.sounded) { e.sounded = true; if (!e.quiet) sound(trap, middle, look); }
     e.back = e.is === "back" ? Math.min(1, (clock - e.backAt) / BACK) : 0;
     const still = e.is === "going" && done(e, t), unseen = e.is === "going" && restless(trap) && !onView(box) && !(trap.from && onView({ ...trap.from, w: 0, h: 0 }));
     if (!still && !unseen) { look.set(t < 0 ? -1 : Math.max(t, 1e-4), e.back, clock); if (warns(trap)) look.signs?.(since, e.back); e.drawn = e.is === "back" ? -1 : t; }
     if (e.back >= 1) { stop(e); return; }
     if (e.is === "back") { if (look.touch !== "fall") for (const id of [...e.caught.keys()]) release(e, id); return; }
+    // It shakes the ground again: each time its own, where it is then.
+    for (const jolt = look.shakes ?? []; e.shook < jolt.length && t >= jolt[e.shook].at; e.shook++) if (trap.shake && !reducedMotion()) shake(jolt[e.shook].by, jolt[e.shook].on ?? middle);
     // Whom it has.
     if (t >= look.hit) {
       const first = !e.struck; e.struck = true;
       if (first && look.shake && trap.shake && !e.quiet && !reducedMotion()) shake(look.shake, { x: box.x + box.w / 2, y: box.y + box.h / 2 });
       const holding = HOLDING.has(look.touch), on = trap.when === "always" || t < Math.min(look.lasts, holding ? Infinity : look.settles);
-      if (holding || first || (look.again && on && t >= e.next)) {
+      // One that reaches each creature in its own time: whoever it touches is taken once, and again when it comes back.
+      if (look.touches) {
+        const reached = new Set(on ? tokens().filter((k) => (look.everywhere || stands(k, inside)) && look.touches(k, t)).map((k) => { if (!e.caught.has(k.id)) { take(e, k); e.when.set(k.id, clock); } return k.id; }) : []);
+        for (const id of [...e.caught.keys()]) if (!reached.has(id) && (holding || !on || clock - e.when.get(id) >= (look.again || 0.5))) release(e, id);
+      } else if (holding || first || (look.again && on && t >= e.next)) {
         const here = tokens().filter((k) => stands(k, inside)), ids = new Set(here.map((k) => k.id));
         for (const id of [...e.caught.keys()]) if (!ids.has(id) || (holding && !on)) release(e, id);
         if (!holding) e.caught.clear();
@@ -109,7 +115,7 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
         e.next = t + (look.again || Infinity);
       }
     }
-    if (e.single && t > Math.max(trap.rest * trap.speed, Number.isFinite(look.lasts) ? look.lasts : 0)) putBack(e);
+    if (e.single && t > Math.max(trap.rest * trap.speed, Number.isFinite(look.lasts) ? look.lasts : 0, look.plays ?? 0)) putBack(e);
   };
   // Nothing of it moves any more: it is left as it was last drawn. (An open pit is still, but goes on taking who walks in.)
   const done = (e, t) => e.spec.trap.when !== "always" && t > Math.min(e.look.settles, e.look.lasts + 2.5) && e.drawn > Math.min(e.look.settles, e.look.lasts + 2.5);

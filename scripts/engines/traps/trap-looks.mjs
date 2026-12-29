@@ -3,7 +3,7 @@
 // (`t`, nothing at all at 0 or less) and of how far it has been put back (`back`, 0 to 1), so it can be drawn settled, or
 // again from the start, at any moment.
 import { paintKitPiece } from '../motion/decor-kit.mjs';
-import { METALS, COLOURS } from './trap-model.mjs';
+import { METALS, COLOURS, trapEnds } from './trap-model.mjs';
 import { G, clamp, mix, out3, over, bump, seeded, tex, keep, sprite, wear, softDisc, dust, trapContext, cutToRegion } from './trap-paint.mjs';
 import { MORE_LOOKS } from './trap-looks-more.mjs';
 import { WALL_LOOKS, boulder } from './trap-looks-walls.mjs';
@@ -11,10 +11,20 @@ import { SPLASH_LOOKS } from './trap-looks-splash.mjs';
 import { SNAKE_LOOKS, pitSnakes } from './trap-looks-snakes.mjs';
 import { PLATE_LOOKS } from './trap-looks-plate.mjs';
 import { FALL_LOOKS } from './trap-looks-falls.mjs';
+import { pitRats } from './trap-looks-rats.mjs';
 import { trapSigns } from './trap-signs.mjs';
+import { HEAVY_LOOKS } from './trap-looks-heavy.mjs';
+import { GRIM_LOOKS } from './trap-looks-grim.mjs';
+import { STRANGE_LOOKS } from './trap-looks-strange.mjs';
+
+// The rougher looks know only how they go on: put back, or done (`brief`: one that would never rest, and was not told to stay), they fade.
+const FADE = 0.8, EASED = Object.fromEntries(Object.entries({ ...HEAVY_LOOKS, ...GRIM_LOOKS, ...STRANGE_LOOKS }).map(([kind, make]) => [kind, (c) => {
+  const look = make(c), { cfg } = c, ends = look.brief && (c.single || (cfg.when !== 'always' && cfg.after !== 'stays')) ? trapEnds({ ...cfg, speed: 1 }) : Infinity, all = Object.values(c.layers);
+  return { ...look, lasts: ends, settles: Math.min(ends, look.settles ?? Infinity), set(t, back) { const left = (1 - back) * clamp((ends - t) / FADE); look.set(left > 0 ? t : -1); for (const l of all) l.alpha = left; } };
+}]));
 
 const LOOKS = {
-  ...MORE_LOOKS, ...WALL_LOOKS, ...SPLASH_LOOKS, ...SNAKE_LOOKS, ...PLATE_LOOKS, ...FALL_LOOKS,
+  ...MORE_LOOKS, ...WALL_LOOKS, ...SPLASH_LOOKS, ...SNAKE_LOOKS, ...PLATE_LOOKS, ...FALL_LOOKS, ...EASED,
   spikes(c) {
     const { PIXI, r, layers, cfg } = c, m = METALS[cfg.metal], big = Math.max(1, Math.sqrt(r.w * r.h / G / G) / 8), per = (cfg.amount >= 3 ? 3 : cfg.amount <= 1 ? 1.5 : 2) / big, nx = Math.max(1, Math.round(r.w / G * per)), ny = Math.max(1, Math.round(r.h / G * per)), sx = r.w / nx, sy = r.h / ny, mid = { x: r.x + r.w / 2, y: r.y + r.h / 2 }, list = [];
     const hole = tex(c, 'spikehole', 24, 24, (g) => { const d = g.createRadialGradient(12, 12.6, 2, 12, 12, 9); d.addColorStop(0, '#050506'); d.addColorStop(0.75, '#0c0c0d'); d.addColorStop(1, '#24221f'); g.fillStyle = d; g.beginPath(); g.arc(12, 12, 8.4, 0, 7); g.fill(); g.lineWidth = 0.8; g.strokeStyle = 'rgba(214,205,186,.4)'; g.beginPath(); g.arc(12, 12, 8.7, 0.2, 2.2); g.stroke(); g.strokeStyle = 'rgba(0,0,0,.6)'; g.beginPath(); g.arc(12, 12, 8.7, 3.2, 5.4); g.stroke(); });
@@ -116,12 +126,12 @@ const LOOKS = {
       const pool = new PIXI.Container(), d = Math.min(W, H) * 0.23, [x0, y0, x1, y1] = [r.x + d, r.y + d, r.x + W - d, r.y + H - d]; c.mapped(pool, r.x, r.y);
       box.addChild(pool, sprite(PIXI, tex(c, `pitshade${W}x${H}`, W, H, dim), 0, 0)); c.leaving = c.pool?.({ root: pool, areas: [c.onMap([x0, y0, x1, y0, x1, y1, x0, y1])] }).remove;
     }
-    const snakes = cfg.bottom === 'snakes' ? pitSnakes(c, box) : null;
+    const alive = { snakes: pitSnakes, rats: pitRats }[cfg.bottom]?.(c, box);
     const leaf = tex(c, `leaf${W}x${H}${cfg.metal}`, W / 2, H, (g, w, h) => { const rng = seeded(9), planks = Math.max(2, Math.round(w / 24)); for (let i = 0; i < planks; i++) { const x = i * w / planks, v = 0.88 + rng() * 0.26; g.fillStyle = `rgb(${104 * v},${76 * v},${47 * v})`; g.fillRect(x, 0, w / planks, h); for (let k = 0; k < 70; k++) { g.strokeStyle = rng() < 0.55 ? 'rgba(38,24,12,.3)' : 'rgba(205,165,112,.22)'; g.lineWidth = 0.35; const a = x + rng() * w / planks, y = rng() * h; g.beginPath(); g.moveTo(a, y); g.lineTo(a + (rng() - 0.5), y + 8 + rng() * 40); g.stroke(); } g.fillStyle = 'rgba(16,9,4,.85)'; g.fillRect(x - 0.6, 0, 1.2, h); g.fillStyle = 'rgba(226,190,138,.3)'; g.fillRect(x + 0.7, 0, 0.6, h); }
       for (const y of [h * 0.16, h * 0.84]) { g.fillStyle = m.edge; g.fillRect(0, y - 7, w, 14); g.fillStyle = m.mid; g.fillRect(0, y - 6, w, 12); g.fillStyle = m.light; g.fillRect(0, y - 6, w, 1.2); g.fillStyle = m.dark; g.fillRect(0, y + 4.4, w, 1.6); for (let x = 10; x < w; x += 22) { g.fillStyle = m.edge; g.beginPath(); g.arc(x + 0.5, y + 0.6, 2.6, 0, 7); g.fill(); g.fillStyle = m.light; g.beginPath(); g.arc(x, y, 1.9, 0, 7); g.fill(); } } g.strokeStyle = '#140c05'; g.lineWidth = 1.4; g.strokeRect(0.7, 0.7, w - 1.4, h - 1.4); });
     const left = sprite(PIXI, leaf, 0, 0), right = sprite(PIXI, leaf, 0, 0); right.position.x = W; box.addChild(left, right); const rim = new PIXI.Graphics(); rim.lineStyle(2, 0x0b0907, 0.9).drawRect(0, 0, W, H).lineStyle(1, 0xd9cbab, 0.35).moveTo(1, H + 1.4).lineTo(W + 1.4, H + 1.4).lineTo(W + 1.4, 1); box.addChild(rim); cutToRegion(c, box, layers.low);
     const puffs = dust(c, layers.mid, [[r.x + W / 2, r.y + H * 0.2, 0.2, 6], [r.x + W / 2, r.y + H * 0.8, 0.2, 6]], { size: 0.9 });
-    return { settles: snakes ? Infinity : 2.5, hit: 0.1, touch: 'fall', set(t, back, now) { puffs(t); snakes?.(t, back, now); const a = clamp(bump(t / 0.62) * (1 - back)), f = Math.cos(a * Math.PI / 2 * 0.985); box.visible = t > 0 || c.ghost; left.scale.x = Math.max(0.03, f); right.scale.x = -Math.max(0.03, f); left.tint = right.tint = (() => { const v = Math.round(255 * (0.3 + 0.7 * f)); return (v << 16) | (v << 8) | v; })(); } };
+    return { settles: alive ? Infinity : 2.5, hit: 0.1, touch: 'fall', set(t, back, now) { puffs(t); alive?.(t, back, now); const a = clamp(bump(t / 0.62) * (1 - back)), f = Math.cos(a * Math.PI / 2 * 0.985); box.visible = t > 0 || c.ghost; left.scale.x = Math.max(0.03, f); right.scale.x = -Math.max(0.03, f); left.tint = right.tint = (() => { const v = Math.round(255 * (0.3 + 0.7 * f)); return (v << 16) | (v << 8) | v; })(); } };
   },
   net(c) {
     const { PIXI, r, layers, cfg } = c, W = r.w * 1.06, H = r.h * 1.06, cells = Math.max(6, Math.round(r.w / G * [4, 6, 9][cfg.amount - 1])), rows = Math.max(6, Math.round(cells * H / W)), g = new PIXI.Graphics(), sh = new PIXI.Graphics(), cx = r.x + r.w / 2, cy = r.y + r.h / 2; layers.mid.addChild(sh); layers.high.addChild(g); const rng = seeded(4), jig = Array.from({ length: (cells + 1) * (rows + 1) }, () => [rng() - 0.5, rng() - 0.5]);

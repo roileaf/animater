@@ -1,7 +1,7 @@
 // The signs that come before something falls, drawn while its trap waits: its shadow gathering on the floor where it will land, and
 // crumbs of it coming down first. They keep their own time (`t`: seconds since the trap was set off), however fast the trap is.
 import { clamp, mix, out3, seeded, dust } from './trap-paint.mjs';
-import { lifter, caster, near, settle, shadowOf, lay } from './trap-looks-falls.mjs';
+import { lifter, caster, near, settle, shadowOf, lay } from './trap-moves.mjs';
 const TAU = Math.PI * 2;
 
 /** What draws the signs of a look that has `marks` [{ x, y, w, h }] (where it lands; `dark`: how deep its shadow is, 1 when left out) and `grit` (the colours of its crumbs). */

@@ -2,6 +2,7 @@
 // Pure: nothing here knows Foundry or draws.
 import { BLAST_TYPES } from "../motion/energy-blast.mjs";
 import { cleanChanges } from "./trap-switch.mjs";
+import { MOST_POINTS, wayEnds } from "./trap-way.mjs";
 
 // The looks: `uses` names the settings each one reads, and the panel shows only those.
 export const TRAP_KINDS = Object.freeze([
@@ -19,6 +20,14 @@ export const TRAP_KINDS = Object.freeze([
   ["divider", "Dividing wall", "Traps", ["form", "metal", "ends"]],
   ["snakes", "Falling snakes", "Traps", ["amount", "leaves", "warn"]],
   ["falls", "Falling things", "Traps", ["form", "amount", "leaves", "warn"]],
+  ["roll", "Rolling boulder", "Traps", ["form", "way"]],
+  ["crush", "Crushing walls", "Traps", ["form", "closes", "turn"]],
+  ["collapse", "Collapsing floor", "Traps", []],
+  ["saws", "Saw blades", "Traps", ["amount", "turn"]],
+  ["pillar", "Whirling pillar", "Traps", ["form"]],
+  ["statue", "Breathing statue", "Traps", ["form", "figure", "turn"]],
+  ["web", "Giant web", "Traps", ["form"]],
+  ["tar", "Tar and spark", "Traps", ["form"]],
   ["splash", "Splash", "Traps", ["liquid", "amount"]],
   ["plate", "Pressure plate", "Traps", ["form", "metal"]],
   ["gas", "Gas", "Hazards", ["colour", "amount"]],
@@ -26,6 +35,10 @@ export const TRAP_KINDS = Object.freeze([
   ["haunt", "Haunt", "Hazards", ["colour", "amount"]],
   ["flood", "Flood", "Hazards", ["colour", "amount", "from"]],
   ["quicksand", "Quicksand", "Hazards", ["colour"]],
+  ["mimic", "Mimic floor", "Hazards", ["form"]],
+  ["hands", "Grasping hands", "Hazards", ["amount"]],
+  ["mirror", "Mirror trap", "Hazards", ["amount"]],
+  ["freeze", "Freezing floor", "Hazards", []],
   ["shriek", "Shriek or alarm", "Hazards", ["colour", "amount"]],
   ["swarm", "Swarm", "Hazards", ["form", "amount"]],
   ["time", "Frozen time", "Hazards", ["colour"]],
@@ -39,8 +52,12 @@ export const makesWalls = (kind) => kind === "cage" || kind === "divider";
 export const FORMS = Object.freeze({
   hammer: Object.freeze([["hammer", "Hammer"], ["fist", "Iron fist"]]), jaws: Object.freeze([["iron", "Iron trap"], ["plant", "Plant"]]), swarm: Object.freeze([["things", "Flying things"], ["insects", "Insects"]]),
   rocks: Object.freeze([["many", "Many rocks"], ["boulder", "Huge boulder"]]), divider: Object.freeze([["stone", "Stone"], ["portcullis", "Portcullis"]]), plate: Object.freeze([["stone", "Stone"], ["metal", "Metal"]]),
-  falls: Object.freeze([["spiders", "Spiders"], ["log", "Log"], ["chandelier", "Chandelier"], ["icicles", "Icicles"], ["sand", "Sand"], ["bones", "Bones"]]),
+  falls: Object.freeze([["spiders", "Spiders"], ["rats", "Rats"], ["log", "Log"], ["chandelier", "Chandelier"], ["icicles", "Icicles"], ["sand", "Sand"], ["bones", "Bones"]]),
+  roll: Object.freeze([["small", "Small"], ["medium", "Medium"], ["huge", "Huge"]]), crush: Object.freeze([["iron", "Iron edge"], ["spikes", "Spikes"]]), mimic: Object.freeze([["tongue", "With a tongue"], ["plain", "Without"]]), statue: Object.freeze([["fire", "Fire"], ["frost", "Frost"], ["poison", "Poison"]]),
+  web: Object.freeze([["large", "Large"], ["huge", "Huge"]]), pillar: Object.freeze([["three", "Three"], ["six", "Six"]]), tar: Object.freeze([["soon", "Soon"], ["later", "Later"]]),
 });
+/** What the shapes of a look are called in the panel, where they are not its shape. */
+export const FORM_NAMES = Object.freeze({ roll: "Size", crush: "Face", mimic: "Mouth", statue: "Breathes", web: "Spider", pillar: "Blades", tar: "The spark comes" });
 const NO_METAL = new Set(["jaws plant", "divider stone", "plate stone"]);
 /** Whether a look, in the shape it is in, is made of no metal: there is nothing for "Made of" to change. */
 export const metalFree = (trap) => NO_METAL.has(`${trap.kind} ${trap.form}`);
@@ -70,6 +87,9 @@ const FRESH = Object.freeze({
   turn: 0, // degrees a look with a direction of its own is turned, on top of its region's tilt
   warn: "none", // what is seen of something that falls while it still waits (trap-signs.mjs): its shadow, crumbs of it, both
   heard: "always", heardFor: 5, // how long the sound of one that keeps going does (trap-loops.mjs), and the seconds of "for"
+  way: null, // the points of a way it rolls along, from the corner of the region's box (trap-way.mjs)
+  closes: 3, // seconds that walls take to meet
+  figure: true, // whether what the breath comes out of is drawn too
   sets: Object.freeze([]), // the regions whose traps it sets off (shell/traps.mjs)
   changes: Object.freeze([]), // the walls and doors it changes (trap-switch.mjs)
 });
@@ -78,6 +98,7 @@ const STARTS = Object.freeze({
   arcs: { colour: "blue", metal: "dark" }, haunt: { colour: "cyan" }, pit: { metal: "dark" },
   hammer: { metal: "dark", form: "hammer" }, jaws: { metal: "rust", form: "iron" }, swarm: { form: "things" }, flood: { colour: "blue", mouth: 1 }, quicksand: { colour: "gold" }, shriek: { colour: "white" }, time: { colour: "cyan" },
   rocks: { form: "many" }, divider: { form: "stone", metal: "dark" }, plate: { form: "stone" }, cage: { metal: "dark" }, falls: { form: "spiders", warn: "both", wait: 1.5 },
+  roll: { form: "medium" }, crush: { form: "iron" }, mimic: { form: "tongue" }, statue: { form: "fire" }, web: { form: "large" }, pillar: { form: "three" }, tar: { form: "soon" },
 });
 export const trapDefaults = (kind) => ({ kind, ...FRESH, ...(STARTS[kind] ?? {}) });
 
@@ -89,10 +110,11 @@ const text = (v, d) => (typeof v === "string" ? v.slice(0, 500) : d);
 export const MOST_SETS = 8;
 const CHECKS = {
   metal: oneOf(...Object.keys(METALS)), colour: oneOf(...Object.keys(COLOURS)), energy: oneOf(...BLAST_TYPES.map((t) => t.id)),
-  bottom: oneOf("bare", "spikes", "water", "snakes"), amount: oneOf(1, 2, 3), speed: between(0.5, 2), when: oneOf("step", "say", "always"),
+  bottom: oneOf("bare", "spikes", "water", "snakes", "rats"), amount: oneOf(1, 2, 3), speed: between(0.5, 2), closes: between(1, 30), when: oneOf("step", "say", "always"),
   by: oneOf("any", "pc"), wait: between(0, 3), after: oneOf("stays", "reset", "once"), empty: oneOf(true, false), pause: oneOf(true, false), rest: between(1, 20),
   from: point, ends: (v) => (Array.isArray(v) && v.length === 2 && v.every(point) ? v.map(point) : null),
   sound: oneOf("own", "file", "none"), soundFile: text, volume: between(0, 100), shake: oneOf(true, false), recipe: text, art: text,
+  way: (v) => { const all = Array.isArray(v) ? v.slice(0, MOST_POINTS).map(point) : []; return all.length > 1 && all.every(Boolean) ? all : null; }, figure: oneOf(true, false),
   enter: oneOf("now", "grows", "drops", "slides"), mouth: between(0.4, 6), turn: between(0, 360),
   heard: oneOf("always", "once", "for"), heardFor: between(1, 60), sets: (v) => [...new Set((Array.isArray(v) ? v : []).filter((q) => typeof q === "string" && q))].slice(0, MOST_SETS),
   liquid: (v, d) => (/^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : d), thick: oneOf(true, false), leaves: oneOf(true, false), warn: oneOf("none", "shadow", "crumbs", "both"), changes: cleanChanges,
@@ -123,11 +145,11 @@ export function trapUpdate(was, trap) {
 }
 
 // How long a look goes on by itself, in seconds; the others stay as they are.
-const LASTS = Object.freeze({ jet: 1.9, gas: 7, arcs: 2.6, haunt: 6, flood: 4.5, shriek: 2, swarm: 5, time: 5, snakes: 6.6, spiders: 7, log: 3, chandelier: 6, icicles: 3, sand: 5.4, bones: 3 });
+const LASTS = Object.freeze({ jet: 1.9, gas: 7, arcs: 2.6, haunt: 6, flood: 4.5, shriek: 2, swarm: 5, time: 5, snakes: 6.6, spiders: 7, rats: 7, log: 3, chandelier: 6, icicles: 3, sand: 5.4, bones: 3, collapse: 5, saws: 8, mimic: 7, hands: 6, statue: 5, web: 7, pillar: 7, mirror: 7, freeze: 7, tar: 9 });
 /** Whether what falls is alive, and may go off by itself. */
-export const goesAway = (trap) => trap?.kind === "snakes" || (trap?.kind === "falls" && trap.form === "spiders");
-/** Seconds until a trap that has gone off has played itself out. */
-export const trapEnds = (trap) => ((goesAway(trap) && trap.leaves === false ? 0 : LASTS[trap?.kind === "falls" ? trap.form : trap?.kind]) ?? 0) / (trap?.speed || 1);
+export const goesAway = (trap) => trap?.kind === "snakes" || (trap?.kind === "falls" && ["spiders", "rats"].includes(trap.form));
+/** Seconds until a trap that has gone off has played itself out; `at`: { box, grid } its region's, for one whose way is as long as the map says. */
+export const trapEnds = (trap, at = null) => trap?.kind === "roll" ? ((at ? wayEnds(trap, at.box, at.grid) : 3) + 1.5) / (trap.speed || 1) : trap?.kind === "crush" ? trap.closes + 1.4 : ((goesAway(trap) && trap.leaves === false ? 0 : LASTS[trap?.kind === "falls" ? trap.form : trap?.kind]) ?? 0) / (trap?.speed || 1);
 
 const STATES = ["armed", "sprung", "spent", "off"];
 /** A region's state from its flags: `n` counts the times it has gone off, and each screen plays it when that changes. */
