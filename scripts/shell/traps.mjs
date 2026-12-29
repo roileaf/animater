@@ -25,9 +25,9 @@ export const trapSource = (trap, box, grid) => trap.from ?? aboveOf(box, grid);
 
 /**
  * tableOn() and screenOn() the two switches; scene() and regionsHere() what is on view; areasOf(region) its outline; marks { draw(list),
- * clear() } the GM's own marks; playRecipe(id, { tokenId, at, from, here }) (`here`: its scene is the one on view); saveTrap(region, trap); pause() the game for everyone; gmHere() whether a GM is there to set one off; walls the real ones of a cage or a dividing wall (trap-walls.mjs); switches the picked ones it changes (trap-switch.mjs); wallsHere() the walls of the scene on view as the breaking rules read them, levelHere() its level; arrived(region, tokenId) whether that creature is seen to stand there; picked() the picking of one is over; pointer { view(), at(event) } for what is dragged.
+ * clear() } the GM's own marks; playRecipe(id, { tokenId, at, from, here }) (`here`: its scene is the one on view); saveTrap(region, trap); pause() the game for everyone; gmHere() whether a GM is there to set one off; walls the real ones of a cage or a dividing wall (trap-walls.mjs); switches the picked ones it changes (trap-switch.mjs); wallsHere() the walls of the scene on view as the breaking rules read them, levelHere() its level; arrived(region, tokenId) whether that creature is seen to stand there; picked() the picking of one is over; caught(region, trap, token) whom one with rolls has caught (trap-rolls.mjs), said on the acting GM's screen only; pointer { view(), at(event) } for what is dragged.
  */
-export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, actingGM, tableOn, screenOn, scene, regionsHere, areasOf, pointInPolygon, marks, playRecipe = () => {}, saveTrap = () => {}, pause = () => {}, gmHere = () => true, walls = null, switches = null, wallsHere = () => [], levelHere = () => undefined, arrived = () => true, picked = () => {}, pointer = null,
+export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, actingGM, tableOn, screenOn, scene, regionsHere, areasOf, pointInPolygon, marks, playRecipe = () => {}, saveTrap = () => {}, pause = () => {}, gmHere = () => true, walls = null, switches = null, wallsHere = () => [], levelHere = () => undefined, arrived = () => true, picked = () => {}, caught: tellOf = () => {}, pointer = null,
   later = (fn, ms) => setTimeout(fn, ms), cancel = (n) => clearTimeout(n), now = () => Date.now() }) {
   const walked = new Map(), resets = new Map(), empties = new Map(), visited = new Map(), began = new Map();
   let shown = null, dragging = null, picking = null, lit = null;
@@ -103,6 +103,13 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
     empties.set(key, later(() => { empties.delete(key); const s = stateOf(doc); if (s.is === "sprung" && s.n === state.n && empty()) act(doc, "reset"); }, Math.max(LEAVES, least) * 1000));
   };
   const watchAll = (at) => { for (const doc of at?.regions ?? []) if (own(doc).trap) { try { watch(doc); } catch { /* one broken region never stops the others */ } } };
+
+  // For the rolls it asks for: whom it is seen to catch, and where nobody here sees it, whoever stands in it as it goes off.
+  const sawCaught = (regionId, tokenId) => { const doc = regionsHere().find((r) => r.id === regionId), token = doc?.parent?.tokens?.get?.(tokenId); if (token && actingGM(doc.parent)) tellOf(doc, trapOf(doc), token); };
+  const unseen = (doc) => {
+    const trap = trapOf(doc), state = stateOf(doc), at = doc.parent; if (!trap?.rolls || trap.when === "always" || !["sprung", "spent"].includes(state.is) || (at === scene() && screenOn()) || !tableOn() || !actingGM(at)) return;
+    later(() => { if (stateOf(doc).n === state.n) for (const token of [...(at.tokens ?? [])]) if (token.id === state.token || isIn(doc, token)) tellOf(doc, trap, token); }, (trap.wait + (state.token ? ARRIVES : 0)) * 1000);
+  };
 
   // The other traps this one sets off, once it has itself gone off and whoever stepped on it is seen there. `through`: the traps this
   // came by, which are not set off again, so a ring of them goes round once.
@@ -228,7 +235,7 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
   };
 
   return {
-    act, refresh, trapOf, stateOf,
+    act, refresh, trapOf, stateOf, sawCaught,
     /** The region whose panel is open (or null): what can be dragged of it, and the walls it changes, are shown. */
     showing(doc) { if (picking && picking.doc !== doc) picking = null; shown = doc ?? null; dragging = null; lit = null; refresh(); },
     /** The next wall clicked on the map is one this region's trap changes. Asked again, it is called off. */
@@ -253,7 +260,7 @@ export function createTrapShell({ id, Hooks = globalThis.Hooks, engine, isGM, ac
         // (It has only now gone off: its walls come when it is seen to land.)
         const off = hook === "updateRegion" && (`flags.${id}.trapState` in (change ?? {}) || !!change?.flags?.[id]?.trapState);
         for (const real of [walls, switches]) { if (hook === "deleteRegion") real?.drop(doc); else real?.match(doc, { off }); }
-        if (hook === "deleteRegion") { const t = resets.get(keyOf(doc)); if (t) cancel(t); resets.delete(keyOf(doc)); stay(keyOf(doc)); visited.delete(keyOf(doc)); began.delete(keyOf(doc)); } else if (own(doc).trap) { resetSoon(doc); try { watch(doc); } catch { /* a region mid-change */ } }
+        if (hook === "deleteRegion") { const t = resets.get(keyOf(doc)); if (t) cancel(t); resets.delete(keyOf(doc)); stay(keyOf(doc)); visited.delete(keyOf(doc)); began.delete(keyOf(doc)); } else if (own(doc).trap) { resetSoon(doc); try { if (off) unseen(doc); watch(doc); } catch { /* a region mid-change */ } }
         if (doc?.parent === scene()) refresh();
       });
       Hooks.on("updateScene", (doc) => { if (doc === scene()) refresh(); });

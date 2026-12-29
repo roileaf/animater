@@ -153,3 +153,18 @@ test("one that does not stay is heard only until it is still, whatever was once 
   const got = []; for (const how of ["always", "once", "for"]) { const s = stand({ hum: (...a) => got.push(a[4]), sound: () => got.push("once"), build: () => ({ hit: 0.1, touch: "jolt", again: 0, lasts: 8, settles: 12, shake: 0, set() {}, destroy() {} }) }), trap = { kind: "saws", after: "once", heard: how, heardFor: 1, speed: 2 }; s.engine.sync([region("r", trap)]); s.engine.sync([region("r", trap, { is: "sprung", n: 1 })]); s.run(3); }
   assert.equal(got.length, 3); assert.ok(got.every((n) => n > 3.8 && n <= 4), String(got));
 });
+// ---- Whom it tells of, for the rolls it asks for
+const ROLLS = { system: "pf2e", asks: "save" };
+const told = (trap, first, over = {}) => { const list = [], s = stand({ caught: (region, token) => list.push(`${region}:${token}`), build: () => ({ hit: 0.1, touch: trap.kind === "jet" ? "burn" : "jolt", again: trap.kind === "blade" ? 1 : 0, lasts: Infinity, settles: trap.kind === "spikes" ? 2 : Infinity, shake: 0, set() {}, destroy() {} }), ...over }); s.tokens.push({ id: "a", x: 50, y: 50, w: 100, mesh: mesh() }); s.engine.sync([region("r", { rolls: ROLLS, ...trap }, first)]); return { ...s, list, off: (n = 1, is = "sprung") => s.engine.sync([region("r", { rolls: ROLLS, ...trap }, { is, n })]) }; };
+test("whoever a trap catches is told of once, and again when it walks back in", () => {
+  const s = told({ kind: "jet" }); s.off(); s.run(6); assert.deepEqual(s.list, ["r:a"]); s.tokens[0].x = 5000; s.run(0.5); s.tokens[0].x = 50; s.run(1); assert.deepEqual(s.list, ["r:a", "r:a"]);
+  const blade = told({ kind: "blade" }); blade.off(); blade.run(12); assert.equal(blade.list.length, 1, "not at every swing");
+  const again = told({ kind: "spikes" }); again.off(); again.run(1); again.off(1, "armed"); again.run(2); again.off(2); again.run(1); assert.equal(again.list.length, 2, "each time it goes off");
+});
+test("who already stood in one as the scene opened is not told of; one who walks in later is", () => {
+  for (const [trap, first] of [[{ kind: "jet", when: "always" }, undefined], [{ kind: "jet" }, { is: "sprung", n: 3 }]]) { const s = told(trap, first); s.run(3); assert.deepEqual(s.list, []); s.tokens.push({ id: "b", x: 60, y: 60, w: 100, mesh: mesh() }); s.run(1); assert.deepEqual(s.list, ["r:b"]); }
+});
+test("a trap that asks for nothing, and a hazard's own strike, tell of nobody", () => {
+  const s = told({ kind: "spikes", rolls: null }); s.off(); s.run(1); assert.deepEqual(s.list, []);
+  const one = told({ kind: "spikes" }); one.engine.playOnce({ trap: { ...trapDefaults("spikes"), rolls: ROLLS }, box: { x: 0, y: 0, w: 200, h: 200 } }); one.run(1); assert.deepEqual(one.list, []);
+});

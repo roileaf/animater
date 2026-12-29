@@ -300,3 +300,12 @@ test("a point dropped on another is taken out, but two are always left; a full w
 });
 test("a boulder nobody has drawn a way for can be dragged at once", () => { const s = path(), p = s.mark().path.points; assert.equal(p.length, 2); s.drag([p[1].x, p[1].y], [900, 300]); assert.deepEqual(s.saved[0].way[1], { x: 700, y: 300 }); });
 test("a boulder that resets waits until it has stopped, however long its way", () => { const of = (x) => { const s = stand({ trap: { kind: "roll", after: "reset", rest: 1, way: [{ x: 0, y: 0 }, { x, y: 0 }] }, state: { is: "sprung", n: 1, token: null } }); return s.timers.at(-1).ms; }; assert.ok(of(4300) > of(430) + 7000); });
+// ---- Whom it catches, for its rolls
+test("whom a trap is seen to catch is told of by the acting GM's screen; on a scene not on view, whoever stands in it is", () => {
+  const trap = { kind: "spikes", rolls: { system: "pf2e", asks: "save" } }, list = [], caught = (r, t, k) => list.push([r.id, t.kind, k.id]);
+  const tokens = Object.assign([{ id: "in", x: 200, y: 0, width: 1, height: 1, actor: { type: "npc" } }, { id: "out", x: 900, y: 0, width: 1, height: 1, actor: { type: "npc" } }], { get(id) { return this.find((t) => t.id === id); } });
+  const seen = stand({ trap, more: { caught } }); seen.scene.tokens = tokens; seen.shell.sawCaught("r", "in"); assert.deepEqual(list, [["r", "spikes", "in"]]); seen.shell.sawCaught("r", "gone"); assert.equal(list.length, 1);
+  const other = stand({ trap, acting: false, more: { caught } }); other.scene.tokens = tokens; other.shell.sawCaught("r", "in"); assert.equal(list.length, 1);
+  for (const t of tokens) t.parent = seen.scene; list.length = 0; seen.shell.act(seen.scene.regions[0], "setOff"); for (const t of seen.timers) if (!t.off) t.fn(); assert.deepEqual(list, [], "seen here, so it waits to be seen to catch");
+  const off = stand({ trap, on: { traps: true, screen: false }, more: { caught } }); off.scene.tokens = tokens; for (const t of tokens) t.parent = off.scene; off.shell.act(off.scene.regions[0], "setOff"); for (const t of off.timers) if (!t.off) t.fn(); assert.deepEqual(list, [["r", "spikes", "in"]]);
+});

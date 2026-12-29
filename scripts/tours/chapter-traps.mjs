@@ -99,6 +99,16 @@ const SETUP = [
         await hand.pause(900);
       });
     } },
+  { kind: "setup", say: "<b>Rolls</b> has the trap ask for a roll in your game's own terms. When it catches someone, a chat card has the buttons; nothing is rolled by itself.",
+    show: async (hand, ctx) => {
+      const doc = await staged(ctx, trapDefaults("jet"));
+      await onPanel(hand, ctx, doc, async () => {
+        if (!(await openSection(hand, "trapRolls"))) return;
+        await hand.pause(500);
+        if (!(await panelSeg(hand, "Asks for", "both"))) await panelSeg(hand, "Asks for", "damage");
+        await hand.pause(2600);
+      });
+    } },
   { kind: "setup", say: "<b>Changes a wall</b> gives the trap a wall or a door to work: click one on the map, then have it break, slide open or shut. Reset puts it back, unless it broke.",
     show: async (hand, ctx) => {
       if (!(await staged(ctx, trapDefaults("plate")))) return;

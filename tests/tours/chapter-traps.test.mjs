@@ -23,11 +23,11 @@ function trapWorld() {
   return { ...w, hand, did, panel, trap: () => w.scene.regions.find((r) => r.flags?.animater?.tourPiece === 'trap') };
 }
 
-test('the traps chapter claims its row and its five sections, and covers the row', () => {
+test('the traps chapter claims its row and its six sections, and covers the row', () => {
   const chapter = chapterById('traps');
   assert.equal(chapter.steps, TRAPS_STEPS); assert.equal(chapter.group, 'map');
   assert.deepEqual([...chapter.claims.rows], ['trapsHazards']);
-  assert.deepEqual([...chapter.claims.regionSections], ['trap', 'trapGoes', 'trapWall', 'trapSets', 'trapLook']);
+  assert.deepEqual([...chapter.claims.regionSections], ['trap', 'trapGoes', 'trapRolls', 'trapWall', 'trapSets', 'trapLook']);
   assert.deepEqual([...chapter.claims.surfaces], ['panel.hazard']);
   const sheet = TRAPS_STEPS.find((s) => s.say?.includes('hazard\'s own sheet')); assert.equal(sheet.when({ systemId: 'pf2e' }), true); assert.equal(sheet.when({ systemId: 'dnd5e' }), false);
   assert.deepEqual(TRAPS_STEPS.filter((s) => s.kind === 'option').map((s) => [s.row, s.field]), expectedOptions(['trapsHazards']));
@@ -72,5 +72,13 @@ test('the step on setting off others has a plate and blades of its own, and take
     w.hand.click = async (sel, ...rest) => { if (String(sel).includes('data-do="setOff"')) seen.push([w.trap().flags.animater.trap, w.scene.regions.map((r) => [r.id, r.flags.animater.trap?.kind])]); return click(sel, ...rest); };
     await step.show(w.hand, w.ctx);
     assert.equal(seen.length, 1); assert.equal(seen[0][0].kind, 'plate'); assert.equal(Object.fromEntries(seen[0][1])[seen[0][0].sets[0]], 'blade'); assert.equal([...w.scene.regions].length, 1);
+  } finally { w.restore(); }
+});
+test('the step on rolls only shows the settings: it sets nothing off', async () => {
+  const w = trapWorld();
+  try {
+    const step = TRAPS_STEPS.find((s) => s.say?.includes('<b>Rolls</b>')); await step.show(w.hand, w.ctx);
+    const clicks = w.did.filter(([n]) => n === 'click').map(([, s]) => String(s));
+    assert.ok(clicks.includes(`${PANEL} .an-rp-seg[aria-label="Asks for"] button[data-value="both"]`)); assert.ok(!clicks.some((s) => s.includes('data-do="setOff"')));
   } finally { w.restore(); }
 });

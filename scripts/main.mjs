@@ -192,6 +192,8 @@ import { createTraps } from "./engines/traps/traps.mjs";
 import { fieldPrograms } from "./engines/traps/trap-fields.mjs";
 import { createTrapWater } from "./engines/traps/trap-water.mjs";
 import { trapSound } from "./engines/traps/trap-sounds.mjs";
+import { createTrapCards, TRAP_SAVED } from "./shell/trap-rolls.mjs";
+import { trapRoller } from "./systems/trap-roll-adapters.mjs";
 import { createTrapLoops } from "./engines/traps/trap-loops.mjs";
 import { recipeAt } from "./shell/trap-recipe.mjs";
 import { createTrapThumbs } from "./shell/trap-thumbs.mjs";
@@ -6265,7 +6267,7 @@ const trapPhoto = (matrix, w, h) => {
   flat.position.set(map.rect.x, map.rect.y); flat.width = map.rect.width; flat.height = map.rect.height; const box = new PIXI.Container(); box.addChild(flat);
   try { canvas.app.renderer.render(box, { renderTexture: rt, clear: true, transform: matrix }); } finally { box.destroy({ children: true }); } return rt;
 };
-const traps = createTraps({ photo: trapPhoto, prepare: (trap) => { if (trap.kind === "splash") warmSplash((fn) => (globalThis.requestIdleCallback ?? setTimeout)(fn)); }, pool: trapWater.pool, hum: trapLoops.hum, hush: trapLoops.hush, PIXI: globalThis.PIXI, layers: (kind) => ({ low: trapLow(), mid: kind === "spikes" ? trapUnder() : trapMid(), high: trapHigh(), glow: glowRootOf() }), grid: () => canvas.grid?.size ?? 100, tokens: trapTokens, view: () => viewNow(),
+const traps = createTraps({ photo: trapPhoto, prepare: (trap) => { if (trap.kind === "splash") warmSplash((fn) => (globalThis.requestIdleCallback ?? setTimeout)(fn)); }, pool: trapWater.pool, caught: (regionId, tokenId) => trapShell.sawCaught(regionId, tokenId), hum: trapLoops.hum, hush: trapLoops.hush, PIXI: globalThis.PIXI, layers: (kind) => ({ low: trapLow(), mid: kind === "spikes" ? trapUnder() : trapMid(), high: trapHigh(), glow: glowRootOf() }), grid: () => canvas.grid?.size ?? 100, tokens: trapTokens, view: () => viewNow(),
   moving: (id) => { const token = canvas.tokens?.get(id); return !!token && (motions?.active.has(token) || cutsceneHolds(token)); }, before: (id) => { const token = canvas.tokens?.get(id); if (token) conditionBody?.restore(token); },
   ready: (program) => drawableNow(canvas?.app?.renderer, program), react: trapTouch.react, reducedMotion: () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true,
   blast: (x, y, radius, kind) => energyBlasts.play({ x, y, radius, kind, grid: canvas.grid?.size ?? 100, seed: x + y }), sound: (trap, at, look) => { const s = trapSound(trap, Math.random, look?.ends); if (!s) return; const scene = canvas.scene; for (const one of [s, ...s.also]) { const play = () => { if (canvas.scene === scene) void Promise.resolve(playUnder("trap", at, { file: one.file, volume: trap.volume / 100, reach: 12, gmAlways: true })).then((heard) => { if (heard && one.until) setTimeout(() => stopVoice({ sound: heard }, 350), one.until * 1000); }); }; if (one.wait) setTimeout(play, one.wait * 1000); else play(); } },
@@ -6301,7 +6303,16 @@ Hooks.on("updateWall", (doc, change, options) => { try { drawSlid(doc, options?.
 Hooks.on("deleteWall", (doc) => slidWalls.shut(doc.id));
 Hooks.on("canvasReady", () => { slidWalls.clear(); for (const doc of canvas.scene?.walls ?? []) if (doc.flags?.[ID]?.trapMoved) { try { drawSlid(doc, false); } catch (error) { console.warn("Animater | a slid wall", error); } } });
 Hooks.on("canvasTearDown", () => slidWalls.clear());
-const trapShell = createTrapShell({ walls: trapWalls, switches: trapSwitch, wallsHere: () => (canvas?.scene?.walls?.contents ?? []).map((wall) => wallView(wall)), levelHere: () => canvas?.level?.id, arrived: (region, tokenId) => trapWalls.arrived(region, tokenId), picked: () => { if (regionPanel.isOpen) regionPanel.redraw(); }, id: ID, engine: traps, isGM: () => game.user?.isGM === true, actingGM, tableOn: () => hotSetting("trapsHazards") !== false, screenOn: () => bothSettingsOn("trapsHazards"), scene: () => canvas?.scene, regionsHere, areasOf: regionAreas, pointInPolygon: (p, area) => pointInPolygon(p, area),
+// The chat card of a trap that asks for a save or damage (shell/trap-rolls.mjs), rolled by the system itself.
+const trapGms = () => game.users.filter((u) => u.isGM).map((u) => u.id);
+let trapCards = null;
+Hooks.once("ready", () => {
+  trapCards = createTrapCards({ spared: (region) => isTouring() && !tourSpares(region.parent), id: ID, systemId: game.system.id, isGM: () => game.user?.isGM === true, actingGM: () => actingGM(null), roller: trapRoller(game.system.id, { gms: trapGms }), gms: trapGms, find: (uuid) => foundry.utils.fromUuidSync(uuid, { strict: false }), message: (id) => game.messages.get(id), user: (id) => game.users.get(id),
+    create: (data) => ChatMessage.implementation.create(data, { messageMode: data.whisper ? "gm" : "public" }), emit: (data) => game.socket?.emit(`module.${ID}`, data), escape: (text) => foundry.utils.escapeHTML(text), warn: (error) => { console.warn("Animater | a trap's roll", error); trapNotify("Animater: a trap's roll could not be made (see the console)."); } });
+  for (const li of globalThis.document?.querySelectorAll?.(".chat-message[data-message-id]") ?? []) { const message = game.messages.get(li.dataset.messageId); if (message?.flags?.[ID]?.trapCard || message?.flags?.[ID]?.trapSecret) trapCards.render(message, li); }
+});
+Hooks.on("renderChatMessageHTML", (message, html) => { try { trapCards?.render(message, html); } catch (error) { console.warn("Animater | a trap's card", error); } });
+const trapShell = createTrapShell({ caught: (region, trap, token) => trapCards?.caught(region, trap, token), walls: trapWalls, switches: trapSwitch, wallsHere: () => (canvas?.scene?.walls?.contents ?? []).map((wall) => wallView(wall)), levelHere: () => canvas?.level?.id, arrived: (region, tokenId) => trapWalls.arrived(region, tokenId), picked: () => { if (regionPanel.isOpen) regionPanel.redraw(); }, id: ID, engine: traps, isGM: () => game.user?.isGM === true, actingGM, tableOn: () => hotSetting("trapsHazards") !== false, screenOn: () => bothSettingsOn("trapsHazards"), scene: () => canvas?.scene, regionsHere, areasOf: regionAreas, pointInPolygon: (p, area) => pointInPolygon(p, area),
   marks: createTrapMarks({ PIXI: globalThis.PIXI, root: () => canvas.interface, grid: () => canvas.grid?.size ?? 100 }), saveTrap: (doc, trap) => void doc.update({ [`flags.${ID}.trap`]: trap }, { render: false }).then(() => { if (regionPanel.doc === doc) regionPanel.redraw(); }), pause: () => { if (!game.paused) game.togglePause(true, { broadcast: true }); }, gmHere: () => !!game.users?.activeGM,
   playRecipe: (id, { tokenId, at, from, here }) => { if (!here) { trapNotify("Animater: a trap went off on another scene. Its recipe plays only while you view that scene."); return; } const token = canvas.tokens?.get(tokenId); trapRecipe(id, { source: token ?? null, targets: token ? [token] : [], at, from }); },
   pointer: { view: () => canvas?.app?.view, at: (e) => { const r = canvas.app.view.getBoundingClientRect(), t = canvas.stage.worldTransform; return { x: (e.clientX - r.left - t.tx) / t.a, y: (e.clientY - r.top - t.ty) / t.d }; } } });
@@ -6314,7 +6325,7 @@ const hazardPlay = createHazardPlay({ id: ID, isGM: () => game.user?.isGM === tr
   playRecipe: (id, { source, targets, gmOnly, at }) => trapRecipe(id, { source, targets, at, audience: gmOnly ? game.users.filter((u) => u.isGM).map((u) => u.id) : null }) });
 // What a trap's controls need (ui/trap-panel.mjs), in the region panel and on a hazard's sheet: its pictures, the GM's own traps, files and recipes.
 const trapThumbs = createTrapThumbs({ PIXI: globalThis.PIXI, renderer: () => canvas.app.renderer, ready: (program) => drawableNow(canvas.app.renderer, program) });
-const trapPanel = (redraw) => { const mine = (hotSetting("myTraps") ?? []).filter((m) => m?.trap), keep = (list) => Promise.resolve(game.settings.set(ID, "myTraps", list)).then(redraw), ask = foundry.applications.api.DialogV2; return {
+const trapPanel = (redraw) => { const systemId = game.system?.id, mine = (hotSetting("myTraps") ?? []).filter((m) => m?.trap), keep = (list) => Promise.resolve(game.settings.set(ID, "myTraps", list)).then(redraw), ask = foundry.applications.api.DialogV2; return { systemId,
   walls: { find: (wallId) => { const wall = canvas.scene?.walls?.get(wallId); return wall ? { kind: switchKind(wallView(wall)), holed: holed(wallView(wall)), broken: !!wall.flags?.[ID]?.breakWall?.broken } : null; }, get picking() { return trapShell.picking; }, pick: () => trapShell.pickWall(regionPanel.doc), light: (wallId) => trapShell.light(wallId),
     breaks: canvas?.scene?.flags?.[ID]?.breakableProps === true && canvas.scene.flags[ID].breakWalls !== false, turnOn: () => void canvas.scene.update({ [`flags.${ID}.breakableProps`]: true, [`flags.${ID}.breakWalls`]: true }).then(redraw) },
   traps: { find: (regionId) => { const region = canvas.scene?.regions?.get(regionId), trap = cleanTrap(region?.flags?.[ID]?.trap); return trap ? { name: region.name || trapKind(trap.kind).name, look: trapKind(trap.kind).name, always: trap.when === "always" } : null; }, get picking() { return trapShell.pickingTrap; }, pick: () => trapShell.pickTrap(regionPanel.doc), light: (regionId) => trapShell.light(regionId) },
@@ -18795,6 +18806,7 @@ Hooks.once("ready", () => {
     if (data?.type === WALL_BREAK_MESSAGE) { void receiveWallBreak(data, senderId).catch((e) => console.warn("Animater props (door):", e?.message ?? e)); return; }
     if (data?.type === BLAST_MESSAGE) { if (data.blast?.sceneId === canvas?.scene?.id && game.users.get(senderId)?.isGM) playBlast(data.blast); return; }
     if (data?.type === TRAP_PLAY) { hazardPlay.heard(data, senderId); return; }
+    if (data?.type === TRAP_SAVED) { trapCards?.heard(data, senderId); return; }
     if (data?.type === FLOAT_MESSAGE) { floatingText.heard(data, senderId); return; }
     if (data?.type === BOSS_MESSAGE && data.kind === "stop") { receiveBoss(data, senderId, { isGM: (id) => game.users.get(id)?.isGM, play: () => false, stop: (c) => bossStopHere(c) }); return; }
     if (data?.type === BOSS_MESSAGE) { receiveBoss(data, senderId, { isGM: (id) => game.users.get(id)?.isGM, play: (c) => bossPlay(c) }); return; }

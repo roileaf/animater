@@ -3,6 +3,7 @@
 import { BLAST_TYPES } from "../motion/energy-blast.mjs";
 import { cleanChanges } from "./trap-switch.mjs";
 import { MOST_POINTS, wayEnds } from "./trap-way.mjs";
+import { cleanRolls } from "./trap-rolls.mjs";
 
 // The looks: `uses` names the settings each one reads, and the panel shows only those.
 export const TRAP_KINDS = Object.freeze([
@@ -91,6 +92,7 @@ const FRESH = Object.freeze({
   closes: 3, // seconds that walls take to meet
   figure: true, // whether what the breath comes out of is drawn too
   sets: Object.freeze([]), // the regions whose traps it sets off (shell/traps.mjs)
+  rolls: null, // the save and damage it asks for (trap-rolls.mjs)
   changes: Object.freeze([]), // the walls and doors it changes (trap-switch.mjs)
 });
 const STARTS = Object.freeze({
@@ -117,7 +119,7 @@ const CHECKS = {
   way: (v) => { const all = Array.isArray(v) ? v.slice(0, MOST_POINTS).map(point) : []; return all.length > 1 && all.every(Boolean) ? all : null; }, figure: oneOf(true, false),
   enter: oneOf("now", "grows", "drops", "slides"), mouth: between(0.4, 6), turn: between(0, 360),
   heard: oneOf("always", "once", "for"), heardFor: between(1, 60), sets: (v) => [...new Set((Array.isArray(v) ? v : []).filter((q) => typeof q === "string" && q))].slice(0, MOST_SETS),
-  liquid: (v, d) => (/^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : d), thick: oneOf(true, false), leaves: oneOf(true, false), warn: oneOf("none", "shadow", "crumbs", "both"), changes: cleanChanges,
+  liquid: (v, d) => (/^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : d), thick: oneOf(true, false), leaves: oneOf(true, false), warn: oneOf("none", "shadow", "crumbs", "both"), changes: cleanChanges, rolls: cleanRolls,
 };
 /** A saved trap made whole: every setting there and within bounds. Null where there is none, or its look is unknown. */
 export function cleanTrap(raw) {

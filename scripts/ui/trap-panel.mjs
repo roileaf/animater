@@ -3,13 +3,14 @@
 import { BLAST_TYPES } from "../engines/motion/energy-blast.mjs";
 import { TRAP_KINDS, FORMS, FORM_NAMES, METALS, COLOURS, LIQUIDS, MOST_SETS, trapKind, makesWalls, metalFree, hasAmount, goesAway, liquidRuns, trapDefaults, cleanTrap } from "../engines/traps/trap-model.mjs";
 import { keepsSounding } from "../engines/traps/trap-loops.mjs";
+import { asksOf, cleanRolls, goodDice, rollKey, rollSystem, rollsStart } from "../engines/traps/trap-rolls.mjs";
 import { HOLES, MOST, doesName, doesOf, holeSize } from "../engines/traps/trap-switch.mjs";
 import { element, button, icon, tip, row, seg, toggle, range } from "./region-panel-sections.mjs";
 import { choice } from "./region-steps-ui.mjs";
 
 const COLOUR_NAMES = { green: "Green", violet: "Violet", blue: "Blue", cyan: "Cyan", red: "Red", gold: "Gold", orange: "Orange", white: "White" };
 // Kept from one look to the next: when it goes off, and what the GM chose to go with it.
-const KEPT = ["when", "by", "wait", "after", "empty", "pause", "rest", "speed", "volume", "recipe", "shake", "changes", "sets", "heard", "heardFor"];
+const KEPT = ["when", "by", "wait", "after", "empty", "pause", "rest", "speed", "volume", "recipe", "shake", "changes", "sets", "heard", "heardFor", "rolls"];
 /** What marks one of the other traps, in the panel and on the map. */
 export const letterOf = (i) => String.fromCharCode(65 + i);
 const fileName = (path) => decodeURIComponent(String(path ?? "").split("/").pop());
@@ -22,19 +23,19 @@ const tile = (name, picture, on, pick, key, value) => {
 };
 
 /**
- * The parts of a trap's controls, each a list of elements: { trap, goes, wall, sets, custom }. `trap` is a whole one (trap-model.mjs cleanTrap)
+ * The parts of a trap's controls, each a list of elements: { trap, goes, wall, sets, rolls, custom }. `trap` is a whole one (trap-model.mjs cleanTrap)
  * or null; save(trap) takes a whole one. `mine` [{ name, trap }] the GM's own, saveMine(trap) and dropMine(index); pickFile(type, now,
  * done) asks for a file; `recipes` [[id, name]]; thumb(trap) a look's picture, or null until it is drawn. `onSheet`: for a hazard's
- * sheet, which decides itself when it goes off and where from. `remove`: takes the trap off, where the kind of region does not.
+ * sheet, which decides itself when it goes off and where from. `systemId`: the game played, for the rolls. `remove`: takes the trap off, where the kind of region does not.
  */
-export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropMine = () => {}, pickFile = () => {}, recipes = [], thumb = () => null, onSheet = false, remove = null, walls = null, traps = null }) {
+export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropMine = () => {}, pickFile = () => {}, recipes = [], thumb = () => null, onSheet = false, remove = null, walls = null, traps = null, systemId = "" }) {
   const set = (change) => save({ ...trap, ...change }), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const picks = [], own = mine.map((m) => cleanTrap(m.trap)), here = { changes: trap?.changes ?? [], sets: trap?.sets ?? [] }, ownNow = trap ? own.findIndex((m) => same({ ...m, ...here }, trap)) : -1;
   for (const group of ["Traps", "Hazards"]) {
     const grid = element("div", "an-trap-looks");
     for (const k of TRAP_KINDS.filter((q) => q.group === group && !(onSheet && makesWalls(q.id)))) {
       const start = trapDefaults(k.id), picture = k.id === "own" ? (trap?.kind === "own" && PLAIN_PICTURE.test(trap.art) ? trap.art : null) : thumb(start);
-      grid.append(tile(k.name, picture, trap?.kind === k.id && ownNow < 0, () => { if (trap?.kind !== k.id || ownNow >= 0) save({ ...start, ...(trap ? Object.fromEntries(KEPT.map((key) => [key, trap[key]])) : {}), ...(trap && trap.wait === trapDefaults(trap.kind).wait ? { wait: start.wait } : {}) }); }, "data-trap", k.id));
+      grid.append(tile(k.name, picture, trap?.kind === k.id && ownNow < 0, () => { if (trap?.kind !== k.id || ownNow >= 0) save({ ...start, ...(trap ? Object.fromEntries(KEPT.map((key) => [key, trap[key]])) : {}), ...(trap?.rolls?.asks === "none" ? { rolls: null } : {}), ...(trap && trap.wait === trapDefaults(trap.kind).wait ? { wait: start.wait } : {}) }); }, "data-trap", k.id));
     }
     picks.push(element("div", "an-rp-group", group), grid);
   }
@@ -48,7 +49,7 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
     });
     picks.push(element("div", "an-rp-group", "Mine"), grid);
   }
-  if (!trap) return { trap: picks, goes: [], wall: [], sets: [], custom: [] };
+  if (!trap) return { trap: picks, goes: [], wall: [], sets: [], rolls: [], custom: [] };
   if (remove) { const b = button("", "an-trap-act", remove); b.setAttribute("data-do", "remove"); b.append(icon("fa-xmark"), element("span", "", "Take the trap off")); picks.push(b); }
 
   const goes = [];
@@ -109,7 +110,31 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
   custom.push(row("Also play", choice([["", "No recipe"], ...(trap.recipe && !recipes.some(([id]) => id === trap.recipe) ? [[trap.recipe, "A recipe that is gone"]] : []), ...recipes], trap.recipe, "Also play", (recipe) => set({ recipe }))));
   custom.push(toggle("Shakes the screen", trap.shake, (shake) => set({ shake })));
   const keep = button("", "an-trap-act", () => saveMine(trap)); keep.setAttribute("data-do", "save"); keep.append(icon("fa-bookmark"), element("span", "", "Save as my trap")); custom.push(keep);
-  return { trap: picks, goes, wall: walls && !onSheet ? wallPart(trap, set, walls) : [], sets: traps && !onSheet ? setsPart(trap, set, traps) : [], custom };
+  return { trap: picks, goes, wall: walls && !onSheet ? wallPart(trap, set, walls) : [], sets: traps && !onSheet ? setsPart(trap, set, traps) : [], rolls: onSheet ? [] : rollsPart(trap, set, systemId), custom };
+}
+
+/** The save and damage it asks for, in the words of the game played. */
+function rollsPart(trap, set, systemId) {
+  const s = rollSystem(systemId), was = cleanRolls(trap.rolls), r = was?.system === rollKey(systemId) ? was : rollsStart(trap, systemId), put = (change) => set({ rolls: { ...r, ...change } }), out = [];
+  const typed = (value, name, take) => { const e = element("input", "an-trap-typed"); e.value = value; e.setAttribute("aria-label", name); e.addEventListener("change", () => take(e.value)); return e; };
+  out.push(row("Asks for", seg(asksOf(systemId), r.asks, (asks) => put({ asks }), "Asks for"), "A card in chat, with a button for each creature it catches. Nothing is rolled or applied by itself."));
+  if (r.asks === "none") return out;
+  const saves = !!s.kinds && r.asks !== "damage", hurts = !s.whole && r.asks !== "save", types = (name) => choice(s.types, r.type, name, (type) => put({ type }));
+  if (saves) {
+    out.push(row(s.save, choice(s.kinds, r.kind, s.save, (kind) => put({ kind }))));
+    if (s.levels) out.push(row("Difficulty", seg(s.levels, r.dc, (dc) => put({ dc }), "Difficulty")));
+    else { const e = typed(String(r.dc), s.dc.name, (v) => put({ dc: v.trim() === "" ? r.dc : Number(v) })); e.type = "number"; e.min = String(s.dc.least); e.max = String(s.dc.most); out.push(row(s.dc.name, e, "The card does not tell players what it is.")); }
+  }
+  if (s.whole) out.push(row("Damage", types("Damage type")), element("p", "an-trap-note", "The hazard rolls against everyone it caught, and its damage comes with the roll."));
+  if (hurts) {
+    const good = goodDice(r.dice), dice = typed(r.dice, "Damage dice", (v) => put({ dice: v.trim() })); if (!good) { dice.className += " an-trap-bad"; dice.setAttribute("aria-invalid", "true"); }
+    if (s.types) { const both = element("div", "an-trap-hurt"); both.append(dice, types("Damage type")); out.push(row("Damage", both)); } else out.push(row("Damage", dice));
+    if (!good) out.push(element("p", "an-trap-note an-trap-wrong", "Write dice such as 2d6 or 3d8+4."));
+  }
+  if (s.half && r.asks === "both") out.push(toggle(s.half, r.half, (half) => put({ half }), "Written on the damage. You choose how much each one takes."));
+  out.push(row("Card shown to", seg([["all", "Everyone"], ["gm", "GM only"]], r.show, (show) => put({ show }), "Card shown to")));
+  if (!s.kinds) out.push(element("p", "an-trap-note", "Animater has no save buttons for this system, so the card rolls the damage only."));
+  return out;
 }
 
 /** The walls and doors it changes. `walls`: { find(id) { kind, broken, holed: breaks in a hole } or null when it is gone, picking, pick(), light(id or null),

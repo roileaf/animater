@@ -15,7 +15,7 @@ const open = (trap, over = {}) => { const saved = [], mine = []; const parts = t
 test("a region with only a trap reads as a trap; a lava room with one stays lava", () => {
   assert.equal(regionKindOf({ trap: { kind: "pit" } }, undefined), "trap"); assert.equal(regionKindOf({ floor: "", trap: { kind: "pit" } }, "water"), "trap");
   assert.equal(regionKindOf({ floor: "lava", trap: { kind: "pit" } }, "lava"), "lava"); assert.equal(regionKindOf({ trap: { kind: "pit" } }, "water"), "water"); assert.equal(regionKindOf({ indoors: true, trap: { kind: "pit" } }), "indoors");
-  assert.deepEqual(panelSections("trap", { trap: { kind: "pit" } }).map((s) => s.id), ["trap", "trapGoes", "trapWall", "trapSets", "trapLook"]);
+  assert.deepEqual(panelSections("trap", { trap: { kind: "pit" } }).map((s) => s.id), ["trap", "trapGoes", "trapRolls", "trapWall", "trapSets", "trapLook"]);
   assert.ok(panelSections("lava", { floor: "lava", trap: { kind: "pit" } }, "lava").some((s) => s.id === "trapGoes"));
 });
 test("None takes the trap off; going from trap to ground keeps it", () => {
@@ -96,7 +96,7 @@ test("a named liquid is as thick as it should be; any other colour keeps what wa
 
 const wallsHere = (over = {}) => { const said = []; return { said, find: (id) => ({ a: { kind: "wall" }, d: { kind: "door" }, b: { kind: "wall", broken: true } })[id] ?? null, picking: false, pick: () => said.push("pick"), light: (id) => said.push(["light", id]), breaks: true, turnOn: () => said.push("on"), ...over }; };
 test("Changes a wall comes with every trap, says what it does, and is not offered by itself", () => {
-  assert.deepEqual(panelSections("trap", { trap: { kind: "pit" } }).map((s) => s.id), ["trap", "trapGoes", "trapWall", "trapSets", "trapLook"]); assert.ok(panelSections("lava", { floor: "lava", trap: { kind: "pit" } }, "lava").some((s) => s.id === "trapWall"));
+  assert.deepEqual(panelSections("trap", { trap: { kind: "pit" } }).map((s) => s.id), ["trap", "trapGoes", "trapRolls", "trapWall", "trapSets", "trapLook"]); assert.ok(panelSections("lava", { floor: "lava", trap: { kind: "pit" } }, "lava").some((s) => s.id === "trapWall"));
   assert.equal(moreSections("lava", { floor: "lava" }).some((s) => s.id === "trapWall"), false);
   assert.equal(summaryOf("trapWall", { trap: { kind: "pit" } }), "none"); assert.equal(summaryOf("trapWall", { trap: { kind: "pit", changes: [{ wall: "a", does: "slide" }, { wall: "d", does: "open" }] } }), "slides open · opens"); assert.equal(summaryOf("trapWall", { trap: { kind: "pit", changes: ["a", "b", "c"].map((wall) => ({ wall, does: "slide" })) } }), "3 walls");
 });
@@ -175,3 +175,20 @@ test("a boulder's way is drawn on the map, and can be put straight again", () =>
 test("a statue already on the map can be left out of the look", () => { const { parts } = open({ kind: "statue" }), said = text(parts.custom); assert.ok(said.includes("Draws the statue")); assert.ok(said.includes("Breathes")); assert.ok(!text(open({ kind: "pillar" }).parts.custom).includes("Draws the statue")); });
 test("the new looks say how many of what, in their own words", () => { const said = (kind) => text(open({ kind }).parts.custom); assert.ok(said("saws").includes("Three")); assert.ok(said("mirror").includes("Four")); assert.ok(said("hands").includes("Many")); assert.ok(said("web").includes("Spider")); assert.ok(said("tar").includes("The spark comes")); });
 test("crushing walls say how long they take to close, in place of a speed", () => { const said = (kind) => text(open({ kind }).parts.custom); assert.ok(said("crush").includes("Closes in")); assert.ok(!said("crush").includes("Speed")); assert.ok(!said("saws").includes("Closes in")); assert.ok(said("saws").includes("Speed")); });
+// ---- Rolls
+const rollsIn = (systemId, rolls, over) => { const o = open({ kind: "jet", ...(rolls ? { rolls: { system: systemId, ...rolls } } : {}) }, { systemId, ...over }); return { ...o, said: text(o.parts.rolls) }; };
+test("rolls ask for nothing until told to, then start from the look", () => {
+  const o = rollsIn("pf2e"); assert.ok(o.said.includes("Nothing")); assert.ok(!o.said.includes("Basic save")); click(by(o.parts.rolls, "data-value", "both")); assert.deepEqual(o.saved[0].rolls, { system: "pf2e", asks: "both", kind: "reflex", dc: 18, dice: "2d6", type: "fire", half: true, show: "all" });
+});
+test("each system has its own words", () => {
+  for (const [id, has, not] of [["pf2e", ["Basic save", "DC"], ["Difficulty"]], ["dnd5e", ["Half damage on a success", "Dexterity"], []], ["daggerheart", ["Reaction roll", "Difficulty", "Magical"], ["Fire"]], ["draw-steel", ["Test", "Medium", "Untyped"], ["Half", "Basic"]], ["crucible", ["Hazard roll", "Danger", "Willpower"], ["Half", "Basic"]]]) { const { said } = rollsIn(id, { asks: "both" }); for (const w of has) assert.ok(said.includes(w), `${id} ${w}`); for (const w of not) assert.ok(!said.includes(w), `${id} ${w}`); }
+  assert.ok(rollsIn("wfrp4e", { asks: "damage" }).said.includes("no save buttons"));
+});
+test("dice that cannot be rolled are said to be wrong, and kept to be put right", () => {
+  const o = rollsIn("pf2e", { asks: "damage" }); change(by(o.parts.rolls, "aria-label", "Damage dice"), "2d"); assert.equal(o.saved[0].rolls.dice, "2d"); assert.ok(rollsIn("pf2e", { asks: "damage", dice: "2d" }).said.includes("Write dice such as")); assert.ok(!o.said.includes("Write dice such as"));
+  change(by(rollsIn("pf2e", { asks: "save" }).parts.rolls, "aria-label", "DC"), "25");
+});
+test("another look keeps the rolls that were set, and a hazard's own sheet has none", () => {
+  const o = rollsIn("pf2e", { asks: "save", dc: 30 }); click(by(o.parts.trap, "data-trap", "gas")); assert.equal(o.saved[0].rolls.dc, 30); const n = rollsIn("pf2e", { asks: "none", dc: 30 }); click(by(n.parts.trap, "data-trap", "gas")); assert.equal(n.saved[0].rolls, null);
+  assert.deepEqual(open({ kind: "jet" }, { onSheet: true, systemId: "pf2e" }).parts.rolls, []);
+});

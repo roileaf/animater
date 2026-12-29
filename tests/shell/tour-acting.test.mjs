@@ -19,6 +19,8 @@ const SELF_ALLOWED = [
 ];
 // actingGM / leadGM / actingGMId with no document (or null): world-wide duties a tour never takes over.
 const WORLD_ALLOWED = [
+  ['scripts/shell/trap-rolls.mjs', '|| !actingGM() || card.rolls.show', 'a player\'s result written on that card: one GM\'s screen does it'],
+  ['scripts/main.mjs', 'actingGM: () => actingGM(null), roller: trapRoller(', 'a trap\'s chat card: chat is the world\'s, not a scene\'s'],
   ['scripts/engines/flash/flash-combat.mjs', 'if (!actingGM()) return 0;', 'tidy(): de-duplicates the world flash-screen setting'],
   ['scripts/integrations/trigger-engine.mjs', 'actingGMId() !== game.user.id', 'Trigger Engine node: a world automation, no scene in hand before its inputs'],
   ['scripts/main.mjs', 'actingGM(null, { noGM: true }) || !game.modules.get("calendaria")', 'Calendaria weather hue: a world module setting'],
