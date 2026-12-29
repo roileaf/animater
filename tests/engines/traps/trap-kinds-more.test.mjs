@@ -23,6 +23,13 @@ for (const kind of KINDS) for (const [form] of FORMS[kind] ?? [[""]]) test(`${ki
   run(look, 3); assert.ok(visible(layers) > 0); assert.deepEqual(finite(layers), []); look.set(3, 1, 4); assert.equal(visible(layers), 0);
   look.destroy(); assert.equal(Object.values(layers).flatMap((l) => l.children).length, 0); assert.equal(PIXI.Texture.live.size, before);
 });
+test("one crushing wall comes from one side only, and reaches whoever it comes to in turn", () => {
+  const { look, layers } = build("crush", {}, { walls: "one" }); run(look, 3); assert.deepEqual(finite(layers), []); const near = when(look, one(1060, 2200)); look.destroy(); const far = when(build("crush", {}, { walls: "one" }).look, one(1340, 2200)); assert.ok(near < 0.3 && far > 1.5, `${near} ${far}`);
+});
+test("crushing walls leave room for the largest creature inside, whoever set them off", () => {
+  const big = { ...hero, id: "big", x: 1200, y: 2300, w: 200 }, at = { ...box, w: 800 }, end = (here, trap = {}) => { const { look, layers } = build("crush", { box: at, here: () => here }, { walls: "one", ...trap }); look.set(60, 0, 60); const deep = (q) => [q, ...q.children.flatMap(deep)], x = Math.max(...deep(layers.high).filter((q) => q.constructor.name === "Container").map((q) => q.x)); look.destroy(); return x - at.x; };
+  assert.ok(end([hero]) > 700); assert.ok(end([hero, big]) < 680, String(end([hero, big])));
+});
 test("each works on one square, on a corridor, on a huge region and with nobody there", () => {
   for (const kind of KINDS) for (const [w, h, most] of [[100, 100, 1400], [1600, 200, 1600], [200, 1600, 1600], [6000, 6000, 1900]]) for (const there of [true, false]) {
     const at = { x: 0, y: 0, w, h }, one = { ...hero, x: w / 2, y: h / 2 }, { look, layers } = build(kind, { box: at, who: () => (there ? one : null), here: () => (there ? [one] : []) });

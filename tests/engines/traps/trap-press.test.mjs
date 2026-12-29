@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pressOf, pushedBy } from "../../../scripts/engines/traps/trap-press.mjs";
+import { carried, pressOf, pushedBy } from "../../../scripts/engines/traps/trap-press.mjs";
 import { trapDefaults } from "../../../scripts/engines/traps/trap-model.mjs";
 
 const crush = (over = {}) => ({ ...trapDefaults("crush"), closes: 6, ...over });
@@ -32,4 +32,24 @@ test("two that end up in one place stand side by side along the walls; with no r
 });
 test("one whose middle is outside is not dragged in, and nothing is pushed once the walls have met", () => {
   const press = pressOf(crush(), box, 100); assert.deepEqual(pushedBy(press, [at("a", 540, 150, 200)], 5), []); assert.deepEqual(pushedBy(press, [at("a", 450, 150)], 6.1), []);
+});
+test("one wall pushes everyone to the far side, whole and on the grid, and leaves whoever stands there", () => {
+  const press = pressOf(crush({ walls: "one" }), box, 100), l = first(press, at("a", 250, 150)), m = first(press, at("b", 350, 250)); assert.deepEqual([l.x, l.y, m.x, m.y], [450, 150, 450, 250]); assert.ok(l.t < m.t);
+  assert.ok(Math.abs(l.ms / 1000 + l.t - 6) < 0.05); assert.equal(first(press, at("c", 450, 150)), null); const big = first(press, at("d", 300, 200, 200)); assert.deepEqual([big.x, big.y], [400, 200]);
+  assert.ok(press.way(6) > 200 && press.way(6) < 260, `it stops short of the far side: ${press.way(6)}`);
+});
+test("one wall keeps behind whom it pushes, and turned about it pushes the other way", () => {
+  for (const w of [300, 800]) { const press = pressOf(crush({ walls: "one" }), { ...box, w }, 100), m = first(press, at("a", 250, 150)); for (let t = m.t; t < 6; t += 0.05) { const now = 250 + (200 + w - 50 - 250) * (t - m.t) / (6 - m.t); assert.ok(now - (200 + press.way(t)) > 10, `${w} wide, ${t.toFixed(2)} s`); } }
+  const back = first(pressOf(crush({ walls: "one", turn: 180 }), box, 100), at("a", 450, 150)); assert.ok(Math.abs(back.x - 250) < 1); const down = first(pressOf(crush({ walls: "one", turn: 90 }), box, 100), at("a", 250, 150)); assert.ok(Math.abs(down.y - 350) < 1);
+});
+test("in one row, those one wall gathers stand side by side at the far side", () => {
+  const out = pushedBy(pressOf(crush({ walls: "one" }), box, 100), [at("a", 250, 250), at("b", 350, 250), at("c", 450, 250)], 5.5); assert.deepEqual(out.map((m) => m.x), [450, 450]); assert.deepEqual(new Set(out.map((m) => m.y)), new Set([150, 350]));
+});
+test("how far along a pushed creature is goes by where the wall is, never by time: it touches the wall all the way", () => {
+  for (const [trap, x, goal] of [[{}, 450, 350], [{}, 250, 350], [{ walls: "one" }, 250, 450], [{ walls: "one", form: "spikes" }, 350, 450]]) {
+    const press = pressOf(crush(trap), box, 100), push = { from: { x, y: 150 }, to: { x: goal, y: 150 }, w: 100 }, right = goal < x; let last = 0, moved = 0;
+    for (let t = 0; t <= 6; t += 0.05) { const p = carried(press, push, t), now = x + (goal - x) * p, face = right ? 500 - press.way(t) - press.tip : 200 + press.way(t) + press.tip; if (p > 0.02 && p < 0.98) { moved++; assert.ok(Math.abs(Math.abs(now - face) - 44) < 1, `${t}: ${now} ${face}`); } last = p; }
+    assert.equal(last, 1); assert.ok(moved > 20, String(moved));
+  }
+  const press = pressOf(crush(), box, 100, 3); assert.equal(carried(press, { from: { x: 450, y: 150 }, to: { x: 350, y: 150 }, w: 100 }, 6), 1); assert.equal(carried(press, { from: { x: 350, y: 150 }, to: { x: 350, y: 150 }, w: 100 }, 1), 1);
 });

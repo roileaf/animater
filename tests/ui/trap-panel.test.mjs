@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { regionKindOf, kindFlags, panelSections, moreSections, summaryOf } from "../../scripts/ui/region-panel-model.mjs";
-import { TRAP_KINDS, FORM_NAMES, cleanTrap, trapDefaults, trapUpdate } from "../../scripts/engines/traps/trap-model.mjs";
+import { TRAP_KINDS, FORM_NAMES, cleanTrap, trapDefaults, trapName, trapUpdate } from "../../scripts/engines/traps/trap-model.mjs";
 import { trapSections, trapFoot } from "../../scripts/ui/trap-panel.mjs";
 
 const make = (tag) => ({ tagName: tag.toUpperCase(), className: "", textContent: "", children: [], attrs: {}, listeners: {}, style: {}, append(...k) { for (const c of k) if (typeof c === "object") this.children.push(c); }, setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return this.attrs[k] ?? null; }, addEventListener(t, f) { (this.listeners[t] ??= []).push(f); } });
@@ -175,6 +175,10 @@ test("a boulder's way is drawn on the map, and can be put straight again", () =>
 test("a statue already on the map can be left out of the look", () => { const { parts } = open({ kind: "statue" }), said = text(parts.custom); assert.ok(said.includes("Draws the statue")); assert.ok(said.includes("Breathes")); assert.ok(!text(open({ kind: "pillar" }).parts.custom).includes("Draws the statue")); });
 test("the new looks say how many of what, in their own words", () => { const said = (kind) => text(open({ kind }).parts.custom); assert.ok(said("saws").includes("Three")); assert.ok(said("mirror").includes("Four")); assert.ok(said("hands").includes("Many")); assert.ok(said("web").includes("Spider")); assert.ok(said("tar").includes("The spark comes")); });
 test("crushing walls say how long they take to close, in place of a speed", () => { const said = (kind) => text(open({ kind }).parts.custom); assert.ok(said("crush").includes("Closes in")); assert.ok(!said("crush").includes("Speed")); assert.ok(!said("saws").includes("Closes in")); assert.ok(said("saws").includes("Speed")); });
+test("crushing walls can be both or only one", () => {
+  const { parts, saved } = open({ kind: "crush" }), said = text(parts.custom); assert.ok(said.includes("Both sides")); assert.ok(said.includes("One side")); assert.ok(!text(open({ kind: "saws" }).parts.custom).includes("One side"));
+  assert.equal(cleanTrap({ kind: "crush" }).walls, "both"); assert.equal(cleanTrap({ kind: "crush", walls: "one" }).walls, "one"); assert.equal(cleanTrap({ kind: "crush", walls: 3 }).walls, "both"); assert.equal(trapName(cleanTrap({ kind: "crush", walls: "one" })), "Crushing wall"); assert.equal(trapName(cleanTrap({ kind: "crush" })), "Crushing walls"); assert.equal(saved.length, 0);
+});
 // ---- Rolls
 const rollsIn = (systemId, rolls, over) => { const o = open({ kind: "jet", ...(rolls ? { rolls: { system: systemId, ...rolls } } : {}) }, { systemId, ...over }); return { ...o, said: text(o.parts.rolls) }; };
 test("rolls ask for nothing until told to, then start from the look", () => {

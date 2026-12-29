@@ -162,6 +162,10 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
       if (fallen.size) holdFallen();
     },
     holds: (id) => fallen.has(id),
+    /** How far along one trap is on this screen, in its own seconds (below 0: it waits); null where it is not going here. */
+    at(id) { const e = all.get(id); return e?.is === "coming" ? -1 : e?.is === "going" ? (clock - e.began) * e.spec.trap.speed : null; },
+    /** How far along a creature that a trap pushes is here (trap-press.mjs carried), 0 to 1; null where that trap is not going. */
+    carries(id, push) { const e = all.get(id), t = this.at(id); return t === null || e.broken ? null : e.look?.carries ? e.look.carries(push, t) : t < 0 ? 0 : null; },
     get busy() { return fallen.size > 0 || [...all.values(), ...once].some((e) => active(e) || missing(e)); },
     clear() { for (const e of [...all.values(), ...once]) stop(e); for (const id of [...fallen.keys()]) lift(id, true); all.clear(); once.clear(); },
   };

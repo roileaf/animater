@@ -203,6 +203,7 @@ import { createTrapShell, createTrapMarks, createTrapTouch, trapArt } from "./sh
 import { createTrapWalls } from "./shell/trap-walls.mjs";
 import { createTrapSwitch } from "./shell/trap-switch.mjs";
 import { createTrapPress } from "./shell/trap-press.mjs";
+import { createTrapCarry } from "./shell/trap-carry.mjs";
 import { trapPlace } from "./shell/trap-place.mjs";
 import { breakPlan, holed, switchKind } from "./engines/traps/trap-switch.mjs";
 import { createSlidWalls } from "./engines/traps/slid-walls.mjs";
@@ -6301,8 +6302,12 @@ const trapSwitch = createTrapSwitch({ id: ID, actingGM, tableOn: () => hotSettin
   } });
 // Crushing walls push whoever they reach (shell/trap-press.mjs): carried, as a rider is, so it costs no movement and leaves no footprints.
 const trapPress = createTrapPress({ id: ID, actingGM, tableOn: () => hotSetting("trapsHazards") !== false, placeOf: (region) => trapPlace(regionAreas(region), (p, area) => pointInPolygon(p, area), region.shapes), arrived: (region, tokenId) => trapWalls.arrived(region, tokenId),
-  move: (token, { x, y, ms }) => token.parent.updateEmbeddedDocuments("Token", [{ _id: token.id, x, y }], { animater: { pushed: true }, animation: { duration: ms },
+  seen: (region) => (region.parent === canvas?.scene ? traps.at(region.id) : null),
+  move: (token, { x, y, ms, push }, region) => token.parent.updateEmbeddedDocuments("Token", [{ _id: token.id, x, y }], { animater: { pushed: { region: region.id, ...push } }, animation: { duration: ms },
     movement: { [token.id]: { waypoints: [{ x, y, elevation: token._source.elevation, action: CONFIG.Token.movement.actions[RIDE_ACTION] ? RIDE_ACTION : "displace", snapped: false, explicit: false, checkpoint: true }], method: "api", autoRotate: false, showRuler: false, constrainOptions: { ignoreWalls: true, ignoreCost: true } } } }) });
+const trapCarry = createTrapCarry({ progress: (push) => traps.carries(push.region, push), animationOf: (id) => { const token = canvas.tokens?.get(id); return token ? foundry.canvas.animation.CanvasAnimation.getAnimation(token.movementAnimationName) ?? null : null; } });
+Hooks.on("updateToken", (doc, _change, options) => { const push = options?.animater?.pushed; if (push?.region && doc.parent === canvas?.scene) trapCarry.start(doc.id, push); });
+Hooks.on("canvasTearDown", () => trapCarry.clear());
 const trapSlidLow = floorLayer("trapSlid", 647);
 const slidWalls = createSlidWalls({ PIXI: globalThis.PIXI, layers: () => ({ low: trapSlidLow(), mid: trapMid(), high: trapHigh(), glow: glowRootOf() }), grid: () => canvas.grid?.size ?? 100, reduced: () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true,
   sound: (at) => void playUnder("trap", at, { file: "modules/animater/assets/sounds/traps/boulders-381645.ogg", volume: 0.45, reach: 12, rate: 0.8, gmAlways: trapHeardByAll() }),
@@ -10110,7 +10115,7 @@ function skyTick() {
   skyMark("blasts, drips, rivers, night");
   if (energyBlasts.busy) energyBlasts.tick(seconds);
   if (blastReactions.busy) blastReactions.tick(seconds);
-  trapShell.tick(seconds); if (slidWalls.busy) slidWalls.tick(seconds); trapWater.tick(seconds, { view: viewNow, lights: floorLightSources, mostLights: floorLevel.lights }); if (trapTouch.busy) trapTouch.tick(seconds);
+  trapShell.tick(seconds); if (trapCarry.busy) trapCarry.tick(); if (slidWalls.busy) slidWalls.tick(seconds); trapWater.tick(seconds, { view: viewNow, lights: floorLightSources, mostLights: floorLevel.lights }); if (trapTouch.busy) trapTouch.tick(seconds);
   try { bossPresence.tick(seconds); if (bossFlinches.size) tickBossFlinches(seconds); } catch (error) { console.warn("Animater | boss moment failed a frame", error); }
   if (drips.count) { drips.tick(seconds, dripLanded); tickPools(); }
   else if (poolSound) tickPools();
