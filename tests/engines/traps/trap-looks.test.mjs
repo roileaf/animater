@@ -97,3 +97,15 @@ test("a huge region is not paved with thousands of plates or bars", () => {
 test("a splash's pictures are got ready one at a time", async () => {
   const { warmSplash } = await import("../../../scripts/engines/traps/trap-looks-splash.mjs"), queue = []; warmSplash((f) => queue.push(f)); assert.equal(queue.length, 1); let ran = 0; while (queue.length && ran < 50) { queue.shift()(); ran++; } assert.equal(ran, 9); warmSplash((f) => queue.push(f)); assert.equal(queue.length, 0);
 });
+for (const comes of ["below", "start", "end", "both"]) for (const form of ["stone", "portcullis"]) test(`a dividing wall (${form}) that comes from ${comes}: arrives when it lands, goes back, and leaves nothing behind`, () => {
+  const before = PIXI.Texture.live.size, { look, layers } = build("divider", {}, { form, comes }), hit = look.hit; look.set(-1, 0, 0); assert.equal(visible(layers), 0);
+  const moved = () => layers.high.children[0].children[0].children.filter((n) => !n.masks).map((n) => [n.position.x, n.position.y, n.scale.x].map((v) => Math.round(v * 100) / 100).join());
+  look.set(hit * 0.5, 0, 1); assert.ok(visible(layers) > 0); const half = moved(); look.set(hit, 0, 1); const there = moved(); assert.notDeepEqual(half, there); look.set(hit + 1.5, 0, 2); assert.deepEqual(moved(), there, "it stays where it landed");
+  look.set(4, 0.5, 5); assert.notDeepEqual(moved(), there, "it goes back the way it came"); look.set(4, 1, 5); assert.equal(visible(layers), 0);
+  look.destroy(); assert.equal(Object.values(layers).flatMap((l) => l.children).length, 0); assert.equal(PIXI.Texture.live.size, before);
+});
+test("a wall from one end starts at that end, and one from both meets in the middle", () => {
+  // The region's middle line runs from its top edge (y 0) down to y 400, in the look's own squares of 100.
+  const where = (comes) => { const { look, layers } = build("divider", {}, { comes }); look.set(look.hit * 0.3, 0, 1); const box = layers.high.children[0].children[0], out = box.children.filter((n) => !n.masks && n.children.length).map((n) => Math.round(n.position.y - n.pivot.y)); look.destroy(); return out; };
+  const [start] = where("start"), [end] = where("end"), both = where("both"); assert.ok(start < 0); assert.ok(end > 0); assert.equal(both.length, 2); assert.ok(both[0] < 0 && both[1] > 0);
+});

@@ -2,7 +2,7 @@
 // put back; each one says whose it is (flags.animater.trapOf, the region's id), so what is on the scene can always be compared with
 // what should be there.
 import { cleanTrap, trapStateOf, makesWalls } from "../engines/traps/trap-model.mjs";
-import { trapWalls, LANDS } from "../engines/traps/trap-walls.mjs";
+import { trapWalls, landsAt } from "../engines/traps/trap-walls.mjs";
 import { trapPlace } from "./trap-place.mjs";
 
 // These writes are not the GM's own, so they stay out of what Ctrl+Z takes back (made afresh for each: Foundry writes to them).
@@ -52,7 +52,7 @@ export function createTrapWalls({ id, actingGM, tableOn, areasOf, pointInPolygon
       if (was?.n === on.state.n) return undefined;
       if (!off) return settle(region);
       forget(region);
-      const mine = { n: on.state.n, timer: null, waited: 0 }, land = () => { mine.timer = later(() => { if (landing.get(key) !== mine) return; landing.delete(key); void settle(region); }, (on.trap.wait + LANDS / on.trap.speed) * 1000); };
+      const mine = { n: on.state.n, timer: null, waited: 0 }, land = () => { mine.timer = later(() => { if (landing.get(key) !== mine) return; landing.delete(key); void settle(region); }, (on.trap.wait + landsAt(on.trap) / on.trap.speed) * 1000); };
       const look = () => { if (!on.state.token || mine.waited >= ARRIVES || arrived(region, on.state.token)) { land(); return; } mine.waited += LOOK; mine.timer = later(look, LOOK); };
       landing.set(key, mine); look(); return undefined;
     },

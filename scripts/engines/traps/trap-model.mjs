@@ -18,7 +18,7 @@ export const TRAP_KINDS = Object.freeze([
   ["hammer", "Hammer", "Traps", ["form", "metal", "turn"]],
   ["jaws", "Snapping jaws", "Traps", ["form", "metal", "turn"]],
   ["cage", "Cage", "Traps", ["metal"]],
-  ["divider", "Dividing wall", "Traps", ["form", "metal", "ends"]],
+  ["divider", "Dividing wall", "Traps", ["comes", "form", "metal", "ends"]],
   ["falls", "Falling things", "Traps", ["form", "amount", "leaves", "warn"]],
   ["roll", "Rolling boulder", "Traps", ["form", "way"]],
   ["crush", "Crushing walls", "Traps", ["walls", "form", "closes", "turn"]],
@@ -92,6 +92,7 @@ const FRESH = Object.freeze({
   way: null, // the points of a way it rolls along, from the corner of the region's box (trap-way.mjs)
   closes: 3, // seconds that walls take to meet
   walls: "both", // whether crushing walls come from both sides or one
+  comes: "above", // where a dividing wall comes from: above, below (the floor), its first end, its other end, or both ends
   figure: true, // whether what the breath comes out of is drawn too
   sets: Object.freeze([]), // the regions whose traps it sets off (shell/traps.mjs)
   rolls: null, // the save and damage it asks for (trap-rolls.mjs)
@@ -114,7 +115,7 @@ const text = (v, d) => (typeof v === "string" ? v.slice(0, 500) : d);
 export const MOST_SETS = 8;
 const CHECKS = {
   metal: oneOf(...Object.keys(METALS)), colour: oneOf(...Object.keys(COLOURS)), energy: oneOf(...BLAST_TYPES.map((t) => t.id)),
-  bottom: oneOf("bare", "spikes", "water", "snakes", "rats"), amount: oneOf(1, 2, 3), speed: between(0.5, 2), closes: between(1, 30), walls: oneOf("both", "one"), when: oneOf("step", "say", "always"),
+  bottom: oneOf("bare", "spikes", "water", "snakes", "rats"), amount: oneOf(1, 2, 3), speed: between(0.5, 2), closes: between(1, 30), walls: oneOf("both", "one"), comes: oneOf("above", "below", "start", "end", "both"), when: oneOf("step", "say", "always"),
   by: oneOf("any", "pc"), wait: between(0, 3), after: oneOf("stays", "reset", "once"), empty: oneOf(true, false), pause: oneOf(true, false), rest: between(1, 20),
   from: point, ends: (v) => (Array.isArray(v) && v.length === 2 && v.every(point) ? v.map(point) : null),
   sound: oneOf("own", "file", "none"), soundFile: text, volume: between(0, 100), shake: oneOf(true, false), recipe: text, art: text,

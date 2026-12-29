@@ -49,3 +49,10 @@ test("a GM hears every trap sound from the selected token, and all of them with 
   const body = /const trapHeardByAll = (.+);\r?\n/.exec(main)[1], heard = (listeners) => new Function("canvas", `return (${body})();`)({ sounds: { getListenerPositions: () => listeners } });
   assert.equal(heard([{ x: 0, y: 0 }]), false); assert.equal(heard([]), true);
 });
+test("a dividing wall grinds until it is there, however it comes, and slams then", () => {
+  for (const form of ["stone", "portcullis"]) for (const [comes, lands] of [["below", 0.7], ["start", 0.9], ["end", 0.9], ["both", 0.9]]) for (const speed of [1, 2]) {
+    const s = trapSound({ ...trapDefaults("divider"), form, comes, speed }, () => 0), grind = s.also.find((a) => a.file.includes("walls-grind")), thud = s.also.find((a) => a.file.includes("thud"));
+    assert.ok(Math.abs(s.wait - lands / speed) < 0.05, comes); assert.equal(grind.wait, 0); assert.ok(Math.abs(grind.until - lands / speed) < 1e-9); assert.ok(Math.abs(thud.wait - lands / speed) < 1e-9);
+  }
+  const drop = trapSound(trapDefaults("divider"), () => 0); assert.ok(!drop.also.some((a) => a.file.includes("grind"))); assert.ok(Math.abs(drop.wait - 0.31) < 1e-9);
+});

@@ -34,7 +34,7 @@ test("the headings say what it is and when it goes off", () => {
   assert.equal(summaryOf("trapGoes", { trap: { kind: "jet", when: "always" } }), "always on"); assert.equal(summaryOf("trap", {}), "None");
 });
 test("each look shows only the settings it uses", () => {
-  const names = { metal: "Made of", colour: "Colour", energy: "Bursts into", bottom: "At the bottom", from: "Comes from", art: "Picture", enter: "Appears", form: "Shape", liquid: "Liquid", leaves: "Then they", ends: "Falls along", turn: "Turned" }, stone = ["divider", "plate"];
+  const names = { metal: "Made of", colour: "Colour", energy: "Bursts into", bottom: "At the bottom", from: "Drag the ring", comes: "The other end", art: "Picture", enter: "Appears", form: "Shape", liquid: "Liquid", leaves: "Then they", ends: "Falls along", turn: "Turned" }, stone = ["divider", "plate"];
   for (const k of TRAP_KINDS) { const said = text(open({ kind: k.id }).parts.custom); for (const [use, plain] of Object.entries(names)) { const name = use === "form" ? FORM_NAMES[k.id] ?? plain : plain; assert.equal(said.includes(name), k.uses.includes(use) && !(use === "metal" && stone.includes(k.id)) && !(use === "form" && k.id === "falls"), `${k.id}: ${name}`); } assert.equal(/How many|Strength/.test(said), k.uses.includes("amount"), k.id); }
 });
 test("a plant's jaws are made of no metal", () => { assert.ok(text(open({ kind: "jaws" }).parts.custom).includes("Made of")); assert.ok(!text(open({ kind: "jaws", form: "plant" }).parts.custom).includes("Made of")); });
@@ -197,3 +197,7 @@ test("another look keeps the rolls that were set, and a hazard's own sheet has n
   assert.deepEqual(open({ kind: "jet" }, { onSheet: true, systemId: "pf2e" }).parts.rolls, []);
 });
 test("the foot says that a statue is seen by all, and what is not", () => { const said = (trap) => text(trapFoot({ trap: { ...trapDefaults(trap.kind), ...trap }, state: { is: "armed" }, act() {} })); assert.ok(said({ kind: "statue" }).includes("Everyone sees the statue")); assert.ok(said({ kind: "statue", figure: false }).includes("Players see nothing")); });
+test("a dividing wall says where it comes from, and only one that drops falls along its line", () => {
+  const { parts, saved } = open({ kind: "divider" }); change(by(parts.custom, "aria-label", "Comes from"), "both"); assert.equal(saved[0].comes, "both");
+  assert.ok(text(parts.custom).includes("Falls along")); const slid = text(open({ kind: "divider", comes: "start" }).parts.custom); assert.ok(!slid.includes("Falls along")); assert.ok(slid.includes("Stands along"));
+});

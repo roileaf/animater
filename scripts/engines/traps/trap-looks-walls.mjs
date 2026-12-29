@@ -1,7 +1,7 @@
 // The looks that go with real walls, from straight above: a cage dropped round the region and a wall that falls along a line; and the
 // one huge boulder of the falling rocks.
 import { METALS } from './trap-model.mjs';
-import { LANDS as LAND, dividerEnds, sidesOf } from './trap-walls.mjs';
+import { LANDS as LAND, dividerEnds, landsAt, sidesOf } from './trap-walls.mjs';
 import { G, clamp, mix, out3, seeded, tex, sprite, wear, softDisc, dust } from './trap-paint.mjs';
 
 const TAU = Math.PI * 2;
@@ -66,6 +66,29 @@ function falls(c, { solid, shade, at, high, puffs, after = () => {}, hit = LAND 
     solid.scale.set(1 + up * high); solid.position.set(at.x, at.y - up * 16); solid.alpha = seen; shade.scale.set(1 + up * high * 0.55); shade.position.set(at.x + 5 + up * 40, at.y + 7 + up * 52); shade.alpha = mix(0.55, 0.16, up) * seen;
   };
 }
+/** A wall that does not drop: up out of a slot in the floor, or along a groove from an end or both. `a` and `b` its ends, `wide` the
+ *  slot, `build(into, a, b)` lays the wall between two points, `posts(into)` what its groove runs between. */
+function comes(c, from, { a, b, wide, lands, build, posts, puffs }) {
+  const { PIXI, layers } = c, at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, long = Math.hypot(b.x - a.x, b.y - a.y), turn = Math.atan2(b.y - a.y, b.x - a.x), u = { x: Math.cos(turn), y: Math.sin(turn) }, up = from === 'below', half = wide / 2, low = c.cast(5, 7);
+  const along = (g) => { g.position.set(at.x, at.y); g.rotation = turn; return g; }, over = up ? 1.5 : 0, cutter = () => along(new PIXI.Graphics()).beginFill(0xffffff).drawRect(-long / 2 - over, -half, long + over * 2, wide).endFill();
+  // The floor it opens: a deep slot as wide as the wall, or a groove it runs in.
+  const slot = along(new PIXI.Graphics()); if (up) slot.beginFill(0x0b0907, 0.96).drawRect(-long / 2 - 2, -half - 1.5, long + 4, wide + 3).endFill().lineStyle(1, 0x8a8073, 0.5).moveTo(-long / 2 - 2, half + 1.5).lineTo(long / 2 + 2, half + 1.5);
+  else { slot.beginFill(0x15110e, 0.9).drawRect(-long / 2, -8, long, 16).endFill(); for (const y of [-4, 4]) slot.lineStyle(1.4, 0x0a0807, 0.9).moveTo(-long / 2, y).lineTo(long / 2, y).lineStyle(0.7, 0x776e62, 0.55).moveTo(-long / 2, y + 1.3).lineTo(long / 2, y + 1.3); }
+  const runs = up ? [[a, b, 0]] : from === 'both' ? [[a, at, -1], [at, b, 1]] : [[a, b, from === 'start' ? -1 : 1]], group = (shade) => {
+    const box = new PIXI.Container(), cut = cutter(), movers = runs.map(([p, q, way]) => { const m = new PIXI.Container(); build(m, p, q); if (up) m.pivot.set(at.x, at.y); if (shade) darkened(m); m.mask = cut; box.addChild(m); return { m, way, far: Math.hypot(q.x - p.x, q.y - p.y) }; }), ends = new PIXI.Container(); if (!up) posts(ends); if (shade) darkened(ends); box.addChild(cut, ends); return { box, cut, movers, ends };
+  };
+  const shade = group(true), solid = group(false); layers.low.addChild(slot, shade.box); layers.high.addChild(solid.box); shade.box.alpha = 0.5;
+  return (t, back) => {
+    puffs(t); const on = t > 0 && back < 1; slot.visible = shade.box.visible = solid.box.visible = on; if (!on) return;
+    const k = clamp(t / lands), gone = 1 - back, open = up ? Math.min(clamp(k / 0.22), clamp(gone / 0.18)) : 1, way = up ? clamp((k - 0.14) / 0.86) ** 1.5 * clamp((gone - 0.12) / 0.88) : k ** 1.7 * clamp((gone - 0.15) / 0.85);
+    slot.alpha = up ? 1 : clamp(t * 12) * clamp(gone / 0.15); slot.scale.y = Math.max(0.02, open);
+    for (const { box, cut, movers, ends } of [shade, solid]) {
+      ends.alpha = slot.alpha; if (up) cut.scale.y = Math.max(0.02, open);
+      for (const { m, way: side, far } of movers) { m.visible = way > 0; if (up) { m.position.set(at.x, at.y); m.scale.set(0.8 + 0.2 * way); if (box === solid.box) { const v = Math.round(60 + 195 * way ** 1.4), dye = v * 0x10101; for (const s of m.children) s.tint = dye; } } else m.position.set(u.x * side * far * (1 - way), u.y * side * far * (1 - way)); }
+    }
+    shade.box.position.set(low.x * (up ? way : 1), low.y * (up ? way : 1)); if (up) shade.box.visible = way > 0.6;
+  };
+}
 const darkened = (box) => { for (const s of box.children) s.tint = 0; };
 
 // Where a straight line across the region runs inside it: pairs of ends.
@@ -92,6 +115,12 @@ export const WALL_LOOKS = {
   },
   divider(c) {
     const { PIXI, layers, cfg } = c, [a, b] = dividerEnds(cfg, c.box, c.grid).map((p) => c.into(p.x / c.s, p.y / c.s)), stone = cfg.form !== 'portcullis', solid = new PIXI.Container(), shade = new PIXI.Container(), marks = new PIXI.Container(), at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    if (cfg.comes && cfg.comes !== 'above') {
+      const lands = landsAt(cfg), long = Math.hypot(b.x - a.x, b.y - a.y), n = Math.min(20, Math.max(3, Math.round(long / 60))), on = (k, when, many) => [mix(a.x, b.x, k), mix(a.y, b.y, k), when, many], hits = { start: 1, end: 0, both: 0.5 }[cfg.comes];
+      const spots = hits === undefined ? Array.from({ length: n }, (_, i) => [on((i + 0.5) / n, 0.06, 2), on((i + 0.5) / n, lands, 4)]).flat() : [on(hits, lands, stone ? 16 : 7), ...Array.from({ length: n }, (_, i) => { const k = (i + 0.5) / n, run = cfg.comes === 'start' ? k : cfg.comes === 'end' ? 1 - k : 1 - Math.abs(k * 2 - 1); return on(k, lands * run ** (1 / 1.7), 3); })];
+      const build = (into, p, q) => lay(PIXI, into, p, q, stone ? (i) => masonry(c, i % 3) : () => piece(c, 'gate', cfg.metal), { h: stone ? 1.35 : 1 }), posts = (into) => { if (!stone) for (const p of [a, b]) { const s = sprite(PIXI, post(c, cfg.metal, 42)); s.position.set(p.x, p.y); into.addChild(s); } };
+      return { settles: lands + 1.9, hit: lands, touch: 'jolt', shake: stone ? 0.8 : 0.5, set: comes(c, cfg.comes, { a, b, wide: stone ? 46 : 36, lands, build, posts, puffs: dust(c, layers.mid, spots, { size: stone ? 1.1 : 0.8 }) }) };
+    }
     const under = new PIXI.Container(), foot = sprite(PIXI, softDisc(c)), long = Math.hypot(b.x - a.x, b.y - a.y), turn = Math.atan2(b.y - a.y, b.x - a.x); foot.position.set(at.x, at.y); foot.rotation = turn; foot.scale.set(long / 50, stone ? 1.7 : 1.1); under.addChild(foot);
     const build = (into) => { lay(PIXI, into, a, b, stone ? (i) => masonry(c, i % 3) : () => piece(c, 'gate', cfg.metal), { h: stone ? 1.35 : 1 }); if (!stone) for (const p of [a, b]) { const s = sprite(PIXI, post(c, cfg.metal, 42)); s.position.set(p.x, p.y); into.addChild(s); } };
     build(solid); build(shade); darkened(shade); if (stone) lay(PIXI, marks, a, b, (i) => floorCracks(c, i % 2)); layers.low.addChild(marks, under, shade); layers.high.addChild(solid);

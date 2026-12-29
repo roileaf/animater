@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A dividing wall comes from where you say.** Under Customize, Comes from lets it drop from above as before, rise out of the floor, or slide across from one end, the other end, or both ends to meet in the middle. It stops creatures once it is all the way there, and goes back the way it came. Dividing walls you already have still drop.
+
 ## 4.30.1
 
 - **Crushing walls push creatures.** Whoever the walls reach is now pushed along ahead of them, instead of the walls sliding over the token. The token stays against the wall all the way, on every screen, however busy that screen is. Pushed creatures end up side by side where there is room, and stay there when the trap is put back. A locked token stays where it is, and a GM has to be connected.

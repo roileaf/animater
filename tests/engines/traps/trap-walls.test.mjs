@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cleanTrap, trapDefaults, trapToSave, trapEnds, makesWalls, metalFree, liquidRuns, TRAP_KINDS } from "../../../scripts/engines/traps/trap-model.mjs";
-import { trapWalls, dividerEnds, sidesOf } from "../../../scripts/engines/traps/trap-walls.mjs";
+import { trapWalls, dividerEnds, sidesOf, landsAt, LANDS } from "../../../scripts/engines/traps/trap-walls.mjs";
 
 const area = (x, y, w, h, holes = []) => Object.assign([x, y, x + w, y, x + w, y + h, x, y + h], { holes });
 const walls = (trap, areas, box) => trapWalls({ trap: cleanTrap(trap), areas, box, grid: 100 });
@@ -50,4 +50,9 @@ test("rocks saved before stay many; snakes leave by themselves unless told to st
 test("what is made of no metal says so", () => {
   for (const [kind, form, free] of [["jaws", "plant", true], ["jaws", "iron", false], ["divider", "stone", true], ["divider", "portcullis", false], ["plate", "stone", true], ["plate", "metal", false], ["cage", "", false]]) assert.equal(metalFree({ kind, form }), free, `${kind} ${form}`);
   for (const id of ["cage", "divider", "splash", "falls", "plate"]) assert.ok(TRAP_KINDS.some((k) => k.id === id), id);
+});
+test("a dividing wall comes from above unless told otherwise, and takes longer any other way", () => {
+  assert.equal(cleanTrap({ kind: "divider" }).comes, "above"); assert.equal(cleanTrap({ kind: "divider", comes: "sky" }).comes, "above"); assert.deepEqual(trapToSave(cleanTrap({ kind: "divider", comes: "both" })), { kind: "divider", comes: "both" });
+  assert.equal(landsAt(cleanTrap({ kind: "divider" })), LANDS); for (const comes of ["below", "start", "end", "both"]) assert.ok(landsAt(cleanTrap({ kind: "divider", comes })) > LANDS, comes);
+  assert.equal(landsAt(cleanTrap({ kind: "cage", comes: "both" })), LANDS, "a cage only ever drops");
 });

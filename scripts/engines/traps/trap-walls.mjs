@@ -4,6 +4,10 @@ import { turned, middleOf } from "./trap-lie.mjs";
 
 // Seconds from a cage or a dividing wall being let go to its landing.
 export const LANDS = 0.34;
+// The same for a dividing wall that does not drop: one that rises out of the floor, and one that slides across.
+const RISES = 0.7, SLIDES = 0.9;
+/** Seconds from this trap being let go to its walls standing. */
+export const landsAt = (trap) => (trap?.kind !== "divider" || !trap.comes || trap.comes === "above" ? LANDS : trap.comes === "below" ? RISES : SLIDES);
 
 /** An outline ([x, y, x, y, ...]) without the corners that lie on a straight side, and with none of its sides shorter than `least`
  *  (a round region is drawn as a hundred tiny ones). */

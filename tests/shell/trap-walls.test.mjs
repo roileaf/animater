@@ -65,3 +65,7 @@ test("a trap moved to another level takes its walls along", async () => {
   s.walls.match(s.region); await s.rest(); s.writes.length = 0; s.walls.match(s.region); await s.rest(); assert.deepEqual(s.writes, []);
   s.region.levels = new Set(["b"]); s.walls.match(s.region); await s.rest(); assert.equal(up(s), 4); assert.ok(s.scene.walls.every((w) => w.levels.has("b")));
 });
+test("a dividing wall that slides or rises is only real once it has got there", async () => {
+  const ms = (comes) => { const s = stand({ trap: { kind: "divider", comes, speed: 2 } }); s.now("sprung", 1); s.walls.match(s.region, { off: true }); return s.timers.at(-1).ms; };
+  assert.equal(Math.round(ms("above")), 170); assert.equal(Math.round(ms("below")), 350); for (const comes of ["start", "end", "both"]) assert.equal(Math.round(ms(comes)), 450, comes);
+});

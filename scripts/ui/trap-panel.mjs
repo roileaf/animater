@@ -72,6 +72,7 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
   if (uses.includes("art")) custom.push(row("Picture", file("Picture or video…", trap.art, "imagevideo", (art) => set({ art }))));
   if (uses.includes("enter")) custom.push(row("Appears", seg([["now", "At once"], ["grows", "Grows"], ["drops", "Drops"], ["slides", "Slides"]], trap.enter, (enter) => set({ enter }), "Appears")));
   if (uses.includes("walls")) custom.push(row("Closes from", seg([["both", "Both sides"], ["one", "One side"]], trap.walls, (walls) => set({ walls }), "Closes from"), "One side: a single wall pushes everyone up against the far side. Turned picks which way it goes."));
+  if (uses.includes("comes")) custom.push(row("Comes from", choice([["above", "Above"], ["below", "The floor"], ["start", "One end"], ["end", "The other end"], ["both", "Both ends"]], trap.comes, "Comes from", (comes) => set({ comes }))));
   if (trap.kind === "falls") { const grid = element("div", "an-trap-looks"); for (const [form, name] of FORMS.falls) grid.append(tile(name, thumb({ ...trapDefaults("falls"), form }), trap.form === form, () => { if (trap.form !== form) set({ form }); }, "data-falls", form)); custom.push(element("div", "an-rp-group", "What falls"), grid); }
   else if (uses.includes("form")) { const name = FORM_NAMES[trap.kind] ?? "Shape"; custom.push(row(name, seg(FORMS[trap.kind], trap.form, (form) => set({ form }), name))); }
   if (uses.includes("metal") && !metalFree(trap)) custom.push(row("Made of", choice(Object.entries(METALS).map(([id, m]) => [id, m.name]), trap.metal, "Made of", (metal) => set({ metal }))));
@@ -90,7 +91,7 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
   }
   if (hasAmount(trap)) { const sand = trap.form === "sand", name = energy ? "Strength" : sand ? "How much" : "How many"; custom.push(row(name, seg(energy ? [[1, "Light"], [2, "Medium"], [3, "Heavy"]] : sand ? [[1, "Little"], [2, "Some"], [3, "Lots"]] : trap.form === "log" || trap.kind === "saws" ? [[1, "One"], [2, "Two"], [3, "Three"]] : trap.kind === "mirror" ? [[1, "Two"], [2, "Three"], [3, "Four"]] : [[1, "Few"], [2, "Some"], [3, "Many"]], trap.amount, (amount) => set({ amount }), name))); }
   if (goesAway(trap)) custom.push(row("Then they", seg([[true, trap.form === "snakes" ? "Slither off" : "Run off"], [false, "Stay"]], trap.leaves, (leaves) => set({ leaves }), "Then they")));
-  if (uses.includes("ends")) custom.push(row("Falls along", element("span", "", "Drag its two ends on the map"), "Hold Shift to put an end off the grid."));
+  if (uses.includes("ends")) custom.push(row(trap.comes === "above" ? "Falls along" : "Stands along", element("span", "", "Drag its two ends on the map"), "Hold Shift to put an end off the grid."));
   if (uses.includes("way") && !onSheet) {
     custom.push(row("Its path", element("span", "", "Drag its points on the map"), "Pull a small dot out to bend it. Drop a point on another to take it out. Hold Shift to put a point off the grid. It strikes everyone on its path, outside the region too."));
     if (trap.way) { const b = button("", "an-trap-act", () => set({ way: null })); b.setAttribute("data-do", "straight"); b.append(icon("fa-rotate-left"), element("span", "", "Straight again")); custom.push(b); }
