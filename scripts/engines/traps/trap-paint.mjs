@@ -33,7 +33,7 @@ export const puffTex = (c) => tex(c, 'puff', 90, 90, (g) => { const rng = seeded
 export function dust(c, into, points, { size = 1, seed = 3 } = {}) {
   const { PIXI } = c;
   const rng = seeded(seed), list = points.flatMap(([x, y, at, n = 7]) => Array.from({ length: n }, () => { const s = sprite(PIXI, puffTex(c)); s.rotation = rng() * 6.28; into.addChild(s); const a = rng() * 6.28; return { s, x, y, at: at + rng() * 0.06, dx: Math.cos(a), dy: Math.sin(a), far: 24 + rng() * 52, big: (0.6 + rng() * 0.7) * size, life: 0.7 + rng() * 0.8 }; }));
-  return (t) => { for (const p of list) { const k = (t - p.at) / p.life; p.s.visible = k > 0 && k < 1; if (!p.s.visible) continue; const e = out3(k); p.s.position.set(p.x + p.dx * p.far * e * size, p.y + p.dy * p.far * e * size); p.s.scale.set(p.big * (0.5 + e)); p.s.alpha = 0.85 * (1 - k) ** 1.4; } };
+  return (t, back = 0) => { for (const p of list) { const k = (t - p.at) / p.life; p.s.visible = k > 0 && k < 1 && back < 1; if (!p.s.visible) continue; const e = out3(k); p.s.position.set(p.x + p.dx * p.far * e * size, p.y + p.dy * p.far * e * size); p.s.scale.set(p.big * (0.5 + e)); p.s.alpha = 0.85 * (1 - k) ** 1.4 * (1 - back); } };
 }
 
 // Which way a look is drawn, and on what box. One with a direction of its own is turned with its region and by its own setting, and

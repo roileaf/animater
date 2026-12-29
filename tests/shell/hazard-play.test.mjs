@@ -74,3 +74,7 @@ test("a strike at a hidden creature tells players nothing of where it is", () =>
 test("a hazard with no token still says where its recipe plays", () => {
   const s = stand({ home: null }); s.hazards.hazard(ev("attack", item("Dart", "melee", { flags: { animater: { hazardLook: { kind: "darts", recipe: "r1" } } } }))); assert.deepEqual(s.recipes[0][1].at, { x: 550, y: 50 }); assert.equal(s.recipes[0][1].source, null);
 });
+test("what falls from a sheet's strike comes at once: the dice have already said it hit", () => {
+  const s = stand(), own = item("Chandelier", "melee", { flags: { animater: { hazardLook: { kind: "falls", form: "chandelier" } } } }); s.hazards.hazard(ev("attack", own));
+  assert.equal(s.played[0].trap.form, "chandelier"); assert.equal(s.played[0].trap.wait, 0); assert.equal(s.sent[0].trap.wait, 0);
+});

@@ -10,9 +10,11 @@ import { WALL_LOOKS, boulder } from './trap-looks-walls.mjs';
 import { SPLASH_LOOKS } from './trap-looks-splash.mjs';
 import { SNAKE_LOOKS, pitSnakes } from './trap-looks-snakes.mjs';
 import { PLATE_LOOKS } from './trap-looks-plate.mjs';
+import { FALL_LOOKS } from './trap-looks-falls.mjs';
+import { trapSigns } from './trap-signs.mjs';
 
 const LOOKS = {
-  ...MORE_LOOKS, ...WALL_LOOKS, ...SPLASH_LOOKS, ...SNAKE_LOOKS, ...PLATE_LOOKS,
+  ...MORE_LOOKS, ...WALL_LOOKS, ...SPLASH_LOOKS, ...SNAKE_LOOKS, ...PLATE_LOOKS, ...FALL_LOOKS,
   spikes(c) {
     const { PIXI, r, layers, cfg } = c, m = METALS[cfg.metal], big = Math.max(1, Math.sqrt(r.w * r.h / G / G) / 8), per = (cfg.amount >= 3 ? 3 : cfg.amount <= 1 ? 1.5 : 2) / big, nx = Math.max(1, Math.round(r.w / G * per)), ny = Math.max(1, Math.round(r.h / G * per)), sx = r.w / nx, sy = r.h / ny, mid = { x: r.x + r.w / 2, y: r.y + r.h / 2 }, list = [];
     const hole = tex(c, 'spikehole', 24, 24, (g) => { const d = g.createRadialGradient(12, 12.6, 2, 12, 12, 9); d.addColorStop(0, '#050506'); d.addColorStop(0.75, '#0c0c0d'); d.addColorStop(1, '#24221f'); g.fillStyle = d; g.beginPath(); g.arc(12, 12, 8.4, 0, 7); g.fill(); g.lineWidth = 0.8; g.strokeStyle = 'rgba(214,205,186,.4)'; g.beginPath(); g.arc(12, 12, 8.7, 0.2, 2.2); g.stroke(); g.strokeStyle = 'rgba(0,0,0,.6)'; g.beginPath(); g.arc(12, 12, 8.7, 3.2, 5.4); g.stroke(); });
@@ -91,7 +93,7 @@ const LOOKS = {
     for (let i = 0; i < Math.min(60, Math.round(n * Math.max(0.6, area))); i++) { let x = 0, y = 0, found = false; for (let go = 0; go < 12 && !found; go++) { x = r.x + (0.1 + rng() * 0.8) * r.w; y = r.y + (0.1 + rng() * 0.8) * r.h; found = c.inside(x, y); } if (!found) continue; c.spots.push({ x, y }); const shade = sprite(PIXI, softDisc(c)), s = sprite(PIXI, art(i % 10)), big = i % 5 === 4 ? 0.75 : 0.32 + rng() ** 1.5 * 0.72; layers.low.addChild(shade); layers.mid.addChild(s); list.push({ s, shade, x, y, size: big * G / 332, at: 0.24 + i * 0.035 + rng() * 0.07, rot: rng() * 6.28, spin: (rng() - 0.5) * 2.4, dx: (rng() - 0.5) * 24, dy: (rng() - 0.5) * 24 }); }
     list.sort((a, b) => a.size - b.size).forEach((d) => layers.mid.addChild(d.s));
     const puffs = dust(c, layers.high, [...list.map((d) => [d.x, d.y, d.at + 0.3, 5]), [r.x + r.w / 2, r.y + r.h / 2, 0, 5]], { size: 1.25 });
-    return { settles: 5, hit: 0.6, touch: 'crush', shake: 1, set(t, back) { puffs(t); for (const d of list) { const k = clamp((t - d.at) / 0.3), fall = k * k, land = Math.max(0, t - d.at - 0.3), hop = Math.exp(-land * 7) * Math.abs(Math.sin(land * 14)) * 0.13, roll = out3(land / 0.35), high = 1 - fall; const on = t > d.at - 0.22; d.shade.visible = on; d.s.visible = k > 0; if (!on) continue;
+    return { settles: 5, hit: 0.6, touch: 'crush', shake: 1, grit: ['#8f877a', '#6c655b', '#b5ab9a'], marks: list.map((d) => ({ x: d.x, y: d.y, w: d.size * 260, h: d.size * 260, dark: 0.32 })), set(t, back) { puffs(t); for (const d of list) { const k = clamp((t - d.at) / 0.3), fall = k * k, land = Math.max(0, t - d.at - 0.3), hop = Math.exp(-land * 7) * Math.abs(Math.sin(land * 14)) * 0.13, roll = out3(land / 0.35), high = 1 - fall; const on = t > d.at - 0.22; d.shade.visible = on; d.s.visible = k > 0; if (!on) continue;
       const x = d.x + d.dx * roll, y = d.y + d.dy * roll, z = d.size * (1 + high * 1.5 + hop); d.s.position.set(x - high * 18, y - high * 30); d.s.scale.set(z); d.s.rotation = d.rot + d.spin * (k + roll * 0.4); d.s.alpha = clamp(k * 5) * (1 - back); d.shade.position.set(x + 5 + high * 6, y + 6 + high * 8); d.shade.scale.set(d.size * 5.6 * (1 + high * 0.9)); d.shade.alpha = clamp((t - d.at + 0.22) * 4) * (0.7 - high * 0.42) * (1 - back); } } };
   },
   pit(c) {
@@ -147,5 +149,5 @@ const LOOKS = {
   },
 };
 /** A painted look on a region: { hit (seconds until it reaches a creature), touch (how it takes one), again (it strikes again
- *  that often), settles (still from then on), shake, spots (where its pieces land), set(t, back, now), destroy() }. */
-export function buildPaintedLook({ kind, paint = paintKitPiece, ...given }) { const c = trapContext({ ...given, paint }), look = c.finish(LOOKS[kind](c)); look.set(-1, 0, 0); return look; }
+ *  that often), signs(t, back) (what is seen of one that falls before it does), settles (still from then on), shake, spots (where its pieces land), set(t, back, now), destroy() }. */
+export function buildPaintedLook({ kind, paint = paintKitPiece, ...given }) { const c = trapContext({ ...given, paint }), own = LOOKS[kind](c), look = c.finish(own.marks ? { ...own, signs: trapSigns(c, own) } : own); look.set(-1, 0, 0); look.signs?.(-1, 0); return look; }

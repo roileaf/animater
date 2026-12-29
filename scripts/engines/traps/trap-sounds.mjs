@@ -4,11 +4,17 @@ export const TRAP_SOUNDS = Object.freeze({
   spikes: own("spiketrap-443806", "blade-shing-655341", "sharp-on-metal-766480"),
   darts: [...own("arrows-flyby-hits-394180", "arrow-impact-205938", "crossbow-hit-384919"), ...shared(`${FS}arrow-wood-521552-0`, `${FS}arrow-wood-249160-0`)],
   blade: own("swing-683178", "swoosh-451127"),
-  "rocks boulder": [...own("boulders-381645", "hammer-boom"), ...shared("props/stone-topple/statue-fall-363836")],
+  "rocks boulder": [...own("boulders-381645"), ...shared("props/stone-topple/statue-fall-363836")],
   cage: [...own("jaws-snap-shut"), ...shared("props/metal/metal-clang-686649", `${FS}body-metal-675817-0`)],
   "divider stone": [...own("hammer-stone-slam", "hammer-boom"), ...shared("props/stone/stone-impact-513694")],
   "divider portcullis": shared("props/metal/metal-clang-686649", `${FS}body-metal-675817-0`, `${FS}body-metal-675817-1`),
   snakes: shared("wildlife/snake/snake-540162-0"),
+  "falls spiders": own("spiders-horde-623684"),
+  "falls log": own("log-lands-584891"),
+  "falls chandelier": own("chandelier-and-chain-408611", "chandelier-fall-408611"),
+  "falls icicles": own("icicles-ledge-and-wall-264420", "icicles-ledge-264420"),
+  "falls sand": own("sand-pour-1", "sand-pour-2", "sand-pour-3"),
+  "falls bones": own("bones-pile-202091", "bones-pile-and-clatter-202091"),
   "splash thin": shared("props/splash/water-splash-186748", "wildlife/splash/splash-364700-0", `${FS}body-splash-529794-0`),
   "splash thick": shared(`${FS}blood-splat-613840-0`, `${FS}blood-splat-495117-0`, `${FS}blood-splat-825524-0`),
   "plate stone": shared("props/stone/rock-drop-746473", `${FS}stone-step-637555-0`),
@@ -30,13 +36,24 @@ export const TRAP_SOUNDS = Object.freeze({
   "swarm insects": own("insects-bee-swarm-1", "insects-bee-swarm-2"),
   time: own("time-race-then-gong", "time-race-then-stop", "time-power-down", "time-clock-ticks"),
 });
-const AT = { hammer: 0.28, jaws: 0.09, "rocks boulder": 0.55, cage: 0.31, divider: 0.31, plate: 0.12 };
+const AT = { "falls spiders": 0.5, "falls log": 0.5, "falls chandelier": 0.52, "falls icicles": 0.4, "falls sand": 0.25, "falls bones": 0.42, hammer: 0.28, jaws: 0.09, "rocks boulder": 0.55, cage: 0.31, divider: 0.31, plate: 0.12 };
+// Heard over the first, each at its own second: the rush of something big on its way down, the deep thud of everything big as it lands,
+// and every log after the first as it lands (deep enough on their own).
+const RUSH = [own("swoosh-451127")[0], 0.05], LOGS = own("log-big-584891-0", "log-big-584891-1"), THUDS = own("thud-heavy-0", "thud-heavy-1");
+const thud = (at, random) => [THUDS[Math.min(1, Math.floor(random() * 2))], at];
+const ALSO = Object.freeze({
+  "falls log": (trap, random) => [RUSH, thud(0.5, random), ...LOGS.slice(0, trap.amount - 1).map((file, i) => [file, 0.71 + i * 0.21])], "falls chandelier": (trap, random) => [RUSH, thud(0.52, random)],
+  "rocks boulder": (trap, random) => [thud(0.62, random)], cage: (trap, random) => [thud(0.34, random)], divider: (trap, random) => [thud(0.34, random)],
+});
+// Sand is heard for as long as it pours: the cut that lasts longest and still ends with it.
+const POURS = [2, 2.8, 3.8], cutOf = (trap) => { const pours = POURS[trap.amount - 1] / trap.speed; return Math.max(0, POURS.findLastIndex((s) => s <= pours + 0.01)); };
 const shape = (trap) => `${trap.kind} ${trap.kind === "splash" ? (trap.thick ? "thick" : "thin") : trap.form}`;
 
-/** { file, wait } the sound a trap makes as it goes off, `wait` seconds later; null for a silent one. */
+/** { file, wait, also } the sound a trap makes as it goes off, `wait` seconds later, and those heard over it [{ file, wait }]; null for a
+ *  silent one. */
 export function trapSound(trap, random = Math.random) {
   if (trap.sound === "none") return null;
-  if (trap.sound === "file") return trap.soundFile ? { file: trap.soundFile, wait: 0 } : null;
+  if (trap.sound === "file") return trap.soundFile ? { file: trap.soundFile, wait: 0, also: [] } : null;
   const list = TRAP_SOUNDS[shape(trap)] ?? TRAP_SOUNDS[trap.kind]; if (!list) return null;
-  return { file: list[Math.min(list.length - 1, Math.floor(random() * list.length))], wait: (AT[shape(trap)] ?? AT[trap.kind] ?? 0) / trap.speed };
+  return { file: shape(trap) === "falls sand" ? list[cutOf(trap)] : list[Math.min(list.length - 1, Math.floor(random() * list.length))], wait: (AT[shape(trap)] ?? AT[trap.kind] ?? 0) / trap.speed, also: ((ALSO[shape(trap)] ?? ALSO[trap.kind])?.(trap, random) ?? []).map(([file, at]) => ({ file, wait: at / trap.speed })) };
 }

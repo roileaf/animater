@@ -7,7 +7,9 @@ import { keepsSounding } from "./trap-loops.mjs";
 const FIELDS = new Set(["jet", "gas", "arcs", "haunt", "flood", "quicksand", "shriek"]);
 // Looks that never rest while they are on: nothing is worked out for one out of view.
 const RESTLESS = new Set([...FIELDS, "swarm", "time", "blade", "snakes"]);
-const restless = (trap) => RESTLESS.has(trap.kind) || (trap.kind === "pit" && trap.bottom === "snakes");
+const restless = (trap) => RESTLESS.has(trap.kind) || (trap.kind === "pit" && trap.bottom === "snakes") || (trap.kind === "falls" && trap.form === "spiders");
+// Whether something is seen of it before it goes off, while it waits (trap-signs.mjs).
+const warns = (trap) => trap.wait > 0 && trap.when !== "always" && !!trap.warn && trap.warn !== "none";
 export const buildLook = (o) => (FIELDS.has(o.kind) ? buildFieldLook(o) : buildPaintedLook(o));
 // Touches that go on for as long as the trap does: whoever walks in is taken, whoever walks out is let go.
 const HOLDING = new Set(["fall", "burn", "shock", "choke", "chill"]);
@@ -79,7 +81,8 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
       if (who && clock < e.came.by && !stands(who, inside)) return;
       go(e, clock + trap.wait);
     }
-    if (e.is === "going" && clock < e.began) return;
+    const since = (e.is === "back" ? e.backAt : clock) - e.began + trap.wait;
+    if (e.is === "going" && clock < e.began) { if (warns(trap)) { const look = make(e); look.signs?.(since, 0); e.drawn = -1; } return; }
     const look = make(e), t = e.is === "back" ? e.held : (clock - e.began) * trap.speed;
     const middle = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
     if (e.is === "going" && !e.single && keepsSounding(trap) && trap.heard !== "once") {
@@ -90,7 +93,7 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
     else if (e.is === "going" && !e.sounded) { e.sounded = true; if (!e.quiet) sound(trap, middle); }
     e.back = e.is === "back" ? Math.min(1, (clock - e.backAt) / BACK) : 0;
     const still = e.is === "going" && done(e, t), unseen = e.is === "going" && restless(trap) && !onView(box) && !(trap.from && onView({ ...trap.from, w: 0, h: 0 }));
-    if (!still && !unseen) { look.set(Math.max(t, 1e-4), e.back, clock); e.drawn = e.is === "back" ? -1 : t; }
+    if (!still && !unseen) { look.set(t < 0 ? -1 : Math.max(t, 1e-4), e.back, clock); if (warns(trap)) look.signs?.(since, e.back); e.drawn = e.is === "back" ? -1 : t; }
     if (e.back >= 1) { stop(e); return; }
     if (e.is === "back") { if (look.touch !== "fall") for (const id of [...e.caught.keys()]) release(e, id); return; }
     // Whom it has.

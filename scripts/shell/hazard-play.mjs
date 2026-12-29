@@ -17,7 +17,7 @@ const squares = (t) => [[t.x, t.y, t.x + t.w, t.y, t.x + t.w, t.y + t.h, t.x, t.
 export function createHazardPlay({ id, isGM, senderIsGM, tableOn, screenOn, sceneId, levelId, engine, lookFor, homeOf, targetsOf, areasOf, boundTo, yields, settled = () => null, pointInPolygon, emit, playRecipe = () => {}, later = (fn, ms) => setTimeout(fn, ms) }) {
   const saved = (item) => item?.flags?.[id]?.hazardLook ?? null;
   /** The look an item plays: the GM's own choice, else the one it gets by itself. { trap, own }: trap null for none, own when chosen. */
-  const lookOf = (item, actor = item?.actor) => { const mine = saved(item); if (mine?.kind === "none") return { trap: null, own: true }; const trap = cleanTrap(mine && { ...mine, from: null, when: "step" }); return trap ? { trap, own: true } : { trap: cleanTrap(lookFor({ item, actor })), own: false }; };
+  const lookOf = (item, actor = item?.actor) => { const mine = saved(item); if (mine?.kind === "none") return { trap: null, own: true }; const trap = cleanTrap(mine && { ...mine, wait: mine.wait ?? 0, from: null, when: "step" }); return trap ? { trap, own: true } : { trap: cleanTrap(lookFor({ item, actor })), own: false }; };
 
   const show = ({ trap, areas, from }) => { const place = screenOn() ? trapPlace(areas, pointInPolygon) : null; if (place) engine.playOnce({ trap, ...place, from }); };
   // At `spots` (each a list of outlines), here and on every other screen.

@@ -12,6 +12,7 @@ class Container {
 }
 class SimpleRope extends Container { constructor(texture, points) { super(); this.texture = texture; this.points = points; } }
 class Sprite extends Container { constructor(texture) { super(); this.texture = texture; this.anchor = new Point(); } }
+class TilingSprite extends Sprite { constructor(texture, width, height) { super(texture); this.width = width; this.height = height; this.tilePosition = new Point(); } }
 class Graphics extends Container { constructor() { super(); this.calls = 0; } }
 for (const m of ["clear", "lineStyle", "beginFill", "endFill", "moveTo", "lineTo", "arc", "closePath", "drawPolygon", "drawCircle", "drawRect", "drawRoundedRect", "drawEllipse", "quadraticCurveTo", "beginHole", "endHole"]) Graphics.prototype[m] = function () { this.calls++; return this; };
 class Texture { constructor(width = 10, height = 10) { this.width = width; this.height = height; this.baseTexture = { valid: true }; this.destroyed = false; Texture.live.add(this); } destroy() { this.destroyed = true; Texture.live.delete(this); } static from(c) { return new Texture(c?.width, c?.height); } }
@@ -20,7 +21,7 @@ class Geometry { got = {}; addAttribute(name, list) { this.got[name] = list; ret
 class Program { constructor(v, f) { this.v = v; this.f = f; } }
 class Shader { constructor(program, uniforms) { this.program = program; this.uniforms = uniforms; } }
 class Mesh extends Container { constructor(geometry, shader) { super(); this.geometry = geometry; this.shader = shader; } }
-export const PIXI = { Point, SimpleRope, Container, Sprite, Graphics, Texture, Geometry, Program, Shader, Mesh, BLEND_MODES: { ADD: 1 }, MIPMAP_MODES: { ON: 1 } };
+export const PIXI = { Point, SimpleRope, Container, Sprite, TilingSprite, Graphics, Texture, Geometry, Program, Shader, Mesh, BLEND_MODES: { ADD: 1 }, MIPMAP_MODES: { ON: 1 } };
 const ctx = () => new Proxy({}, { get: (t, k) => t[k] ?? (k === "createImageData" ? (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : /^create/.test(String(k)) ? () => ({ addColorStop() {} }) : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
 export const fakeCanvas = () => ({ width: 0, height: 0, getContext: ctx });
 export const layersNow = () => ({ low: new Container(), mid: new Container(), high: new Container(), glow: new Container() });

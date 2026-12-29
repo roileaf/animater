@@ -52,7 +52,7 @@ function roamIn(c, rng) {
   return best?.way ?? roam(rng, r.x + r.w / 2, r.y + r.h / 2, r.w * 0.2, r.h * 0.2);
 }
 // Where the creature that set it off is drawn now, while it stands in the trap; the middle until one is there.
-function follows(c) { const { r } = c, at = { x: r.x + r.w / 2, y: r.y + r.h / 2 }; return () => { const who = c.who?.(); if (who) { const x = who.x / c.s, y = who.y / c.s; if (c.inside(x, y)) { at.x = x; at.y = y; at.w = who.w / c.s; } } return at; }; }
+export function follows(c) { const { r } = c, at = { x: r.x + r.w / 2, y: r.y + r.h / 2 }; return () => { const who = c.who?.(); if (who) { const x = who.x / c.s, y = who.y / c.s; if (c.inside(x, y)) { at.x = x; at.y = y; at.w = who.w / c.s; } } return at; }; }
 const coil = (rng, x, y, r) => { const a = rng() * TAU, turn = rng() < 0.5 ? 1 : -1, tilt = rng() * 0.8; return (u) => { const k = u / r * turn + a, q = r * (1 + 0.22 * Math.sin(u / 61 + tilt * 9)); return [x + Math.cos(k) * q, y + Math.sin(k) * q * (0.72 + tilt * 0.3)]; }; };
 
 /** The snakes of a pit: on its floor, under the shadow of its mouth, and a few climbing whoever fell in. Gives what draws them. */
@@ -82,7 +82,7 @@ export const SNAKE_LOOKS = {
       q.s = snake(c, { way, coat: q.coat, size: q.size, into: q.on ? held : layers.low, shadeInto: q.on ? held : layers.low });
     }
     const puffs = dust(c, layers.mid, list.filter((_, i) => !(i % 2)).map((q) => { const [x, y] = q.home(q.from), o = q.on ? start : { x: 0, y: 0 }; return [x + o.x, y + o.y, q.late + 0.36, 3]; }), { size: 0.5 });
-    return { settles: Infinity, lasts: stays ? Infinity : STAY + 1.6, hit: 0.36, touch: 'jolt', shake: 0.15, set(t, back) {
+    return { settles: Infinity, lasts: stays ? Infinity : STAY + 1.6, hit: 0.36, touch: 'jolt', shake: 0.15, grit: ['#b7b2a6', '#8f897c', '#6b6458'], marks: list.slice(0, 9).map((q) => { const [x, y] = q.home(q.from), o = q.on ? start : { x: 0, y: 0 }; return { x: x + o.x, y: y + o.y, w: 60, h: 46 }; }), set(t, back) {
       puffs(t); if (t > 0 && (stays || t < STAY)) { const at = where(); held.position.set(at.x, at.y); }
       for (const q of list) {
         const k = (t - q.late) / 0.36, landed = Math.max(0, t - q.late - 0.36), gone = stays ? 0 : Math.max(0, t - STAY), hop = Math.exp(-landed * 9) * Math.abs(Math.sin(landed * 15)) * 0.1; if (k <= 0 || t <= 0) { q.s.pose(q.from, { alpha: 0 }); continue; }

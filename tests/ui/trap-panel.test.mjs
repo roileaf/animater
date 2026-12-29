@@ -35,7 +35,7 @@ test("the headings say what it is and when it goes off", () => {
 });
 test("each look shows only the settings it uses", () => {
   const names = { metal: "Made of", colour: "Colour", energy: "Bursts into", bottom: "At the bottom", from: "Comes from", art: "Picture", enter: "Appears", form: "Shape", liquid: "Liquid", leaves: "Then they", ends: "Falls along", turn: "Turned" }, stone = ["divider", "plate"];
-  for (const k of TRAP_KINDS) { const said = text(open({ kind: k.id }).parts.custom); for (const [use, name] of Object.entries(names)) assert.equal(said.includes(name), k.uses.includes(use) && !(use === "metal" && stone.includes(k.id)), `${k.id}: ${name}`); assert.equal(/How many|Strength/.test(said), k.uses.includes("amount"), k.id); }
+  for (const k of TRAP_KINDS) { const said = text(open({ kind: k.id }).parts.custom); for (const [use, name] of Object.entries(names)) assert.equal(said.includes(name), k.uses.includes(use) && !(use === "metal" && stone.includes(k.id)) && !(use === "form" && k.id === "falls"), `${k.id}: ${name}`); assert.equal(/How many|Strength/.test(said), k.uses.includes("amount"), k.id); }
 });
 test("a plant's jaws are made of no metal", () => { assert.ok(text(open({ kind: "jaws" }).parts.custom).includes("Made of")); assert.ok(!text(open({ kind: "jaws", form: "plant" }).parts.custom).includes("Made of")); });
 test("always on hides who, waits and afterwards", () => {
@@ -151,4 +151,20 @@ test("how long it is heard is asked only of a trap whose sound goes on", () => {
   const said = (trap, over) => text(open(trap, over).parts.custom); assert.ok(said({ kind: "blade" }).includes("Heard")); assert.ok(said({ kind: "gas", when: "always" }).includes("Heard"));
   for (const t of [{ kind: "spikes" }, { kind: "blade", after: "once" }, { kind: "blade", sound: "none" }]) assert.ok(!said(t).includes("Heard"), JSON.stringify(t)); assert.ok(!said({ kind: "blade" }, { onSheet: true }).includes("Heard"));
   assert.ok(!said({ kind: "blade" }).includes("Falls silent after")); assert.ok(said({ kind: "blade", heard: "for" }).includes("Falls silent after"));
+});
+test("falling things are picked by picture, and each shows only what it can change", () => {
+  const { parts, saved } = open({ kind: "falls" }, { thumb: (t) => `pic.${t.form}` }), said = text(parts.custom); assert.ok(said.includes("What falls")); for (const name of ["Spiders", "Log", "Chandelier", "Icicles", "Sand", "Bones"]) assert.ok(said.includes(name), name);
+  const sand = by(parts.custom, "data-falls", "sand"); assert.equal(sand.children[0].src, "pic.sand"); click(sand); assert.equal(saved[0].form, "sand"); assert.equal(by(parts.custom, "data-falls", "spiders").attrs["aria-pressed"], "true");
+  const has = (form, word) => text(open({ kind: "falls", form }).parts.custom).includes(word); assert.ok(has("spiders", "Run off")); assert.ok(!has("log", "Run off")); assert.ok(!has("chandelier", "How many")); assert.ok(has("sand", "How much")); assert.ok(!has("sand", "How many")); assert.ok(has("log", "Three"));
+  assert.ok(text(open({ kind: "snakes" }).parts.custom).includes("Slither off"));
+});
+test("what falls can warn first, and says so when it has no time to", () => {
+  const goes = (trap) => text(open(trap).parts.goes); for (const kind of ["falls", "rocks", "snakes"]) assert.ok(goes({ kind }).includes("Warning"), kind); assert.ok(!goes({ kind: "spikes" }).includes("Warning")); assert.ok(!goes({ kind: "falls", when: "always" }).includes("Warning"));
+  const { parts, saved } = open({ kind: "falls" }); click(all(parts.goes).find((n) => n.textContent === "Shadow")); assert.equal(saved[0].warn, "shadow");
+  const none = open({ kind: "falls", wait: 0 }); assert.ok(JSON.stringify(all(none.parts.goes).map((n) => [n.textContent, n.attrs])).includes("Waits first")); assert.ok(goes({ kind: "falls", wait: 0 }).includes("no time to show")); assert.ok(!goes({ kind: "falls" }).includes("no time to show"));
+  const rocks = open({ kind: "rocks" }); click(all(rocks.parts.goes).find((n) => n.textContent === "Both")); assert.equal(rocks.saved[0].warn, "both"); assert.ok(rocks.saved[0].wait >= 1, "a warning is given time to be seen");
+});
+test("falling things bring their own wait, unless the GM has chosen one", () => {
+  const to = (was, kind) => { const { parts, saved } = open(was); click(by(parts.trap, "data-trap", kind)); return saved[0].wait; };
+  assert.equal(to({ kind: "spikes" }, "falls"), 1.5); assert.equal(to({ kind: "spikes", wait: 0.5 }, "falls"), 0.5); assert.equal(to({ kind: "falls" }, "spikes"), 0); assert.equal(to({ kind: "falls", wait: 3 }, "spikes"), 3);
 });
