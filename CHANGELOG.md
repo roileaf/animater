@@ -1,5 +1,18 @@
 # Changelog
 
+## 4.30.0
+
+- **More things that fall.** Falling things drops spiders, snakes, rats, a log, a lit chandelier, icicles, sand or bones on whoever set it off. Falling snakes moved in there, and traps you already have keep working. Creatures run off afterwards, or stay if you say so.
+- **A warning before it lands.** Falling things and falling rocks can show their shadow growing on the floor, crumbs coming down, or both, while the trap waits.
+- **A boulder that rolls** along a path you draw on the map, in three sizes and at the speed you set.
+- **Eleven more traps and hazards.** Walls that crush (you choose how many seconds they take to close), a floor that collapses, saw blades, a whirling pillar, a breathing statue, a giant web, tar and a spark, a floor that is a mimic, grasping hands, a mirror trap and a freezing floor. A pit can also be full of rats.
+- **Saves and damage.** Open Rolls in a trap's panel and pick a save, damage, or both, in your system's own terms: Pathfinder 2e, Starfinder 2e, D&D 5e, Daggerheart, Draw Steel and Crucible, and damage alone in other systems. When the trap catches someone, a chat card shows the trap and everyone it caught. Players press the save for their own characters; the GM rolls for the NPCs and the damage. Nothing is rolled or applied by itself.
+- **The card follows your system's own settings** on what players may see. Pathfinder 2e, Starfinder 2e and D&D 5e decide whether they see the DC, and those and Daggerheart whether they see success or failure.
+- **A trap is heard for as long as it moves.** Some sounds stopped while the trap was still going. Now they last as long as it does, and snakes, spiders and rats go quiet once they have run off.
+- **Each trap keeps its own sound** instead of picking another each time it goes off, and everything big lands with a deep thud.
+- **Traps fade with distance for the GM too**, heard from the token you have selected. With none selected you still hear them all.
+- **GMs hear sounds at the volume they were meant to have.** Traps, cave-ins, breaking walls and props, blasts, boss roars, flyovers and others played at full volume for the GM, whatever their volume was. They will sound quieter to you than before, and as they already did to your players.
+
 ## 4.29.0
 
 - **Traps follow a tilted region.** A trap in a rotated region now lies along its tilt and fits it, instead of being drawn upright and too big. A cage's walls and a dividing wall turn with it. Traps you already have in tilted regions change to match.
