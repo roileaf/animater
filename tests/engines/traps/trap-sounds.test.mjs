@@ -33,3 +33,10 @@ test("walls grind until they meet, however long the GM has them take, and then m
 });
 test("tar bubbles until its spark, whenever that is, and then it burns", () => { const of = (form) => trapSound({ ...trapDefaults("tar"), form }, () => 0), soon = of("soon"), later = of("later"); assert.ok(later.wait > soon.wait + 1); for (const s of [soon, later]) { const [bubbles] = s.also; assert.equal(bubbles.wait, 0); assert.ok(bubbles.until >= s.wait); } });
 test("a statue sounds of what it breathes", () => { const of = (form) => trapSound({ ...trapDefaults("statue"), form }, () => 0).file; assert.equal(new Set(["fire", "frost", "poison"].map(of)).size, 3); });
+test("rats falling and a pit of them each have their own recordings", () => {
+  const heard = (trap, of) => new Set([0, 0.34, 0.5, 0.67, 0.99].map((v) => of(trapSound({ ...trapDefaults(trap.kind), ...trap }, () => v)).split("/").at(-1))), names = (...n) => new Set(n.map((q) => `${q}.ogg`));
+  assert.deepEqual(heard({ kind: "falls", form: "rats" }, (s) => s.file), names("rats-claws", "rats-squeaky")); assert.deepEqual(heard({ kind: "pit", bottom: "rats" }, (s) => s.also[0].file), names("rats-claws", "rats-deep", "rats-squeaky"));
+});
+test("a boulder on a very long way is heard to its end, without a silence", () => {
+  for (const speed of [0.5, 1, 2]) { const s = trapSound({ ...trapDefaults("roll"), speed }, () => 0, 30), rumbles = [s, ...s.also.filter((a) => a.file.includes("boulder-roll"))]; rumbles.slice(1).forEach((r, i) => assert.ok(r.wait - rumbles[i].wait < 11.9)); for (const r of rumbles) assert.ok(Math.abs(r.wait + r.until - 30 / speed) < 0.01); assert.ok(30 / speed - rumbles.at(-1).wait < 12); }
+});

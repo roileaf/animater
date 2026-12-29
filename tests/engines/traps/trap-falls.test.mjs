@@ -70,7 +70,7 @@ for (const form of ["spiders", "rats"]) test(`${form} come down all over the reg
 // The engine: what is drawn while a trap waits.
 const region = (trap, state = {}) => ({ id: "r", trap: { ...trapDefaults("falls"), ...trap }, state: { is: "armed", n: 0, token: null, ...state }, areas: [], box: { x: 0, y: 0, w: 200, h: 200 }, inside: () => true, from: null });
 const stand = (signs = true) => {
-  const log = [], looks = [], engine = createTraps({ layers: () => ({}), grid: () => 100, tokens: () => [], ready: () => true, blast() {}, sound: () => log.push("sound"),
+  const log = [], looks = [], engine = createTraps({ layers: () => ({}), grid: () => 100, tokens: () => [], ready: () => true, blast() {}, sound: () => log.push("sound"), hum: () => log.push("sound"),
     build: () => { const l = { hit: 0.1, touch: "crush", again: 0, lasts: Infinity, settles: 2, shake: 0, sets: [], said: [], set(t, back) { l.sets.push([t, back]); }, destroy() { l.gone = true; } }; if (signs) l.signs = (t, back) => l.said.push([t, back]); looks.push(l); return l; } });
   return { engine, looks, log, run: (s) => { for (let i = 0; i < Math.round(s * 20); i++) engine.tick(0.05); } };
 };

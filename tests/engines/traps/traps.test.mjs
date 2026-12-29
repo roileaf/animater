@@ -126,8 +126,8 @@ test("a trap that keeps going is heard for as long as it does; the rest once", (
   at("armed", 0, jet); at("sprung", 1, jet); s.run(3); assert.deepEqual(heard, [["on", "r", "jet"]]); assert.equal(s.said("sound").length, 0); at("armed", 1, jet); assert.deepEqual(heard.at(-1), ["off", "r"]); s.run(2); assert.equal(heard.length, 2);
   const seen = stand(hums); heard.length = 0; seen.engine.sync([region("r", jet, { is: "sprung", n: 4 })]); seen.run(0.2); assert.equal(heard.length, 1, "after a reload too"); seen.engine.clear(); assert.deepEqual(heard.at(-1), ["off", "r"]);
   const always = stand(hums); heard.length = 0; always.engine.sync([region("r", { kind: "gas", when: "always" })]); always.run(0.2); assert.equal(heard.length, 1);
-  for (const trap of [{ kind: "jet", after: "once" }, { kind: "spikes" }, { kind: "time" }]) { const o = stand(hums); heard.length = 0; o.engine.sync([region("r", trap)]); o.engine.sync([region("r", trap, { is: "sprung", n: 1 })]); o.run(0.5); assert.equal(heard.length, 0); assert.equal(o.said("sound").length, 1); }
-  const one = stand(hums); heard.length = 0; one.engine.playOnce({ trap: trapDefaults("jet"), box: { x: 0, y: 0, w: 200, h: 200 } }); one.run(0.5); assert.equal(heard.length, 0); assert.equal(one.said("sound").length, 1);
+  for (const trap of [{ kind: "rocks" }, { kind: "spikes" }, { kind: "freeze" }]) { const o = stand(hums); heard.length = 0; o.engine.sync([region("r", trap)]); o.engine.sync([region("r", trap, { is: "sprung", n: 1 })]); o.run(0.5); assert.equal(heard.length, 0); assert.equal(o.said("sound").length, 1); }
+  const one = stand(hums); heard.length = 0; one.engine.playOnce({ trap: trapDefaults("jet"), box: { x: 0, y: 0, w: 200, h: 200 } }); one.run(0.5); assert.equal(heard.length, 1, "a hazard's own strike for as long as it is seen"); assert.equal(one.said("sound").length, 0);
 });
 test("snakes out of view are not worked out; an open pit of them still takes who walks in", () => {
   const far = { view: () => ({ x: 9000, y: 9000, w: 500, h: 500 }) };
@@ -149,3 +149,7 @@ test("heard for some seconds, it falls silent then and keeps going", () => {
 test("the seconds are real ones, whatever its speed, and begin when it goes off", () => { const s = heard({ kind: "blade", heard: "for", heardFor: 4, speed: 2, wait: 2 }); s.off(); s.run(5.5); assert.deepEqual(s.said, ["hum"]); s.run(1); assert.deepEqual(s.said, ["hum", "hush"]); });
 test("one that went off before this screen saw it is silent, unless it is heard all the time", () => { for (const [how, want] of [["once", []], ["for", []], ["always", ["hum"]]]) { const s = heard({ kind: "blade", heard: how, heardFor: 60, speed: 2 }, { is: "sprung", n: 1 }); s.run(2); assert.deepEqual(s.said, want, how); } });
 test("one that is always on is heard so as the scene opens", () => { for (const [how, want] of [["once", ["once"]], ["for", ["hum", "hush"]], ["always", ["hum"]]]) { const s = heard({ kind: "gas", when: "always", heard: how, heardFor: 3 }); s.run(5); assert.deepEqual(s.said, want, how); } });
+test("one that does not stay is heard only until it is still, whatever was once chosen for one that does", () => {
+  const got = []; for (const how of ["always", "once", "for"]) { const s = stand({ hum: (...a) => got.push(a[4]), sound: () => got.push("once"), build: () => ({ hit: 0.1, touch: "jolt", again: 0, lasts: 8, settles: 12, shake: 0, set() {}, destroy() {} }) }), trap = { kind: "saws", after: "once", heard: how, heardFor: 1, speed: 2 }; s.engine.sync([region("r", trap)]); s.engine.sync([region("r", trap, { is: "sprung", n: 1 })]); s.run(3); }
+  assert.equal(got.length, 3); assert.ok(got.every((n) => n > 3.8 && n <= 4), String(got));
+});

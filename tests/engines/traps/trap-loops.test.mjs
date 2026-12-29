@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createTrapLoops } from "../../../scripts/engines/traps/trap-loops.mjs";
+import { createTrapLoops, keepsSounding } from "../../../scripts/engines/traps/trap-loops.mjs";
 import { trapDefaults } from "../../../scripts/engines/traps/trap-model.mjs";
 
 const settle = () => new Promise((r) => setImmediate(r));
@@ -33,3 +33,19 @@ test("one that begins late is first heard then, with what comes before it; a scr
   const gone = stand(); gone.loops.hum("a", trapDefaults("tar")); await gone.run(0.5); gone.loops.hush("a"); await gone.run(9); assert.equal(gone.played.length, 1); assert.equal(gone.waiting(), 0);
 });
 test("a pillar, saws and a statue's breath go on being heard", async () => { for (const kind of ["pillar", "saws", "statue"]) { const s = stand(3); s.loops.hum("a", trapDefaults(kind)); await s.run(12); assert.ok(s.played.length >= 4, kind); } });
+// ---- One that moves for some seconds is heard for as long.
+const span = async (trap, ends, seconds) => { const s = stand(seconds); s.loops.hum("a", trap, null, false, ends); await s.run(40); const last = s.played.at(-1), cut = s.stopped.filter(([n]) => n === s.played.length); return { ...s, end: cut.length ? Math.min(last.at + seconds, ends) : last.at + seconds }; };
+test("a trap that moves for some seconds is heard until it is still, and no longer", async () => {
+  for (const [kind, ends, seconds] of [["blade", 14, 0.5], ["saws", 8, 6], ["mimic", 7, 2.6], ["hands", 6, 3], ["statue", 5, 3], ["pillar", 7, 4.2], ["gas", 7, 1.6]]) {
+    const s = await span({ ...trapDefaults(kind), after: "reset" }, ends, seconds); assert.ok(s.end > ends - 1.6, `${kind} falls silent at ${s.end} of ${ends}`); assert.ok(s.played.at(-1).at < ends - 0.5, kind); assert.equal(s.waiting(), 0, kind);
+  }
+  const jet = await span({ ...trapDefaults("jet"), after: "once" }, 1.9, 2.3); assert.equal(jet.played.length, 1); assert.equal(jet.stopped.length, 0, "the first is heard to its own end");
+});
+test("seen only after it is still, nothing is heard", async () => { const s = stand(); s.loops.hum("a", trapDefaults("blade"), null, true, -20); await s.run(10); assert.equal(s.played.length, 0); assert.equal(s.waiting(), 0); });
+test("what crawls in a pit, a web's spider and the ghosts of a mirror go on; the trapdoor and the glass are heard once", async () => {
+  for (const [trap, first, then] of [[{ kind: "pit", bottom: "rats" }, /trapdoor|cellar/, /rats-/], [{ kind: "pit", bottom: "snakes" }, /trapdoor|cellar/, /snake/], [{ kind: "web" }, /web-snap/, /spiders/], [{ kind: "mirror" }, /mirror-shatter/, /breath|whisper/]]) {
+    const s = stand(3); s.loops.hum("a", { ...trapDefaults(trap.kind), ...trap }); await s.run(20); const files = s.played.map((p) => p.file); assert.equal(files.filter((f) => first.test(f)).length, 1, trap.kind); assert.ok(files.filter((f) => then.test(f)).length >= 3, `${trap.kind} ${trap.bottom} ${files.length}`);
+    const late = stand(3); late.loops.hum("a", { ...trapDefaults(trap.kind), ...trap }, null, true); await late.run(8); assert.ok(late.played.length && late.played.every((p) => then.test(p.file)), `${trap.kind} seen later`);
+  }
+});
+test("those that crawl and stay are heard on; a pit with nothing alive in it once", () => { for (const t of [{ kind: "snakes" }, { kind: "falls", form: "rats" }, { kind: "falls", form: "spiders" }, { kind: "pit", bottom: "rats" }]) assert.equal(keepsSounding({ ...trapDefaults(t.kind), ...t, after: "stays" }), true, JSON.stringify(t)); for (const t of [{ kind: "pit", bottom: "spikes" }, { kind: "falls", form: "log" }, { kind: "freeze" }]) assert.equal(keepsSounding({ ...trapDefaults(t.kind), ...t, after: "stays" }), false); });

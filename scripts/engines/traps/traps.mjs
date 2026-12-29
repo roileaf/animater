@@ -2,7 +2,7 @@
 // It draws nothing for a trap that is only armed, and decides nothing: the state comes from the region (shell/traps.mjs).
 import { buildPaintedLook } from "./trap-looks.mjs";
 import { buildFieldLook } from "./trap-fields.mjs";
-import { keepsSounding } from "./trap-loops.mjs";
+import { keepsSounding, soundsOn } from "./trap-loops.mjs";
 
 const FIELDS = new Set(["jet", "gas", "arcs", "haunt", "flood", "quicksand", "shriek"]);
 // Looks that never rest while they are on: nothing is worked out for one out of view.
@@ -85,10 +85,11 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
     if (e.is === "going" && clock < e.began) { if (warns(trap)) { const look = make(e); look.signs?.(since, 0); e.drawn = -1; } return; }
     const look = make(e), t = e.is === "back" ? e.held : (clock - e.began) * trap.speed;
     const middle = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
-    if (e.is === "going" && !e.single && keepsSounding(trap) && trap.heard !== "once") {
+    const kept = !e.single && keepsSounding(trap);
+    if (e.is === "going" && soundsOn(trap) && !(kept && trap.heard === "once")) {
       // (One heard for some seconds is not heard again by a screen that sees it later.)
-      e.sounded = true; const on = trap.heard !== "for" || (!e.quiet && clock - e.began < trap.heardFor);
-      if (!on) quiet(e); else if (!e.hums) { e.hums = true; hum(e.id, trap, middle, e.quiet === true); }
+      e.sounded = true; const on = !kept || trap.heard !== "for" || (!e.quiet && clock - e.began < trap.heardFor);
+      if (!on) quiet(e); else if (!e.hums) { e.hums = true; hum(e.id, trap, middle, e.quiet === true, kept ? Infinity : (Math.min(look.lasts ?? Infinity, look.settles ?? Infinity) - t) / trap.speed); }
     }
     else if (e.is === "going" && !e.sounded) { e.sounded = true; if (!e.quiet) sound(trap, middle, look); }
     e.back = e.is === "back" ? Math.min(1, (clock - e.backAt) / BACK) : 0;

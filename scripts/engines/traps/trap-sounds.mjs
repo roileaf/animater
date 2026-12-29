@@ -10,7 +10,7 @@ export const TRAP_SOUNDS = Object.freeze({
   "divider portcullis": shared("props/metal/metal-clang-686649", `${FS}body-metal-675817-0`, `${FS}body-metal-675817-1`),
   snakes: shared("wildlife/snake/snake-540162-0"),
   "falls spiders": own("spiders-horde-623684"),
-  "falls rats": own("rats-horde-0", "rats-horde-1"),
+  "falls rats": own("rats-claws", "rats-squeaky"),
   "falls log": own("log-lands-584891"),
   "falls chandelier": own("chandelier-and-chain-408611", "chandelier-fall-408611"),
   "falls icicles": own("icicles-ledge-and-wall-264420", "icicles-ledge-264420"),
@@ -35,25 +35,30 @@ export const TRAP_SOUNDS = Object.freeze({
   shriek: [...own("shriek-creature"), ...shared("voices/khron/monster-vol-1/attack/Scream_01", "voices/khron/monster-vol-1/attack/Scream_03")],
   roll: own("boulder-roll-0", "boulder-roll-1"),
   crush: own("walls-grind-0", "walls-grind-1"),
-  collapse: shared("underground/cave-in/cave-in-655368-0", "underground/cave-in/cave-in-336023-0"),
+  collapse: shared("underground/cave-in/cave-in-336023-0"),
   saws: own("saws-whine-0", "saws-whine-1"),
   mimic: own("mimic-growl-0", "mimic-growl-1", "mimic-growl-2"),
   hands: own("hands-dig-0", "hands-dig-1"),
   "statue fire": own("flame-gun-499028", "flamethrower-494085"),
-  "statue frost": own("frost-breath-0", "frost-breath-1"),
+  "statue frost": own("frost-breath-0"),
   "statue poison": own("hissing-gas-327534", "air-release-457294"),
   web: own("web-snap-0", "web-snap-1"),
-  pillar: own("pillar-whirl-0", "pillar-whirl-1"),
-  mirror: own("mirror-shatter-0", "mirror-shatter-1"),
-  freeze: own("freeze-0", "freeze-1"),
+  pillar: own("pillar-whirl-1"),
+  mirror: own("mirror-shatter-1"),
+  freeze: own("freeze-1"),
   tar: own("flame-gun-499028", "flamethrower-494085"),
   "swarm things": own("things-wood-clatter", "things-pottery-and-wood"),
   "swarm insects": own("insects-bee-swarm-1", "insects-bee-swarm-2"),
   time: own("time-race-then-gong", "time-race-then-stop", "time-power-down", "time-clock-ticks"),
 });
+// What goes on after a first sound that is heard only once: whatever is alive in a pit, the spider of a web, the ghosts behind a mirror.
+export const GOES_ON = Object.freeze({ "pit snakes": TRAP_SOUNDS.snakes, web: own("spiders-horde-623684"), mirror: TRAP_SOUNDS.haunt, time: own("time-clock-ticks") });
+export const PIT_RATS = own("rats-claws", "rats-deep", "rats-squeaky");
 const AT = { "falls spiders": 0.5, "falls rats": 0.36, "falls log": 0.5, "falls chandelier": 0.52, "falls icicles": 0.4, "falls sand": 0.25, "falls bones": 0.42, hammer: 0.28, jaws: 0.09, "rocks boulder": 0.55, cage: 0.31, divider: 0.31, plate: 0.12, roll: 0.45, saws: 0.25, mimic: 0.12, statue: 0.8, pillar: 0.75, mirror: 0.9, "tar soon": 2, "tar later": 3.3 };
 // Those that end with something: heard until that second of it (a boulder: until it stops) and then faded.
 const meet = (trap) => trap.closes * trap.speed, UNTIL = { roll: (_trap, ends) => ends, crush: meet };
+// The rumble of a boulder with a long way to go: again, as the last one fades.
+const RUMBLES = 11.4, rerolls = (trap, ends) => { const list = [], each = RUMBLES * trap.speed; for (let at = AT.roll + each; at < (ends ?? 0) - 0.3; at += each) list.push([TRAP_SOUNDS.roll[(list.length + 1) % 2], at, ends]); return list; };
 // The grinding of slow walls: again and again, each begun as the last one fades.
 const GRINDS = 5.8, regrinds = (trap) => { const list = []; for (let at = GRINDS; at < trap.closes - 0.3; at += GRINDS) list.push([TRAP_SOUNDS.crush[list.length % 2], at * trap.speed, meet(trap)]); return list; };
 // Heard over the first, each at its own second: the rush of something big on its way down, the deep thud of everything big as it lands,
@@ -61,14 +66,15 @@ const GRINDS = 5.8, regrinds = (trap) => { const list = []; for (let at = GRINDS
 const RUSH = [own("swoosh-451127")[0], 0.05], LOGS = own("log-big-584891-0", "log-big-584891-1"), THUDS = own("thud-heavy-0", "thud-heavy-1");
 const thud = (at, random) => [THUDS[Math.min(1, Math.floor(random() * 2))], at];
 const ALSO = Object.freeze({
-  roll: (trap, random, ends) => [thud(0.42, random), ...(ends ? [thud(ends, random)] : [])], crush: (trap, random) => [...regrinds(trap), thud(meet(trap), random)], pillar: () => [[own("pillar-rise")[0], 0.1]],
+  roll: (trap, random, ends) => [...rerolls(trap, ends), thud(0.42, random), ...(ends ? [thud(ends, random)] : [])], crush: (trap, random) => [...regrinds(trap), thud(meet(trap), random)], pillar: () => [[own("pillar-rise")[0], 0.1]],
   tar: (trap) => [[own("tar-bubbles")[0], 0, AT[shape(trap)] + 0.3]],
   "falls log": (trap, random) => [RUSH, thud(0.5, random), ...LOGS.slice(0, trap.amount - 1).map((file, i) => [file, 0.71 + i * 0.21])], "falls chandelier": (trap, random) => [RUSH, thud(0.52, random)],
-  "rocks boulder": (trap, random) => [thud(0.62, random)], "pit rats": (trap, random) => [[TRAP_SOUNDS["falls rats"][Math.min(1, Math.floor(random() * 2))], 0.35]], cage: (trap, random) => [thud(0.34, random)], divider: (trap, random) => [thud(0.34, random)],
+  "rocks boulder": (trap, random) => [thud(0.62, random)], "pit rats": (trap, random) => [[PIT_RATS[Math.min(2, Math.floor(random() * 3))], 0.35]], cage: (trap, random) => [thud(0.34, random)], divider: (trap, random) => [thud(0.34, random)],
 });
 // Sand is heard for as long as it pours: the cut that lasts longest and still ends with it.
 const POURS = [2, 2.8, 3.8], cutOf = (trap) => { const pours = POURS[trap.amount - 1] / trap.speed; return Math.max(0, POURS.findLastIndex((s) => s <= pours + 0.01)); };
-const shape = (trap) => `${trap.kind} ${trap.kind === "splash" ? (trap.thick ? "thick" : "thin") : trap.kind === "pit" ? trap.bottom : trap.form}`;
+/** The key of a trap's own sounds, with its form. */
+export const shape = (trap) => `${trap.kind} ${trap.kind === "splash" ? (trap.thick ? "thick" : "thin") : trap.kind === "pit" ? trap.bottom : trap.form}`;
 
 /** { file, wait, until, also } the sound a trap makes as it goes off, `wait` seconds later, faded after `until` more (null: heard to its end),
  *  and those heard over it [{ file, wait, until }]; null for a silent one. `ends`: the seconds a boulder rolls. */
