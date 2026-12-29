@@ -24,3 +24,13 @@ export function lieOf(areas, box, shapes = []) {
 }
 /** Where darts and flame come from unless the GM says: just past the middle of the region's own top edge. */
 export function aboveOf(box, grid) { const t = box.tilt ?? box, p = { x: t.x + t.w / 2, y: t.y - grid * 0.6 }; return box.tilt ? turned(p, middleOf(box), t.turn) : p; }
+/** Which way a look is drawn, and on what box (`r`), in units of `s`. One with a direction of its own (`spun`) is turned with its region and
+ *  by its own setting, and keeps its size however it is turned; any other only as little as fits the region, so its light stays where it
+ *  was. `out` and `into` go between there and the map, `lie` the region as it lies. */
+export function laidOut(trap, box, s, spun) {
+  const about = middleOf({ x: box.x / s, y: box.y / s, w: box.w / s, h: box.h / s }), lie = box.tilt ?? { turn: 0, ...box }, turn = spun ? (lie.turn + (trap.turn ?? 0)) % 360 : lie.turn - 90 * Math.round(lie.turn / 90);
+  const out = turn ? (x, y) => turned({ x, y }, about, turn) : (x, y) => ({ x, y }), into = turn ? (x, y) => turned({ x, y }, about, -turn) : out;
+  if (!turn && !lie.turn) return { lie, turn: 0, r: { x: lie.x / s, y: lie.y / s, w: lie.w / s, h: lie.h / s }, out, into };
+  const c = Math.cos((turn - lie.turn) * RAD) ** 2, w = (lie.w * c + lie.h * (1 - c)) / s, h = (lie.h * c + lie.w * (1 - c)) / s;
+  const m = turned({ x: (lie.x + lie.w / 2) / s, y: (lie.y + lie.h / 2) / s }, about, lie.turn - turn); return { lie, turn, r: { x: m.x - w / 2, y: m.y - h / 2, w, h }, out, into };
+}

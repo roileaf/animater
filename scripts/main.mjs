@@ -202,6 +202,8 @@ import { trapToSave, cleanTrap, trapKind } from "./engines/traps/trap-model.mjs"
 import { createTrapShell, createTrapMarks, createTrapTouch, trapArt } from "./shell/traps.mjs";
 import { createTrapWalls } from "./shell/trap-walls.mjs";
 import { createTrapSwitch } from "./shell/trap-switch.mjs";
+import { createTrapPress } from "./shell/trap-press.mjs";
+import { trapPlace } from "./shell/trap-place.mjs";
 import { breakPlan, holed, switchKind } from "./engines/traps/trap-switch.mjs";
 import { createSlidWalls } from "./engines/traps/slid-walls.mjs";
 import { warmSplash } from "./engines/traps/trap-looks-splash.mjs";
@@ -6297,6 +6299,10 @@ const trapSwitch = createTrapSwitch({ id: ID, actingGM, tableOn: () => hotSettin
     wallWriting.add(wall.id);
     try { if (plan.split) await writeBreach(scene, wall, plan); else { const { _id, ...update } = plan.update; await wall.update(update, { animater: { wallBreak: true }, sound: false }); } } finally { wallWriting.delete(wall.id); }
   } });
+// Crushing walls push whoever they reach (shell/trap-press.mjs): carried, as a rider is, so it costs no movement and leaves no footprints.
+const trapPress = createTrapPress({ id: ID, actingGM, tableOn: () => hotSetting("trapsHazards") !== false, placeOf: (region) => trapPlace(regionAreas(region), (p, area) => pointInPolygon(p, area), region.shapes), arrived: (region, tokenId) => trapWalls.arrived(region, tokenId),
+  move: (token, { x, y, ms }) => token.parent.updateEmbeddedDocuments("Token", [{ _id: token.id, x, y }], { animater: { pushed: true }, animation: { duration: ms },
+    movement: { [token.id]: { waypoints: [{ x, y, elevation: token._source.elevation, action: CONFIG.Token.movement.actions[RIDE_ACTION] ? RIDE_ACTION : "displace", snapped: false, explicit: false, checkpoint: true }], method: "api", autoRotate: false, showRuler: false, constrainOptions: { ignoreWalls: true, ignoreCost: true } } } }) });
 const trapSlidLow = floorLayer("trapSlid", 647);
 const slidWalls = createSlidWalls({ PIXI: globalThis.PIXI, layers: () => ({ low: trapSlidLow(), mid: trapMid(), high: trapHigh(), glow: glowRootOf() }), grid: () => canvas.grid?.size ?? 100, reduced: () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true,
   sound: (at) => void playUnder("trap", at, { file: "modules/animater/assets/sounds/traps/boulders-381645.ogg", volume: 0.45, reach: 12, rate: 0.8, gmAlways: trapHeardByAll() }),
@@ -6319,7 +6325,7 @@ Hooks.once("ready", () => {
   for (const li of globalThis.document?.querySelectorAll?.(".chat-message[data-message-id]") ?? []) { const message = game.messages.get(li.dataset.messageId); if (message?.flags?.[ID]?.trapCard || message?.flags?.[ID]?.trapSecret) trapCards.render(message, li); }
 });
 Hooks.on("renderChatMessageHTML", (message, html) => { try { trapCards?.render(message, html); } catch (error) { console.warn("Animater | a trap's card", error); } });
-const trapShell = createTrapShell({ caught: (region, trap, token) => trapCards?.caught(region, trap, token), walls: trapWalls, switches: trapSwitch, wallsHere: () => (canvas?.scene?.walls?.contents ?? []).map((wall) => wallView(wall)), levelHere: () => canvas?.level?.id, arrived: (region, tokenId) => trapWalls.arrived(region, tokenId), picked: () => { if (regionPanel.isOpen) regionPanel.redraw(); }, id: ID, engine: traps, isGM: () => game.user?.isGM === true, actingGM, tableOn: () => hotSetting("trapsHazards") !== false, screenOn: () => bothSettingsOn("trapsHazards"), scene: () => canvas?.scene, regionsHere, areasOf: regionAreas, pointInPolygon: (p, area) => pointInPolygon(p, area),
+const trapShell = createTrapShell({ caught: (region, trap, token) => trapCards?.caught(region, trap, token), walls: trapWalls, switches: trapSwitch, press: trapPress, wallsHere: () => (canvas?.scene?.walls?.contents ?? []).map((wall) => wallView(wall)), levelHere: () => canvas?.level?.id, arrived: (region, tokenId) => trapWalls.arrived(region, tokenId), picked: () => { if (regionPanel.isOpen) regionPanel.redraw(); }, id: ID, engine: traps, isGM: () => game.user?.isGM === true, actingGM, tableOn: () => hotSetting("trapsHazards") !== false, screenOn: () => bothSettingsOn("trapsHazards"), scene: () => canvas?.scene, regionsHere, areasOf: regionAreas, pointInPolygon: (p, area) => pointInPolygon(p, area),
   marks: createTrapMarks({ PIXI: globalThis.PIXI, root: () => canvas.interface, grid: () => canvas.grid?.size ?? 100 }), saveTrap: (doc, trap) => void doc.update({ [`flags.${ID}.trap`]: trap }, { render: false }).then(() => { if (regionPanel.doc === doc) regionPanel.redraw(); }), pause: () => { if (!game.paused) game.togglePause(true, { broadcast: true }); }, gmHere: () => !!game.users?.activeGM,
   playRecipe: (id, { tokenId, at, from, here }) => { if (!here) { trapNotify("Animater: a trap went off on another scene. Its recipe plays only while you view that scene."); return; } const token = canvas.tokens?.get(tokenId); trapRecipe(id, { source: token ?? null, targets: token ? [token] : [], at, from }); },
   pointer: { view: () => canvas?.app?.view, at: (e) => { const r = canvas.app.view.getBoundingClientRect(), t = canvas.stage.worldTransform; return { x: (e.clientX - r.left - t.tx) / t.a, y: (e.clientY - r.top - t.ty) / t.d }; } } });
