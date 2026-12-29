@@ -68,3 +68,12 @@ export function rollsSummary(trap, systemId) {
   if (rollSystem(systemId).whole) return `danger ${r.dc} · ${kindName(r)} · ${r.type}`;
   return [r.asks !== "damage" && `${kindName(r)} ${r.dc}`, r.asks !== "save" && `${r.dice}${r.type ? ` ${r.type}` : ""}`].filter(Boolean).join(" · ");
 }
+/** What a player's screen may say of a save, by the system's own setting (`get(key)`; `mine`: a player's creature made it): its DC, and
+ *  whether it was good enough. A system without such a setting tells the outcome and keeps the DC. */
+export function playersSee(systemId, get, mine = false) {
+  const read = (key) => { try { return get(key); } catch { return undefined; } };
+  if (rollKey(systemId) === "pf2e") return { dc: read("metagame_showDC") === true, result: read("metagame_showResults") !== false };
+  if (systemId === "dnd5e") { const who = read("challengeVisibility"); return { dc: who === "all", result: who === undefined || who === "all" || (who === "player" && mine) }; }
+  if (systemId === "daggerheart") return { dc: false, result: read("Metagaming")?.hideObserverPermissionInChat !== true };
+  return { dc: false, result: true };
+}

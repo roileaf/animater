@@ -4,7 +4,7 @@ import { PIXI, fakeCanvas, layersNow, visible } from "../../helpers/trap-fakes.m
 import { buildPaintedLook } from "../../../scripts/engines/traps/trap-looks.mjs";
 import { createTraps } from "../../../scripts/engines/traps/traps.mjs";
 import { trapSound } from "../../../scripts/engines/traps/trap-sounds.mjs";
-import { FORMS, TRAP_KINDS, trapDefaults, cleanTrap, trapToSave, trapEnds, hasAmount } from "../../../scripts/engines/traps/trap-model.mjs";
+import { FORMS, TRAP_KINDS, trapDefaults, cleanTrap, trapName, trapToSave, trapEnds, hasAmount } from "../../../scripts/engines/traps/trap-model.mjs";
 
 const THINGS = ["spiders", "snakes", "rats", "log", "chandelier", "icicles", "sand", "bones"], box = { x: 1000, y: 2000, w: 400, h: 400 };
 const build = (form, over = {}, trap = {}, kind = "falls") => {
@@ -133,3 +133,4 @@ test("a trap of falling snakes saved before is one of the falling things now, an
   const own = cleanTrap({ kind: "snakes", amount: 3, wait: 2, warn: "shadow", leaves: false, when: "say" }); assert.deepEqual([own.form, own.amount, own.wait, own.warn, own.leaves, own.when], ["snakes", 3, 2, "shadow", false, "say"]);
   const saved = trapToSave({ kind: "snakes" }); assert.deepEqual(saved, { kind: "falls", warn: "none", wait: 0, form: "snakes" }); assert.deepEqual(cleanTrap(saved), old, "and the same once saved again");
 });
+test("where one trap is named, a falling thing goes by what falls", () => { const of = (kind, form) => trapName({ kind, form }); assert.equal(of("falls", "snakes"), "Falling snakes"); assert.equal(of("falls", "log"), "Falling log"); assert.equal(of("rocks", "many"), "Falling rocks"); assert.equal(of("own"), "Trap"); });

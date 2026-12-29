@@ -41,3 +41,8 @@ test("the heading says what it asks for", () => {
   const say = (id, over) => rollsSummary({ kind: "jet", rolls: { ...rollsStart({ kind: "jet" }, id), ...over } }, id);
   assert.equal(say("pf2e", {}), "none"); assert.equal(say("pf2e", { asks: "both" }), "Reflex 18 · 2d6 fire"); assert.equal(say("dnd5e", { asks: "save" }), "Dexterity 13"); assert.equal(say("draw-steel", { asks: "save" }), "Agility medium"); assert.equal(say("crucible", { asks: "both" }), "danger 3 · Reflex · fire"); assert.equal(say("x", { asks: "damage" }), "2d6");
 });
+test("what players may know of a save is the system's own setting", async () => {
+  const { playersSee } = await import("../../../scripts/engines/traps/trap-rolls.mjs"), none = () => { throw new Error("no such setting"); };
+  assert.deepEqual(playersSee("daggerheart", () => ({ hideObserverPermissionInChat: true })), { dc: false, result: false }); assert.deepEqual(playersSee("daggerheart", () => ({ hideObserverPermissionInChat: false })), { dc: false, result: true });
+  assert.deepEqual(playersSee("dnd5e", () => "player", false), { dc: false, result: false }); for (const s of ["pf2e", "dnd5e", "daggerheart", "draw-steel", "crucible", "other"]) assert.deepEqual(playersSee(s, none, true), { dc: false, result: true });
+});

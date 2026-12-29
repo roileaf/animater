@@ -1,21 +1,23 @@
 // The chat card of a trap that asks for a save or damage: whom it caught, a button for each one's save, and the damage once for all.
 // Nothing is rolled or applied by itself. The acting GM's screen makes the card and keeps it; a player's result comes to it by socket.
-import { kindName, rollSystem, rollsFor, sayOf } from "../engines/traps/trap-rolls.mjs";
-import { trapKind } from "../engines/traps/trap-model.mjs";
+import { kindName, playersSee, rollSystem, rollsFor, sayOf } from "../engines/traps/trap-rolls.mjs";
+import { trapKind, trapName } from "../engines/traps/trap-model.mjs";
+import { element, cardTop, cardRow, cardResult, cardButton, faceOf, hurtSign, saveSign } from "../ui/trap-card.mjs";
 
 export const TRAP_SAVED = "trap-saved";
 // Those caught this close together (ms) come on one card, and those caught this soon after the last join it.
 const TOGETHER = 120, JOINS = 15000;
 const NOBODY = new Set(["hazard", "loot", "party", "group", "encounter"]), NAMES_SHOWN = [30, 50];
 const LABELS = new Set(["Critical success", "Success", "Failure", "Critical failure", "Tier 1", "Tier 2", "Tier 3"]);
-const element = (tag, className, text) => { const el = document.createElement(tag); if (className) el.className = className; if (text !== undefined) el.textContent = text; return el; };
+// What its picture is drawn from.
+const DRAWN = ["kind", "form", "colour", "metal", "amount", "bottom", "energy", "liquid", "thick", "art"], drawnOf = (trap) => Object.fromEntries(DRAWN.filter((k) => trap[k] !== undefined && trap[k] !== "").map((k) => [k, trap[k]]));
 
 /**
  * roller what the system rolls (systems/trap-roll-adapters.mjs); find(uuid) a token's document; message(id) and create(data) a chat message;
- * user(id) who sent something; gms() the ids of GMs; escape(text) for HTML; warn(error) hears of a roll that failed.
+ * picture(look, then) the picture of a trap that looks like this, now or later to then(); setting(key) one of the system's own; user(id) who sent something; gms() the ids of GMs; escape(text) for HTML; warn(error) hears of a roll that failed.
  */
-export function createTrapCards({ id, systemId, isGM, actingGM, roller, gms, find, message, user, create, emit, escape, spared = () => false, warn = () => {}, now = () => Date.now(), later = (fn, ms) => setTimeout(fn, ms) }) {
-  const waiting = new Map(), open = new Map(), busy = new Set();
+export function createTrapCards({ id, systemId, isGM, actingGM, roller, gms, find, message, user, create, emit, escape, picture = () => null, setting = () => undefined, spared = () => false, warn = () => {}, now = () => Date.now(), later = (fn, ms) => setTimeout(fn, ms) }) {
+  const waiting = new Map(), open = new Map(), busy = new Set(), pictures = new Map();
   let line = Promise.resolve();
   // (One write at a time: each reads what the last one left.)
   const inTurn = (fn) => (line = line.then(fn).catch(warn));
@@ -29,8 +31,8 @@ export function createTrapCards({ id, systemId, isGM, actingGM, roller, gms, fin
     const rolls = rollsFor(trap, systemId); if (!rolls) return;
     const was = open.get(key), m = was && now() - was.at < JOINS ? message(was.id) : null, card = cardOf(m), rows = tokens.map(rowOf);
     if (card && !card.rolled && !rows.some((r) => card.who.some((w) => w.token === r.token))) { was.at = now(); await keep(m, [...card.who, ...rows]); return; }
-    const name = trap.kind === "own" ? "Trap" : trapKind(trap.kind).name;
-    const made = await create({ content: `<div class="an-trap-card"><strong>${escape(name)}</strong><p>${escape(sayOf(trap.kind, trap.form))}</p></div>`, speaker: { alias: trapKind(trap.kind).group === "Hazards" ? "Hazard" : "Trap" }, ...(rolls.show === "gm" ? { whisper: gms() } : {}), flags: { [id]: { trapCard: { region: region.uuid, kind: trap.kind, form: trap.form, name, rolls, who: rows } } } });
+    const name = trapName(trap);
+    const made = await create({ content: `<div class="an-trap-card"><strong>${escape(name)}</strong><p>${escape(sayOf(trap.kind, trap.form))}</p></div>`, speaker: { alias: trapKind(trap.kind).group === "Hazards" ? "Hazard" : "Trap" }, ...(rolls.show === "gm" ? { whisper: gms() } : {}), flags: { [id]: { trapCard: { region: region.uuid, kind: trap.kind, form: trap.form, look: drawnOf(trap), name, rolls, who: rows } } } });
     if (made) open.set(key, { id: made.id, at: now() });
   };
 
@@ -44,8 +46,7 @@ export function createTrapCards({ id, systemId, isGM, actingGM, roller, gms, fin
     } catch (error) { warn(error); } finally { busy.delete(key); }
   };
 
-  const button = (text, className, click) => { const b = element("button", className, text); b.type = "button"; b.addEventListener("click", async (e) => { e?.preventDefault?.(); if (b.disabled) return; b.disabled = true; try { await click(); } catch (error) { warn(error); } finally { b.disabled = false; } }); return b; };
-  const icon = (name) => { const i = element("i", `fa-solid ${name}`); i.setAttribute("aria-hidden", "true"); return i; };
+  const button = (looks, click) => { const b = cardButton(looks, async (e) => { e?.preventDefault?.(); if (b.disabled) return; b.disabled = true; try { await click(); } catch (error) { warn(error); } finally { b.disabled = false; } }); return b; };
   return {
     /** A trap's region has caught this creature (its token's document). */
     caught(region, trap, token) {
@@ -65,25 +66,27 @@ export function createTrapCards({ id, systemId, isGM, actingGM, roller, gms, fin
     render(m, html) {
       if (m?.flags?.[id]?.trapSecret && m.whisper?.length && !isGM()) { html.style.display = "none"; return; }
       const card = cardOf(m); if (!card) return; const box = html.querySelector(".an-trap-card"); if (!box) return;
-      const gm = isGM(), { rolls } = card, saves = !system.whole && rolls.asks !== "damage", ask = `${kindName(rolls)} ${system.levels ? "test" : system.save === "Reaction roll" ? "reaction" : "save"}`, dc = system.levels ? rolls.dc : `${system.dc?.name} ${rolls.dc}`;
-      const head = element("div", "an-trap-card-head"); head.append(icon("fa-burst"), element("strong", "", card.name)); box.replaceChildren(head, element("p", "", sayOf(card.kind, card.form)));
+      const gm = isGM(), { rolls } = card, saves = !system.whole && rolls.asks !== "damage", ask = `${kindName(rolls)} ${system.levels ? "test" : system.save === "Reaction roll" ? "reaction" : "save"}`, dc = system.levels ? system.levels.find(([v]) => v === rolls.dc)?.[1] ?? rolls.dc : `${system.dc?.name} ${rolls.dc}`;
+      const look = card.look ?? { kind: card.kind, form: card.form }, key = JSON.stringify(look), kept = (src) => { if (src) pictures.set(key, src); return src; };
+      box.replaceChildren(cardTop({ name: card.name, says: sayOf(card.kind, card.form), dc: (gm || playersSee(systemId, setting).dc) && (saves || system.whole) ? dc : null, had: pictures.get(key), picture: (then) => kept(picture(look, (src) => then(kept(src)))) }));
       const left = [];
       for (const row of card.who) {
         const token = find(row.token), npc = token ? isNpc(token) : !row.name; if (!gm && (row.hidden || token?.hidden)) continue;
-        const l = element("div", "an-trap-card-who"), can = saves && token?.actor && roller.can(token.actor, rolls); l.append(element("span", "an-trap-card-name", (gm ? token?.name : null) ?? row.name ?? "A creature"));
+        // (A creature whose name is kept has its picture kept too.)
+        const known = (gm ? token?.name : null) ?? row.name, can = saves && token?.actor && roller.can(token.actor, rolls), l = cardRow({ name: known ?? "A creature", face: known ? faceOf(token) : null, hidden: gm && (row.hidden || token?.hidden === true) });
         if (gm && npc && can && !row.result) left.push(row);
         if (saves) {
-          if (row.result && (gm || !npc)) l.append(element("span", `an-trap-card-got ${row.result.good ? "an-good" : "an-poor"}`, `${row.result.total} · ${row.result.label}`));
+          if (row.result && (gm || !npc)) l.append(cardResult(row.result, !gm && !playersSee(systemId, setting, !npc).result));
           else if (row.result) l.append(element("span", "an-trap-card-wait", "Rolled"));
-          else if (can && (gm || token.actor.isOwner)) l.append(button(gm ? `${ask} · ${dc}` : ask, "", () => saveFor(m, row)));
+          else if (can && (gm || token.actor.isOwner)) l.append(button({ sign: saveSign(rolls.kind), text: ask }, () => saveFor(m, row)));
           else l.append(element("span", "an-trap-card-wait", token?.actor && !can ? "No save" : "Waiting"));
         }
         box.append(l);
       }
       if (!gm) return;
-      if (left.length) box.append(button("Roll for NPCs", "an-trap-card-wide", async () => { for (const row of left) await saveFor(m, row, true); }));
-      if (system.whole) { if (!card.rolled) box.append(button("Roll for everyone caught", "an-trap-card-wide", async () => { const actors = card.who.map((w) => find(w.token)?.actor).filter(Boolean), secret = rolls.show === "gm" || card.who.some((w) => w.hidden || find(w.token)?.hidden === true); if (actors.length && (await roller.hazard({ actors, rolls, name: card.name, secret }))) await inTurn(() => m.update({ [`flags.${id}.trapCard.rolled`]: true })); })); }
-      else if (rolls.asks !== "save") box.append(button(`Roll damage · ${rolls.dice}${rolls.type ? ` ${rolls.type}` : ""}`, "an-trap-card-wide", () => roller.damage({ rolls, name: escape(card.name) })));
+      if (left.length) box.append(button({ sign: "fa-dice-d20", text: "Roll for NPCs", className: "an-wide" }, async () => { for (const row of left) await saveFor(m, row, true); }));
+      if (system.whole) { if (!card.rolled) box.append(button({ sign: "fa-dice-d20", text: "Roll for everyone caught", className: "an-wide" }, async () => { const actors = card.who.map((w) => find(w.token)?.actor).filter(Boolean), secret = rolls.show === "gm" || card.who.some((w) => w.hidden || find(w.token)?.hidden === true); if (actors.length && (await roller.hazard({ actors, rolls, name: card.name, secret }))) await inTurn(() => m.update({ [`flags.${id}.trapCard.rolled`]: true })); })); }
+      else if (rolls.asks !== "save") { const [sign, hue] = hurtSign(rolls.type); box.append(button({ sign, hue, text: "Roll damage", strong: `${rolls.dice}${rolls.type ? ` ${rolls.type}` : ""}`, className: "an-wide an-hurts" }, () => roller.damage({ rolls, name: escape(card.name) }))); }
     },
   };
 }

@@ -1,4 +1,5 @@
 // The sound of a trap that keeps going: its own recordings one after another, each begun as the last one fades, until it is hushed.
+import { goesAway } from "./trap-model.mjs";
 import { trapSound, shape, GOES_ON, PIT_RATS } from "./trap-sounds.mjs";
 
 // `over`: seconds of the last playing still heard as the next begins; `rest`: seconds of quiet between; `every`: seconds from one to
@@ -10,8 +11,8 @@ const OWN_FILE = { over: 0.05 }, SHORTEST = 0.3, LISTEN_AGAIN = 2, FADE = 0.6, L
 const loopOf = (trap) => LOOPS[shape(trap)] ?? LOOPS[trap.kind];
 /** Whether a trap is heard for as long as it moves. */
 export const soundsOn = (trap) => !!loopOf(trap);
-/** Whether a trap's sound goes on for as long as the trap does. */
-export const keepsSounding = (trap) => (trap?.when === "always" || trap?.after === "stays") && soundsOn(trap);
+/** Whether a trap's sound goes on for as long as the trap does. (Those that run off are heard until they are gone.) */
+export const keepsSounding = (trap) => (trap?.when === "always" || trap?.after === "stays") && !(goesAway(trap) && trap.leaves !== false) && soundsOn(trap);
 
 /** play(trap, file, at) gives a promise of { seconds, stop(fadeSeconds) }, or of null where nobody hears it; now() in seconds. */
 export function createTrapLoops({ play, now = () => performance.now() / 1000, later = (fn, seconds) => setTimeout(fn, seconds * 1000), cancel = (t) => clearTimeout(t) }) {

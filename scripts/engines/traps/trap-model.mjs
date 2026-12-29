@@ -56,6 +56,8 @@ export const FORMS = Object.freeze({
   roll: Object.freeze([["small", "Small"], ["medium", "Medium"], ["huge", "Huge"]]), crush: Object.freeze([["iron", "Iron edge"], ["spikes", "Spikes"]]), mimic: Object.freeze([["tongue", "With a tongue"], ["plain", "Without"]]), statue: Object.freeze([["fire", "Fire"], ["frost", "Frost"], ["poison", "Poison"]]),
   web: Object.freeze([["large", "Large"], ["huge", "Huge"]]), pillar: Object.freeze([["three", "Three"], ["six", "Six"]]), tar: Object.freeze([["soon", "Soon"], ["later", "Later"]]),
 });
+/** What one trap is called by itself, on its card in chat. */
+export const trapName = ({ kind, form }) => { const what = kind === "falls" ? FORMS.falls.find(([id]) => id === form)?.[1] : null; return what ? `Falling ${what.toLowerCase()}` : kind === "own" ? "Trap" : trapKind(kind)?.name ?? "Trap"; };
 /** What the shapes of a look are called in the panel, where they are not its shape. */
 export const FORM_NAMES = Object.freeze({ roll: "Size", crush: "Face", mimic: "Mouth", statue: "Breathes", web: "Spider", pillar: "Blades", tar: "The spark comes" });
 const NO_METAL = new Set(["jaws plant", "divider stone", "plate stone"]);

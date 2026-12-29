@@ -19,3 +19,6 @@ test("a look whose shader is not ready is tried again, and one that throws is gi
   const s = stand({ readyAfter: 24 }); s.ask("gas"); s.run(); assert.equal(s.told, 0); s.run(); s.run(); assert.equal(s.ask("gas"), "data:pic");
   const bad = stand({ throws: true }), was = console.warn; console.warn = () => {}; try { bad.ask("gas"); bad.run(); } finally { console.warn = was; } assert.equal(bad.told, 1); assert.equal(bad.ask("gas"), null); assert.equal(bad.built, 1);
 });
+test("a card's wide picture goes to each card that asked, and the picker's is another", () => {
+  const s = stand(), got = [], jet = trapDefaults("jet"); assert.equal(s.thumbs.strip(jet, (p) => got.push(p)), null); s.thumbs.strip(jet, (p) => got.push(p)); s.run(); assert.deepEqual(got, ["data:pic", "data:pic"]); assert.equal(s.built, 1); assert.equal(s.thumbs.strip(jet, () => {}), "data:pic"); assert.equal(s.ask("jet"), null);
+});

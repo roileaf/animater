@@ -182,3 +182,6 @@ test("a trap has one voice, the same each time and on every screen, and another 
   const many = Array.from({ length: 40 }, (_, i) => voices(`region${i}`)[0]); assert.ok(many.some((v) => v < 1 / 3) && many.some((v) => v > 2 / 3) && new Set(many).size > 30);
   const strikes = []; const h = stand({ sound: (_t, _at, _l, voice) => strikes.push(voice) }); for (let i = 0; i < 3; i++) { h.engine.playOnce({ trap: trapDefaults("rocks"), box: { x: 0, y: 0, w: 100, h: 100 } }); h.run(1); } assert.equal(strikes.length, 3); assert.equal(new Set(strikes).size, 1);
 });
+test("a trap of snakes that stays set off is quiet once they have slithered away, and heard on while they stay", () => {
+  for (const [leaves, most] of [[true, 7], [false, Infinity]]) { const got = [], s = stand({ hum: (...a) => got.push(a[4]), build: () => ({ hit: 0.1, touch: "jolt", again: 0, lasts: leaves ? 6.6 : Infinity, settles: Infinity, shake: 0, set() {}, destroy() {} }) }), trap = { kind: "falls", form: "snakes", leaves, wait: 0, after: "stays" }; s.engine.sync([region("r", trap)]); s.engine.sync([region("r", trap, { is: "sprung", n: 1 })]); s.run(1); assert.equal(got.length, 1); assert.ok(got[0] > 5 && got[0] <= most); assert.equal(Number.isFinite(got[0]), leaves); }
+});

@@ -6307,7 +6307,11 @@ Hooks.on("canvasTearDown", () => slidWalls.clear());
 const trapGms = () => game.users.filter((u) => u.isGM).map((u) => u.id);
 let trapCards = null;
 Hooks.once("ready", () => {
-  trapCards = createTrapCards({ spared: (region) => isTouring() && !tourSpares(region.parent), id: ID, systemId: game.system.id, isGM: () => game.user?.isGM === true, actingGM: () => actingGM(null), roller: trapRoller(game.system.id, { gms: trapGms }), gms: trapGms, find: (uuid) => foundry.utils.fromUuidSync(uuid, { strict: false }), message: (id) => game.messages.get(id), user: (id) => game.users.get(id),
+  trapCards = createTrapCards({ picture: (look, then) => {
+    const trap = cleanTrap(look); if (!trap) return null; if (trap.kind === "own") return /\.(webp|png|jpe?g|gif|avif|svg)(\?|$)/i.test(trap.art) ? trap.art : null;
+    // (The chat is drawn before the map is: its pictures wait for that.)
+    if (canvas?.ready) return trapThumbs.strip(trap, then); Hooks.once("canvasReady", () => { then(trapThumbs.strip(trap, then)); }); return null;
+  }, setting: (key) => game.settings.get(game.system.id, key), spared: (region) => isTouring() && !tourSpares(region.parent), id: ID, systemId: game.system.id, isGM: () => game.user?.isGM === true, actingGM: () => actingGM(null), roller: trapRoller(game.system.id, { gms: trapGms }), gms: trapGms, find: (uuid) => foundry.utils.fromUuidSync(uuid, { strict: false }), message: (id) => game.messages.get(id), user: (id) => game.users.get(id),
     create: (data) => ChatMessage.implementation.create(data, { messageMode: data.whisper ? "gm" : "public" }), emit: (data) => game.socket?.emit(`module.${ID}`, data), escape: (text) => foundry.utils.escapeHTML(text), warn: (error) => { console.warn("Animater | a trap's roll", error); trapNotify("Animater: a trap's roll could not be made (see the console)."); } });
   for (const li of globalThis.document?.querySelectorAll?.(".chat-message[data-message-id]") ?? []) { const message = game.messages.get(li.dataset.messageId); if (message?.flags?.[ID]?.trapCard || message?.flags?.[ID]?.trapSecret) trapCards.render(message, li); }
 });
