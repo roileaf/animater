@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.30.1
+
+- **Crushing walls push creatures.** Whoever the walls reach is now pushed along ahead of them, instead of the walls sliding over the token. The token stays against the wall all the way, on every screen, however busy that screen is. Pushed creatures end up side by side where there is room, and stay there when the trap is put back. A locked token stays where it is, and a GM has to be connected.
+- **One wall or two.** Crushing walls have a new choice under Customize: Closes from both sides, or one side. A single wall crosses the whole trap and pushes everyone up against the far edge, and Turned sets which side it comes from. Traps you already have stay two-sided.
+- **Room for the largest.** The walls stop where the largest creature inside still fits, whoever set them off.
+
 ## 4.30.0
 
 - **More things that fall.** Falling things drops spiders, snakes, rats, a log, a lit chandelier, icicles, sand or bones on whoever set it off. Falling snakes moved in there, and traps you already have keep working. Creatures run off afterwards, or stay if you say so.
