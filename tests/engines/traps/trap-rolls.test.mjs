@@ -12,7 +12,7 @@ test("every look starts, in every system, from a save, damage and dice that syst
     const r = rollsStart({ kind }, id); assert.equal(r.asks, "none"); assert.deepEqual(cleanRolls(r), r, `${id} ${kind}`);
     if (sys.kinds) assert.ok(sys.kinds.some(([k]) => k === r.kind), `${id} ${kind} ${r.kind}`);
     if (sys.types) assert.ok(sys.types.some(([k]) => k === r.type), `${id} ${kind} ${r.type}`);
-    assert.ok(sayOf(kind).length > 5, kind);
+    assert.ok(sayOf(kind).length > 5, kind); assert.match(sayOf("falls", "snakes"), /Snakes/); assert.equal(sayOf("falls", "log"), sayOf("falls"));
   }
 });
 test("a look's own save and damage", () => {

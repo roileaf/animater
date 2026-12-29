@@ -153,10 +153,10 @@ test("how long it is heard is asked only of a trap whose sound goes on", () => {
   assert.ok(!said({ kind: "blade" }).includes("Falls silent after")); assert.ok(said({ kind: "blade", heard: "for" }).includes("Falls silent after"));
 });
 test("falling things are picked by picture, and each shows only what it can change", () => {
-  const { parts, saved } = open({ kind: "falls" }, { thumb: (t) => `pic.${t.form}` }), said = text(parts.custom); assert.ok(said.includes("What falls")); for (const name of ["Spiders", "Log", "Chandelier", "Icicles", "Sand", "Bones"]) assert.ok(said.includes(name), name);
+  const { parts, saved } = open({ kind: "falls" }, { thumb: (t) => `pic.${t.form}` }), said = text(parts.custom); assert.ok(said.includes("What falls")); for (const name of ["Spiders", "Snakes", "Log", "Chandelier", "Icicles", "Sand", "Bones"]) assert.ok(said.includes(name), name);
   const sand = by(parts.custom, "data-falls", "sand"); assert.equal(sand.children[0].src, "pic.sand"); click(sand); assert.equal(saved[0].form, "sand"); assert.equal(by(parts.custom, "data-falls", "spiders").attrs["aria-pressed"], "true");
   const has = (form, word) => text(open({ kind: "falls", form }).parts.custom).includes(word); assert.ok(has("spiders", "Run off")); assert.ok(!has("log", "Run off")); assert.ok(!has("chandelier", "How many")); assert.ok(has("sand", "How much")); assert.ok(!has("sand", "How many")); assert.ok(has("log", "Three"));
-  assert.ok(text(open({ kind: "snakes" }).parts.custom).includes("Slither off"));
+  assert.ok(has("snakes", "Slither off")); assert.equal(by(open({ kind: "snakes" }).parts.custom, "data-falls", "snakes").attrs["aria-pressed"], "true"); assert.equal(by(open({ kind: "snakes" }).parts.trap, "data-trap", "falls").attrs["aria-pressed"], "true"); assert.equal(summaryOf("trap", { trap: { kind: "snakes" } }), "Falling things");
 });
 test("what falls can warn first, and says so when it has no time to", () => {
   const goes = (trap) => text(open(trap).parts.goes); for (const kind of ["falls", "rocks", "snakes"]) assert.ok(goes({ kind }).includes("Warning"), kind); assert.ok(!goes({ kind: "spikes" }).includes("Warning")); assert.ok(!goes({ kind: "falls", when: "always" }).includes("Warning"));

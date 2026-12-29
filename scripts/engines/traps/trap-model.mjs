@@ -19,7 +19,6 @@ export const TRAP_KINDS = Object.freeze([
   ["jaws", "Snapping jaws", "Traps", ["form", "metal", "turn"]],
   ["cage", "Cage", "Traps", ["metal"]],
   ["divider", "Dividing wall", "Traps", ["form", "metal", "ends"]],
-  ["snakes", "Falling snakes", "Traps", ["amount", "leaves", "warn"]],
   ["falls", "Falling things", "Traps", ["form", "amount", "leaves", "warn"]],
   ["roll", "Rolling boulder", "Traps", ["form", "way"]],
   ["crush", "Crushing walls", "Traps", ["form", "closes", "turn"]],
@@ -53,7 +52,7 @@ export const makesWalls = (kind) => kind === "cage" || kind === "divider";
 export const FORMS = Object.freeze({
   hammer: Object.freeze([["hammer", "Hammer"], ["fist", "Iron fist"]]), jaws: Object.freeze([["iron", "Iron trap"], ["plant", "Plant"]]), swarm: Object.freeze([["things", "Flying things"], ["insects", "Insects"]]),
   rocks: Object.freeze([["many", "Many rocks"], ["boulder", "Huge boulder"]]), divider: Object.freeze([["stone", "Stone"], ["portcullis", "Portcullis"]]), plate: Object.freeze([["stone", "Stone"], ["metal", "Metal"]]),
-  falls: Object.freeze([["spiders", "Spiders"], ["rats", "Rats"], ["log", "Log"], ["chandelier", "Chandelier"], ["icicles", "Icicles"], ["sand", "Sand"], ["bones", "Bones"]]),
+  falls: Object.freeze([["spiders", "Spiders"], ["snakes", "Snakes"], ["rats", "Rats"], ["log", "Log"], ["chandelier", "Chandelier"], ["icicles", "Icicles"], ["sand", "Sand"], ["bones", "Bones"]]),
   roll: Object.freeze([["small", "Small"], ["medium", "Medium"], ["huge", "Huge"]]), crush: Object.freeze([["iron", "Iron edge"], ["spikes", "Spikes"]]), mimic: Object.freeze([["tongue", "With a tongue"], ["plain", "Without"]]), statue: Object.freeze([["fire", "Fire"], ["frost", "Frost"], ["poison", "Poison"]]),
   web: Object.freeze([["large", "Large"], ["huge", "Huge"]]), pillar: Object.freeze([["three", "Three"], ["six", "Six"]]), tar: Object.freeze([["soon", "Soon"], ["later", "Later"]]),
 });
@@ -123,6 +122,8 @@ const CHECKS = {
 };
 /** A saved trap made whole: every setting there and within bounds. Null where there is none, or its look is unknown. */
 export function cleanTrap(raw) {
+  // (Falling snakes were a look of their own once, which began with no wait and no warning.)
+  if (raw?.kind === "snakes") raw = { wait: 0, warn: "none", ...raw, kind: "falls", form: "snakes" };
   if (!raw || typeof raw !== "object" || !trapKind(raw.kind)) return null;
   const base = trapDefaults(raw.kind), forms = (FORMS[raw.kind] ?? []).map(([id]) => id);
   const trap = { kind: raw.kind, ...Object.fromEntries(Object.entries(CHECKS).map(([key, check]) => [key, check(raw[key], base[key])])), form: forms.includes(raw.form) ? raw.form : base.form };
@@ -149,7 +150,7 @@ export function trapUpdate(was, trap) {
 // How long a look goes on by itself, in seconds; the others stay as they are.
 const LASTS = Object.freeze({ jet: 1.9, gas: 7, arcs: 2.6, haunt: 6, flood: 4.5, shriek: 2, swarm: 5, time: 5, snakes: 6.6, spiders: 7, rats: 7, log: 3, chandelier: 6, icicles: 3, sand: 5.4, bones: 3, collapse: 5, saws: 8, mimic: 7, hands: 6, statue: 5, web: 7, pillar: 7, mirror: 7, freeze: 7, tar: 9 });
 /** Whether what falls is alive, and may go off by itself. */
-export const goesAway = (trap) => trap?.kind === "snakes" || (trap?.kind === "falls" && ["spiders", "rats"].includes(trap.form));
+export const goesAway = (trap) => trap?.kind === "falls" && ["spiders", "snakes", "rats"].includes(trap.form);
 /** Seconds until a trap that has gone off has played itself out; `at`: { box, grid } its region's, for one whose way is as long as the map says. */
 export const trapEnds = (trap, at = null) => trap?.kind === "roll" ? ((at ? wayEnds(trap, at.box, at.grid) : 3) + 1.5) / (trap.speed || 1) : trap?.kind === "crush" ? trap.closes + 1.4 : ((goesAway(trap) && trap.leaves === false ? 0 : LASTS[trap?.kind === "falls" ? trap.form : trap?.kind]) ?? 0) / (trap?.speed || 1);
 

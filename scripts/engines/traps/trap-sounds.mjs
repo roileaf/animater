@@ -8,7 +8,7 @@ export const TRAP_SOUNDS = Object.freeze({
   cage: [...own("jaws-snap-shut"), ...shared("props/metal/metal-clang-686649", `${FS}body-metal-675817-0`)],
   "divider stone": [...own("hammer-stone-slam", "hammer-boom"), ...shared("props/stone/stone-impact-513694")],
   "divider portcullis": shared("props/metal/metal-clang-686649", `${FS}body-metal-675817-0`, `${FS}body-metal-675817-1`),
-  snakes: shared("wildlife/snake/snake-540162-0"),
+  "falls snakes": shared("wildlife/snake/snake-540162-0"),
   "falls spiders": own("spiders-horde-623684"),
   "falls rats": own("rats-claws", "rats-squeaky"),
   "falls log": own("log-lands-584891"),
@@ -52,7 +52,7 @@ export const TRAP_SOUNDS = Object.freeze({
   time: own("time-race-then-gong", "time-race-then-stop", "time-power-down", "time-clock-ticks"),
 });
 // What goes on after a first sound that is heard only once: whatever is alive in a pit, the spider of a web, the ghosts behind a mirror.
-export const GOES_ON = Object.freeze({ "pit snakes": TRAP_SOUNDS.snakes, web: own("spiders-horde-623684"), mirror: TRAP_SOUNDS.haunt, time: own("time-clock-ticks") });
+export const GOES_ON = Object.freeze({ "pit snakes": TRAP_SOUNDS["falls snakes"], web: own("spiders-horde-623684"), mirror: TRAP_SOUNDS.haunt, time: own("time-clock-ticks") });
 export const PIT_RATS = own("rats-claws", "rats-deep", "rats-squeaky");
 const AT = { "falls spiders": 0.5, "falls rats": 0.36, "falls log": 0.5, "falls chandelier": 0.52, "falls icicles": 0.4, "falls sand": 0.25, "falls bones": 0.42, hammer: 0.28, jaws: 0.09, "rocks boulder": 0.55, cage: 0.31, divider: 0.31, plate: 0.12, roll: 0.45, saws: 0.25, mimic: 0.12, statue: 0.8, pillar: 0.75, mirror: 0.9, "tar soon": 2, "tar later": 3.3 };
 // Those that end with something: heard until that second of it (a boulder: until it stops) and then faded.

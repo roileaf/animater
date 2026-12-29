@@ -13,7 +13,7 @@ const build = (kind, over = {}, trap = {}) => {
 };
 const leaves = (n, out = []) => { if (n.children.length) n.children.forEach((c) => leaves(c, out)); else out.push(n); return out; };
 
-for (const kind of ["spikes", "darts", "blade", "rocks", "pit", "net", "hammer", "jaws", "swarm", "time", "rune", "own", "cage", "divider", "snakes", "splash", "plate"]) {
+for (const kind of ["spikes", "darts", "blade", "rocks", "pit", "net", "hammer", "jaws", "swarm", "time", "rune", "own", "cage", "divider", "splash", "plate"]) {
   test(`${kind}: nothing shows before it goes off, something after, nothing left behind`, () => {
     const { look, layers } = build(kind);
     look.set(-1, 0, 0); assert.equal(visible(layers), 0);
@@ -69,19 +69,19 @@ test("a huge boulder breaks up: whole as it falls, only pieces after", () => {
   const { look, layers } = build("rocks", {}, { form: "boulder" }); for (let t = 0; t <= 0.55; t += 0.05) look.set(t, 0, t); assert.ok(visible({ high: layers.high }) > 0); for (let t = 0.6; t <= 3; t += 0.05) look.set(t, 0, t); assert.equal(visible({ high: layers.high }), 0); assert.ok(visible({ mid: layers.mid }) > 10); look.destroy();
 });
 test("snakes slither off and leave nothing, or stay for as long as they are told to", () => {
-  for (const leaves of [true, false]) { const { look, layers } = build("snakes", {}, { leaves }); assert.equal(Number.isFinite(look.lasts), leaves); for (let t = 0; t <= 8; t += 0.05) look.set(t, 0, t); assert.equal(visible(layers) > 0, !leaves); look.destroy(); }
+  for (const leaves of [true, false]) { const { look, layers } = build("falls", {}, { form: "snakes", leaves }); assert.equal(Number.isFinite(look.lasts), leaves); for (let t = 0; t <= 8; t += 0.05) look.set(t, 0, t); assert.equal(visible(layers) > 0, !leaves); look.destroy(); }
 });
 const ropes = (n, out = []) => { if (n instanceof PIXI.SimpleRope) out.push(n); n.children.forEach((c) => ropes(c, out)); return out; };
 test("snakes wind about whoever set them off, wherever in the trap that is, and go with them while they are in it", () => {
-  let at = { x: 1050, y: 2350, w: 100 }; const { look, layers } = build("snakes", { who: () => at, inside: (x, y) => x >= 1000 && x < 1400 && y >= 2000 && y < 2400 }, { leaves: false }), held = () => layers.high.children[0].children[0];
+  let at = { x: 1050, y: 2350, w: 100 }; const { look, layers } = build("falls", { who: () => at, inside: (x, y) => x >= 1000 && x < 1400 && y >= 2000 && y < 2400 }, { form: "snakes", leaves: false }), held = () => layers.high.children[0].children[0];
   look.set(2, 0, 2); assert.deepEqual([held().x, held().y], [1050, 2350]); at = { x: 1350, y: 2050, w: 100 }; look.set(3, 0, 3); assert.deepEqual([held().x, held().y], [1350, 2050]); at = { x: 9000, y: 0, w: 100 }; look.set(4, 0, 4); assert.deepEqual([held().x, held().y], [1350, 2050]); look.destroy();
 });
 test("in an L-shaped region snakes keep to it", () => {
   const inside = (x, y) => x >= 1000 && x < 1400 && y >= 2000 && y < 2400 && (x < 1200 || y > 2200), areas = [Object.assign([1000, 2000, 1200, 2000, 1200, 2200, 1400, 2200, 1400, 2400, 1000, 2400], { holes: [] })];
-  for (const seed of [1, 2, 3, 4]) { const { look, layers } = build("snakes", { inside, areas, seed }, { leaves: false }); let out = 0, all = 0; for (let t = 2; t < 20; t += 1) { look.set(t, 0, t); for (const s of ropes(layers.low)) if (s.tint !== 0) { all++; if (!inside(s.points[0].x, s.points[0].y) && !inside(s.points[0].x - 9, s.points[0].y) && !inside(s.points[0].x, s.points[0].y + 9)) out++; } } assert.ok(all > 50); assert.ok(out <= all * 0.02, `${seed}: ${out} of ${all}`); look.destroy(); }
+  for (const seed of [1, 2, 3, 4]) { const { look, layers } = build("falls", { inside, areas, seed }, { form: "snakes", leaves: false }); let out = 0, all = 0; for (let t = 2; t < 20; t += 1) { look.set(t, 0, t); for (const s of ropes(layers.low)) if (s.tint !== 0) { all++; if (!inside(s.points[0].x, s.points[0].y) && !inside(s.points[0].x - 9, s.points[0].y) && !inside(s.points[0].x, s.points[0].y + 9)) out++; } } assert.ok(all > 50); assert.ok(out <= all * 0.02, `${seed}: ${out} of ${all}`); look.destroy(); }
 });
 test("a snake never folds: its body bends no tighter than it can", () => {
-  const { look, layers } = build("snakes", {}, { leaves: false, amount: 3 }); let worst = 0;
+  const { look, layers } = build("falls", {}, { form: "snakes", leaves: false, amount: 3 }); let worst = 0;
   for (let t = 2; t < 12; t += 0.5) { look.set(t, 0, t); for (const s of ropes(layers.low)) for (let i = 1; i < s.points.length - 1; i++) { const [a, b, c] = s.points.slice(i - 1, i + 2), one = Math.atan2(b.y - a.y, b.x - a.x), two = Math.atan2(c.y - b.y, c.x - b.x); worst = Math.max(worst, Math.abs(Math.atan2(Math.sin(two - one), Math.cos(two - one)))); } }
   assert.ok(worst < 0.9, String(worst)); look.destroy();
 });
@@ -92,7 +92,7 @@ test("another colour of splash is the same pictures", () => {
   const before = PIXI.Texture.live.size, a = build("splash", {}, { liquid: "#8e1414" }), many = PIXI.Texture.live.size, b = build("splash", {}, { liquid: "#5f9a1e" }); assert.equal(PIXI.Texture.live.size, many); a.look.destroy(); b.look.destroy(); assert.equal(PIXI.Texture.live.size, before);
 });
 test("a huge region is not paved with thousands of plates or bars", () => {
-  for (const kind of ["plate", "cage", "splash", "snakes"]) { const { look, layers } = build(kind, { box: { x: 0, y: 0, w: 6000, h: 6000 } }, kind === "cage" ? {} : { amount: 3 }); const n = Object.values(layers).reduce((s, l) => s + leaves(l).length, 0); assert.ok(n < 9000, `${kind} ${n}`); if (kind !== "cage") assert.ok(n < 800, `${kind} ${n}`); look.destroy(); }
+  for (const kind of ["plate", "cage", "splash", "falls"]) { const { look, layers } = build(kind, { box: { x: 0, y: 0, w: 6000, h: 6000 } }, kind === "cage" ? {} : { amount: 3, ...(kind === "falls" ? { form: "snakes" } : {}) }); const n = Object.values(layers).reduce((s, l) => s + leaves(l).length, 0); assert.ok(n < 9000, `${kind} ${n}`); if (kind !== "cage") assert.ok(n < 800, `${kind} ${n}`); look.destroy(); }
 });
 test("a splash's pictures are got ready one at a time", async () => {
   const { warmSplash } = await import("../../../scripts/engines/traps/trap-looks-splash.mjs"), queue = []; warmSplash((f) => queue.push(f)); assert.equal(queue.length, 1); let ran = 0; while (queue.length && ran < 50) { queue.shift()(); ran++; } assert.equal(ran, 9); warmSplash((f) => queue.push(f)); assert.equal(queue.length, 0);

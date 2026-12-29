@@ -202,7 +202,7 @@ export function summaryOf(id, own = {}, floor) {
       const m = stepMenu(own, floor);
       return m.steps.length ? `${m.steps[m.current] ?? m.steps[0]} (${m.current + 1} of ${m.steps.length})${m.hidden ? ' · hidden' : ''}` : 'None';
     }
-    case 'trap': return trapKind(own?.trap?.kind)?.name ?? 'None';
+    case 'trap': return trapKind(cleanTrap(own?.trap)?.kind)?.name ?? 'None';
     case 'trapWall': { const list = cleanTrap(own?.trap)?.changes ?? []; return !list.length ? 'none' : list.length > 2 ? `${list.length} walls` : list.map((c) => doesName(c.does).toLowerCase()).join(' · '); }
     case 'trapRolls': return rollsSummary(cleanTrap(own?.trap), globalThis.game?.system?.id);
     case 'trapSets': { const n = cleanTrap(own?.trap)?.sets.length ?? 0; return n ? `${n} ${n === 1 ? 'trap' : 'traps'}` : 'none'; }

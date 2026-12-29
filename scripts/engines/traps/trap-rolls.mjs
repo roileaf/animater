@@ -29,13 +29,13 @@ const LOOKS = {
   jaws: ["dodge", "piercing", "Jaws snap shut."], pit: ["dodge", "bludgeoning", "The floor gives way."], net: ["dodge", "bludgeoning", "A net drops from above."], rocks: ["dodge", "bludgeoning", "Rocks crash down."], roll: ["dodge", "bludgeoning", "A boulder comes rolling through."],
   crush: ["tough", "bludgeoning", "The walls grind together."], collapse: ["dodge", "bludgeoning", "The floor crumbles away."], saws: ["dodge", "slashing", "Saws race along the floor."], pillar: ["dodge", "slashing", "Blades whirl round the pillar."], falls: ["dodge", "bludgeoning", "Something falls from above."],
   jet: ["dodge", "fire", "Flames burst out."], statue: ["dodge", "fire", "The statue breathes out."], arcs: ["dodge", "shock", "Lightning runs through the floor."], rune: ["dodge", "fire", "The rune bursts."], tar: ["dodge", "fire", "The tar catches fire."], splash: ["dodge", "acid", "Something spills from above."],
-  gas: ["tough", "poison", "Gas pours in."], swarm: ["tough", "piercing", "A swarm boils out."], snakes: ["tough", "poison", "Snakes drop from above."], flood: ["tough", "bludgeoning", "Water rushes in."], quicksand: ["tough", "bludgeoning", "The ground pulls down."], freeze: ["tough", "cold", "The floor freezes over."], hands: ["tough", "bludgeoning", "Hands claw up from the ground."],
+  gas: ["tough", "poison", "Gas pours in."], swarm: ["tough", "piercing", "A swarm boils out."], flood: ["tough", "bludgeoning", "Water rushes in."], quicksand: ["tough", "bludgeoning", "The ground pulls down."], freeze: ["tough", "cold", "The floor freezes over."], hands: ["tough", "bludgeoning", "Hands claw up from the ground."],
   mimic: ["dodge", "piercing", "The floor opens its mouth."], web: ["dodge", "poison", "A web closes in."], haunt: ["mind", "dread", "Something whispers from the walls."], shriek: ["mind", "sound", "A shriek fills the air."], time: ["mind", "dread", "Time stands still."], mirror: ["mind", "dread", "The mirror breaks, and something looks out."],
 };
-const FORMS = { "statue frost": ["dodge", "cold"], "statue poison": ["tough", "poison"], "falls spiders": ["tough", "poison"], "falls rats": ["dodge", "piercing"], "falls icicles": ["dodge", "piercing"] };
+const FORMS = { "statue frost": ["dodge", "cold"], "statue poison": ["tough", "poison"], "falls spiders": ["tough", "poison"], "falls snakes": ["tough", "poison", "Snakes drop from above."], "falls rats": ["dodge", "piercing"], "falls icicles": ["dodge", "piercing"] };
 const PLAIN = ["dodge", "bludgeoning", "The trap goes off."], lookOf = (kind) => LOOKS[kind] ?? PLAIN;
 /** The line a card has under a trap's name. */
-export const sayOf = (kind) => lookOf(kind)[2];
+export const sayOf = (kind, form = "") => FORMS[`${kind} ${form}`]?.[2] ?? lookOf(kind)[2];
 
 /** What a look asks for before anything is chosen, in this system: nothing yet, with the rest filled in to begin from. */
 export function rollsStart(trap, systemId) {

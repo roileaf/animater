@@ -69,25 +69,23 @@ export function pitSnakes(c, box) {
 }
 
 const STAY = 5;
-export const SNAKE_LOOKS = {
-  // They drop from above: the first few on whoever set it off, and wind about them; the rest go about the floor. Then away, or not.
-  snakes(c) {
-    const { PIXI, r, layers, cfg } = c, rng = seeded(c.seed), area = clamp(r.w * r.h / 40000, 0.7, 3), n = Math.min(36, Math.round([5, 9, 15][cfg.amount - 1] * area)), stays = !cfg.leaves, where = follows(c), held = new PIXI.Container(), start = { ...where() }, wide = clamp((start.w ?? 100) / 100, 0.6, 4); layers.high.addChild(held); held.position.set(start.x, start.y);
-    const ways = c.boxed ? null : Array.from({ length: Math.min(8, n) }, () => roamIn(c, rng)), list = Array.from({ length: n }, (_, i) => { const on = i < Math.min(3, Math.ceil(n / 3)); return { on, home: on ? coil(rng, 0, 0, (24 + i * 9) * wide) : ways ? ways[i % ways.length] : roamIn(c, rng), speed: on ? 30 : 42 + rng() * 34, from: rng() * 600, late: i * 0.07 + rng() * 0.12, size: 0.72 + rng() * 0.3, coat: i % 4 }; });
-    // (Away it goes from where it was, turning little by little to face outward.)
+// They drop from above: the first few on whoever set it off, and wind about them; the rest go about the floor. Then away, or not.
+export function snakes(c) {
+  const { PIXI, r, layers, cfg } = c, rng = seeded(c.seed), area = clamp(r.w * r.h / 40000, 0.7, 3), n = Math.min(36, Math.round([5, 9, 15][cfg.amount - 1] * area)), stays = !cfg.leaves, where = follows(c), held = new PIXI.Container(), start = { ...where() }, wide = clamp((start.w ?? 100) / 100, 0.6, 4); layers.high.addChild(held); held.position.set(start.x, start.y);
+  const ways = c.boxed ? null : Array.from({ length: Math.min(8, n) }, () => roamIn(c, rng)), list = Array.from({ length: n }, (_, i) => { const on = i < Math.min(3, Math.ceil(n / 3)); return { on, home: on ? coil(rng, 0, 0, (24 + i * 9) * wide) : ways ? ways[i % ways.length] : roamIn(c, rng), speed: on ? 30 : 42 + rng() * 34, from: rng() * 600, late: i * 0.07 + rng() * 0.12, size: 0.72 + rng() * 0.3, coat: i % 4 }; });
+  // (Away it goes from where it was, turning little by little to face outward.)
+  for (const q of list) {
+    const end = q.from + (STAY - q.late) * q.speed, [ex, ey] = q.home(end), [fx, fy] = q.home(end + 1), off = [[ex, ey]], out = Math.atan2(ey - (q.on ? 0 : start.y) + (rng() - 0.5) * 40, ex - (q.on ? 0 : start.x) + (rng() - 0.5) * 40);
+    if (!stays) for (let i = 0, a = Math.atan2(fy - ey, fx - ex); i < 160; i++) { a += clamp(Math.atan2(Math.sin(out - a), Math.cos(out - a)), -0.11, 0.11); const [x, y] = off[i]; off.push([x + Math.cos(a) * 4, y + Math.sin(a) * 4]); }
+    const way = (u) => { if (stays || u <= end) return q.home(u); const v = Math.min((u - end) / 4, off.length - 1.001), i = Math.floor(v); return [mix(off[i][0], off[i + 1][0], v - i), mix(off[i][1], off[i + 1][1], v - i)]; };
+    q.s = snake(c, { way, coat: q.coat, size: q.size, into: q.on ? held : layers.low, shadeInto: q.on ? held : layers.low });
+  }
+  const puffs = dust(c, layers.mid, list.filter((_, i) => !(i % 2)).map((q) => { const [x, y] = q.home(q.from), o = q.on ? start : { x: 0, y: 0 }; return [x + o.x, y + o.y, q.late + 0.36, 3]; }), { size: 0.5 });
+  return { settles: Infinity, lasts: stays ? Infinity : STAY + 1.6, hit: 0.36, touch: 'jolt', shake: 0.15, grit: ['#b7b2a6', '#8f897c', '#6b6458'], marks: list.slice(0, 9).map((q) => { const [x, y] = q.home(q.from), o = q.on ? start : { x: 0, y: 0 }; return { x: x + o.x, y: y + o.y, w: 60, h: 46 }; }), set(t, back) {
+    puffs(t, back); if (t > 0 && (stays || t < STAY)) { const at = where(); held.position.set(at.x, at.y); }
     for (const q of list) {
-      const end = q.from + (STAY - q.late) * q.speed, [ex, ey] = q.home(end), [fx, fy] = q.home(end + 1), off = [[ex, ey]], out = Math.atan2(ey - (q.on ? 0 : start.y) + (rng() - 0.5) * 40, ex - (q.on ? 0 : start.x) + (rng() - 0.5) * 40);
-      if (!stays) for (let i = 0, a = Math.atan2(fy - ey, fx - ex); i < 160; i++) { a += clamp(Math.atan2(Math.sin(out - a), Math.cos(out - a)), -0.11, 0.11); const [x, y] = off[i]; off.push([x + Math.cos(a) * 4, y + Math.sin(a) * 4]); }
-      const way = (u) => { if (stays || u <= end) return q.home(u); const v = Math.min((u - end) / 4, off.length - 1.001), i = Math.floor(v); return [mix(off[i][0], off[i + 1][0], v - i), mix(off[i][1], off[i + 1][1], v - i)]; };
-      q.s = snake(c, { way, coat: q.coat, size: q.size, into: q.on ? held : layers.low, shadeInto: q.on ? held : layers.low });
+      const k = (t - q.late) / 0.36, landed = Math.max(0, t - q.late - 0.36), gone = stays ? 0 : Math.max(0, t - STAY), hop = Math.exp(-landed * 9) * Math.abs(Math.sin(landed * 15)) * 0.1; if (k <= 0 || t <= 0) { q.s.pose(q.from, { alpha: 0 }); continue; }
+      q.s.pose(q.from + landed * q.speed + gone * 90, { high: 1 - clamp(k) ** 2 + hop, alpha: clamp(k * 4) * (1 - clamp((gone - 0.8) / 0.8)) * (1 - back), curl: 1 - clamp(landed / 0.35) });
     }
-    const puffs = dust(c, layers.mid, list.filter((_, i) => !(i % 2)).map((q) => { const [x, y] = q.home(q.from), o = q.on ? start : { x: 0, y: 0 }; return [x + o.x, y + o.y, q.late + 0.36, 3]; }), { size: 0.5 });
-    return { settles: Infinity, lasts: stays ? Infinity : STAY + 1.6, hit: 0.36, touch: 'jolt', shake: 0.15, grit: ['#b7b2a6', '#8f897c', '#6b6458'], marks: list.slice(0, 9).map((q) => { const [x, y] = q.home(q.from), o = q.on ? start : { x: 0, y: 0 }; return { x: x + o.x, y: y + o.y, w: 60, h: 46 }; }), set(t, back) {
-      puffs(t); if (t > 0 && (stays || t < STAY)) { const at = where(); held.position.set(at.x, at.y); }
-      for (const q of list) {
-        const k = (t - q.late) / 0.36, landed = Math.max(0, t - q.late - 0.36), gone = stays ? 0 : Math.max(0, t - STAY), hop = Math.exp(-landed * 9) * Math.abs(Math.sin(landed * 15)) * 0.1; if (k <= 0 || t <= 0) { q.s.pose(q.from, { alpha: 0 }); continue; }
-        q.s.pose(q.from + landed * q.speed + gone * 90, { high: 1 - clamp(k) ** 2 + hop, alpha: clamp(k * 4) * (1 - clamp((gone - 0.8) / 0.8)) * (1 - back), curl: 1 - clamp(landed / 0.35) });
-      }
-    } };
-  },
-};
+  } };
+}

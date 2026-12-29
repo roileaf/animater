@@ -131,7 +131,7 @@ test("a trap that keeps going is heard for as long as it does; the rest once", (
 });
 test("snakes out of view are not worked out; an open pit of them still takes who walks in", () => {
   const far = { view: () => ({ x: 9000, y: 9000, w: 500, h: 500 }) };
-  for (const trap of [{ kind: "snakes" }, { kind: "pit", bottom: "snakes" }]) { const s = stand(far); s.engine.sync([region("r", trap)]); s.engine.sync([region("r", trap, { is: "sprung", n: 1 })]); s.run(1); assert.equal(s.looks[0].sets.length, 0, trap.kind); }
+  for (const trap of [{ kind: "falls", form: "snakes" }, { kind: "pit", bottom: "snakes" }]) { const s = stand(far); s.engine.sync([region("r", trap)]); s.engine.sync([region("r", trap, { is: "sprung", n: 1 })]); s.run(1); assert.equal(s.looks[0].sets.length, 0, trap.kind); }
   const spikes = stand(far); spikes.engine.sync([region("r", {})]); spikes.engine.sync([region("r", {}, { is: "sprung", n: 1 })]); spikes.run(1); assert.ok(spikes.looks[0].sets.length > 0);
 });
 test("a look is told who set it off, and one on the map is got ready once", () => {

@@ -45,9 +45,9 @@ test("a splash is any colour written as one, and a named liquid says how it runs
 });
 test("rocks saved before stay many; snakes leave by themselves unless told to stay", () => {
   assert.equal(cleanTrap({ kind: "rocks", amount: 3 }).form, "many"); assert.equal(cleanTrap({ kind: "pit", bottom: "snakes" }).bottom, "snakes"); assert.equal(cleanTrap({ kind: "pit", bottom: "eels" }).bottom, "spikes");
-  assert.ok(trapEnds(trapDefaults("snakes")) > 5); assert.equal(trapEnds({ ...trapDefaults("snakes"), leaves: false }), 0);
+  assert.ok(trapEnds(cleanTrap({ kind: "snakes" })) > 5); assert.equal(trapEnds({ ...cleanTrap({ kind: "snakes" }), leaves: false }), 0);
 });
 test("what is made of no metal says so", () => {
   for (const [kind, form, free] of [["jaws", "plant", true], ["jaws", "iron", false], ["divider", "stone", true], ["divider", "portcullis", false], ["plate", "stone", true], ["plate", "metal", false], ["cage", "", false]]) assert.equal(metalFree({ kind, form }), free, `${kind} ${form}`);
-  for (const id of ["cage", "divider", "splash", "snakes", "plate"]) assert.ok(TRAP_KINDS.some((k) => k.id === id), id);
+  for (const id of ["cage", "divider", "splash", "falls", "plate"]) assert.ok(TRAP_KINDS.some((k) => k.id === id), id);
 });

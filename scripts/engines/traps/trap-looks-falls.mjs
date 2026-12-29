@@ -1,9 +1,9 @@
-// Things that fall on whoever set them off, seen from straight above: spiders on their threads, rats, a log, a lit chandelier, icicles, sand
+// Things that fall on whoever set them off, seen from straight above: spiders on their threads, snakes, rats, a log, a lit chandelier, icicles, sand
 // and bones. Each is a function of the seconds since it was let go, as every look is; `marks` and `grit` tell its signs (trap-signs.mjs)
 // where it will land and what crumbles off it first.
 import { G, clamp, mix, out3, seeded, tex, sprite, dust } from './trap-paint.mjs';
 import { lifter, caster, near, settle, shadowOf, lay, wayFor, roomiest } from './trap-moves.mjs';
-import { follows } from './trap-looks-snakes.mjs';
+import { follows, snakes } from './trap-looks-snakes.mjs';
 import { rats } from './trap-looks-rats.mjs';
 import { SPIDERS, STEPS, spiderArt, bark, trunkEdge, CUPS, WHEEL, RIM, wheelArt, wheelShade, cupArt, waxTop, waxSide, waxBlot, glowArt, flameArt, chainArt, CONE, coneArt, capArt, shardArt, rime, HEAP, heapArt, lapArt, grains, slipArt, BONES, boneArt } from './trap-falls-art.mjs';
 
@@ -185,5 +185,5 @@ function bones(c) {
   } };
 }
 
-const FALLS = { spiders, rats, log, chandelier, icicles, sand, bones };
+const FALLS = { spiders, snakes, rats, log, chandelier, icicles, sand, bones };
 export const FALL_LOOKS = { falls: (c) => (FALLS[c.cfg.form] ?? spiders)(c) };

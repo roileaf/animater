@@ -2,13 +2,14 @@
 // It draws nothing for a trap that is only armed, and decides nothing: the state comes from the region (shell/traps.mjs).
 import { buildPaintedLook } from "./trap-looks.mjs";
 import { buildFieldLook } from "./trap-fields.mjs";
+import { goesAway } from "./trap-model.mjs";
 import { keepsSounding, soundsOn } from "./trap-loops.mjs";
 import { shape, voiceOf } from "./trap-sounds.mjs";
 
 const FIELDS = new Set(["jet", "gas", "arcs", "haunt", "flood", "quicksand", "shriek"]);
 // Looks that never rest while they are on: nothing is worked out for one out of view.
-const RESTLESS = new Set([...FIELDS, "swarm", "time", "blade", "snakes", "saws", "pillar", "statue", "web", "tar", "mimic", "hands", "mirror", "freeze"]);
-const restless = (trap) => RESTLESS.has(trap.kind) || (trap.kind === "pit" && ["snakes", "rats"].includes(trap.bottom)) || (trap.kind === "falls" && ["spiders", "rats"].includes(trap.form));
+const RESTLESS = new Set([...FIELDS, "swarm", "time", "blade", "saws", "pillar", "statue", "web", "tar", "mimic", "hands", "mirror", "freeze"]);
+const restless = (trap) => RESTLESS.has(trap.kind) || (trap.kind === "pit" && ["snakes", "rats"].includes(trap.bottom)) || goesAway(trap);
 // Whether something is seen of it before it goes off, while it waits (trap-signs.mjs).
 const warns = (trap) => trap.wait > 0 && trap.when !== "always" && !!trap.warn && trap.warn !== "none";
 // One that is a thing on the map whether it goes off or not: it stands there from the start, for everyone.

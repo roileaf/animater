@@ -88,7 +88,7 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
     custom.push(row("Liquid", box), row("It is", seg([[true, "Thick"], [false, "Thin"]], trap.thick, (thick) => set({ thick }), "It is"), "The floor is seen through a thin one."));
   }
   if (hasAmount(trap)) { const sand = trap.form === "sand", name = energy ? "Strength" : sand ? "How much" : "How many"; custom.push(row(name, seg(energy ? [[1, "Light"], [2, "Medium"], [3, "Heavy"]] : sand ? [[1, "Little"], [2, "Some"], [3, "Lots"]] : trap.form === "log" || trap.kind === "saws" ? [[1, "One"], [2, "Two"], [3, "Three"]] : trap.kind === "mirror" ? [[1, "Two"], [2, "Three"], [3, "Four"]] : [[1, "Few"], [2, "Some"], [3, "Many"]], trap.amount, (amount) => set({ amount }), name))); }
-  if (goesAway(trap)) custom.push(row("Then they", seg([[true, trap.kind === "falls" ? "Run off" : "Slither off"], [false, "Stay"]], trap.leaves, (leaves) => set({ leaves }), "Then they")));
+  if (goesAway(trap)) custom.push(row("Then they", seg([[true, trap.form === "snakes" ? "Slither off" : "Run off"], [false, "Stay"]], trap.leaves, (leaves) => set({ leaves }), "Then they")));
   if (uses.includes("ends")) custom.push(row("Falls along", element("span", "", "Drag its two ends on the map"), "Hold Shift to put an end off the grid."));
   if (uses.includes("way") && !onSheet) {
     custom.push(row("Its path", element("span", "", "Drag its points on the map"), "Pull a small dot out to bend it. Drop a point on another to take it out. Hold Shift to put a point off the grid. It strikes everyone on its path, outside the region too."));

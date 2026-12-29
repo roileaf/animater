@@ -49,5 +49,5 @@ test("Customize opens the look's own settings, without when it goes off", () => 
 test("a cage and a dividing wall are not offered: they are real walls, and a sheet has no place for them", async () => {
   const { TRAP_KINDS } = await import("../../scripts/engines/traps/trap-model.mjs"), { hazardRows } = await import("../../scripts/ui/hazard-window.mjs");
   const rows = hazardRows({ actor, lookOf: () => ({ trap: null, own: false }), autoOf: () => null, opened: new Set(), toggle() {}, save() {}, play() {}, controls: { mine: [{ name: "My cage", trap: { kind: "cage" } }, { name: "My pit", trap: { kind: "pit" } }] } }), names = all(rows).map((n) => n.textContent);
-  assert.ok(names.includes("Falling snakes")); assert.ok(names.includes("My pit")); for (const gone of ["Cage", "Dividing wall", "My cage"]) assert.ok(!names.includes(gone), gone); assert.equal(TRAP_KINDS.filter((k) => names.includes(k.name)).length, TRAP_KINDS.length - 2);
+  assert.ok(names.includes("Falling things")); assert.ok(names.includes("My pit")); for (const gone of ["Cage", "Dividing wall", "My cage"]) assert.ok(!names.includes(gone), gone); assert.equal(TRAP_KINDS.filter((k) => names.includes(k.name)).length, TRAP_KINDS.length - 2);
 });

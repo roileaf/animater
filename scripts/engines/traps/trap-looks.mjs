@@ -8,7 +8,7 @@ import { G, clamp, mix, out3, over, bump, seeded, tex, keep, sprite, wear, softD
 import { MORE_LOOKS } from './trap-looks-more.mjs';
 import { WALL_LOOKS, boulder } from './trap-looks-walls.mjs';
 import { SPLASH_LOOKS } from './trap-looks-splash.mjs';
-import { SNAKE_LOOKS, pitSnakes } from './trap-looks-snakes.mjs';
+import { pitSnakes } from './trap-looks-snakes.mjs';
 import { PLATE_LOOKS } from './trap-looks-plate.mjs';
 import { FALL_LOOKS } from './trap-looks-falls.mjs';
 import { pitRats } from './trap-looks-rats.mjs';
@@ -25,7 +25,7 @@ const FADE = 0.8, EASED = Object.fromEntries(Object.entries({ ...HEAVY_LOOKS, ..
 }]));
 
 const LOOKS = {
-  ...MORE_LOOKS, ...WALL_LOOKS, ...SPLASH_LOOKS, ...SNAKE_LOOKS, ...PLATE_LOOKS, ...FALL_LOOKS, ...EASED,
+  ...MORE_LOOKS, ...WALL_LOOKS, ...SPLASH_LOOKS, ...PLATE_LOOKS, ...FALL_LOOKS, ...EASED,
   spikes(c) {
     const { PIXI, r, layers, cfg } = c, m = METALS[cfg.metal], big = Math.max(1, Math.sqrt(r.w * r.h / G / G) / 8), per = (cfg.amount >= 3 ? 3 : cfg.amount <= 1 ? 1.5 : 2) / big, nx = Math.max(1, Math.round(r.w / G * per)), ny = Math.max(1, Math.round(r.h / G * per)), sx = r.w / nx, sy = r.h / ny, mid = { x: r.x + r.w / 2, y: r.y + r.h / 2 }, list = [];
     const hole = tex(c, 'spikehole', 24, 24, (g) => { const d = g.createRadialGradient(12, 12.6, 2, 12, 12, 9); d.addColorStop(0, '#050506'); d.addColorStop(0.75, '#0c0c0d'); d.addColorStop(1, '#24221f'); g.fillStyle = d; g.beginPath(); g.arc(12, 12, 8.4, 0, 7); g.fill(); g.lineWidth = 0.8; g.strokeStyle = 'rgba(214,205,186,.4)'; g.beginPath(); g.arc(12, 12, 8.7, 0.2, 2.2); g.stroke(); g.strokeStyle = 'rgba(0,0,0,.6)'; g.beginPath(); g.arc(12, 12, 8.7, 3.2, 5.4); g.stroke(); });

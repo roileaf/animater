@@ -5,7 +5,7 @@ import { trapSound, shape, GOES_ON, PIT_RATS } from "./trap-sounds.mjs";
 // the next at usual speed (a blade is heard once in each full swing). `from`: the second of the look in which what goes on after the
 // first sound begins (GOES_ON; it is that which is heard again and again). One that is not here is heard once.
 const LOOPS = Object.freeze({ jet: { over: 0.4 }, gas: { over: 0.8 }, arcs: { over: 0.3 }, haunt: { over: 1 }, flood: { over: 0.8 }, swarm: { over: 0.6 }, quicksand: { rest: 3 }, shriek: { every: 3 }, blade: { every: 2 * Math.PI / 5 }, saws: { over: 0.5 }, statue: { over: 0.4 }, pillar: { over: 0.3 }, tar: { over: 0.4 }, mimic: { rest: 0.4 }, hands: { rest: 0.4 },
-  snakes: { rest: 1 }, "falls spiders": { over: 0.5 }, "falls rats": { over: 0.5 }, "pit rats": { over: 0.5, from: 4, then: PIT_RATS }, "pit snakes": { rest: 1, from: 0.6, then: GOES_ON["pit snakes"] }, web: { rest: 1, from: 4, then: GOES_ON.web }, mirror: { over: 1, from: 3.4, then: GOES_ON.mirror }, time: { over: 0.05, then: GOES_ON.time } });
+  "falls snakes": { rest: 1 }, "falls spiders": { over: 0.5 }, "falls rats": { over: 0.5 }, "pit rats": { over: 0.5, from: 4, then: PIT_RATS }, "pit snakes": { rest: 1, from: 0.6, then: GOES_ON["pit snakes"] }, web: { rest: 1, from: 4, then: GOES_ON.web }, mirror: { over: 1, from: 3.4, then: GOES_ON.mirror }, time: { over: 0.05, then: GOES_ON.time } });
 const OWN_FILE = { over: 0.05 }, SHORTEST = 0.3, LISTEN_AGAIN = 2, FADE = 0.6, LEAST = 0.8;
 const loopOf = (trap) => LOOPS[shape(trap)] ?? LOOPS[trap.kind];
 /** Whether a trap is heard for as long as it moves. */

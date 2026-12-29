@@ -6,7 +6,7 @@ import { createTraps } from "../../../scripts/engines/traps/traps.mjs";
 import { trapSound } from "../../../scripts/engines/traps/trap-sounds.mjs";
 import { FORMS, TRAP_KINDS, trapDefaults, cleanTrap, trapToSave, trapEnds, hasAmount } from "../../../scripts/engines/traps/trap-model.mjs";
 
-const THINGS = ["spiders", "rats", "log", "chandelier", "icicles", "sand", "bones"], box = { x: 1000, y: 2000, w: 400, h: 400 };
+const THINGS = ["spiders", "snakes", "rats", "log", "chandelier", "icicles", "sand", "bones"], box = { x: 1000, y: 2000, w: 400, h: 400 };
 const build = (form, over = {}, trap = {}, kind = "falls") => {
   const layers = layersNow(), b = over.box ?? box;
   const look = buildPaintedLook({ PIXI, kind, trap: { ...trapDefaults(kind), ...(form ? { form } : {}), ...trap }, box: b, inside: (x, y) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h, from: null, layers, grid: 100, seed: 3, canvas: fakeCanvas, paint: () => ({ canvas: fakeCanvas() }), ...over });
@@ -16,7 +16,7 @@ const play = (look, to, from = 0) => { for (let t = from; t <= to; t += 0.05) lo
 const leaves = (n, out = []) => { if (n.children.length) n.children.forEach((c) => leaves(c, out)); else out.push(n); return out; };
 const count = (layers) => Object.values(layers).reduce((s, l) => s + leaves(l).length, 0);
 
-test("one trap, seven things to drop, and it warns before it falls", () => {
+test("one trap, eight things to drop, and it warns before it falls", () => {
   assert.deepEqual(FORMS.falls.map(([id]) => id), THINGS); assert.ok(TRAP_KINDS.some((k) => k.id === "falls" && k.name === "Falling things"));
   const t = trapDefaults("falls"); assert.equal(t.warn, "both"); assert.equal(t.wait, 1.5); assert.equal(t.form, "spiders");
   assert.equal(cleanTrap({ kind: "falls", form: "piano", warn: "siren" }).form, "spiders"); assert.equal(cleanTrap({ kind: "falls", warn: "siren" }).warn, "both");
@@ -51,7 +51,7 @@ test("sand fills a long region with more than one heap", () => {
   const heaps = (w) => { const { look } = build("sand", { box: { x: 0, y: 0, w, h: 200 } }); const n = look.marks.length; look.destroy(); return n; }; assert.equal(heaps(200), 1); assert.ok(heaps(800) >= 3);
 });
 test("signs show what is wanted, only while there is a wait, and go when it is put back", () => {
-  for (const [warn, some] of [["none", false], ["shadow", true], ["crumbs", true], ["both", true]]) for (const [kind, form] of [...THINGS.map((f) => ["falls", f]), ["rocks", "many"], ["rocks", "boulder"], ["snakes", ""]]) {
+  for (const [warn, some] of [["none", false], ["shadow", true], ["crumbs", true], ["both", true]]) for (const [kind, form] of [...THINGS.map((f) => ["falls", f]), ["rocks", "many"], ["rocks", "boulder"]]) {
     const { look, layers } = build(form, {}, { warn, wait: 1.5 }, kind); look.set(-1, 0, 0); look.signs(0, 0); assert.equal(visible(layers), 0, `${kind} ${form} ${warn}: not yet`);
     for (let t = 0; t <= 1.3; t += 0.05) look.signs(t, 0); assert.equal(visible(layers) > 0, some, `${kind} ${form} ${warn}`); look.signs(1.3, 1); assert.equal(visible(layers), 0, "put back"); look.destroy();
     const none = build(form, {}, { warn, wait: 0 }, kind); none.look.set(-1, 0, 0); none.look.signs(1, 0); assert.equal(visible(none.layers), 0); none.look.destroy(); assert.equal(PIXI.Texture.live.size, 0);
@@ -90,7 +90,7 @@ test("a trap with no signs is not even built while it waits, and one told to war
 test("a trap whose signs are on keeps the picture going while it waits", () => { const s = stand(); s.engine.sync([region({ wait: 3 })]); s.engine.sync([region({ wait: 3 }, { is: "sprung", n: 1 })]); s.run(1); assert.equal(s.engine.busy, true); });
 const heard = (form, over = {}, r = 0) => trapSound({ ...trapDefaults("falls"), form, ...over }, () => r), named = (h) => h.file.split("/").at(-1);
 test("each thing is heard as itself: no glass in the ice or the chandelier, no wood in the spiders", () => {
-  const word = { spiders: "spiders", rats: "rats", log: "log", chandelier: "chandelier", icicles: "icicles", sand: "sand", bones: "bones" };
+  const word = { spiders: "spiders", snakes: "snake", rats: "rats", log: "log", chandelier: "chandelier", icicles: "icicles", sand: "sand", bones: "bones" };
   for (const form of THINGS) for (const r of [0, 0.5, 0.999]) { const h = heard(form, {}, r); assert.ok(named(h).startsWith(word[form]), `${form}: ${h.file}`); for (const a of h.also) assert.ok(/swoosh|^log-|^thud-heavy/.test(named(a)), `${form}: ${a.file}`); }
   assert.deepEqual(trapSound(trapDefaults("pit"), () => 0).also, []);
 });
@@ -127,4 +127,9 @@ test("a pit of rats: they mill about at its bottom, go on moving, and are heard 
 test("the rats of a pit fill its floor to the corners", () => {
   const { look, layers } = build("", {}, { bottom: "rats" }, "pit"), seen = new Set(); for (let t = 1; t < 8; t += 0.25) { look.set(t, 0, t); for (const s of bodies(layers.low)) seen.add(`${Math.floor((s.x - 92) / 54)},${Math.floor((s.y - 92) / 54)}`); }
   for (const corner of ["0,0", "3,0", "0,3", "3,3"]) assert.ok(seen.has(corner), corner); look.destroy();
+});
+test("a trap of falling snakes saved before is one of the falling things now, and does all it did", () => {
+  assert.ok(!TRAP_KINDS.some((k) => k.id === "snakes")); const old = cleanTrap({ kind: "snakes" }); assert.deepEqual([old.kind, old.form, old.warn, old.wait, old.amount, old.leaves], ["falls", "snakes", "none", 0, 2, true]);
+  const own = cleanTrap({ kind: "snakes", amount: 3, wait: 2, warn: "shadow", leaves: false, when: "say" }); assert.deepEqual([own.form, own.amount, own.wait, own.warn, own.leaves, own.when], ["snakes", 3, 2, "shadow", false, "say"]);
+  const saved = trapToSave({ kind: "snakes" }); assert.deepEqual(saved, { kind: "falls", warn: "none", wait: 0, form: "snakes" }); assert.deepEqual(cleanTrap(saved), old, "and the same once saved again");
 });

@@ -30,7 +30,7 @@ export function createTrapCards({ id, systemId, isGM, actingGM, roller, gms, fin
     const was = open.get(key), m = was && now() - was.at < JOINS ? message(was.id) : null, card = cardOf(m), rows = tokens.map(rowOf);
     if (card && !card.rolled && !rows.some((r) => card.who.some((w) => w.token === r.token))) { was.at = now(); await keep(m, [...card.who, ...rows]); return; }
     const name = trap.kind === "own" ? "Trap" : trapKind(trap.kind).name;
-    const made = await create({ content: `<div class="an-trap-card"><strong>${escape(name)}</strong><p>${escape(sayOf(trap.kind))}</p></div>`, speaker: { alias: trapKind(trap.kind).group === "Hazards" ? "Hazard" : "Trap" }, ...(rolls.show === "gm" ? { whisper: gms() } : {}), flags: { [id]: { trapCard: { region: region.uuid, kind: trap.kind, name, rolls, who: rows } } } });
+    const made = await create({ content: `<div class="an-trap-card"><strong>${escape(name)}</strong><p>${escape(sayOf(trap.kind, trap.form))}</p></div>`, speaker: { alias: trapKind(trap.kind).group === "Hazards" ? "Hazard" : "Trap" }, ...(rolls.show === "gm" ? { whisper: gms() } : {}), flags: { [id]: { trapCard: { region: region.uuid, kind: trap.kind, form: trap.form, name, rolls, who: rows } } } });
     if (made) open.set(key, { id: made.id, at: now() });
   };
 
@@ -66,7 +66,7 @@ export function createTrapCards({ id, systemId, isGM, actingGM, roller, gms, fin
       if (m?.flags?.[id]?.trapSecret && m.whisper?.length && !isGM()) { html.style.display = "none"; return; }
       const card = cardOf(m); if (!card) return; const box = html.querySelector(".an-trap-card"); if (!box) return;
       const gm = isGM(), { rolls } = card, saves = !system.whole && rolls.asks !== "damage", ask = `${kindName(rolls)} ${system.levels ? "test" : system.save === "Reaction roll" ? "reaction" : "save"}`, dc = system.levels ? rolls.dc : `${system.dc?.name} ${rolls.dc}`;
-      const head = element("div", "an-trap-card-head"); head.append(icon("fa-burst"), element("strong", "", card.name)); box.replaceChildren(head, element("p", "", sayOf(card.kind)));
+      const head = element("div", "an-trap-card-head"); head.append(icon("fa-burst"), element("strong", "", card.name)); box.replaceChildren(head, element("p", "", sayOf(card.kind, card.form)));
       const left = [];
       for (const row of card.who) {
         const token = find(row.token), npc = token ? isNpc(token) : !row.name; if (!gm && (row.hidden || token?.hidden)) continue;
