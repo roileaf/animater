@@ -129,6 +129,7 @@ import { BLEED_ALIVE_MOST, BLEED_DEFAULTS, BLEED_LOOKS, BLEED_SHUDDER_MS, bleedF
 import { createFriendHitPlayer, friendHitClip, isFriendlyHit, FRIEND_HIT_CLIPS, JB2A_MODULES } from "./engines/camera/lens-friend-hit.mjs";
 import { lensEffectHit, lensEffectTypes } from "./engines/camera/lens-effects.mjs";
 import { lifeOf, isDown, woundedView, woundedWanted, muffleFor, heartbeatDown, nextBeatMs, heartbeatDeath, transitionSteps, stainsAfterHit, settleStains, stainCap, downLook, downPreviews, WAKE } from "./engines/camera/lens-wounds.mjs";
+import { asMeant } from "./engines/sound/as-meant.mjs";
 import { createWorldMuffle } from "./engines/sound/world-muffle.mjs";
 import { heartbeatPlan, heartbeatLinger, heartbeatWanted, playHeartbeat } from "./engines/sound/heartbeat.mjs";
 import { creatureBlood } from "./integrations/splatter.mjs";
@@ -3214,7 +3215,7 @@ const flyoverSound = (file, at, { rate = 1, volume = 1, lowpass = null } = {}) =
   if (!file || !(volume > 0) || !soundsOn()) return;
   try {
     Hooks.callAll("animater.shapeSound", { file, rate, ...(lowpass ? { lowpass } : {}) });
-    void Promise.resolve(canvas.sounds?.playAtPosition?.(file, { x: at.x, y: at.y, elevation: canvas.level?.elevation?.base ?? 0 }, 22 * (canvas.dimensions?.distance ?? 5), { volume: Math.min(1, volume), walls: false, gmAlways: true }))
+    void Promise.resolve(canvas.sounds?.playAtPosition?.(file, { x: at.x, y: at.y, elevation: canvas.level?.elevation?.base ?? 0 }, 22 * (canvas.dimensions?.distance ?? 5), { volume: Math.min(1, volume), ...asMeant(at, { walls: false, gmAlways: true }) }))
       .then((sound) => { const node = sound?.sourceNode?.playbackRate; if (node && node.value !== rate) node.value = rate; }).catch(() => {});
   } catch { /* sound is optional */ }
 };
@@ -6105,14 +6106,13 @@ const foulAt = (x, y) => foulPolygons.some((p) => pointInPolygon({ x, y }, p));
 // by Foundry's listeners there (the creatures this screen sees with), `reach` squares off at most. Each rings in its room
 // and is muffled behind walls as Animater's hits are (engines/sound/sound-pitch.mjs), at `room` of a hit's ring.
 const soundPlace = (at) => ({ x: at.x, y: at.y, elevation: canvas.level?.elevation?.base ?? 0, sceneId: canvas.scene?.id, level: canvas.level?.id });
-// (`beside`: Foundry plays at full volume, whatever was asked, what a listener stands exactly on, as a GM who hears all does: from a pixel off, it keeps to it.)
-const playUnder = (kind, at, { volume = 0.5, reach = 6, rate = 1, walls = false, gmAlways = false, room = 0.7, file: own = null, lowpass = null, bass = null, beside = false } = {}) => {
+const playUnder = (kind, at, { volume = 0.5, reach = 6, rate = 1, walls = false, gmAlways = false, room = 0.7, file: own = null, lowpass = null, bass = null } = {}) => {
   try {
     // Audio still locked (no click yet): Foundry would hold it and play everything asked for so far all at once on the first click.
     if (game.audio?.locked || !soundsOn()) return Promise.resolve(null);
     const file = own ?? undergroundSound(kind); if (!file || !canvas?.ready) return Promise.resolve(null);
     Hooks.callAll("animater.shapeSound", { file, rate, at: soundPlace(at), roomShare: room, ...(lowpass ? { lowpass } : {}), ...(bass ? { bass } : {}) });
-    return Promise.resolve(canvas.sounds.playAtPosition(file, { x: at.x, y: at.y }, reach * (canvas.dimensions?.distance ?? 5), { volume, walls, gmAlways, ...(beside ? { sourceData: { x: at.x + 1 } } : {}) }))
+    return Promise.resolve(canvas.sounds.playAtPosition(file, { x: at.x, y: at.y }, reach * (canvas.dimensions?.distance ?? 5), { volume, ...asMeant(at, { walls, gmAlways }) }))
       .then((sound) => { const node = sound?.sourceNode?.playbackRate; if (node && node.value !== rate) node.value = rate; return sound ?? null; }).catch(() => null);
   } catch { return Promise.resolve(null); }
 };
@@ -6261,7 +6261,7 @@ const trapTouch = createTrapTouch({ draw: (...a) => blastReactions.play(...a), b
 const trapTokens = () => (canvas.tokens?.placeables ?? []).filter((t) => t.visible).map((t) => { const s = canvas.grid?.size ?? 100, w = t.w || s, h = t.h || s, cells = []; for (let x = s / 2; x < w; x += s) for (let y = s / 2; y < h; y += s) cells.push({ x: t.x + x, y: t.y + y }); return { id: t.id, x: t.x + w / 2, y: t.y + h / 2, w, mesh: t.mesh, cells }; });
 // (A GM with a creature selected hears a trap from where it stands, as its player would; with none, every trap in full.)
 const trapHeardByAll = () => !canvas.sounds.getListenerPositions().length;
-const trapLoops = createTrapLoops({ play: async (trap, file, at) => { const sound = await playUnder("trap", at, { file, volume: trap.volume / 100, reach: 12, gmAlways: trapHeardByAll(), beside: true }); return sound ? { seconds: Number.isFinite(sound.duration) ? sound.duration : 2, stop: (fade) => stopVoice({ sound }, fade * 1000) } : null; } });
+const trapLoops = createTrapLoops({ play: async (trap, file, at) => { const sound = await playUnder("trap", at, { file, volume: trap.volume / 100, reach: 12, gmAlways: trapHeardByAll() }); return sound ? { seconds: Number.isFinite(sound.duration) ? sound.duration : 2, stop: (fade) => stopVoice({ sound }, fade * 1000) } : null; } });
 const trapBeds = new Map(), trapBed = (rgb) => { const key = String(rgb); let t = trapBeds.get(key); if (!t || t.baseTexture?.destroyed) trapBeds.set(key, t = PIXI.Texture.fromBuffer(new Uint8Array([...rgb.map((v) => Math.round(v * 255)), 255]), 1, 1)); return t; };
 const trapWater = createTrapWater({ bed: trapBed, grid: () => canvas.grid?.size ?? 100, engine: createWaterEngine({ PIXI: globalThis.PIXI, root: trapLow, grid: () => canvas.grid?.size ?? 100, ready: (program) => drawableNow(canvas?.app?.renderer, program) }), quality: () => (movingWaterOn() ? floorLevel.water : null) });
 // The map's own picture under a region, for a floor that breaks or turns out to be a mouth: `matrix` lays the map into it, w by h.
@@ -6273,7 +6273,7 @@ const trapPhoto = (matrix, w, h) => {
 const traps = createTraps({ photo: trapPhoto, prepare: (trap) => { if (trap.kind === "splash") warmSplash((fn) => (globalThis.requestIdleCallback ?? setTimeout)(fn)); }, pool: trapWater.pool, caught: (regionId, tokenId) => trapShell.sawCaught(regionId, tokenId), hum: trapLoops.hum, hush: trapLoops.hush, PIXI: globalThis.PIXI, layers: (kind) => ({ low: trapLow(), mid: kind === "spikes" ? trapUnder() : trapMid(), high: trapHigh(), glow: glowRootOf() }), grid: () => canvas.grid?.size ?? 100, tokens: trapTokens, view: () => viewNow(),
   moving: (id) => { const token = canvas.tokens?.get(id); return !!token && (motions?.active.has(token) || cutsceneHolds(token)); }, before: (id) => { const token = canvas.tokens?.get(id); if (token) conditionBody?.restore(token); },
   ready: (program) => drawableNow(canvas?.app?.renderer, program), react: trapTouch.react, reducedMotion: () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true,
-  blast: (x, y, radius, kind) => energyBlasts.play({ x, y, radius, kind, grid: canvas.grid?.size ?? 100, seed: x + y }), sound: (trap, at, look, voice) => { const s = trapSound(trap, () => voice, look?.ends); if (!s) return; const scene = canvas.scene; for (const one of [s, ...s.also]) { const play = () => { if (canvas.scene === scene) void Promise.resolve(playUnder("trap", at, { file: one.file, volume: trap.volume / 100, reach: 12, gmAlways: trapHeardByAll(), beside: true })).then((heard) => { if (heard && one.until) setTimeout(() => stopVoice({ sound: heard }, 350), one.until * 1000); }); }; if (one.wait) setTimeout(play, one.wait * 1000); else play(); } },
+  blast: (x, y, radius, kind) => energyBlasts.play({ x, y, radius, kind, grid: canvas.grid?.size ?? 100, seed: x + y }), sound: (trap, at, look, voice) => { const s = trapSound(trap, () => voice, look?.ends); if (!s) return; const scene = canvas.scene; for (const one of [s, ...s.also]) { const play = () => { if (canvas.scene === scene) void Promise.resolve(playUnder("trap", at, { file: one.file, volume: trap.volume / 100, reach: 12, gmAlways: trapHeardByAll() })).then((heard) => { if (heard && one.until) setTimeout(() => stopVoice({ sound: heard }, 350), one.until * 1000); }); }; if (one.wait) setTimeout(play, one.wait * 1000); else play(); } },
   shake: (strength, at) => cameraShake.tremor({ at, weight: 9, sceneId: canvas.scene?.id, seed: `trap:${at.x}:${at.y}`, scale: 1.2 * strength }), art: (src) => trapArt(src, { load: foundry.canvas?.loadTexture ?? globalThis.loadTexture, cloneVideo: (source) => game.video.cloneTexture(source), notify: trapNotify }),
   warn: (error) => { console.warn("Animater | a trap stopped", error); trapNotify("Animater: one trap could not be drawn and was stopped (see the console)."); } });
 // A recipe that goes with a trap or a hazard: on its creature, or at the trap where there is none.
@@ -6299,7 +6299,7 @@ const trapSwitch = createTrapSwitch({ id: ID, actingGM, tableOn: () => hotSettin
   } });
 const trapSlidLow = floorLayer("trapSlid", 647);
 const slidWalls = createSlidWalls({ PIXI: globalThis.PIXI, layers: () => ({ low: trapSlidLow(), mid: trapMid(), high: trapHigh(), glow: glowRootOf() }), grid: () => canvas.grid?.size ?? 100, reduced: () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true,
-  sound: (at) => void playUnder("trap", at, { file: "modules/animater/assets/sounds/traps/boulders-381645.ogg", volume: 0.45, reach: 12, rate: 0.8, gmAlways: trapHeardByAll(), beside: true }),
+  sound: (at) => void playUnder("trap", at, { file: "modules/animater/assets/sounds/traps/boulders-381645.ogg", volume: 0.45, reach: 12, rate: 0.8, gmAlways: trapHeardByAll() }),
   picture: (wallId) => buildings.wallPicture(canvas.scene?.walls?.get(wallId)), home: () => { buildings.touch(); buildings.soon(); } });
 const drawSlid = (doc, moving) => { if (doc?.parent !== canvas?.scene) return; if (doc.flags?.[ID]?.trapMoved?.does === "slide" && wallViewed(doc) && !doc.flags[ID].breakWall?.broken) slidWalls.open(doc.id, [...doc.c], { moving }); else slidWalls.shut(doc.id, { moving }); };
 Hooks.on("updateWall", (doc, change, options) => { try { drawSlid(doc, options?.animater?.trapSwitch === true); } catch (error) { console.warn("Animater | a slid wall", error); } });
@@ -6445,7 +6445,7 @@ const bossCry = (cue, at, { volume = 1, rate = 1 } = {}, tokenId) => {
     const room = movementFeelSettingOn("footstepAcoustics") ? { at: { ...where, sceneId: canvas.scene?.id, level: canvas.level?.id }, roomShare: 0.8 } : {};
     if (!soundsOn()) return;
     Hooks.callAll("animater.shapeSound", { file, rate: speed, ...room });
-    void Promise.resolve(canvas.sounds?.playAtPosition?.(file, where, 20 * (canvas.dimensions?.distance ?? 5), { volume: Math.min(1, shape.volume * voiceGain(file) * volume), walls: false, gmAlways: true }))
+    void Promise.resolve(canvas.sounds?.playAtPosition?.(file, where, 20 * (canvas.dimensions?.distance ?? 5), { volume: Math.min(1, shape.volume * voiceGain(file) * volume), ...asMeant(where, { walls: false, gmAlways: true }) }))
       .then((sound) => { const node = sound?.sourceNode?.playbackRate; if (node && node.value !== speed) node.value = speed; }).catch(() => {});
     return true;
   } catch { /* its voice is optional */ }
@@ -6469,7 +6469,7 @@ const bossModuleCry = async (cue, at, { volume = 1, rate = 1 } = {}, token) => {
     const where = { x: at.x, y: at.y, elevation: d.elevation ?? 0 };
     const room = movementFeelSettingOn("footstepAcoustics") ? { at: { ...where, sceneId: canvas.scene?.id, level: canvas.level?.id }, roomShare: 0.8 } : {};
     Hooks.callAll("animater.shapeSound", { file, rate: speed, ...room });
-    void Promise.resolve(canvas.sounds?.playAtPosition?.(file, where, 20 * (canvas.dimensions?.distance ?? 5), { volume: gain, walls: false, gmAlways: true }))
+    void Promise.resolve(canvas.sounds?.playAtPosition?.(file, where, 20 * (canvas.dimensions?.distance ?? 5), { volume: gain, ...asMeant(where, { walls: false, gmAlways: true }) }))
       .then((sound) => { const node = sound?.sourceNode?.playbackRate; if (node && node.value !== speed) node.value = speed; }).catch(() => {});
   } catch { /* its voice is optional */ }
 };

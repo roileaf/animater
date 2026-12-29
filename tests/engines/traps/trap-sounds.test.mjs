@@ -45,14 +45,7 @@ test("a long roll and slow walls keep to the recording they began with", () => {
 });
 test("a GM hears every trap sound from the selected token, and all of them with none selected", async () => {
   const { readFileSync } = await import("node:fs"), main = readFileSync(new URL("../../../scripts/main.mjs", import.meta.url), "utf8"), plays = [...main.matchAll(/playUnder\("trap", at, \{[^}]*\}/g)].map((m) => m[0]);
-  assert.equal(plays.length, 3); for (const p of plays) assert.ok(p.includes("gmAlways: trapHeardByAll(), beside: true"), p);
+  assert.equal(plays.length, 3); for (const p of plays) assert.ok(p.includes("gmAlways: trapHeardByAll()"), p);
   const body = /const trapHeardByAll = (.+);\r?\n/.exec(main)[1], heard = (listeners) => new Function("canvas", `return (${body})();`)({ sounds: { getListenerPositions: () => listeners } });
   assert.equal(heard([{ x: 0, y: 0 }]), false); assert.equal(heard([]), true);
-});
-test("a trap's volume holds for a GM too: Foundry plays at full what a listener stands exactly on", async () => {
-  const { readFileSync } = await import("node:fs"), main = readFileSync(new URL("../../../scripts/main.mjs", import.meta.url), "utf8"), body = /const playUnder = ([\s\S]+?\r?\n\});/.exec(main)[1], asked = [];
-  const canvas = { ready: true, dimensions: { distance: 5 }, sounds: { playAtPosition: async (file, at, reach, options) => { asked.push([at, options]); return null; } } };
-  const play = new Function("canvas", "game", "soundsOn", "undergroundSound", "Hooks", "soundPlace", `return ${body};`)(canvas, { audio: {} }, () => true, () => null, { callAll() {} }, (p) => p);
-  await play("trap", { x: 100, y: 50 }, { file: "a.ogg", volume: 0.4, gmAlways: true, beside: true }); await play("cave", { x: 100, y: 50 }, { file: "a.ogg", gmAlways: true });
-  assert.equal(asked[0][1].volume, 0.4); assert.notEqual(asked[0][1].sourceData.x, asked[0][0].x); assert.ok(Math.abs(asked[0][1].sourceData.x - 100) <= 1); assert.equal(asked[1][1].sourceData, undefined);
 });
