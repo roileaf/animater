@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 4.30.2
 
 - **A dividing wall comes from where you say.** Under Customize, Comes from lets it drop from above as before, rise out of the floor, or slide across from one end, the other end, or both ends to meet in the middle. It stops creatures once it is all the way there, and goes back the way it came. Dividing walls you already have still drop.
 
