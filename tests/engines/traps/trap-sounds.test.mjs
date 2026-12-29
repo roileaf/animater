@@ -40,3 +40,6 @@ test("rats falling and a pit of them each have their own recordings", () => {
 test("a boulder on a very long way is heard to its end, without a silence", () => {
   for (const speed of [0.5, 1, 2]) { const s = trapSound({ ...trapDefaults("roll"), speed }, () => 0, 30), rumbles = [s, ...s.also.filter((a) => a.file.includes("boulder-roll"))]; rumbles.slice(1).forEach((r, i) => assert.ok(r.wait - rumbles[i].wait < 11.9)); for (const r of rumbles) assert.ok(Math.abs(r.wait + r.until - 30 / speed) < 0.01); assert.ok(30 / speed - rumbles.at(-1).wait < 12); }
 });
+test("a long roll and slow walls keep to the recording they began with", () => {
+  for (const v of [0, 0.99]) { const files = (s, like) => new Set([s, ...s.also].map((a) => a.file).filter((f) => f.includes(like))); assert.equal(files(trapSound(trapDefaults("roll"), () => v, 40), "boulder-roll").size, 1); assert.equal(files(trapSound({ ...trapDefaults("crush"), closes: 20 }, () => v), "walls-grind").size, 1); }
+});

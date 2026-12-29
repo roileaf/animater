@@ -19,7 +19,7 @@ const nodes = (layers) => { let n = 0; const walk = (q) => { n++; q.children.for
 const finite = (layers) => { const bad = []; const walk = (q) => { for (const v of [q.x, q.y, q.scale.x, q.scale.y, q.rotation, q.alpha]) if (!Number.isFinite(v)) bad.push(q.constructor.name); q.children.forEach(walk); }; Object.values(layers).forEach(walk); return bad; };
 
 for (const kind of KINDS) for (const [form] of FORMS[kind] ?? [[""]]) test(`${kind} ${form}: nothing before it goes off, something after, gone when put back, and nothing left behind`, () => {
-  const before = PIXI.Texture.live.size, { look, layers } = build(kind, {}, { form }); look.set(-1, 0, 0); assert.equal(visible(layers), 0);
+  const before = PIXI.Texture.live.size, { look, layers } = build(kind, {}, { form, figure: false }); look.set(-1, 0, 0); assert.equal(visible(layers), 0);
   run(look, 3); assert.ok(visible(layers) > 0); assert.deepEqual(finite(layers), []); look.set(3, 1, 4); assert.equal(visible(layers), 0);
   look.destroy(); assert.equal(Object.values(layers).flatMap((l) => l.children).length, 0); assert.equal(PIXI.Texture.live.size, before);
 });
@@ -30,7 +30,7 @@ test("each works on one square, on a corridor, on a huge region and with nobody 
   }
 });
 test("told to stay they go on; otherwise the ones that never rest are gone after a while", () => {
-  for (const kind of BRIEF) for (const [after, there] of [["stays", true], ["once", false]]) { const { look, layers } = build(kind, {}, { after }); assert.equal(Number.isFinite(look.lasts), !there, kind); run(look, 14, 0.1); assert.equal(visible(layers) > 0, there, `${kind} ${after}`); look.destroy(); }
+  for (const kind of BRIEF) for (const [after, there] of [["stays", true], ["once", false]]) { const { look, layers } = build(kind, {}, { after, figure: false }); assert.equal(Number.isFinite(look.lasts), !there, kind); run(look, 14, 0.1); assert.equal(visible(layers) > 0, there, `${kind} ${after}`); look.destroy(); }
 });
 test("seen only later, each is drawn at once as it has come to be", () => { for (const kind of KINDS) { const { look, layers } = build(kind); look.set(60, 0, 60); assert.ok(visible(layers) > 0, kind); assert.deepEqual(finite(layers), [], kind); look.destroy(); } });
 test("in an L-shaped region the broken floor and the grasping hands keep to it", () => {
@@ -99,4 +99,9 @@ test("walls take as long to close as the GM says, at any speed kept from another
   const met = (closes, speed = 1) => { const { look } = build("crush", {}, { closes, speed }), t = look.shakes.at(-1).at / speed; assert.ok(trapEnds({ ...trapDefaults("crush"), closes, speed }) > t); look.destroy(); return t; };
   assert.equal(met(1), 1); assert.equal(met(12), 12); assert.equal(met(12, 2), 12);
   const first = (closes) => { const { look } = build("crush", {}, { closes }), t = when(look, one(1200, 2200), 40); look.destroy(); return t; }; assert.ok(first(20) > first(2) * 5);
+});
+test("a statue stands there from the start and is left standing, and only its breath comes and goes", () => {
+  const { look, layers } = build("statue", {}, { form: "fire", after: "reset" }), one = visible(layers), solid = () => Object.values(layers).flatMap((l) => l.children).filter((c) => visible({ c }) > 0 && c.alpha === 1).length; assert.ok(one > 0 && one < 12, `${one}`);
+  run(look, 2); assert.ok(visible(layers) > one + 20); look.set(2, 1, 3); assert.equal(visible(layers), one, "put back"); assert.ok(solid() > 0); look.set(look.lasts + 1, 0, 9); assert.equal(visible(layers), one, "done"); assert.ok(solid() > 0); look.destroy();
+  const thrown = build("statue", { single: true }); assert.equal(visible(thrown.layers), 0, "a hazard's own is there only for its breath"); thrown.look.destroy();
 });

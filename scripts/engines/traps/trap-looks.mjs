@@ -17,10 +17,11 @@ import { HEAVY_LOOKS } from './trap-looks-heavy.mjs';
 import { GRIM_LOOKS } from './trap-looks-grim.mjs';
 import { STRANGE_LOOKS } from './trap-looks-strange.mjs';
 
-// The rougher looks know only how they go on: put back, or done (`brief`: one that would never rest, and was not told to stay), they fade.
+// The rougher looks know only how they go on: put back, or done (`brief`: one that would never rest, and was not told to stay), they fade
+// (`fades`: only those layers of it; what stands there anyway stays).
 const FADE = 0.8, EASED = Object.fromEntries(Object.entries({ ...HEAVY_LOOKS, ...GRIM_LOOKS, ...STRANGE_LOOKS }).map(([kind, make]) => [kind, (c) => {
   const look = make(c), { cfg } = c, ends = look.brief && (c.single || (cfg.when !== 'always' && cfg.after !== 'stays')) ? trapEnds({ ...cfg, speed: 1 }) : Infinity, all = Object.values(c.layers);
-  return { ...look, lasts: ends, settles: Math.min(ends, look.settles ?? Infinity), set(t, back) { const left = (1 - back) * clamp((ends - t) / FADE); look.set(left > 0 ? t : -1); for (const l of all) l.alpha = left; } };
+  return { ...look, lasts: ends, settles: Math.min(ends, look.settles ?? Infinity), set(t, back) { const left = (1 - back) * clamp((ends - t) / FADE); look.set(left > 0 ? t : -1); for (const l of look.fades ?? all) l.alpha = left; } };
 }]));
 
 const LOOKS = {

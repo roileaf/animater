@@ -49,3 +49,9 @@ test("what crawls in a pit, a web's spider and the ghosts of a mirror go on; the
   }
 });
 test("those that crawl and stay are heard on; a pit with nothing alive in it once", () => { for (const t of [{ kind: "snakes" }, { kind: "falls", form: "rats" }, { kind: "falls", form: "spiders" }, { kind: "pit", bottom: "rats" }]) assert.equal(keepsSounding({ ...trapDefaults(t.kind), ...t, after: "stays" }), true, JSON.stringify(t)); for (const t of [{ kind: "pit", bottom: "spikes" }, { kind: "falls", form: "log" }, { kind: "freeze" }]) assert.equal(keepsSounding({ ...trapDefaults(t.kind), ...t, after: "stays" }), false); });
+test("one that goes on is heard in one recording throughout, and again in the same one", async () => {
+  for (const [trap, voice] of [[{ kind: "blade" }, 0.9], [{ kind: "statue" }, 0.7], [{ kind: "haunt" }, 0.4], [{ kind: "pit", bottom: "rats" }, 0.5]]) {
+    const files = async () => { const s = stand(2); s.loops.hum("a", { ...trapDefaults(trap.kind), ...trap }, null, true, Infinity, voice); await s.run(20); return s.played.map((p) => p.file); };
+    const one = await files(); assert.ok(one.length > 3, trap.kind); assert.equal(new Set(one).size, 1, trap.kind); assert.deepEqual(await files(), one);
+  }
+});

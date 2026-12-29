@@ -3,6 +3,7 @@
 import { buildPaintedLook } from "./trap-looks.mjs";
 import { buildFieldLook } from "./trap-fields.mjs";
 import { keepsSounding, soundsOn } from "./trap-loops.mjs";
+import { shape, voiceOf } from "./trap-sounds.mjs";
 
 const FIELDS = new Set(["jet", "gas", "arcs", "haunt", "flood", "quicksand", "shriek"]);
 // Looks that never rest while they are on: nothing is worked out for one out of view.
@@ -10,6 +11,8 @@ const RESTLESS = new Set([...FIELDS, "swarm", "time", "blade", "snakes", "saws",
 const restless = (trap) => RESTLESS.has(trap.kind) || (trap.kind === "pit" && ["snakes", "rats"].includes(trap.bottom)) || (trap.kind === "falls" && ["spiders", "rats"].includes(trap.form));
 // Whether something is seen of it before it goes off, while it waits (trap-signs.mjs).
 const warns = (trap) => trap.wait > 0 && trap.when !== "always" && !!trap.warn && trap.warn !== "none";
+// One that is a thing on the map whether it goes off or not: it stands there from the start, for everyone.
+const standsThere = (trap) => trap.kind === "statue" && trap.figure !== false;
 export const buildLook = (o) => (FIELDS.has(o.kind) ? buildFieldLook(o) : buildPaintedLook(o));
 // Touches that go on for as long as the trap does: whoever walks in is taken, whoever walks out is let go.
 const HOLDING = new Set(["fall", "burn", "shock", "choke", "chill"]);
@@ -21,7 +24,7 @@ const DEEP = 0.54, FALL = 0.55, DARK = [0x5c, 0x56, 0x50];
 
 /**
  * layers(kind) gives { low, mid, high, glow }; tokens() the creatures as drawn now, [{ id, x, y, w, mesh, cells }]; react(touch,
- * token, on) and sound(trap, at) (one that keeps going: hum(id, trap, at) until hush(id)) and shake(strength, at) and blast(x, y, radius, energy) are the outside's; warn(error, id) hears of a
+ * token, on) and sound(trap, at, look, voice) (one that keeps going: hum(id, trap, at, late, ends, voice) until hush(id)) and shake(strength, at) and blast(x, y, radius, energy) are the outside's; warn(error, id) hears of a
  * look that failed; caught(region id, token id) of whom a trap with rolls has caught (once, and again when it has left and come back); prepare(trap) that one is on the map now, so what is slow to paint can be got ready; moving(id) whether a motion has a creature's picture now, before(id) lets go of whatever else poses it. sync(list) takes every trap of the scene ({ id, trap, state, areas, box, inside, from }); a region whose
  * state's `n` has gone up goes off here.
  */
@@ -75,11 +78,11 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
     return (e.look = build({ PIXI, kind: trap.kind, trap, box, inside, areas, from: trap.from ?? from ?? null, layers: layers(trap.kind), grid: grid(), seed: e.seed, single: e.single === true, ready, art, who: () => { const id = e.spec.state?.token ?? null; return id ? tokens().find((k) => k.id === id) ?? null : null; }, here: () => tokens().filter((k) => stands(k, e.spec.inside)), ...more, blast: (...a) => { if (!e.quiet) blast(...a); } }));
   };
   // Off it goes: at once, or as soon as whoever set it off is seen to stand there (Foundry saves a step before it is walked).
-  const start = (e, tokenId = null) => { if (e.look) stop(e); e.is = "coming"; e.quiet = false; e.opening = false; e.told = null; e.came = { tokenId, by: clock + SEEN_WITHIN }; };
+  const start = (e, tokenId = null) => { if (e.is !== "idle") stop(e); e.is = "coming"; e.quiet = false; e.opening = false; e.told = null; e.came = { tokenId, by: clock + SEEN_WITHIN }; };
   const go = (e, at) => { e.is = "going"; e.began = at; e.struck = false; e.next = 0; e.shook = e.quiet ? Infinity : 0; };
   const settled = (e) => { stop(e); e.quiet = true; e.told = null; go(e, clock - LONG_AGO / e.spec.trap.speed); };
   const putBack = (e) => { quiet(e); if (e.is === "going" && e.look) { e.is = "back"; e.backAt = clock; e.held = (clock - e.began) * e.spec.trap.speed; } else stop(e); };
-  const entry = (spec) => ({ id: spec.id, spec, is: "idle", n: spec.state?.n ?? 0, state: spec.state?.is ?? "armed", caught: new Map(), when: new Map(), look: null, back: 0, seed: [...String(spec.id)].reduce((s, c) => (s * 31 + c.charCodeAt(0)) >>> 0, 7) % 9973 });
+  const entry = (spec, voice = spec.id) => ({ id: spec.id, spec, voice: voiceOf(voice), is: "idle", n: spec.state?.n ?? 0, state: spec.state?.is ?? "armed", caught: new Map(), when: new Map(), look: null, back: 0, seed: [...String(spec.id)].reduce((s, c) => (s * 31 + c.charCodeAt(0)) >>> 0, 7) % 9973 });
   const keyOf = (s) => JSON.stringify([s.trap, s.box, (s.areas ?? []).map((a) => [Array.from(a), a.holes ?? []]), s.from, grid()]);
 
   const run = (e) => {
@@ -97,9 +100,9 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
     if (e.is === "going" && soundsOn(trap) && !(kept && trap.heard === "once")) {
       // (One heard for some seconds is not heard again by a screen that sees it later.)
       e.sounded = true; const on = !kept || trap.heard !== "for" || (!e.quiet && clock - e.began < trap.heardFor);
-      if (!on) quiet(e); else if (!e.hums) { e.hums = true; hum(e.id, trap, middle, e.quiet === true, kept ? Infinity : (Math.min(look.lasts ?? Infinity, look.settles ?? Infinity) - t) / trap.speed); }
+      if (!on) quiet(e); else if (!e.hums) { e.hums = true; hum(e.id, trap, middle, e.quiet === true, kept ? Infinity : (Math.min(look.lasts ?? Infinity, look.settles ?? Infinity) - t) / trap.speed, e.voice); }
     }
-    else if (e.is === "going" && !e.sounded) { e.sounded = true; if (!e.quiet) sound(trap, middle, look); }
+    else if (e.is === "going" && !e.sounded) { e.sounded = true; if (!e.quiet) sound(trap, middle, look, e.voice); }
     e.back = e.is === "back" ? Math.min(1, (clock - e.backAt) / BACK) : 0;
     const still = e.is === "going" && done(e, t), unseen = e.is === "going" && restless(trap) && !onView(box) && !(trap.from && onView({ ...trap.from, w: 0, h: 0 }));
     if (!still && !unseen) { look.set(t < 0 ? -1 : Math.max(t, 1e-4), e.back, clock); if (warns(trap)) look.signs?.(since, e.back); e.drawn = e.is === "back" ? -1 : t; }
@@ -129,6 +132,7 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
   };
   // Nothing of it moves any more: it is left as it was last drawn. (An open pit is still, but goes on taking who walks in.)
   const done = (e, t) => e.spec.trap.when !== "always" && t > Math.min(e.look.settles, e.look.lasts + 2.5) && e.drawn > Math.min(e.look.settles, e.look.lasts + 2.5);
+  const missing = (e) => !e.look && !e.single && !e.broken && standsThere(e.spec.trap);
   const active = (e) => e.is === "coming" || e.is === "back" || (e.is === "going" && (e.single || !e.look || (e.look.touch === "fall") || !done(e, e.drawn)));
 
   return {
@@ -149,15 +153,15 @@ export function createTraps({ PIXI, layers, grid, tokens, ready, blast, react = 
       for (const [id, e] of [...all]) if (!seen.has(id)) { stop(e); all.delete(id); }
     },
     /** A hazard's own action: its trap where it is told, once, and gone again. */
-    playOnce({ trap, box, inside = () => true, areas = [], from = null, tokenId = null }) { const e = entry({ id: `once-${count++}`, trap, box, inside, areas, from, state: { is: "sprung", n: 1 } }); e.single = true; once.add(e); start(e, tokenId); },
+    playOnce({ trap, box, inside = () => true, areas = [], from = null, tokenId = null }) { const e = entry({ id: `once-${count++}`, trap, box, inside, areas, from, state: { is: "sprung", n: 1 } }, shape(trap)); e.single = true; once.add(e); start(e, tokenId); },
     tick(seconds) {
       clock += Math.min(0.1, Math.max(0, seconds));
-      for (const e of [...all.values(), ...once]) { if (e.is === "idle" || (!active(e) && !e.caught.size)) continue; try { run(e); } catch (error) { fail(e, error); } }
+      for (const e of [...all.values(), ...once]) { try { if (e.is !== "idle" && (active(e) || e.caught.size)) run(e); if (missing(e)) make(e).set(-1, 0, clock); } catch (error) { fail(e, error); } }
       for (const e of [...once]) if (e.is === "idle") once.delete(e);
       if (fallen.size) holdFallen();
     },
     holds: (id) => fallen.has(id),
-    get busy() { return fallen.size > 0 || [...all.values(), ...once].some(active); },
+    get busy() { return fallen.size > 0 || [...all.values(), ...once].some((e) => active(e) || missing(e)); },
     clear() { for (const e of [...all.values(), ...once]) stop(e); for (const id of [...fallen.keys()]) lift(id, true); all.clear(); once.clear(); },
   };
 }

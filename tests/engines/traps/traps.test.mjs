@@ -168,3 +168,17 @@ test("a trap that asks for nothing, and a hazard's own strike, tell of nobody", 
   const s = told({ kind: "spikes", rolls: null }); s.off(); s.run(1); assert.deepEqual(s.list, []);
   const one = told({ kind: "spikes" }); one.engine.playOnce({ trap: { ...trapDefaults("spikes"), rolls: ROLLS }, box: { x: 0, y: 0, w: 200, h: 200 } }); one.run(1); assert.deepEqual(one.list, []);
 });
+test("a statue is on the map while its trap waits, all through it, and after; other traps are not", () => {
+  const s = stand(), on = (state, more = {}) => s.engine.sync([region("r", { kind: "statue", after: "reset", ...more }, state)]), there = () => s.looks.filter((l) => !l.gone).length;
+  on({}); assert.equal(s.engine.busy, true); s.run(0.1); assert.equal(there(), 1); assert.equal(s.engine.busy, false, "it takes no work to stand"); assert.ok(s.last()[0] < 0); assert.equal(s.log.length, 0);
+  on({ is: "sprung", n: 1 }); s.run(0.05); assert.equal(there(), 1); assert.equal(s.looks.length, 1, "the same one breathes"); s.run(1); on({ is: "armed", n: 1 }); for (let i = 0; i < 40; i++) { s.engine.tick(0.05); assert.equal(there(), 1); }
+  on({ is: "off", n: 1 }); s.run(0.2); assert.equal(there(), 1); on({ is: "off", n: 1 }, { figure: false }); s.run(0.2); assert.equal(there(), 0); s.engine.sync([]); assert.equal(there(), 0);
+  const p = stand(); p.engine.sync([region("r", { kind: "pit" })]); p.run(0.2); assert.equal(p.looks.length, 0);
+});
+test("a statue that waits a moment first is not gone meanwhile", () => { const s = stand(); s.engine.sync([region("r", { kind: "statue", wait: 1 })]); s.run(0.1); s.engine.sync([region("r", { kind: "statue", wait: 1 }, { is: "sprung", n: 1 })]); s.run(0.5); assert.equal(s.looks.filter((l) => !l.gone).length, 1); });
+test("a trap has one voice, the same each time and on every screen, and another trap its own", () => {
+  const voices = (id, kind = "rocks") => { const heard = [], s = stand({ sound: (_t, _at, _l, voice) => heard.push(voice), hum: (_id, _t, _at, _late, _ends, voice) => heard.push(voice) }); for (let n = 1; n < 4; n++) { s.engine.sync([region(id, { kind }, { is: "armed", n: n - 1 })]); s.run(1); s.engine.sync([region(id, { kind }, { is: "sprung", n })]); s.run(1); } return heard; };
+  for (const kind of ["rocks", "jet"]) { const a = voices("abc", kind); assert.equal(a.length, 3); assert.equal(new Set(a).size, 1); assert.deepEqual(voices("abc", kind), a); assert.ok(a[0] >= 0 && a[0] < 1); }
+  const many = Array.from({ length: 40 }, (_, i) => voices(`region${i}`)[0]); assert.ok(many.some((v) => v < 1 / 3) && many.some((v) => v > 2 / 3) && new Set(many).size > 30);
+  const strikes = []; const h = stand({ sound: (_t, _at, _l, voice) => strikes.push(voice) }); for (let i = 0; i < 3; i++) { h.engine.playOnce({ trap: trapDefaults("rocks"), box: { x: 0, y: 0, w: 100, h: 100 } }); h.run(1); } assert.equal(strikes.length, 3); assert.equal(new Set(strikes).size, 1);
+});

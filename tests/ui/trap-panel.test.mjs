@@ -192,3 +192,4 @@ test("another look keeps the rolls that were set, and a hazard's own sheet has n
   const o = rollsIn("pf2e", { asks: "save", dc: 30 }); click(by(o.parts.trap, "data-trap", "gas")); assert.equal(o.saved[0].rolls.dc, 30); const n = rollsIn("pf2e", { asks: "none", dc: 30 }); click(by(n.parts.trap, "data-trap", "gas")); assert.equal(n.saved[0].rolls, null);
   assert.deepEqual(open({ kind: "jet" }, { onSheet: true, systemId: "pf2e" }).parts.rolls, []);
 });
+test("the foot says that a statue is seen by all, and what is not", () => { const said = (trap) => text(trapFoot({ trap: { ...trapDefaults(trap.kind), ...trap }, state: { is: "armed" }, act() {} })); assert.ok(said({ kind: "statue" }).includes("Everyone sees the statue")); assert.ok(said({ kind: "statue", figure: false }).includes("Players see nothing")); });

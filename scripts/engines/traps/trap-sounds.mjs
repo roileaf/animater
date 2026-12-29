@@ -1,4 +1,4 @@
-// What each look sounds like: one of a few, picked each time. `at`: the seconds into it that the sound belongs to.
+// What each look sounds like: one of a few: each trap has a voice of its own (voiceOf), so it always sounds the same. `at`: the seconds into it that the sound belongs to.
 const DIR = "modules/animater/assets/sounds/", own = (...names) => names.map((n) => `${DIR}traps/${n}.ogg`), shared = (...names) => names.map((n) => `${DIR}${n}.ogg`), FS = "surfaces/freesound/";
 export const TRAP_SOUNDS = Object.freeze({
   spikes: own("spiketrap-443806", "blade-shing-655341", "sharp-on-metal-766480"),
@@ -58,15 +58,15 @@ const AT = { "falls spiders": 0.5, "falls rats": 0.36, "falls log": 0.5, "falls 
 // Those that end with something: heard until that second of it (a boulder: until it stops) and then faded.
 const meet = (trap) => trap.closes * trap.speed, UNTIL = { roll: (_trap, ends) => ends, crush: meet };
 // The rumble of a boulder with a long way to go: again, as the last one fades.
-const RUMBLES = 11.4, rerolls = (trap, ends) => { const list = [], each = RUMBLES * trap.speed; for (let at = AT.roll + each; at < (ends ?? 0) - 0.3; at += each) list.push([TRAP_SOUNDS.roll[(list.length + 1) % 2], at, ends]); return list; };
+const RUMBLES = 11.4, rerolls = (trap, ends, file) => { const list = [], each = RUMBLES * trap.speed; for (let at = AT.roll + each; at < (ends ?? 0) - 0.3; at += each) list.push([file, at, ends]); return list; };
 // The grinding of slow walls: again and again, each begun as the last one fades.
-const GRINDS = 5.8, regrinds = (trap) => { const list = []; for (let at = GRINDS; at < trap.closes - 0.3; at += GRINDS) list.push([TRAP_SOUNDS.crush[list.length % 2], at * trap.speed, meet(trap)]); return list; };
+const GRINDS = 5.8, regrinds = (trap, file) => { const list = []; for (let at = GRINDS; at < trap.closes - 0.3; at += GRINDS) list.push([file, at * trap.speed, meet(trap)]); return list; };
 // Heard over the first, each at its own second: the rush of something big on its way down, the deep thud of everything big as it lands,
 // and every log after the first as it lands (deep enough on their own).
 const RUSH = [own("swoosh-451127")[0], 0.05], LOGS = own("log-big-584891-0", "log-big-584891-1"), THUDS = own("thud-heavy-0", "thud-heavy-1");
 const thud = (at, random) => [THUDS[Math.min(1, Math.floor(random() * 2))], at];
 const ALSO = Object.freeze({
-  roll: (trap, random, ends) => [...rerolls(trap, ends), thud(0.42, random), ...(ends ? [thud(ends, random)] : [])], crush: (trap, random) => [...regrinds(trap), thud(meet(trap), random)], pillar: () => [[own("pillar-rise")[0], 0.1]],
+  roll: (trap, random, ends, file) => [...rerolls(trap, ends, file), thud(0.42, random), ...(ends ? [thud(ends, random)] : [])], crush: (trap, random, _ends, file) => [...regrinds(trap, file), thud(meet(trap), random)], pillar: () => [[own("pillar-rise")[0], 0.1]],
   tar: (trap) => [[own("tar-bubbles")[0], 0, AT[shape(trap)] + 0.3]],
   "falls log": (trap, random) => [RUSH, thud(0.5, random), ...LOGS.slice(0, trap.amount - 1).map((file, i) => [file, 0.71 + i * 0.21])], "falls chandelier": (trap, random) => [RUSH, thud(0.52, random)],
   "rocks boulder": (trap, random) => [thud(0.62, random)], "pit rats": (trap, random) => [[PIT_RATS[Math.min(2, Math.floor(random() * 3))], 0.35]], cage: (trap, random) => [thud(0.34, random)], divider: (trap, random) => [thud(0.34, random)],
@@ -76,6 +76,9 @@ const POURS = [2, 2.8, 3.8], cutOf = (trap) => { const pours = POURS[trap.amount
 /** The key of a trap's own sounds, with its form. */
 export const shape = (trap) => `${trap.kind} ${trap.kind === "splash" ? (trap.thick ? "thick" : "thin") : trap.kind === "pit" ? trap.bottom : trap.form}`;
 
+/** What a trap picks its recordings by, 0 to 1: the same for the same one, each time and on every screen. */
+export const voiceOf = (id) => { let h = 2166136261; for (const c of String(id)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); h = Math.imul(h ^ (h >>> 15), 2246822507); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
+
 /** { file, wait, until, also } the sound a trap makes as it goes off, `wait` seconds later, faded after `until` more (null: heard to its end),
  *  and those heard over it [{ file, wait, until }]; null for a silent one. `ends`: the seconds a boulder rolls. */
 export function trapSound(trap, random = Math.random, ends = null) {
@@ -83,5 +86,6 @@ export function trapSound(trap, random = Math.random, ends = null) {
   if (trap.sound === "file") return trap.soundFile ? { file: trap.soundFile, wait: 0, until: null, also: [] } : null;
   const list = TRAP_SOUNDS[shape(trap)] ?? TRAP_SOUNDS[trap.kind]; if (!list) return null;
   const at = AT[shape(trap)] ?? AT[trap.kind] ?? 0, stops = UNTIL[trap.kind]?.(trap, ends) ?? null;
-  return { file: shape(trap) === "falls sand" ? list[cutOf(trap)] : list[Math.min(list.length - 1, Math.floor(random() * list.length))], wait: at / trap.speed, until: stops === null ? null : (stops - at) / trap.speed, also: ((ALSO[shape(trap)] ?? ALSO[trap.kind])?.(trap, random, ends) ?? []).map(([file, from, to]) => ({ file, wait: from / trap.speed, until: to ? (to - from) / trap.speed : null })) };
+  const file = shape(trap) === "falls sand" ? list[cutOf(trap)] : list[Math.min(list.length - 1, Math.floor(random() * list.length))];
+  return { file, wait: at / trap.speed, until: stops === null ? null : (stops - at) / trap.speed, also: ((ALSO[shape(trap)] ?? ALSO[trap.kind])?.(trap, random, ends, file) ?? []).map(([file, from, to]) => ({ file, wait: from / trap.speed, until: to ? (to - from) / trap.speed : null })) };
 }

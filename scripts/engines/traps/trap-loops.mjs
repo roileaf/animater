@@ -17,8 +17,8 @@ export const keepsSounding = (trap) => (trap?.when === "always" || trap?.after =
 export function createTrapLoops({ play, now = () => performance.now() / 1000, later = (fn, seconds) => setTimeout(fn, seconds * 1000), cancel = (t) => clearTimeout(t) }) {
   const all = new Map();
   const next = async (id, loop, due) => {
-    const { trap, at } = loop, sound = trapSound(trap), how = trap.sound === "file" ? OWN_FILE : loopOf(trap), again = loop.times > 0, left = loop.ends - now(); if (!sound || ((again || loop.late) && left < LEAST)) return;
-    const list = (again || loop.late) && how.then, file = list ? list[Math.min(list.length - 1, Math.floor(Math.random() * list.length))] : sound.file;
+    const { trap, at } = loop, sound = trapSound(trap, () => loop.voice), how = trap.sound === "file" ? OWN_FILE : loopOf(trap), again = loop.times > 0, left = loop.ends - now(); if (!sound || ((again || loop.late) && left < LEAST)) return;
+    const list = (again || loop.late) && how.then, file = list ? list[Math.min(list.length - 1, Math.floor(loop.voice * list.length))] : sound.file;
     let playing = null; try { playing = await play(trap, file, at); } catch { /* tried again below */ }
     if (all.get(id) !== loop) { playing?.stop(FADE); return; }
     if (playing) { loop.playing = playing; loop.times++; if ((again || loop.late) && playing.seconds > left) loop.first.push(later(() => playing.stop(FADE), Math.max(0, left - FADE / 2))); }
@@ -26,9 +26,10 @@ export function createTrapLoops({ play, now = () => performance.now() / 1000, la
     const then = Math.max(due + gap, now()); loop.timer = later(() => void next(id, loop, then), then - now());
   };
   const hush = (id) => { const loop = all.get(id); if (!loop) return; all.delete(id); if (loop.timer) cancel(loop.timer); if (loop.first) for (const t of loop.first) cancel(t); loop.playing?.stop(FADE); };
-  return { hush, /** `late`: it was going already when this screen came to see it, so what is heard as it begins is not. `ends`: the seconds until it is still, for one that does not go on. */
-    hum(id, trap, at, late = false, ends = Infinity) {
-      hush(id); const loop = { trap, at, timer: null, playing: null, first: [], times: 0, late, ends: now() + ends }, begins = late ? null : trapSound(trap); all.set(id, loop);
+  return { hush, /** `late`: it was going already when this screen came to see it, so what is heard as it begins is not. `ends`: the seconds until it is still, for one that
+     *  does not go on. `voice`: 0 to 1, which of its recordings is its own (voiceOf). */
+    hum(id, trap, at, late = false, ends = Infinity, voice = Math.random()) {
+      hush(id); const loop = { trap, at, timer: null, playing: null, first: [], times: 0, late, ends: now() + ends, voice }, begins = late ? null : trapSound(trap, () => voice); all.set(id, loop);
       if (!begins?.wait && !begins?.also.length) { void next(id, loop, now()); return; }
       const one = async ({ file, until }) => { let s = null; try { s = await play(trap, file, at); } catch { /* not heard */ } if (s && until) loop.first.push(later(() => s.stop(FADE), until)); };
       for (const a of begins.also) if (a.wait) loop.first.push(later(() => void one(a), a.wait)); else void one(a);

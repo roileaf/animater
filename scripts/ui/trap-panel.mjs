@@ -94,7 +94,7 @@ export function trapSections({ trap, save, mine = [], saveMine = () => {}, dropM
     custom.push(row("Its path", element("span", "", "Drag its points on the map"), "Pull a small dot out to bend it. Drop a point on another to take it out. Hold Shift to put a point off the grid. It strikes everyone on its path, outside the region too."));
     if (trap.way) { const b = button("", "an-trap-act", () => set({ way: null })); b.setAttribute("data-do", "straight"); b.append(icon("fa-rotate-left"), element("span", "", "Straight again")); custom.push(b); }
   }
-  if (uses.includes("figure")) custom.push(toggle("Draws the statue", trap.figure, (figure) => set({ figure }), "Off: only its breath, for a statue that is on your map already."));
+  if (uses.includes("figure")) custom.push(toggle("Draws the statue", trap.figure, (figure) => set({ figure }), "It stands there for everyone from the start. Off: only its breath, for a statue that is on your map already."));
   if (uses.includes("from") && !onSheet) custom.push(row("Comes from", element("span", "", "Drag the ring on the map")), range("Circle size", { min: 0.4, max: 6 }, trap.mouth, (v) => `${v} squares`, (mouth) => set({ mouth: Math.round(mouth * 10) / 10 }), 0.2));
   if (uses.includes("turn")) custom.push(range("Turned", { min: 0, max: 345 }, trap.turn % 360, (v) => `${v}°`, (turn) => set({ turn }), 15, "It turns with its region already. This turns it further."));
   if (uses.includes("closes")) custom.push(range("Closes in", { min: 1, max: 30 }, trap.closes, (v) => `${v} s`, (closes) => set({ closes }), 1, "How long the walls take to meet. Each creature is crushed when they reach it."));
@@ -178,5 +178,5 @@ export function trapFoot({ trap, state, act }) {
   const box = element("div", "an-trap-foot"), always = trap.when === "always", off = state.is === "off";
   const add = (action, glyph, text, on, main = false) => { const b = button("", main ? "an-trap-act an-trap-go" : "an-trap-act", () => { if (on) act(action); }); b.disabled = !on; b.setAttribute("data-do", action); b.append(icon(glyph), element("span", "", text)); box.append(b); };
   add("setOff", "fa-bolt", "Set off", state.is === "armed" && !always, true); add("reset", "fa-rotate-left", "Reset", (state.is === "sprung" || state.is === "spent") && !always); add(off ? "arm" : "disarm", off ? "fa-lock-open" : "fa-lock", off ? "Arm" : "Disarm", true);
-  return [box, element("p", "an-trap-note", "Players see nothing until it goes off. Someone reading Foundry's own data could still find it.")];
+  return [box, element("p", "an-trap-note", `${trap.kind === "statue" && trap.figure !== false ? "Everyone sees the statue, but not that it is a trap." : "Players see nothing until it goes off."} Someone reading Foundry's own data could still find it.`)];
 }
