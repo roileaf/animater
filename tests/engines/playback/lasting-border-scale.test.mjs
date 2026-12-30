@@ -13,6 +13,8 @@ test('a lasting token border is never bigger than the token; other looks and rea
   assert.equal(lastingScale({ asset: 'jb2a.particles.swirl.orange.01.01', scale: 1.3 }), 1.3, 'not a border');
   assert.equal(lastingScale(border(1.5, { auraRadius: 10 })), 1.5, 'a reach aura keeps its size');
   assert.equal(lastingScale({ asset: 'jb2a.markers.light', scale: 1.4, auraRadius: 10 }, true), 1, 'a granted aura still no bigger than 1');
+  assert.equal(lastingScale(border(2), false, true), 2, 'one in a recipe of your own is as big as you set it');
+  assert.equal(lastingScale(border(2, { auraRadius: 10 }), true, true), 1, 'on an ally inside your aura it stays token-sized');
   const src = readFileSync(new URL('../../../scripts/engines/playback/persistent-states.mjs', import.meta.url), 'utf8');
-  assert.match(src, /\*lastingScale\(s,granted\)\*level\.scale\*softScale/);
+  assert.match(src, /\*lastingScale\(s,granted,authored\)\*level\.scale\*softScale/);
 });

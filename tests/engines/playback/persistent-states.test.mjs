@@ -771,3 +771,14 @@ test('a kinetic aura customized under the Tokenshade style keeps its gate on the
  assert.ok(sizes.every(w=>w<=300),'every accent stays about token-sized, none spans the 20-foot reach: '+sizes);
  await f.manager.destroy();
 });
+// (A user, of a token border at 200%: "I can set the size on the previews but it won't work on the canvas".)
+test('a token border of your own is drawn at the size you set; the built-in one still hugs the token',async()=>{
+ const border=s=>s.kind==='aura'&&/token_border/.test(s.asset??s.assets?.[0]??''),entry=[...PF2E_CONDITIONS,...PF2E_EFFECTS].find(e=>/token_border/.test(e.assets?.[0]??'')&&!e.auraDesign);
+ const drawn=async scale=>{
+  const item=native(entry),f=fixture([item]),built=stateRecipe(entry,{catalog:f.manager.host.catalog()});assert.ok(built.stages.some(border),entry.name);
+  if(scale)f.setSaved([{...built,id:'mine',name:'Mine',enabled:true,lifecycle:'document',stateEntry:entry.id,stages:built.stages.map(s=>border(s)?{...s,scale}:s)}]);
+  await f.manager.reconcile();await flush();let file='',size=null;for(const [m,a] of f.calls){if(m==='file')file=a;if(m==='size'&&/token_border/.test(file))size??=a;}
+  const id=[...f.manager.active.values()][0].recipe.id;await f.manager.destroy();assert.equal(id==='mine',!!scale);return typeof size==='object'?size.width:size;
+ };
+ const built=await drawn(),one=await drawn(1),two=await drawn(2);assert.ok(one>0);assert.equal(two,one*2);assert.equal(built,one);assert.equal(await drawn(.5),one/2);
+});
