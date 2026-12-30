@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.30.3
+
+- **Your size for a token border is kept.** A JB2A token border in a condition or effect recipe of your own was never drawn bigger than the token, whatever Size said, though the previews showed it right. It is now drawn at the size you set. If you customized a built-in look with a token border and never changed its size, it can look bigger than before, as its preview already does. Built-in looks are unchanged.
+
 ## 4.30.2
 
 - **A dividing wall comes from where you say.** Under Customize, Comes from lets it drop from above as before, rise out of the floor, or slide across from one end, the other end, or both ends to meet in the middle. It stops creatures once it is all the way there, and goes back the way it came. Dividing walls you already have still drop.
