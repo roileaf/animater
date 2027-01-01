@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.30.4
+
+- **A tile at opacity 0 stays out of sight.** With Tiles stand as objects on, a tile set to opacity 0 was still drawn in full, so macros that show and hide tiles by their opacity, as the Hellbreakers adventure's do, seemed to do nothing. It now disappears with its shadow, and comes back when shown. A tree or roof tile at opacity 0 no longer shades the ground, and no tile at opacity 0 is mirrored in water.
+
 ## 4.30.3
 
 - **Your size for a token border is kept.** A JB2A token border in a condition or effect recipe of your own was never drawn bigger than the token, whatever Size said, though the previews showed it right. It is now drawn at the size you set. If you customized a built-in look with a token border and never changed its size, it can look bigger than before, as its preview already does. Built-in looks are unchanged.
