@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { outOfWater, swimOutWaypoints, MOVE_SOUND_FILES, moveSoundGap, moveSoundFile } from '../../../scripts/engines/motion/movement-feel.mjs';
+import { createMovementFeel, outOfWater, swimOutWaypoints, MOVE_SOUND_FILES, moveSoundGap, moveSoundFile } from '../../../scripts/engines/motion/movement-feel.mjs';
 
 const read = (path) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
 
@@ -22,7 +22,7 @@ test('going under and coming up each splash, every time', () => {
   const credits = read('assets/sounds/wildlife/splash/License.txt');
   for (const id of ['398039', '364700', '398032']) assert.match(credits, new RegExp(`sounds/${id}/ \\(CC0 1\\.0\\)`));
   const feel = read('scripts/engines/motion/movement-feel.mjs');
-  assert.match(feel, /if \(move\.submerged === false && medium\.submerged && token\.visible\) sound\('water', point, token, 'dive'\);/);
+  assert.match(feel, /if \(move\.submerged === false && medium\.submerged && token\.visible && !allWater\(\)\) sound\('water', point, token, 'dive'\);/);
   assert.match(feel, /sound\('water', point, token, 'surface'\);/);
 });
 
@@ -89,4 +89,31 @@ test('a move rewritten to end walking also sets the token\'s mode to walk, in th
   const main = read('scripts/main.mjs');
   assert.match(main, /if \(changed && out\.at\(-1\)\?\.action === walk\) changed\.movementAction = walk;/);
   assert.match(main, /swimOutMove\(doc, options, changed\);/);
+});
+
+// Roi: "in underwater set scene the swim should not be changed to stride i think?"
+test('on an underwater scene a swimmer keeps swimming over any floor, by either way out of the water', () => {
+  const main = read('scripts/main.mjs');
+  assert.match(main, /const swimsOutIn = \(scene\) => hotSetting\("swimOutOnLand"\) !== false && !underwaterOf\(scene\?\.flags\?\.\[ID\]\);/);
+  assert.match(main, /if \(doc\.parent === canvas\?\.scene && swimsOutIn\(doc\.parent\)\) swimOutMove\(doc, options, changed\);/);
+  assert.match(main, /if \(doc\.movementAction !== "swim" \|\| !swimsOutIn\(doc\.parent\)\) return;/);
+  assert.match(main, /allWater: \(\) => !!underwaterOf\(canvas\?\.scene\?\.flags\?\.\[ID\]\),/);
+});
+
+test('there a swimmer trails bubbles, not a wake on a surface far above, splashes at no surface and never drips', () => {
+  const run = (allWater) => {
+    let clock = 0; const specs = [], token = { id: 's', x: 100, y: 200, width: 100, elevation: 0, base: 0, action: 'swim', visible: true };
+    const feel = createMovementFeel({ tokens: () => [token], now: () => clock, grid: () => 100, density: () => 1, enabled: () => true, drips: () => true, allWater: () => allWater, floorAt: () => 'sand',
+      layer: { addParticle: (p) => { specs.push(p); return {}; }, updateParticle() {}, removeParticle() {}, addShadow() {}, updateShadow() {}, removeShadow() {}, clear() {} } });
+    const go = () => { for (let i = 0; i < 20; i++) { clock += 50; token.x += 20; feel.tick(); } };
+    feel.tick(); go(); const swum = specs.splice(0);
+    token.action = 'walk'; go(); const walked = specs.splice(0);
+    token.action = 'swim'; token.elevation = -10; clock += 50; feel.tick(); token.elevation = 0; clock += 50; feel.tick();
+    return { swum, walked, rose: specs };
+  };
+  const sea = run(true), dry = run(false);
+  assert.ok(sea.swum.length > 0 && sea.swum.every((p) => p.underwater === true), 'bubbles');
+  assert.ok(dry.swum.some((p) => p.kind === 'wake'), 'as before elsewhere');
+  assert.ok(dry.walked.length > sea.walked.length, 'no drips down there');
+  assert.ok(dry.rose.some((p) => p.surfaceSplash)); assert.ok(!sea.rose.some((p) => p.surfaceSplash));
 });

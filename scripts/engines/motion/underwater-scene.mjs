@@ -207,8 +207,17 @@ void main() {
   }
   o = vec4(max(wet, 0.0) * src.a, src.a);
 }`;
+// A creature's outline in one colour, whatever its art's own: dark art is as solid as bright.
+const OUTLINE_VERTEX = `#version 300 es
+precision highp float;
+in vec2 aVertexPosition; uniform mat3 projectionMatrix, translationMatrix, uTextureMatrix; out vec2 vUv;
+void main() { gl_Position = vec4((projectionMatrix * translationMatrix * vec3(aVertexPosition, 1.0)).xy, 0.0, 1.0); vUv = (uTextureMatrix * vec3(aVertexPosition, 1.0)).xy; }`;
+const OUTLINE_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vUv; uniform sampler2D uSampler; uniform vec4 uColor; out vec4 o;
+void main() { o = uColor * texture(uSampler, vUv).a; }`;
 // Each [vertex, fragment], for warming them before they are drawn.
-export const UNDERWATER_SHADER_SOURCES = Object.freeze([[WATER_VERTEX, WATER_FRAGMENT], [NET_VERTEX, NET_FRAGMENT]]);
+export const UNDERWATER_SHADER_SOURCES = Object.freeze([[WATER_VERTEX, WATER_FRAGMENT], [NET_VERTEX, NET_FRAGMENT], [OUTLINE_VERTEX, OUTLINE_FRAGMENT]]);
 export const underwaterPrograms = (PIXI) => UNDERWATER_SHADER_SOURCES.map(([v, f]) => PIXI.Program.from(v, f));
 
 // A bubble from above: a thin bright rim, a clear middle, the sky caught in it on one side.
@@ -233,9 +242,19 @@ const canvasPicture = (size, paint) => { const c = document.createElement('canva
 
 const MASK_SCALE = 0.5;
 /**
+ * Where a creature's shadow lies on the seabed, from its middle. One floating (`floating`: swimming, or above the floor)
+ * throws it as a flier does on the ground (movement-feel.mjs shadowGeometry `fall`): further the bigger and the higher it
+ * is, a square up at least. One walking there keeps it close. `lift` and `width` in squares.
+ */
+export function seabedShadow({ lift = 0, width = 1, floating = false } = {}) {
+  if (!floating) return { x: 10, y: 17 };
+  const up = Math.min(12, Math.max(1, Number(lift) || 0)), w = 100 * (Number(width) || 1);
+  return { x: w * 0.1 * up, y: w * (0.35 + 0.1 * up) };
+}
+/**
  * `water()` an underwaterOf() or null; `sun()` what seabedSun takes; `group()` the group the water lies over, `above()` its
  * parent, `roofs()` a container drawn over the lighting that is under the water too, or null; `tokens()` [{ key, mesh,
- * lift, x, y, width, breathes }], only those this screen shows; `lights()` [{ shape: [x, y, …], x, y, radius }];
+ * lift, width, floating, x, y, breathes }], only those this screen shows; `lights()` [{ shape: [x, y, …], x, y, radius }];
  * `ready(program)` whether it can be drawn without holding the frame.
  */
 export function createUnderwaterScene({ PIXI, renderer, stage, group, above, roofs = () => null, rect, grid, water, quality, calm = () => false, sun, tokens, lights, ready = () => true, picture = canvasPicture, now = () => performance.now() }) {
@@ -284,14 +303,18 @@ export function createUnderwaterScene({ PIXI, renderer, stage, group, above, roo
   const drawMask = (view, unit, list) => {
     const r = renderer(), w = Math.max(1, Math.ceil(r.screen.width * MASK_SCALE)), h = Math.max(1, Math.ceil(r.screen.height * MASK_SCALE));
     if (!made.mask || made.mask.width !== w || made.mask.height !== h) { made.mask?.destroy(true); made.mask = PIXI.RenderTexture.create({ width: w, height: h, resolution: 1, scaleMode: PIXI.SCALE_MODES.LINEAR }); }
-    const sprite = (tint) => { const s = new PIXI.Sprite(PIXI.Texture.WHITE); s.tint = tint; s.blendMode = PIXI.BLEND_MODES.ADD; return made.maskRoot.addChild(s); };
+    // (A square from 0 to 1, moved and sized as the creature's own picture is.)
+    made.square ??= new PIXI.Geometry().addAttribute('aVertexPosition', new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2).addIndex(new Uint16Array([0, 1, 2, 0, 2, 3]));
+    const outline = (tint) => { const s = new PIXI.Mesh(made.square, new PIXI.MeshMaterial(PIXI.Texture.WHITE, { program: made.programs[2], tint })); s.blendMode = PIXI.BLEND_MODES.ADD; return made.maskRoot.addChild(s); };
     const seen = new Set();
-    for (const { key, mesh, lift } of list) {
+    for (const { key, mesh, lift, width, floating } of list) {
       seen.add(key);
       let pair = made.creatures.get(key);
-      if (!pair) made.creatures.set(key, (pair = { shadow: sprite(0x00ff00), body: sprite(0xff0000) }));
-      const far = (17 + 9 * Math.min(4, Math.max(0, lift))) * unit;
-      for (const s of [pair.shadow, pair.body]) { const off = s === pair.shadow ? far : 0; s.texture = mesh.texture; s.anchor.copyFrom(mesh.anchor); s.scale.copyFrom(mesh.scale); s.rotation = mesh.rotation; s.position.set(mesh.position.x + off * 0.6, mesh.position.y + off); }
+      if (!pair) made.creatures.set(key, (pair = { shadow: outline(0x00ff00), body: outline(0xff0000) }));
+      // It slides out as the creature leaves the floor, and back as it lands.
+      const aim = seabedShadow({ lift, width, floating }), ease = pair.fall ? 0.12 : 1, fall = (pair.fall ??= { x: 0, y: 0 });
+      fall.x += (aim.x - fall.x) * ease; fall.y += (aim.y - fall.y) * ease;
+      for (const s of [pair.shadow, pair.body]) { const off = s === pair.shadow ? unit : 0; s.shader.texture = mesh.texture; s.pivot.set(mesh.anchor.x, mesh.anchor.y); s.scale.set(mesh.scale.x * mesh.texture.orig.width, mesh.scale.y * mesh.texture.orig.height); s.rotation = mesh.rotation; s.position.set(mesh.position.x + off * fall.x, mesh.position.y + off * fall.y); }
       pair.shadow.alpha = 0.42 * mesh.alpha; pair.body.alpha = mesh.alpha;
     }
     for (const [key, pair] of made.creatures) if (!seen.has(key)) { pair.shadow.destroy(); pair.body.destroy(); made.creatures.delete(key); }

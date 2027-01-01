@@ -1299,7 +1299,7 @@ export const FLICKER_HZ = 30;
 // (A little under its interval, in ms: at 60 or 120 frames a second a frame lands right on it, and one that just missed
 // would wait a whole frame more.)
 const FLICKER_SLACK = 2;
-export function createMovementFeel({ groundShadows = () => false, shadowsOverTokens = () => false, flightDust = () => false, drips = () => false, tokens, floorAt: floorOf, enabled, density, grid, distance, now, layer, footstep, cap = 120, printCap = 80, printLifetime = 0, trailLifetime = () => 0, fills = () => 1, burrowDepth = () => -10, holes = () => true, keepHole = null, trails = null, sun = () => DEFAULT_SUN, shadowShapes = () => true, lightShadows = () => true, ripples = null, swimRipples = null, kicks = null, kickAmount = () => 1, lightAge = null }) {
+export function createMovementFeel({ groundShadows = () => false, shadowsOverTokens = () => false, flightDust = () => false, drips = () => false, allWater = () => false, tokens, floorAt: floorOf, enabled, density, grid, distance, now, layer, footstep, cap = 120, printCap = 80, printLifetime = 0, trailLifetime = () => 0, fills = () => 1, burrowDepth = () => -10, holes = () => true, keepHole = null, trails = null, sun = () => DEFAULT_SUN, shadowShapes = () => true, lightShadows = () => true, ripples = null, swimRipples = null, kicks = null, kickAmount = () => 1, lightAge = null }) {
   // Where a creature's shadows fall now (shadowFalls: the sun's and a lamp's), each eased toward its aim over about a
   // quarter second so it swings round as the light or the sun moves, and fades in and out instead of popping.
   // `lit`: token.light(), { light, darkness }. Returns [sun, lamp], the stronger first.
@@ -1569,7 +1569,8 @@ export function createMovementFeel({ groundShadows = () => false, shadowsOverTok
       specs = medium.underground && medium.relative <= cutoff ? [] : burrowTrail(feet, opts);
       trailKind='burrow';
     }
-    else if (kind === 'swim') { trailKind=medium.submerged?'underwater':'swim';specs=medium.submerged?underwaterBubbles(at,opts):floor==='water'&&swimRipples?.(token)?[]:swimWake(at,opts); }
+    // (`allWater`: an underwater scene, where a swimmer is as deep in it at the floor as below one.)
+    else if (kind === 'swim') { const deep=medium.submerged||allWater();trailKind=deep?'underwater':'swim';specs=deep?underwaterBubbles(at,opts):floor==='water'&&swimRipples?.(token)?[]:swimWake(at,opts); }
     else if (kind === 'jump') specs = [];
     else specs = puffsFor(floor, feet, opts);
     if (trails) { try {
@@ -1580,7 +1581,7 @@ export function createMovementFeel({ groundShadows = () => false, shadowsOverTok
     if (!trailKind && floor === 'water') { move.wetAt = time; move.wetFor = DRIP_MS / 2; move.wetBy = 0.6; }
     // Just out of the water: it drips as it walks, less and less.
     const wetFor = move.wetFor ?? DRIP_MS;
-    if (!trailKind && floor !== 'water' && move.wetAt !== undefined && time - move.wetAt < wetFor && drips()) {
+    if (!trailKind && floor !== 'water' && move.wetAt !== undefined && time - move.wetAt < wetFor && drips() && !allWater()) {
       move.drips = (move.drips ?? 0) + 1;
       specs = [...specs, ...dripsFor(feet, { seed: token.id, grid: size, width: token.width || size, wet: (move.wetBy ?? 1) * (1 - (time - move.wetAt) / wetFor), n: move.drips })];
     }
@@ -1678,8 +1679,8 @@ export function createMovementFeel({ groundShadows = () => false, shadowsOverTok
           lay(kept ? parts.filter((p) => p.kind !== 'hole') : parts, time);
         }
         // Going under the water: a splash heard. Coming back up: the splash seen and heard.
-        if (move.submerged === false && medium.submerged && token.visible) sound('water', point, token, 'dive');
-        if(move.submerged===true&&!medium.submerged&&medium.relative>=0&&token.visible) {
+        if (move.submerged === false && medium.submerged && token.visible && !allWater()) sound('water', point, token, 'dive');
+        if(move.submerged===true&&!medium.submerged&&medium.relative>=0&&token.visible&&!allWater()) {
           lay(surfaceSplash(point,{seed:id,grid:size,width:token.width||size}),time,'water');
           sound('water', point, token, 'surface');
         }

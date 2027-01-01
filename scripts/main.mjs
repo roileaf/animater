@@ -10331,6 +10331,8 @@ const movementFeel = createMovementFeel({
   flightDust: () => movementFeelSettingOn("flightDust"),
   // "Creatures drip out of the water".
   drips: () => movementFeelSettingOn("dripAfterSwimming"),
+  // An underwater scene: water all the way up, whatever the floor.
+  allWater: () => !!underwaterOf(canvas?.scene?.flags?.[ID]),
   tokens: () => {
     const placeables = canvas?.tokens?.placeables;
     if (!placeables?.length) return [];
@@ -10755,10 +10757,12 @@ const swimOutMove = (doc, options, changed) => {
   // chosen mode is this field, in the same update).
   if (changed && out.at(-1)?.action === walk) changed.movementAction = walk;
 };
+// On an underwater scene there is no way out of the water: a swimmer swims on over any floor.
+const swimsOutIn = (scene) => hotSetting("swimOutOnLand") !== false && !underwaterOf(scene?.flags?.[ID]);
 // Run first inside the one _preUpdate wrapper (heights, above: through libWrapper when it is on, so it sees no foreign
 // wrapping), before the move is grounded.
 const swimOutHere = (doc, changed, options) => {
-  try { if (doc.parent === canvas?.scene && hotSetting("swimOutOnLand") !== false) swimOutMove(doc, options, changed); } catch { /* the move as asked */ }
+  try { if (doc.parent === canvas?.scene && swimsOutIn(doc.parent)) swimOutMove(doc, options, changed); } catch { /* the move as asked */ }
 };
 // The way a token moves right now (its marks, sounds and shadow go by it): the waypoint being animated, while a move
 // plays, else its chosen movement action. In Foundry the document's movementAction is the mode chosen for the token,
@@ -10779,7 +10783,7 @@ Hooks.once("setup", installMoveAction);
 Hooks.on("updateToken", (doc, change, options, userId) => {
   try {
     if (userId !== game.user?.id || !("x" in change || "y" in change || "elevation" in change)) return;
-    if (doc.movementAction !== "swim" || hotSetting("swimOutOnLand") === false) return;
+    if (doc.movementAction !== "swim" || !swimsOutIn(doc.parent)) return;
     const point = doc.getCenterPoint?.() ?? doc.object?.center; if (!point) return;
     const walk = CONFIG.Token?.movement?.actions?.walk ? "walk" : null;
     const update = outOfWater({ action: doc.movementAction, floor: movementFeelFloor(point, doc), elevation: doc.elevation, base: canvas.level?.elevation?.base ?? 0, walk });
@@ -11816,8 +11820,8 @@ const underwaterScene = createUnderwaterScene({
     for (const t of canvas.tokens?.placeables ?? []) {
       const mesh = t.mesh;
       if (t.isPreview || t.visible !== true || !mesh || mesh.destroyed || mesh.visible === false || !(mesh.alpha > 0) || !mesh.texture?.valid) continue;
-      const c = t.center;
-      out.push({ key: t.id, mesh, lift: ((Number(t.document.elevation) || 0) - base) / per, x: c.x, y: c.y, breathes: t.document.hidden !== true && breathes(t.actor) });
+      const c = t.center, lift = ((Number(t.document.elevation) || 0) - base) / per;
+      out.push({ key: t.id, mesh, lift, width: Number(t.document.width) || 1, floating: lift > 0 || actionNow(t) === "swim", x: c.x, y: c.y, breathes: t.document.hidden !== true && breathes(t.actor) });
     }
     return out;
   },
@@ -17057,7 +17061,7 @@ Hooks.once("init", () => {
     scope:'world',config:true,type:Number,default:-10,range:{min:-1000,max:0,step:1},
   });
   registerSetting('underwaterLooks',{name:'Submerged token appearance',hint:'Below the water surface, visible swimmers fade to a blue, translucent silhouette. Surfacing restores their original appearance. This changes artwork only, not Foundry visibility or detection.',scope:'world',config:true,type:Boolean,default:true,onChange:()=>clearBurrowSink()});
-  registerSetting('swimOutOnLand',{name:'Swimmers walk out of the water',hint:'A creature set to swim that ends its move off the water (on land, a bridge or ice) walks again, and one still under the surface comes up first. Off: its movement action and elevation stay as you leave them.',scope:'world',config:true,type:Boolean,default:true});
+  registerSetting('swimOutOnLand',{name:'Swimmers walk out of the water',hint:'A creature set to swim that ends its move off the water (on land, a bridge or ice) walks again, and one still under the surface comes up first. On an underwater scene it keeps swimming. Off: its movement action and elevation stay as you leave them.',scope:'world',config:true,type:Boolean,default:true});
   registerSetting('underwaterOpacity',{name:'Submerged token opacity',hint:'How clearly a submerged creature’s artwork is drawn (0.35 = 35%). Applies equally to GM and player artwork, while Foundry still decides who can see the creature.',scope:'world',config:true,type:Number,default:.35,range:{min:.1,max:1,step:.05}});
   for(const [key,name,natural] of [['swimWakeSeconds','Swimming wake lifetime',1.6],['underwaterBubbleSeconds','Underwater bubble lifetime',1.8],['burrowTrailSeconds','Burrow path lifetime',8]])registerSetting(key,{
     name:`${name} (seconds)`,hint:`Time until fully faded. 0 keeps natural fading (${natural} seconds). Applies to existing and new effects. Burrow holes keep their own lifetime.`,

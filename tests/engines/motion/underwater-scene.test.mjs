@@ -2,7 +2,9 @@
 // this screen's quality change it, and that it comes and goes cleanly.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { UNDERWATER_KINDS, UNDERWATER_SLIDERS, underwaterOf, seabedSun, underwaterDetail, createBubbles, tilingNoise, netWaves, lampGlow, createUnderwaterScene, UNDERWATER_SHADER_SOURCES } from "../../../scripts/engines/motion/underwater-scene.mjs";
+import fs from "node:fs";
+import { shadowGeometry } from "../../../scripts/engines/motion/movement-feel.mjs";
+import { UNDERWATER_KINDS, UNDERWATER_SLIDERS, underwaterOf, seabedSun, underwaterDetail, createBubbles, tilingNoise, netWaves, lampGlow, createUnderwaterScene, seabedShadow, UNDERWATER_SHADER_SOURCES } from "../../../scripts/engines/motion/underwater-scene.mjs";
 
 test("a scene is dry until a kind of water is picked, and again with one nobody knows", () => {
   assert.equal(underwaterOf(undefined), null);
@@ -114,11 +116,11 @@ test("bubbles also leave the floor in view, never outside it", () => {
 // As much of PIXI as the host touches, and what it did with it.
 function bench({ water = { underwater: "sea" }, quality = "full", ready = true } = {}) {
   const log = { rendered: 0, destroyed: 0 };
-  class Thing { constructor(...a) { this.args = a; this.children = []; this.position = { set() {}, copyFrom() {} }; this.scale = { set() {}, copyFrom() {} }; this.anchor = { set() {}, copyFrom() {} }; this.transform = {}; }
+  class Thing { constructor(...a) { this.args = a; this.children = []; this.position = { set() {}, copyFrom() {} }; this.scale = { set() {}, copyFrom() {} }; this.anchor = { set() {}, copyFrom() {} }; this.pivot = { set() {}, copyFrom() {} }; this.transform = {}; }
     addChild(c) { this.children.push(c); c.parent = this; return c; } addChildAt(c, i) { this.children.splice(i, 0, c); c.parent = this; return c; } getChildIndex(c) { return this.children.indexOf(c); } removeChild(c) { this.children = this.children.filter((x) => x !== c); c.parent = null; }
     removeChildren() { const was = this.children; this.children = []; return was; } destroy() { this.destroyed = true; log.destroyed++; this.parent?.removeChild(this); } clear() { return this; } beginTextureFill() { return this; } beginFill() { return this; } drawPolygon() { return this; } endFill() { return this; } addAttribute() { return this; } addIndex() { return this; } resize() {} }
   class Filter { constructor(v, f, u) { this.uniforms = u; this.program = { f }; this.enabled = true; } destroy() { log.destroyed++; this.destroyed = true; } }
-  const PIXI = { Container: Thing, Sprite: Thing, Graphics: Thing, Mesh: class extends Thing { constructor(g, s) { super(); this.shader = s; } }, Geometry: Thing, Shader: class { constructor(p, u) { this.uniforms = u; this.program = p; } }, Filter, Program: { from: (v, f) => ({ v, f }) }, Matrix: class { constructor(...a) { this.v = a; } set(...a) { this.v = a; return this; } }, Rectangle: Thing,
+  const PIXI = { Container: Thing, Sprite: Thing, Graphics: Thing, Mesh: class extends Thing { constructor(g, s) { super(); this.shader = s; } }, Geometry: Thing, Shader: class { constructor(p, u) { this.uniforms = u; this.program = p; } }, MeshMaterial: class { constructor(t, o) { this.texture = t; Object.assign(this, o); } }, Filter, Program: { from: (v, f) => ({ v, f }) }, Matrix: class { constructor(...a) { this.v = a; } set(...a) { this.v = a; return this; } }, Rectangle: Thing,
     Texture: { WHITE: new Thing(), EMPTY: new Thing(), from: () => new Thing(), fromBuffer: () => Object.assign(new Thing(), { baseTexture: {} }) }, RenderTexture: { create: (o) => Object.assign(new Thing(), o, { baseTexture: {} }) },
     BLEND_MODES: { ADD: 1 }, SCALE_MODES: { LINEAR: 1 }, WRAP_MODES: { REPEAT: 1 }, MIPMAP_MODES: { ON_MANUAL: 3 }, TYPES: { HALF_FLOAT: 1 }, FORMATS: { RGBA: 1 }, UPDATE_PRIORITY: {} };
   const environment = new Thing(), rendered = new Thing(), visibility = new Thing(); rendered.addChild(environment); rendered.addChild(visibility);
@@ -165,4 +167,27 @@ test("a canvas going away takes it all with it", () => {
 
 test("its shaders are plain GLSL 3, both halves", () => {
   for (const [vertex, fragment] of UNDERWATER_SHADER_SOURCES) { assert.match(vertex, /^#version 300 es/); assert.match(fragment, /^#version 300 es/); assert.doesNotMatch(vertex + fragment, /undefined|NaN|\[object/); }
+});
+
+// Roi: "what about token shadows (as if it's flying?)"
+test('a swimmer\'s shadow falls on the seabed as a flier\'s on the ground; one walking there keeps its own close', () => {
+  const flier = (width, lift) => { const at = shadowGeometry({ x: 0, y: 0, width, lift, distance: 1 }).fall; return [Math.round(at.x), Math.round(at.y)]; };
+  const swims = (width, lift) => { const at = seabedShadow({ lift, width: width / 100, floating: true }); return [Math.round(at.x), Math.round(at.y)]; };
+  for (const [width, lift] of [[100, 2], [100, 5], [300, 3]]) assert.deepEqual(swims(width, lift), flier(width, lift));
+  assert.deepEqual(swims(100, 0), flier(100, 1), 'at the floor\'s own height it still floats a square above it');
+  assert.deepEqual(swims(100, -3), flier(100, 1)); assert.deepEqual(swims(100, 40), flier(100, 12), 'no further than a flier\'s');
+  const walks = seabedShadow({ lift: 0, width: 1 }); assert.ok(walks.y <= 17 && walks.y < swims(100, 0)[1] / 2);
+  const main = fs.readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
+  assert.match(main, /floating: lift > 0 \|\| actionNow\(t\) === "swim",/);
+});
+
+test('a creature counts by its outline, not its colours: dark art throws as full a shadow as bright', () => {
+  const outline = UNDERWATER_SHADER_SOURCES[2];
+  assert.ok(outline, 'an outline shader of its own');
+  assert.match(outline[1], /o = uColor \* texture\(uSampler, vUv\)\.a;/);
+  const { host, state } = bench();
+  state.tokens = [{ key: 'a', mesh: { texture: { orig: { width: 50, height: 50 } }, anchor: { x: 0.5, y: 0.5 }, scale: { x: 1, y: 1 }, position: { x: 100, y: 100 }, rotation: 0, alpha: 1 }, lift: 0, width: 1, floating: true, x: 100, y: 100 }];
+  const warn = console.warn; let said = ''; console.warn = (...a) => { said += a.join(' '); };
+  try { host.tick(); } finally { console.warn = warn; }
+  assert.equal(said, ''); assert.equal(host.active, true);
 });
