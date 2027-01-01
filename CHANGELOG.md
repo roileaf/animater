@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.31.1
+
+- On an underwater scene a creature set to swim keeps swimming. Before, it was switched to walking (Stride) as soon as it moved, because the map has no water region there. It trails bubbles as it goes, not a wake, and nothing drips or splashes at a surface down there.
+- Underwater, a swimming creature's shadow lies out on the seabed as a flier's does on the ground, further for a bigger or higher one. One walking there keeps its shadow close. Dark token art no longer throws a fainter shadow than bright art.
+
 ## 4.31.0
 
 - **Underwater scenes.** Scene configuration → Animater → Underwater shows the whole map through water: sunlit shallows, open sea, a murky lake or the deep. It is off on every scene until you pick one. Four sliders set the depth, the moving light on the seabed, the sway, and the specks and bubbles, and the map behind the window shows each choice before you save.
