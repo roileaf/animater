@@ -9,7 +9,7 @@
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 export const SCENE_TAB_GROUPS = Object.freeze([
-  { id: "place", title: "The place", rows: ["underground", "eyes", "roofedBuildings", "floor", "floorTextures", "floorCover", "acoustics", "fireView", "electricLights"] },
+  { id: "place", title: "The place", rows: ["underground", "eyes", "roofedBuildings", "floor", "floorTextures", "floorCover", "acoustics", "fireView", "electricLights", "underwater", "underwaterDepth", "underwaterLight", "underwaterSway", "underwaterMotes"] },
   { id: "arrival", title: "Arriving here", rows: ["arrival", "arrivalCard", "handout"] },
   // The sun dial's own fieldset (scene-sun-config.mjs, data-scene-group="sun") is this group: its rows go in under the dial.
   { id: "sun", title: "Sun and shadows", rows: ["noShadows", "tileProps", "tileRelief", "skyColour"] },
@@ -24,6 +24,10 @@ export const SCENE_TAB_GROUPS = Object.freeze([
 // Cold freezes water is deliberately NOT under Breakable props: it works without them (main.mjs areasActOn).
 export const SCENE_TAB_DEPENDS = Object.freeze({
   eyes: { parent: "underground", nest: 1, also: [["acoustics", ["cave", "hall"]]], levels: true },
+  underwaterDepth: { parent: "underwater", nest: 1 },
+  underwaterLight: { parent: "underwater", nest: 1 },
+  underwaterSway: { parent: "underwater", nest: 1 },
+  underwaterMotes: { parent: "underwater", nest: 1 },
   tileRelief: { parent: "tileProps", nest: 1 },
   fallsDown: { parent: "weatherOff", nest: 1 },
   stormDarkOff: { parent: "weatherOff", nest: 1 },

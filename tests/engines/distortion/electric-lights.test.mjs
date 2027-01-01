@@ -58,3 +58,16 @@ test('the choice is offered on the light, in the Flames window and for the scene
 test('ticking the scene switch does not build the sky again', () => {
   assert.equal(skyNeedsBuilding({ flags: { animater: { electricLights: true } } }), false);
 });
+
+test('under water nothing burns: not a light given a fire, nor one with its flame, smoke or sparks turned On', () => {
+  const sea = { underwater: 'sea' }, forced = { fireKind: 'bonfire', flame: 'true', smoke: 'true', sparks: true, heatHaze: 'true', fireSound: true, moths: 'true', soot: 'true', chimney: 'true', flameSize: 2 };
+  const own = fireFlagsOf(forced, sea);
+  for (const ask of [isFireLight, smokesLight, sparksLight, hazesLight]) { assert.equal(ask(flickering, own), false, ask.name); assert.equal(ask(flickering, fireFlagsOf(undefined, sea)), false, ask.name); }
+  for (const key of ['flame', 'fireSound', 'moths', 'soot', 'chimney']) assert.equal(own[key], 'false', key);
+  assert.equal(forced.flame, 'true', 'the light keeps its own choices for when the water goes');
+  assert.equal(isFireLight(flickering, fireFlagsOf(forced, { underwater: '' })), true);
+});
+
+test('nor does a torch or lantern in hand, while a Light spell still shines', () => {
+  assert.match(main, /const lightKindOf = \(token, data\) => \{ const kind = heldKindOf\(token, data\); return kind !== "orb" && underwaterOf\(canvas\?\.scene\?\.flags\?\.\[ID\]\) \? null : kind; \};/);
+});

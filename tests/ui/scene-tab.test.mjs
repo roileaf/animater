@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { SCENE_TAB_GROUPS, SCENE_TAB_DEPENDS, sceneRowHTML, invertedCheckHTML, rowOn, rowShown } from "../../scripts/ui/scene-tab.mjs";
 import { propSceneFieldsHTML } from "../../scripts/ui/prop-config.mjs";
+import { UNDERWATER_SLIDERS } from "../../scripts/engines/motion/underwater-scene.mjs";
 
 const main = readFileSync(new URL("../../scripts/main.mjs", import.meta.url), "utf8");
 const grouped = SCENE_TAB_GROUPS.flatMap((g) => g.rows);
@@ -16,6 +17,9 @@ test("the six groups, in the order the GM reads them, each row in one place", ()
 test("every row the scene form writes has a group, and every grouped row is written", () => {
   const written = new Set([...main.matchAll(/sceneRowHTML\(\{ key: "(\w+)"/g)].map((m) => m[1]));
   for (const m of propSceneFieldsHTML({ wearSystem: true }).matchAll(/data-scene-row="(\w+)"/g)) written.add(m[1]);
+  // (Written from their own list.)
+  assert.match(main, /for \(const s of UNDERWATER_SLIDERS\) add\(sceneRowHTML\(\{ key: s\.flag/);
+  for (const s of UNDERWATER_SLIDERS) written.add(s.flag);
   for (const key of written) assert.ok(grouped.includes(key), `${key} has no group: it would be left at the bottom of the tab`);
   for (const key of grouped) assert.ok(written.has(key), `${key} is grouped but no row writes it`);
 });

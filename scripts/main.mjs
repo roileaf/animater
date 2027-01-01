@@ -118,6 +118,7 @@ import { registerSequencerSpeedups, sequencerSpeedupsApi, turboState } from "./i
 import { createAdaptiveHost } from "./engines/playback/adaptive-host.mjs";
 import { createLightHost } from "./engines/lighting/light-host.mjs";
 import { createDistortionHost, canDistort, attachFilter, detachFilter } from "./engines/distortion/distortion-host.mjs";
+import { createUnderwaterScene, underwaterOf, UNDERWATER_KINDS, UNDERWATER_SLIDERS } from "./engines/motion/underwater-scene.mjs";
 import { createCameraShake, canShake, shakeTagOf } from "./engines/camera/camera-shake.mjs";
 import { createScreenTint, canTint } from "./engines/camera/screen-tint.mjs";
 import { createKillCam, canKillCam, killCamLength, killCamMs, KILL_CAM_LENGTH } from "./engines/camera/kill-cam.mjs";
@@ -1062,7 +1063,7 @@ const fireReach = (x, y, shape = null) => {
 for (const hook of ["canvasTearDown", "canvasReady", "createWall", "updateWall", "deleteWall"]) Hooks.on(hook, () => { fireReaches.clear(); });
 const syncFireHazeSoon = () => { if (fireHazeTimer) return; fireHazeTimer = setTimeout(() => { fireHazeTimer = null; syncFireHazeNow(); }, 300); };
 for (const hook of ["canvasReady", "lightingRefresh", "createAmbientLight", "updateAmbientLight", "deleteAmbientLight", "createToken", "deleteToken", "updateToken"]) Hooks.on(hook, () => { syncFireHazeSoon(); });
-Hooks.on("updateScene", (scene, change) => { if (scene?.id === canvas?.scene?.id && change?.flags?.[ID] && "electricLights" in change.flags[ID]) syncFireHazeSoon(); });
+Hooks.on("updateScene", (scene, change) => { if (scene?.id === canvas?.scene?.id && change?.flags?.[ID] && ("electricLights" in change.flags[ID] || "underwater" in change.flags[ID])) { syncFireHazeSoon(); lampSoon(); } });
 Hooks.on("canvasTearDown", () => fireHazes.clear());
 const forgetWeatherLooks = () => { for (const look of weatherLooks.values()) { try { look.remove(); } catch { /* gone */ } } weatherLooks.clear(); };
 // One pending sync at a time: a scene drawing all its tokens asked for one per token, each walking every token.
@@ -1804,10 +1805,12 @@ const weatherWordOf = (scene) => levelOf(scene).weather || scene?.weather || glo
 const mergeTunes = (over, under) => { const out = { ...cleanTune(under) }; for (const [key, value] of Object.entries(cleanTune(over))) if (value !== null && value !== undefined && value !== "") out[key] = value; return cleanTune(out); };
 const sceneTuneOf = (scene) => mergeTunes(scene?.flags?.[ID]?.weatherTune, globalWeatherNow().tune);
 const tuneOfScene = (scene) => mergeTunes(levelOf(scene).weatherTune, sceneTuneOf(scene));
-const weatherOffIn = (scene) => { const own = levelOf(scene); if (own.weatherOff === true) return true; if (own.weatherOff === false || own.weather) return false; return scene?.flags?.[ID]?.weatherOff === true || (globalWeatherNow().off === true && !scene?.weather); };
+// (Under water there is no weather, whatever else is set.)
+const weatherOffIn = (scene) => { if (underwaterOf(scene?.flags?.[ID])) return true; const own = levelOf(scene); if (own.weatherOff === true) return true; if (own.weatherOff === false || own.weather) return false; return scene?.flags?.[ID]?.weatherOff === true || (globalWeatherNow().off === true && !scene?.weather); };
 let sunNow = DEFAULT_SUN, skySunNow = DEFAULT_SUN;
 // A scene can do without the sun's shadows altogether, keeping its light (Scene configuration → Sun).
-const shadowsOffHere = () => canvas?.scene?.flags?.[ID]?.noShadows === true;
+// Under water the light comes from all over: nothing casts one there either (the creatures' own soft ones are the water's, underwater-scene.mjs).
+const shadowsOffHere = () => canvas?.scene?.flags?.[ID]?.noShadows === true || !!underwaterOf(canvas?.scene?.flags?.[ID]);
 // The world's default sun (Animater settings → Sun), for scenes left on "World default".
 const sunDefaults = () => { try { return { ...DEFAULT_SUN_SETTING, ...(hotSetting(SUN_SETTING) ?? {}) }; } catch { return DEFAULT_SUN_SETTING; } };
 // The sun for other modules (api.sun, sun.mjs publicSun): the shadows' own resolution of a scene's sun (its flags, the
@@ -3676,7 +3679,7 @@ const syncTileProps = () => {
 let tilePropsTimer = null;
 const tilePropsSoon = () => { clearTimeout(tilePropsTimer); tilePropsTimer = setTimeout(() => { tilePropsTimer = null; syncTileProps(); lightDecorations(); }, 300); };
 for (const hook of ["createTile", "updateTile", "deleteTile"]) Hooks.on(hook, (doc) => { if (doc?.parent === canvas?.scene) tilePropsSoon(); });
-Hooks.on("updateScene", (scene, change) => { if (scene?.id === canvas?.scene?.id && change?.flags?.[ID] && ("tileProps" in change.flags[ID] || "tileRelief" in change.flags[ID] || "noShadows" in change.flags[ID])) tilePropsSoon(); });
+Hooks.on("updateScene", (scene, change) => { if (scene?.id === canvas?.scene?.id && change?.flags?.[ID] && ("tileProps" in change.flags[ID] || "tileRelief" in change.flags[ID] || "noShadows" in change.flags[ID] || "underwater" in change.flags[ID])) tilePropsSoon(); });
 let mapPainting = null;
 const syncDecorations = () => {
   // What a stroke has painted but not yet saved, while it paints.
@@ -7491,7 +7494,7 @@ Hooks.once("ready", async () => {
 });
 let foulKey = "";
 const refoulLights = () => {
-  const key = JSON.stringify([foulPolygons, canvas.scene?.flags?.[ID]?.electricLights === true]); if (key === foulKey) return; foulKey = key;
+  const key = JSON.stringify([foulPolygons, canvas.scene?.flags?.[ID]?.electricLights === true, !!underwaterOf(canvas.scene?.flags?.[ID])]); if (key === foulKey) return; foulKey = key;
   try { for (const l of canvas.lighting?.placeables ?? []) l.initializeLightSource?.(); canvas.perception.update({ refreshLighting: true, refreshVision: true }); } catch { /* not ready */ }
 };
 // Blood on the floor (engines/motion/floor-blood.mjs): where Splatter paints it, Splatter's alone.
@@ -9971,7 +9974,7 @@ for (const hook of ["canvasReady", "createRegion", "updateRegion", "deleteRegion
 // (The sun's handler has already looked at the new weather by now: it shows at once, with nothing built again.)
 Hooks.on("updateScene", (scene, change) => {
   if (scene?.id !== canvas?.scene?.id) return;
-  if (change?.flags?.[ID] && "noShadows" in change.flags[ID]) canopySoon();
+  if (change?.flags?.[ID] && ("noShadows" in change.flags[ID] || "underwater" in change.flags[ID])) canopySoon();
   if (skyNeedsBuilding(change)) { skySoon(); return; }
   if ("weather" in (change ?? {}) || change?.flags?.[ID]?.weatherTune) { try { buildShimmer(); } catch { heatShimmer.clear(); } }
 });
@@ -11084,7 +11087,9 @@ const actorLightEffects = (actor) => [...(actor?.items ?? [])].filter((i) => i.t
   .concat(actorEffectsAll(actor).filter((e) => !(e.disabled && lightSourcesFlame(e)))).map(lightIdentity);
 // What a token's own light is drawn as: 'torch', 'orb' or null (Token configuration → Animater light shown as; Auto:
 // a fire light is a torch, a Light spell's an orb). "Held on: nothing" draws neither.
-const lightKindOf = (token, data) => {
+// (Under water a torch or a lantern is out: its light alone is left. A spell's orb shines on.)
+const lightKindOf = (token, data) => { const kind = heldKindOf(token, data); return kind !== "orb" && underwaterOf(canvas?.scene?.flags?.[ID]) ? null : kind; };
+const heldKindOf = (token, data) => {
   const flags = token?.document?.flags?.[ID] ?? {};
   if (!torchSide(flags.torchHand)) return null;
   const actor = token?.actor;
@@ -11790,9 +11795,44 @@ Hooks.on("canvasReady", () => {
     ticker.add(() => cameraShake.tick(), undefined, P.NORMAL);
     ticker.add(() => screenTint.tick(), undefined, P.NORMAL);
     ticker.add(() => distortionHost.tick(), undefined, P.NORMAL);
+    ticker.add(() => underwaterScene.tick(), undefined, P.NORMAL);
     ticker.add(() => adaptiveHost.onFrameEnd(performance.now()), undefined, P.UTILITY);
   }
 });
+// An underwater scene (engines/motion/underwater-scene.mjs): the map, its creatures and its lighting seen through water.
+// `underwaterTrying`: what the GM's open Scene configuration says for the scene on view, shown on their own screen until it
+// is saved or closed.
+let underwaterTrying = null;
+const underwaterScene = createUnderwaterScene({
+  PIXI: globalThis.PIXI, renderer: () => canvas.app.renderer, group: () => canvas.environment, above: () => canvas.rendered, roofs: () => buildings.roofLayer(),
+  stage: () => { const t = canvas.stage.transform; t.updateLocalTransform(); return t.localTransform; },
+  rect: () => canvas.dimensions.sceneRect, grid: () => canvas.grid?.size ?? 100,
+  water: () => (canvas?.ready ? underwaterOf(underwaterTrying?.sceneId === canvas.scene?.id ? underwaterTrying.flags : canvas.scene?.flags?.[ID]) : null),
+  quality: localQuality, calm: () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true,
+  sun: () => ({ sun: sunNow, color: sunlightColor(), darkness: canvas.environment?.darknessLevel, underground: undergroundScene(), off: (canvas.scene?.flags?.[ID]?.sun?.mode || sunDefaults().mode) === "none" }),
+  // Only what this screen shows: no shadow or bubbles give away a creature its player cannot see.
+  tokens: () => {
+    const out = [], base = Number(canvas.level?.elevation?.base) || 0, per = Number(canvas.grid?.distance) || 5;
+    for (const t of canvas.tokens?.placeables ?? []) {
+      const mesh = t.mesh;
+      if (t.isPreview || t.visible !== true || !mesh || mesh.destroyed || mesh.visible === false || !(mesh.alpha > 0) || !mesh.texture?.valid) continue;
+      const c = t.center;
+      out.push({ key: t.id, mesh, lift: ((Number(t.document.elevation) || 0) - base) / per, x: c.x, y: c.y, breathes: t.document.hidden !== true && breathes(t.actor) });
+    }
+    return out;
+  },
+  lights: () => {
+    const out = [];
+    for (const s of canvas.effects?.lightSources ?? []) {
+      const radius = Number(s?.data?.radius ?? s?.radius) || 0, shape = s?.shape?.points;
+      if (s?.active && s.sourceId !== "globalLight" && !s.isDarkness && !visionerDaylight(s) && radius > 0 && shape?.length >= 6) out.push({ key: s.sourceId, shape, x: s.x, y: s.y, radius });
+    }
+    return out;
+  },
+  ready: (program) => drawableNow(canvas.app.renderer, program),
+});
+Hooks.on("canvasTearDown", () => underwaterScene.clear());
+Hooks.on("closeSceneConfig", () => { underwaterTrying = null; });
 // The next combatant's likely files load ahead on every client, one turn early.
 Hooks.on("updateCombat", (combat, changed) => { if ("turn" in (changed ?? {}) || "round" in (changed ?? {})) adaptiveHost.onTurn(combat); });
 tokenFx.custom = () => { try { return hotSetting('tokenFxPresets') ?? []; } catch { return []; } };
@@ -17869,6 +17909,12 @@ Hooks.on("renderSceneConfig", (app, html) => {
     hint: "For a spaceship or a modern map: a flickering light is a lamp, not a fire.",
     tip: "Foundry's Torch and Flickering Light animations count as fires, with a flame, smoke, sparks, heat haze, crackle and, underground, moths and soot. Tick this and the lights on this map keep their flicker and none of that. A light whose Fire you choose (Light configuration → Animater → Fire: a campfire, a brazier) still burns, and so do torches creatures carry." }));
 
+  const wet = underwaterOf(flags) ?? underwaterOf({ underwater: "shallows" });
+  add(sceneRowHTML({ key: "underwater", label: "Underwater", control: sceneSelect("underwater", str("underwater"), [["", "No"], ...Object.entries(UNDERWATER_KINDS).map(([id, k]) => [id, `${k.name}: ${k.hint}`])]),
+    hint: "The whole map seen through water, on everyone's screen.",
+    tip: "The map, its creatures and its lights as they look under water: the water takes the colours, light from the surface moves on the floor, creatures float over their shadows, and things keep their own colours near a light. While this is on there is no weather, nothing casts a sun shadow, and no fire burns: torches, braziers and campfires keep their light, without flame, smoke, sparks or crackle. It shows on your screen as you choose, and on everyone's once you save." }));
+  for (const s of UNDERWATER_SLIDERS) add(sceneRowHTML({ key: s.flag, label: s.name, hint: s.hint, control: `<input type="range" min="0" max="100" step="5" data-dtype="Number" name="flags.${ID}.${s.flag}" value="${Math.round(wet[s.key] * 100)}">` }));
+
   // Arriving here
   add(sceneRowHTML({ key: "arrival", label: "Arrival", control: sceneSelect("arrival", str("arrival"), [["", `World setting (${worldChoice("sceneArrival", ARRIVALS) || "none"})`], ...Object.entries(ARRIVALS)]),
     hint: "What the party sees in the first seconds when you pull them here.",
@@ -17949,6 +17995,10 @@ Hooks.on("renderSceneConfig", (app, html) => {
   tab.append(...holder.children, sun);
 
   tab.querySelector("[data-animater-open-animals]")?.addEventListener("click", (event) => { event.preventDefault(); openAnimalsPanel(); });
+  // Another kind of water brings its own four amounts; whatever is set shows at once on the map behind, on this screen alone.
+  const waterField = (flag) => tab.querySelector(`[name="flags.${ID}.${flag}"]`), tryWater = () => { underwaterTrying = { sceneId: scene?.id, flags: Object.fromEntries(["underwater", ...UNDERWATER_SLIDERS.map((s) => s.flag)].map((flag) => [flag, waterField(flag)?.value])) }; };
+  waterField("underwater")?.addEventListener("change", (event) => { const kind = UNDERWATER_KINDS[event.currentTarget.value]; if (kind) for (const s of UNDERWATER_SLIDERS) waterField(s.flag).value = kind[s.key]; tryWater(); });
+  for (const s of UNDERWATER_SLIDERS) waterField(s.flag)?.addEventListener("input", tryWater);
   tab.querySelector("[data-animater-clear-tracks]")?.addEventListener("click", async (event) => { event.preventDefault(); event.currentTarget.disabled = true; event.currentTarget.textContent = "Clear 0"; await scene?.unsetFlag?.(ID, "tracks"); });
   const repair = tab.querySelector('[data-action="animater-repair-props"]');
   repair.disabled = !game.user?.isGM;
@@ -18706,8 +18756,8 @@ Hooks.once("ready", () => {
   // Idle life: creatures in view breathe or hover through ConditionBody's lowest kinds.
   idleLife = new IdleLife({ body: conditionBody,
     // Bobbing on the swell: only a creature set to swim (its movement type). One standing or wading in a water region holds
-    // still like anyone on the ground.
-    swimming: (token) => token.document?.movementAction === "swim",
+    // still like anyone on the ground. On an underwater scene everyone floats.
+    swimming: (token) => token.document?.movementAction === "swim" || !!underwaterOf(canvas?.scene?.flags?.[ID]),
     strength: () => { try { return hotSetting("idleLifeStrength"); } catch { return 1; } },
     kinds: () => ({ breathe: hotSetting("idleBreathing") !== false && hotSetting("idleBreathingLocal") !== false, hover: hotSetting("idleHover") !== false && hotSetting("idleHoverLocal") !== false }),
     enabled: () => hotSetting("idleLife") !== false && hotSetting("idleLifeLocal") !== false && qualityRank(localQuality()) >= 2 && !!canvas?.ready,
@@ -18728,6 +18778,7 @@ Hooks.once("ready", () => {
   };
   for (const hook of ["canvasReady", "canvasPan", "createToken", "updateToken", "deleteToken", "updateActor", "createActiveEffect", "updateActiveEffect", "deleteActiveEffect", "createItem", "deleteItem", "sightRefresh", "clientSettingChanged", "updateSetting"])
     Hooks.on(hook, (...args) => { if (!isClockSave(args[0])) scheduleIdle(...args); });
+  Hooks.on("updateScene", (scene, change) => { if (scene?.id === canvas?.scene?.id && change?.flags?.[ID] && "underwater" in change.flags[ID]) scheduleIdle(); });
   Hooks.on("canvasTearDown", () => { clearTimeout(idlePending); idlePending = null; idleLife.clear(); });
   // Wounded looks: every client reads the same HP and draws the look locally (a Tokenshade
   // look under its own key, beside any condition looks, and a hunch or limp through ConditionBody).

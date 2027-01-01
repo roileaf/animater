@@ -2,11 +2,15 @@
 // brazier, a campfire, a torch a creature carries — bends the air just around it, through the same scene filter as
 // Animater's fire auras (distortion-host.mjs). A light can opt in or out with its Animater flag `heatHaze`.
 
+import { underwaterOf } from '../motion/underwater-scene.mjs';
+
 // The Fire kind (Light configuration → Animater → Fire) of a light that is no fire, however it flickers.
 export const ELECTRIC = 'electric';
 // A placed light's flags with its scene's word in them ("Lights here are electric"): a light whose Fire is left on Auto is
-// electric there; one given a fire still burns.
-export const fireFlagsOf = (flags, sceneFlags) => (sceneFlags?.electricLights === true && !flags?.fireKind ? { ...flags, fireKind: ELECTRIC } : flags ?? {});
+// electric there; one given a fire still burns. On an underwater scene nothing does, whatever the light says for itself: it
+// shines, without flame, smoke, sparks or crackle.
+const DOUSED = Object.freeze({ fireKind: ELECTRIC, ...Object.fromEntries(['flame', 'smoke', 'chimney', 'sparks', 'heatHaze', 'fireSound', 'moths', 'soot'].map((key) => [key, 'false'])) });
+export const fireFlagsOf = (flags, sceneFlags) => (underwaterOf(sceneFlags) ? { ...flags, ...DOUSED } : sceneFlags?.electricLights === true && !flags?.fireKind ? { ...flags, fireKind: ELECTRIC } : flags ?? {});
 
 export const FIRE_ANIMATIONS = Object.freeze(new Set(['torch', 'flame', 'fire', 'candle', 'flicker']));
 
