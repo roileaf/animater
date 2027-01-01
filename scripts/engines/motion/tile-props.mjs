@@ -77,6 +77,9 @@ export function propMiddle({ x = 0, y = 0, width = 0, height = 0, anchorX = 0.5,
   return { x: x + dx * c - dy * s, y: y + dx * s + dy * c };
 }
 
+/** A tile's own opacity, 0-1 (pure): 0 is 0 (a tile a macro has put away), and only one with none set is whole. */
+export const tileAlpha = (doc) => { const alpha = Number(doc?.alpha ?? 1); return Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 1; };
+
 /**
  * The tiles standing as things, as the decoration engine takes them (pure): `tiles` what the scene has, each
  * { id, src, choice, own (its Height), hidden, overhead, solid, texture, x, y (its middle: propMiddle), width, height, rotation (degrees),
@@ -85,7 +88,8 @@ export function propMiddle({ x = 0, y = 0, width = 0, height = 0, anchorX = 0.5,
 export function tileProps(tiles = [], { on = false, grid = 100, per = 5 } = {}) {
   const out = [];
   for (const t of tiles) {
-    if (!t || t.hidden || !t.texture) continue;
+    // (At opacity 0 it is put away, as a premade adventure's macros do it: nothing of it is drawn, its shadow neither.)
+    if (!t || t.hidden || !t.texture || t.alpha === 0) continue;
     const squares = Math.max(Math.abs(Number(t.width) || 0), Math.abs(Number(t.height) || 0)) / (Number(grid) || 100);
     if (!tileProp({ choice: t.choice, on, overhead: t.overhead, solid: t.solid, squares, src: t.src })) continue;
     out.push({ id: t.id, texture: t.texture, x: t.x, y: t.y, width: t.width, height: t.height, rotation: ((Number(t.rotation) || 0) * Math.PI) / 180, high: propHeight({ src: t.src, own: t.own, per, squares }), alpha: t.alpha ?? 1, indoors: t.indoors === true, snowless: propBurning(t.src) });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { tileProp, propHeight, propBurning, tileProps, propMiddle, PROP_CHOICE, PROP_MOST_SQUARES } from '../../../scripts/engines/motion/tile-props.mjs';
+import { tileAlpha, tileProp, propHeight, propBurning, tileProps, propMiddle, PROP_CHOICE, PROP_MOST_SQUARES } from '../../../scripts/engines/motion/tile-props.mjs';
 import { createDecorations, decorHeight, LAMP_GLINT_LEAST } from '../../../scripts/engines/motion/decorations.mjs';
 
 const FA = 'https://example.test/assets/!Core_Settlements/Storage/';
@@ -236,5 +236,27 @@ test("a tile's middle is found from wherever its picture is anchored, turned and
   near(propMiddle({ x: 500, y: 300, width: 200, height: 100, anchorX: 'x', anchorY: null }), { x: 500, y: 300 });
   const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
   assert.match(main, /const at = propMiddle\(\{ x: mesh\.x, y: mesh\.y, width: wide, height: tall, anchorX: mesh\.anchor\?\.x, anchorY: mesh\.anchor\?\.y, rotation: mesh\.rotation \}\);/);
-  assert.match(main, /x: at\.x, y: at\.y, width: wide, height: tall, rotation: \(mesh\.rotation \* 180\) \/ Math\.PI, alpha: Number\(d\.alpha \?\? 1\) \|\| 1, indoors: underCeiling\(at\) \}\);/);
+  assert.match(main, /x: at\.x, y: at\.y, width: wide, height: tall, rotation: \(mesh\.rotation \* 180\) \/ Math\.PI, alpha: tileAlpha\(d\), indoors: underCeiling\(at\) \}\);/);
+});
+
+// A premade adventure shows and hides its tiles by their opacity (a macro that sets it to 0 or 1). Opacity 0 was read as "none
+// set", so the object drawn over the tile stayed in full view and the macro seemed to do nothing.
+test("a tile's opacity of 0 is 0, and only a missing one is whole", () => {
+  assert.equal(tileAlpha({ alpha: 0 }), 0);
+  assert.equal(tileAlpha({ alpha: 0.4 }), 0.4);
+  assert.equal(tileAlpha({ alpha: 1 }), 1);
+  for (const none of [{}, { alpha: null }, { alpha: 'x' }, null]) assert.equal(tileAlpha(none), 1);
+});
+
+test('a tile at opacity 0 stands nowhere, even one told to be an object, and stands again when shown', () => {
+  const tile = (alpha, choice = '') => ({ id: 'a', texture: {}, src: 'barrel.webp', x: 0, y: 0, width: 100, height: 100, solid: 0.5, alpha, choice });
+  assert.equal(tileProps([tile(0)], { on: true }).length, 0);
+  assert.equal(tileProps([tile(0, 'prop')], { on: true }).length, 0);
+  assert.deepEqual(tileProps([tile(1), tile(0.4)], { on: true }).map((p) => p.alpha), [1, 0.4]);
+});
+
+test('every reader of the tiles takes their opacity through tileAlpha: as an object, under the canopy, in the water', () => {
+  const main = readFileSync(new URL('../../../scripts/main.mjs', import.meta.url), 'utf8');
+  assert.equal((main.match(/alpha: tileAlpha\(d\)/g) ?? []).length, 3);
+  assert.doesNotMatch(main, /Number\(d\.alpha[^)]*\) \|\| 1/);
 });

@@ -335,7 +335,7 @@ import { openLightLooks, closeLightLooks, addLightLookButton, lookView, photoOfM
 import { startTorchPairFit, stopTorchPairFit } from "./ui/torch-pair-fit.mjs";
 import { WINDOW_PATTERN, patternScaleOf, shaftOf, GLAZED, skyWindowOf, duskOf, sunsetTint, eraseRooms, openRooms, wallShadowQuads, wallShadowReach, shadeAcross, createWallShadows, wallSpan, windowShafts, createWindowShafts, windowGlows, createWindowGlow, windowFlashes, visionerDaylight, shaftLitShare, windowsFacing, keepToSight } from "./engines/motion/wall-shadows.mjs";
 import { tileSunlight, tileHeight, tileLeaves, solidShare, leafShare, canopyFall, directSun, createCanopyLight, createTreeSway } from "./engines/motion/canopy-light.mjs";
-import { tileProps, propMiddle, PROP_CHOICE } from "./engines/motion/tile-props.mjs";
+import { tileProps, propMiddle, PROP_CHOICE, tileAlpha } from "./engines/motion/tile-props.mjs";
 import { liftedPropUpdate } from "./engines/props/lifted-props.mjs";
 import { greenShare, reliefPixels, shineShare, SHINES_ENOUGH, underConditions } from "./engines/motion/decor-from-art.mjs";
 import { createCovers } from "./engines/motion/roof-cover.mjs";
@@ -2895,7 +2895,7 @@ const sunlitTiles = () => {
   for (const t of canvas.tiles?.placeables ?? []) {
     try {
       const d = t.document, mesh = t.mesh;
-      if (d.hidden || !mesh?.texture || mesh.destroyed) continue;
+      if (d.hidden || !mesh?.texture || mesh.destroyed || tileAlpha(d) === 0) continue;
       // (One told to stand as a thing (tile-props.mjs) is the decorations' to shade, not the canopy's.)
       if (d.flags?.[ID]?.sunlight === PROP_CHOICE) continue;
       // Its level: the first it is placed on, else the one shown.
@@ -2910,7 +2910,7 @@ const sunlitTiles = () => {
       const leaves = kind === "tree" ? tileLeaves({ src: d.texture?.src, own: d.flags?.[ID]?.sunLeaves, solid, leafy }) : 1;
       // Its kind of tree, and a seed so a wood of the same trees is not one stamp.
       const treeKind = kind === "tree" ? treeKindOf({ src: d.texture?.src, own: d.flags?.[ID]?.sunTree ?? "" }) : null, seed = [...String(d.id ?? "")].reduce((s, ch) => (s * 31 + ch.charCodeAt(0)) >>> 0, 7);
-      out[kind].push({ texture: mesh.texture, x: mesh.x, y: mesh.y, width: mesh.width, height: mesh.height, rotation: mesh.rotation, anchorX: mesh.anchor?.x ?? 0.5, anchorY: mesh.anchor?.y ?? 0.5, alpha: Number(d.alpha ?? 1) || 1, up, leaves, kind: treeKind, seed, elevation, shown: tileShown(mesh), mesh });
+      out[kind].push({ texture: mesh.texture, x: mesh.x, y: mesh.y, width: mesh.width, height: mesh.height, rotation: mesh.rotation, anchorX: mesh.anchor?.x ?? 0.5, anchorY: mesh.anchor?.y ?? 0.5, alpha: tileAlpha(d), up, leaves, kind: treeKind, seed, elevation, shown: tileShown(mesh), mesh });
     } catch { /* a broken tile never breaks the rest */ }
   }
   return out;
@@ -3665,7 +3665,7 @@ const syncTileProps = () => {
       // (Its middle, which is not where it is placed unless its picture is anchored there: issue 29, tile-props.mjs propMiddle.)
       const wide = mesh.width * (mesh.scale?.x < 0 ? -1 : 1), tall = mesh.height * (mesh.scale?.y < 0 ? -1 : 1);
       const at = propMiddle({ x: mesh.x, y: mesh.y, width: wide, height: tall, anchorX: mesh.anchor?.x, anchorY: mesh.anchor?.y, rotation: mesh.rotation });
-      tiles.push({ id: d.id, src: d.texture?.src, choice, own: d.flags?.[ID]?.sunHeight ?? null, hidden: d.hidden || cutsceneProps.has(d.id), overhead: (Number(d.elevation) || 0) > base, solid: tileSolid(mesh.texture).solid, texture: mesh.texture, x: at.x, y: at.y, width: wide, height: tall, rotation: (mesh.rotation * 180) / Math.PI, alpha: Number(d.alpha ?? 1) || 1, indoors: underCeiling(at) });
+      tiles.push({ id: d.id, src: d.texture?.src, choice, own: d.flags?.[ID]?.sunHeight ?? null, hidden: d.hidden || cutsceneProps.has(d.id), overhead: (Number(d.elevation) || 0) > base, solid: tileSolid(mesh.texture).solid, texture: mesh.texture, x: at.x, y: at.y, width: wide, height: tall, rotation: (mesh.rotation * 180) / Math.PI, alpha: tileAlpha(d), indoors: underCeiling(at) });
     }
     let wet = 0; try { wet = wetOn() && groundOf().now.wet > DECOR_WET ? 1 : 0; } catch { /* dry */ }
     const season = undergroundScene() ? null : seasonNow(), formShade = tileReliefHere(); tileSeasonLeft = TILE_SEASON_A_PASS;
@@ -8386,8 +8386,8 @@ const tickWater = (seconds) => {
     const level = canvas.level, tiles = [];
     for (const t of canvas.tiles?.placeables ?? []) {
       const d = t.document, texture = t.mesh?.texture;
-      if (!texture?.valid || d.hidden || (level && d.includedInLevel?.(level) === false)) continue;
-      tiles.push({ id: `tile:${t.id}`, texture, x: d.x + d.width / 2, y: d.y + d.height / 2, w: d.width, h: d.height, rotation: (Number(d.rotation) || 0) * Math.PI / 180, alpha: Number(d.alpha) || 1 });
+      if (!texture?.valid || d.hidden || tileAlpha(d) === 0 || (level && d.includedInLevel?.(level) === false)) continue;
+      tiles.push({ id: `tile:${t.id}`, texture, x: d.x + d.width / 2, y: d.y + d.height / 2, w: d.width, h: d.height, rotation: (Number(d.rotation) || 0) * Math.PI / 180, alpha: tileAlpha(d) });
     }
     const key = `${calmWater.length}|${tiles.map((t) => `${t.id},${t.x},${t.y},${t.w},${t.h},${t.rotation},${t.alpha},${t.texture.baseTexture?.uid}`).join(";")}`;
     if (key !== mirrorTilesKey) { mirrorTilesKey = key; waterMirror.tiles(tiles); }
