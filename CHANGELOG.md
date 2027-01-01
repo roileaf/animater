@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.31.0
+
+- **Underwater scenes.** Scene configuration → Animater → Underwater shows the whole map through water: sunlit shallows, open sea, a murky lake or the deep. It is off on every scene until you pick one. Four sliders set the depth, the moving light on the seabed, the sway, and the specks and bubbles, and the map behind the window shows each choice before you save.
+- The light on the seabed follows the sun and the moon. Creatures float over their shadows and let out bubbles, and near a light things keep their own colours, as far as the walls let the light reach.
+- **Nothing burns under water.** Torches, lanterns, braziers and campfires on an underwater scene keep their light, without flame, smoke, sparks or crackle, and light up again if you turn the water off. There is no weather and no sun shadows there either.
+- Lower animation quality draws less of it, and Off none. Less motion, if your system asks for it, stops the sway.
+
 ## 4.30.4
 
 - **A tile at opacity 0 stays out of sight.** With Tiles stand as objects on, a tile set to opacity 0 was still drawn in full, so macros that show and hide tiles by their opacity, as the Hellbreakers adventure's do, seemed to do nothing. It now disappears with its shadow, and comes back when shown. A tree or roof tile at opacity 0 no longer shades the ground, and no tile at opacity 0 is mirrored in water.
